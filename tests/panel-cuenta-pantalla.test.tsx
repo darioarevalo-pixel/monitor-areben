@@ -109,6 +109,37 @@ describe('Cargar pago desde el panel (pantalla)', () => {
     expect(onHecho).toHaveBeenCalledTimes(1)
   })
 
+  it('Darío 30-nov: cuatro botones y la cuenta real se pone sola (mayorista → MP de Darío), con «Otra» para cambiarla', async () => {
+    const { HojaCargarPago } = await import('@/components/panel/CuentaCorriente')
+    const ruta = (medio: string) => ({ marca: 'bdi', canal: 'mayorista', medio, cuenta_real_id: null, desde: '2026-11-08T00:00:00Z' })
+    const conFormas = {
+      ...cuenta,
+      cuentas: [
+        { id: 1, nombre: 'Credito 10% OFF', medio: 'credito' }, { id: 2, nombre: 'Transferencia AREBEN', medio: 'transferencia' },
+        { id: 3, nombre: 'Transferencia Mayorista', medio: 'transferencia' }, { id: 4, nombre: 'Efectivo', medio: 'efectivo' },
+      ],
+      rutas: [ruta('transferencia'), ruta('efectivo')],
+      cuentasReales: [
+        { id: 'r1', titular: 'areben', banco: 'Galicia', nombre: 'Cuenta Corriente' }, { id: 'r2', titular: 'dario', banco: 'Mercado Pago', nombre: 'Caja de Ahorro' },
+        { id: 'r3', titular: 'areben', banco: 'Areben', nombre: 'Efectivo' }, { id: 'r4', titular: 'bruno', banco: 'Macro', nombre: 'Caja de Ahorro' },
+      ],
+    }
+    host = document.createElement('div'); document.body.appendChild(host)
+    await act(async () => { root = createRoot(host); root.render(<HojaCargarPago cuenta={conFormas} onCerrar={() => {}} onHecho={vi.fn()} />) })
+    expect(document.querySelector('select')).toBeNull()
+    expect(boton('Credito')).toBeUndefined()
+    await poner(document.querySelector('input[inputmode="decimal"]') as HTMLInputElement, '1000')
+    await act(async () => { boton('Transf. mayorista')!.click() })
+    expect(document.body.textContent).toContain('Entra en Mercado Pago · Caja de Ahorro · de dario')
+    await act(async () => { boton('Transf. Areben')!.click() })
+    expect(document.body.textContent).toContain('Entra en Galicia · Cuenta Corriente')
+    await act(async () => { boton('Otra')!.click() })
+    await poner(document.querySelector('select') as HTMLSelectElement, 'r4')
+    await act(async () => { boton('Confirmar pago')!.click() })
+    const [, c] = cobrarCuentaErp.mock.calls[0] as unknown as [string, Record<string, unknown>]
+    expect(c).toMatchObject({ cuenta: '2', cuentaReal: 'r4', monto: 1000 })
+  })
+
   it('la tarjeta: sólo cuando debe, con lo que debe y los últimos pagos (Darío 15-nov)', async () => {
     const { TarjetaCuenta } = await import('@/components/panel/CuentaCorriente')
     host = document.createElement('div'); document.body.appendChild(host)

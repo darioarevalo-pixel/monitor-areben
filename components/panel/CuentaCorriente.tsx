@@ -21,7 +21,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Field, Input, Modal, Notice, Select } from '@/components/ui'
 import { color, font, radius, space } from '@/components/ui/tokens'
 import { CampoCuentaReal } from '@/components/erp/ventas/CampoCuentaReal'
-import { pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
+import { nombreCuentaReal, pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
+import { cuentaRealDeLaForma, formasDelPanel } from '@/lib/erp/pago-panel.core.js'
 import { useChequeDelCobro } from '@/components/erp/ventas/CamposCheque'
 import { anotarWhatsappPanel, cobrarCuentaErp, leerBcraPanel, leerCuentaPanel, leerCuentasCorrientes, sacarWhatsappPanel, type BcraDelPanel, type CuentaDelMotor, type CuentaPanel } from '@/lib/erp/cliente'
 import { mensajeDeSaldo, repartirPago } from '@/lib/erp/cuenta-panel.core.js'
@@ -320,6 +321,15 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
   const chq = useChequeDelCobro('bdi', cuenta.cuentas, entro)
   const pide = pideCuentaReal({ cuenta: chq.cuentas.find((c) => String(c.id) === entro), rutas: cuenta.rutas, cuentasReales: cuenta.cuentasReales, marca: 'bdi', canal: 'mayorista', fecha })
   const faltaReal = pide && !cuentaReal
+  // Darío 30-nov: cuatro botones (Transf. mayorista · Transf. Areben · Efectivo · Cheque) y la cuenta real se pone sola.
+  const formas = formasDelPanel(chq.cuentas)
+  const [otraReal, setOtraReal] = useState(false)
+  const elegirForma = (f: { clave: string; id: string }) => {
+    setEntro(f.id)
+    setOtraReal(false)
+    setCuentaReal(cuentaRealDeLaForma(f.clave, cuenta.cuentasReales ?? []))
+  }
+  const realElegida = (cuenta.cuentasReales ?? []).find((c) => c.id === cuentaReal)
 
   async function confirmar(igual = false) {
     if (n == null || n <= 0) return setError('Poné cuánto pagó.')
@@ -370,16 +380,30 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
             {saldo > 0 && <Button size="sm" variant="outline" onClick={() => setMonto(paraEditar(saldo))}>Todo · {plata(saldo)}</Button>}
           </div>
         )}
+        {formas.length > 0 && (
+          <Field label="Cómo pagó">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {formas.map((f) => (
+                <Button key={f.clave} size="sm" variant={entro === f.id ? 'solid' : 'outline'} tone="brand" aria-pressed={entro === f.id} onClick={() => elegirForma(f)}>{f.etiqueta}</Button>
+              ))}
+            </div>
+          </Field>
+        )}
+        {formas.length > 0 && pide && cuentaReal && !otraReal && realElegida && (
+          <div style={{ fontSize: font.sm, color: color.mut, marginTop: -6 }}>
+            Entra en {nombreCuentaReal(realElegida)} · <button type="button" onClick={() => setOtraReal(true)} style={{ height: 'auto', padding: 0, border: 0, background: 'none', color: color.brand, cursor: 'pointer', font: 'inherit', textDecoration: 'underline' }}>Otra</button>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
-          <Field label="Entró a" style={{ flex: '1 1 180px' }}>
+          {formas.length === 0 && <Field label="Entró a" style={{ flex: '1 1 180px' }}>
             <Select value={entro} onChange={(e) => setEntro(e.target.value)}>
               <option value="">{chq.cuentas.length ? 'Elegí la cuenta' : 'No hay cuentas para cobrar'}</option>
               {chq.cuentas.map((c) => <option key={String(c.id)} value={String(c.id)}>{c.nombre}</option>)}
             </Select>
-          </Field>
+          </Field>}
           <Field label="Fecha"><Input type="date" value={fecha} max={hoyDia} onChange={(e) => setFecha(e.target.value)} /></Field>
         </div>
-        {pide && <CampoCuentaReal cuentas={cuenta.cuentasReales ?? []} valor={cuentaReal} onCambio={setCuentaReal} />}
+        {pide && (formas.length === 0 || !cuentaReal || otraReal) && <CampoCuentaReal cuentas={cuenta.cuentasReales ?? []} valor={cuentaReal} onCambio={setCuentaReal} />}
         {chq.campos}
         <Field label="N° de operación (opcional)">
           <Input value={operacion} onChange={(e) => { setOperacion(e.target.value); setRepetida(null) }} placeholder="El del comprobante" />
