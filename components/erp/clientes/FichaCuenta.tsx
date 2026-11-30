@@ -395,9 +395,12 @@ function VentanaContacto({ marca, fila, actual, onCerrar, onHecho }: {
   )
 }
 
-/** Marcar o sacar el crédito (sólo admin). Cada cambio queda como una fila nueva en el motor, con quién fue. */
-function VentanaCredito({ marca, fila, credito, onCerrar, onHecho }: {
-  marca: MarcaErp; fila: FilaCuenta; credito: CreditoCliente; onCerrar: () => void; onHecho: () => void
+/**
+ * Marcar o sacar el crédito (sólo admin). Cada cambio queda como una fila nueva en el motor, con quién fue. También la abre la
+ * ficha del panel de WhatsApp desde el botón del crédito (Darío 30-nov: «no sé desde dónde darlo en el panel»).
+ */
+export function VentanaCredito({ marca, fila, credito, onCerrar, onHecho }: {
+  marca: MarcaErp; fila: Pick<FilaCuenta, 'clienteId' | 'nombre'>; credito: CreditoCliente; onCerrar: () => void; onHecho: () => void
 }) {
   const [tiene, setTiene] = useState(credito?.credito ? 'si' : 'no')
   const [tope, setTope] = useState(credito?.tope != null ? paraEditar(credito.tope) : '')

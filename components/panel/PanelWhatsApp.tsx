@@ -1446,7 +1446,7 @@ function PanelInterno({
         </div>
         {cuenta && (
           <Aislado nombre="Cuenta corriente">
-            <FranjaCuenta cuenta={cuenta} onCargar={pedidoQueDebe || !pedidosListos ? null : () => setCargandoPago(true)} />
+            <FranjaCuenta cuenta={cuenta} onCargar={pedidoQueDebe || !pedidosListos ? null : () => setCargandoPago(true)} onCambio={releerCuenta} />
           </Aislado>
         )}
       </Encabezado>

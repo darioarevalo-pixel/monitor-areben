@@ -26,6 +26,7 @@ import { cuentaRealDeLaForma, cuentasRealesDeLaForma, formasDelPanel, nombreCort
 import { useChequeDelCobro } from '@/components/erp/ventas/CamposCheque'
 import { anotarWhatsappPanel, cobrarCuentaErp, leerBcraPanel, leerCuentaPanel, leerCuentasCorrientes, sacarWhatsappPanel, type BcraDelPanel, type CuentaDelMotor, type CuentaPanel } from '@/lib/erp/cliente'
 import { mensajeDeSaldo } from '@/lib/erp/cuenta-panel.core.js'
+import { VentanaCredito } from '@/components/erp/clientes/FichaCuenta'
 import { ResumenBcra } from './Bcra'
 import { ConsultaCuit } from './ConsultaCuit'
 import { FacturasCliente } from './FacturasCliente'
@@ -130,16 +131,27 @@ export function textoCredito(c: CuentaConCliente['credito']): string {
  * «Cuenta corriente»). «$ Cargar pago» va acá sin un pedido abierto que deba, o si debe MÁS que esos pedidos (saldo viejo); si no, el pago va en el pedido
  * (cada botón una sola vez) ⇒ `onCargar = null`.
  */
-export function FranjaCuenta({ cuenta, onCargar }: { cuenta: CuentaConCliente; onCargar: (() => void) | null }) {
+export function FranjaCuenta({ cuenta, onCargar, onCambio }: { cuenta: CuentaConCliente; onCargar: (() => void) | null; /** Releer la cuenta tras dar o sacar el crédito. */ onCambio: () => void }) {
   const { saldo } = cuenta.estado
   const conCredito = !!cuenta.credito?.credito
+  const [credito, setCredito] = useState(false)
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: space[2], marginTop: 8 }}>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', fontSize: font.sm, color: color.mut }}>
         <span>Saldo{cuenta.prueba ? ' (prueba)' : ''} · <b style={{ color: saldo > 0 ? color.dangerInk : color.successInk, fontVariantNumeric: 'tabular-nums' }}>{saldo > 0 ? `debe ${plata(saldo)}` : saldo < 0 ? `${plata(-saldo)} a favor` : 'al día'}</b></span>
-        <span style={{ fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px', border: `1px solid ${conCredito ? color.brand : color.line}`, color: conCredito ? color.brand : color.mut2, whiteSpace: 'nowrap' }}>{textoCredito(cuenta.credito)}</span>
+        {/* 🔑 El crédito se da desde acá (Darío 30-nov: «quiero que sea fácil»): tocar el cartel abre la misma ventana de ERP › Clientes. */}
+        <button
+          type="button" onClick={() => setCredito(true)} title={conCredito ? 'Cambiar o sacar el crédito' : 'Darle crédito'}
+          style={{ fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px', border: `1px solid ${conCredito ? color.brand : color.line}`, background: 'transparent', color: conCredito ? color.brand : color.mut2, whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit' }}
+        >{conCredito ? textoCredito(cuenta.credito) : 'Sin crédito · Dar crédito'}</button>
       </div>
       {onCargar && <Button size="sm" variant="solid" tone="brand" onClick={onCargar}>$ Cargar pago</Button>}
+      {credito && (
+        <VentanaCredito
+          marca="bdi" fila={{ clienteId: cuenta.cliente.id, nombre: cuenta.cliente.nombre }} credito={cuenta.credito}
+          onCerrar={() => setCredito(false)} onHecho={() => { setCredito(false); onCambio() }}
+        />
+      )}
     </div>
   )
 }
