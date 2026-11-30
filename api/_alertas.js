@@ -9,11 +9,14 @@
 //
 // 🔑 Las «No encontrado» ⛔ las crea la transferencia del armado (cuatro caminos de cierre que mueven stock): salen de LEER
 // los armados transferidos de las dos bases en cada lectura (`alertasDeArmados`, idempotente: cada armado cuenta una vez).
+// Y se CIERRAN SOLAS con un ajuste de stock aplicado de esa prenda en el Depósito (`cierresPorAjuste`, Bruno 30-nov).
 import { createClient } from '@supabase/supabase-js'
 import { exigirUsuario } from './_auth.js'
 import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
-import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, noEncontradosVivos } from '../lib/alertas/core.core.js'
+import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
+import { depositosEnMotor } from '../lib/reposicion/armado.core.js'
+import { conMotor } from './_motor-pg.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const CAMPOS = 'id, clave, tipo, store, linea, titulo, datos, estado, abierta_en, actualizada_en, resuelta_en, resuelta_por, como, nota, historial'
@@ -43,6 +46,43 @@ async function sincronizarNoEncontrados(sb) {
   if (e2) throw e2
 }
 
+/**
+ * Cierra las «No encontrado» vivas que ya tienen un ajuste de stock aplicado en el Depósito (base del motor de cada marca).
+ * Si el motor no contesta, la bandeja se lee igual: se cierra en la próxima lectura.
+ */
+async function cerrarPorAjustes(sb) {
+  const { data: vivas, error } = await sb.from('alertas').select(CAMPOS).eq('tipo', 'no-encontrado').in('estado', VIVAS)
+  if (error) throw error
+  if (!vivas || !vivas.length) return
+  const ajustes = []
+  for (const store of STORES) {
+    const deStore = vivas.filter((a) => a.store === store && a.datos?.pid && a.datos?.sid)
+    if (!deStore.length) continue
+    const desde = deStore.map(vivaDesde).sort()[0]
+    try {
+      const r = await conMotor(store, 'Alertas › cierre por ajuste', async (pg) => (await pg.query(
+        `select a.numero, a.motivo, a.resuelto_en, a.resuelto_por, r.product_id, r.size_id
+           from stock_ajuste a join stock_ajuste_renglon r on r.ajuste_id = a.id
+          where a.estado = 'aplicado' and a.deposito = $1 and a.resuelto_en > $2
+            and (r.product_id, r.size_id) in (select * from unnest($3::bigint[], $4::bigint[]))`,
+        [depositosEnMotor(store, 'llevar')[0], desde, deStore.map((a) => Number(a.datos.pid)), deStore.map((a) => Number(a.datos.sid))])).rows)
+      if (Array.isArray(r)) ajustes.push(...r.map((x) => ({ ...x, store })))
+    } catch (e) {
+      console.error(`[alertas] cierre por ajuste (${store})`, e)
+    }
+  }
+  for (const c of cierresPorAjuste(vivas, ajustes, new Date().toISOString())) {
+    const { error: e2 } = await sb.from('alertas').update(c.cambios).eq('id', c.id).eq('estado', c.estado)
+    if (e2) throw e2
+  }
+}
+
+/** Lo que cambia las alertas antes de leerlas: los armados nuevos las abren, los ajustes las cierran. */
+async function sincronizar(sb) {
+  await sincronizarNoEncontrados(sb)
+  await cerrarPorAjustes(sb)
+}
+
 export default async function handler(req, res) {
   const perfil = await exigirUsuario(req, res)
   if (!perfil) return
@@ -62,13 +102,13 @@ export default async function handler(req, res) {
         const store = String(req.query.store || '')
         if (!STORES.includes(store)) return res.status(400).json({ error: 'Marca inválida.' })
         if (!puedeVerAlguna(perfil, store, ['reposicion'])) return res.status(403).json({ error: 'No tenés acceso a Reposición.' })
-        await sincronizarNoEncontrados(sb)
+        await sincronizar(sb)
         const { data, error } = await sb.from('alertas').select('tipo, linea, estado, datos').eq('tipo', 'no-encontrado').eq('store', store).in('estado', VIVAS)
         if (error) throw error
         return res.status(200).json({ ok: true, vivos: noEncontradosVivos(data || [], req.query.linea ? String(req.query.linea) : null) })
       }
       if (!admin) return res.status(403).json({ error: 'Las alertas las ve un admin.' })
-      await sincronizarNoEncontrados(sb)
+      await sincronizar(sb)
       if (vista === 'contador') {
         const { count, error } = await sb.from('alertas').select('id', { count: 'exact', head: true }).in('estado', VIVAS)
         if (error) throw error

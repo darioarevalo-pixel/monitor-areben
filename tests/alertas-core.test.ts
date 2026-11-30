@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { accionSobre, alertasDeArmados, claveNoEncontrado, noEncontradosVivos } from '@/lib/alertas/core.core.js'
+import { accionSobre, alertasDeArmados, cierresPorAjuste, claveNoEncontrado, noEncontradosVivos } from '@/lib/alertas/core.core.js'
 
 /** Bruno 30-nov: el «No encontrado» del armado abre una alerta de administración; mientras está abierta, etiqueta en Reposiciones. */
 const AHORA = '2026-12-02T15:00:00.000Z'
@@ -49,5 +49,26 @@ describe('alertas · No encontrado', () => {
     expect(accionSobre(a, 'no-avisar', { quien: 'x', nota: null, ahora: AHORA })).toMatchObject({ cambios: { estado: 'sin_aviso' } })
     expect(accionSobre({ ...a, estado: 'sin_aviso' }, 'volver-a-avisar', { quien: 'x', nota: null, ahora: AHORA })).toMatchObject({ cambios: { estado: 'abierta' } })
     expect(accionSobre(a, 'borrar', { quien: 'x', nota: null, ahora: AHORA })).toHaveProperty('error')
+  })
+})
+
+describe('alertas · se cierra sola con el ajuste (Bruno 30-nov)', () => {
+  const [viva] = alertasDeArmados([armado('a1', '2026-12-01')], [], AHORA).map((a) => ({ ...a, id: 'x1' }))
+  const ajuste = (extra: Record<string, unknown> = {}) => ({ store: 'zattia', product_id: 7, size_id: 1, numero: 12, motivo: 'conteo', resuelto_en: '2026-12-03T10:00:00.000Z', resuelto_por: 'Bruno Arevalo', ...extra })
+  it('🔑 un ajuste aplicado de esa prenda, después de no encontrarla, la resuelve «Se corrigió»', () => {
+    const [c] = cierresPorAjuste([viva], [ajuste()], AHORA)
+    expect(c).toMatchObject({ id: 'x1', estado: 'abierta', cambios: { estado: 'resuelta', como: 'se_corrigio', resuelta_por: 'Bruno Arevalo', nota: 'Ajuste de stock N° 12' } })
+  })
+  it('🔴 ⛔ cierran: un ajuste de ANTES, otra prenda, otra marca, un canje o un consumible', () => {
+    expect(cierresPorAjuste([viva], [
+      ajuste({ resuelto_en: '2026-11-30T10:00:00.000Z' }), ajuste({ size_id: 2 }), ajuste({ store: 'bdi' }), ajuste({ motivo: 'canje' }), ajuste({ motivo: 'consumible' }),
+    ], AHORA)).toEqual([])
+  })
+  it('🔴 si no se encontró OTRA VEZ después del ajuste, sigue abierta', () => {
+    const [otraVez] = alertasDeArmados([armado('a2', '2026-12-04')], [viva], AHORA)
+    expect(cierresPorAjuste([otraVez], [ajuste()], AHORA)).toEqual([])
+  })
+  it('la «Sin aviso» y la resuelta ⛔ se tocan', () => {
+    expect(cierresPorAjuste([{ ...viva, estado: 'sin_aviso' }, { ...viva, estado: 'resuelta' }], [ajuste()], AHORA)).toEqual([])
   })
 })

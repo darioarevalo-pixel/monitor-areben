@@ -30,7 +30,7 @@ por Bruno el 30-nov) · el contador del menú en `Sidebar.tsx` · tests `alertas
   30-nov: 6 siguen fallando). Abrirlos = correr esa fecha para atrás.
 - Mientras está **Abierta o Reabierta**, Reposiciones le pone la etiqueta **«No encontrado»** al renglón
   (`vista=no-encontrados`, con el permiso de Reposición de esa marca: ⛔ es la bandeja).
-- Se cierra **a mano** («Resuelta»). Cerrarse sola cuando se ajusta el stock de ese artículo: `¿?` (preguntado).
+- 🔑 **Se cierra sola con el ajuste de stock** (Bruno 30-nov): un ajuste **aplicado** de esa prenda en el Depósito, posterior a la última vez que no se encontró ⇒ «Resuelta · Se corrigió», con el N° de ajuste. ⛔ cierran canje ni consumible. Si al contar el libro coincide (no hay ajuste), se cierra **a mano** («Resuelta»). Lo hace `cierresPorAjuste` en cada lectura.
 
 ## Pendiente
 
