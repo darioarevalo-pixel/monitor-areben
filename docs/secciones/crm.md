@@ -1477,3 +1477,20 @@ quedan afuera de `empleados` y `saldos`: se pagan siempre desde la cuenta de la 
   eso entran el buscador (nombre, teléfono, M-1192; «💬 Estado» y «🔗 Pedido»), «Pagados» (para enviar a preparación),
   «Sin pago» leído del ERP (hoy son los pedidos del catálogo de hoy y ayer, que ⛔ saben si pagaron) y «Cerrados hoy N de M».
   Los botones del paso en Entregas (Despachado, Entregado, Etiqueta) siguen en la ficha.
+
+# ✅ 30-nov-2026 — Pedidos por etapa, en una sola consulta (Darío: «mucho movimiento», «un enviado a preparar no aparece»)
+
+- **Una consulta** (`vista=pedidos-abiertos-panel`, `pedidosAbiertosDelPanel` en `api/_erp-pedido.js`): TODOS los pedidos del
+  ERP abiertos (entrados, sin despachar ni anular, ⛔ los de GN) con etapa, pago, cuenta corriente y zona. ⛔ usa `pagosDe` del
+  motor (crédito cliente por cliente): deuda y crédito van en UNA consulta cada uno. Medido desde la Mac: 12 pedidos, ~2,4 s con
+  la conexión. ⛔ El motor es copia del de Bruno: esto vive en la puerta, no en `motor/`.
+- **Cada pedido cae en UN paso** (`lib/crm/pedidos-etapas.ts`, `pasoDePedido`): Sin cliente → Sin pago → Para enviar a preparar
+  (pagado o con cuenta) → En preparación (enviado; si Logística todavía ⛔ lo tomó, igual se ve) → Retenidos → Entregas (Logística).
+  El Retenido ⛔ se repite en Despachar. «Sin pago» ya ⛔ es «el catálogo de hoy y ayer»: caso Esmeralda M-0122, 12 días sin verse.
+  Del catálogo sólo entran los que ⛔ llegaron al ERP (sin número).
+- **Quieta**: hasta tener los pedidos, UN cartel; los pasos vacíos quedan con 0 gris (`Paso siempre`); lo último visto queda en
+  `localStorage` (`panel:pedidos-abiertos:v1`, `panel:logistica-pendientes:v1`) y abre al instante.
+- ✓ «Contactado» de un pedido del ERP: clave `pedido:<número>` (la vieja, teléfono + hora del catálogo, sigue valiendo).
+- Link del catálogo: `M-0112` se busca como `112` (`claveLink`); con `0112` ⛔ aparecía.
+- ⚠️ **La versión de prueba (Preview) ⛔ tiene `DATABASE_URL_BDI` ni `PANEL_CUENTA_CORRIENTE`**: ahí la solapa sale vacía. Se miró
+  inyectando la respuesta real en el navegador.

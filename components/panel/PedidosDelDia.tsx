@@ -414,11 +414,18 @@ export function PedidosDelDia({
     if (todo) enviarMedicion('pedidos', desde, { hitos: Object.fromEntries(hitos), deCopia }, `pedidos-${desde}`)
   }, [todo, desde, hitos, deCopia])
 
+  // 🔑 Un pedido, un lugar (Darío 30-nov): el Retenido (listo, debe, sin cuenta) ⛔ sale a despachar hasta pagar; Logística igual
+  // lo trae entre los pendientes, y se veía dos veces.
   const porPaso = useMemo(() => {
+    const retenidos = new Set(porPasoErp.retenidos.map((p) => p.numero))
     const g: Record<PasoEntrega, PendienteLogistica[]> = { armando: [], despachar: [], retiro: [], seguimiento: [] }
-    for (const o of ordenes) g[pasoEntrega(o)].push(o)
+    for (const o of ordenes) {
+      const paso = pasoEntrega(o)
+      if (paso !== 'seguimiento' && retenidos.has(numeroErp(o.gn_number) ?? 0)) continue
+      g[paso].push(o)
+    }
     return g
-  }, [ordenes])
+  }, [ordenes, porPasoErp])
   const logisticaPorNumero = useMemo(() => {
     const m = new Map<number, PendienteLogistica>()
     for (const o of ordenes) {
