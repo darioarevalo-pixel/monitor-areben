@@ -29,25 +29,8 @@ import { recibirDe } from '../lib/erp/transferencia-doc.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { GN_BASE, GN_TOKENS, dormir } from './_gn.js'
 import { autorizarConPin } from './_erp-pin.js'
-import { configPg } from '../lib/pg.core.js'
+import { conMotor } from './_motor-pg.js'
 
-/** La base del motor de la marca (donde viven los PINs), para `autorizarConPin`. Sin la variable: 409, dicho. */
-const PG_DE_MARCA = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
-async function conMotor(marca, que, fn) {
-  const conexion = process.env[PG_DE_MARCA[marca]]
-  if (!conexion) {
-    console.error(`[repo-armado] ${que}: falta ${PG_DE_MARCA[marca]} en este servidor`)
-    return { status: 409, error: 'Todavía no disponible.' }
-  }
-  const { default: pg } = await import('pg')
-  const db = new pg.Client({ ...configPg(conexion), connectionTimeoutMillis: 5000, statement_timeout: 15000 })
-  try {
-    await db.connect()
-    return await fn(db)
-  } finally {
-    await db.end().catch(() => {})
-  }
-}
 import {
   SIN_ENVIAR,
   SENTIDOS,

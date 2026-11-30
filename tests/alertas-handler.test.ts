@@ -39,6 +39,8 @@ function consulta(tabla: string) {
   }
   return q
 }
+const motor = vi.hoisted(() => ({ ajustes: [] as Record<string, unknown>[] }))
+vi.mock('../api/_motor-pg.js', () => ({ conMotor: async (_m: string, _q: string, fn: (pg: unknown) => unknown) => fn({ query: async () => ({ rows: motor.ajustes }) }) }))
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => consulta(t) }) }))
 
 const LORENA = { name: 'lorena', admin: false, cuenta: null, acceso: { zattia: { reposicion: true } }, funcion: [] }
@@ -49,6 +51,7 @@ const sobre = (d: unknown) => Buffer.from(JSON.stringify(d), 'utf8').toString('b
 beforeEach(() => {
   db.alertas.length = 0
   db.armados.length = 0
+  motor.ajustes.length = 0
   perfil = BRUNO
   process.env.ZATTIA_SUPABASE_URL = 'https://z.supabase.co'
   process.env.ZATTIA_SUPABASE_SERVICE_KEY = 'k'
@@ -110,5 +113,14 @@ describe('api/_alertas.js', () => {
   it('🔴 la etiqueta pide el permiso de Reposición de ESA marca', async () => {
     perfil = LORENA
     expect((await correr('GET', { vista: 'no-encontrados', store: 'bdi', linea: 'bdi' })).code).toBe(403)
+  })
+  it('🔑 se cierra sola con el ajuste de stock: «Se corrigió» y se va la etiqueta', async () => {
+    db.armados.push(armado('a1'))
+    expect((await correr('GET', { vista: 'contador' })).body!.abiertas).toBe(1)
+    motor.ajustes.push({ numero: 40, motivo: 'conteo', resuelto_en: new Date('2026-12-03T10:00:00.000Z'), resuelto_por: 'Bruno Arevalo', product_id: '7', size_id: '1' })
+    expect((await correr('GET', { vista: 'contador' })).body!.abiertas).toBe(0)
+    expect(db.alertas[0]).toMatchObject({ estado: 'resuelta', como: 'se_corrigio', nota: 'Ajuste de stock N° 40' })
+    perfil = LORENA
+    expect((await correr('GET', { vista: 'no-encontrados', store: 'zattia', linea: 'zattia' })).body!.vivos).toEqual({})
   })
 })
