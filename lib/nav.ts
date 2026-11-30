@@ -181,6 +181,7 @@ const ICONO_POR_KEY: Record<string, string> = {
   manuales: 'manuales',
   organizacion: 'organizacion',
   archivos: 'sistema',
+  alertas: 'alertas',
   gerencial: 'gerencial',
   // El memo lleva `historial` y no un ícono propio a propósito: lo que lo distingue de Gerencial
   // es justamente que tiene pasado. Gerencial es hoy; el memo es la serie de semanas.
@@ -467,6 +468,7 @@ export const DESCRIPCIONES: Record<string, string> = {
   agenda: 'Tareas del equipo, avisos y promociones bancarias.',
   novedades: 'Qué cambió en los sistemas, de lo más nuevo a lo más viejo.',
   manuales: 'Cómo se hace cada cosa: los procedimientos de trabajo, escritos.',
+  alertas: 'Lo que administración tiene que mirar: queda guardado y, si el problema vuelve, se reabre.',
   // 🔴 **Faltaba, y el CI lo dijo desde las 15:02 del 30-ago-2026**: `seccion-header` exige que
   // TODA sección registrada tenga descripción, y `organizacion` entró al registro sin la suya
   // ⇒ el encabezado salía mudo, y el rojo tapaba cualquier otro que apareciera después.

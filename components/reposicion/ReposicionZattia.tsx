@@ -22,6 +22,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
+import { leerNoEncontrados } from '@/lib/alertas/cliente'
 import { useTnPromo } from '@/components/productos/useTnImages'
 import { useRecargarDatos } from '@/components/productos/BotonRecargar'
 import { puedeEliminarTn } from '@/components/caducados/eliminarTn'
@@ -63,6 +64,14 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
 
   const bdi = marca === 'bdi'
   const [linea, setLinea] = useState<LineaZ>(bdi ? 'bdi' : 'zattia')
+  // 🔑 Los productos con una revisión de stock ABIERTA en Alertas (Bruno 30-nov: «mientras una revision este abierta, le
+  // aparece una etiqueta de producto no encontrado»). Si no se puede leer, la lista sigue sin la etiqueta.
+  const [noEncontrados, setNoEncontrados] = useState<Record<string, { veces: number; desde: string | null }>>({})
+  useEffect(() => {
+    let vivo = true
+    leerNoEncontrados(bdi ? 'bdi' : 'zattia', linea).then((v) => vivo && setNoEncontrados(v)).catch(() => vivo && setNoEncontrados({}))
+    return () => { vivo = false }
+  }, [bdi, linea])
   const art = articuloDe(linea)
   const [opcionesOpen, setOpcionesOpen] = useState(false)
   // Las categorías salen de la Tienda Nube DE LA LÍNEA: Stunned tiene la suya (`docs/lineas.md`).
@@ -506,6 +515,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
               paraPedido={paraPedido}
               titulo="Reponer"
               editar={editarLlevar}
+              noEncontrados={noEncontrados}
             />
           )}
           {revisar.length > 0 && <RevisarNegativos filas={revisar} />}
@@ -626,7 +636,7 @@ function RevisarNegativos({ filas }: { filas: NegativoSinPedido<FilaVentas['it']
   )
 }
 
-function TablaVentas({ secciones, cantidad, paraPedido, titulo, editar }: { secciones: { clave: string; titulo: string; filas: FilaVentas[] }[]; cantidad: (f: FilaVentas) => number; paraPedido: (f: FilaVentas) => number; titulo: string; editar?: (f: FilaVentas, v: string) => void }) {
+function TablaVentas({ secciones, cantidad, paraPedido, titulo, editar, noEncontrados }: { secciones: { clave: string; titulo: string; filas: FilaVentas[] }[]; cantidad: (f: FilaVentas) => number; paraPedido: (f: FilaVentas) => number; titulo: string; editar?: (f: FilaVentas, v: string) => void; noEncontrados?: Record<string, { veces: number; desde: string | null }> }) {
   const partes = useMemo(
     () =>
       secciones.map((s) => {
@@ -693,6 +703,11 @@ function TablaVentas({ secciones, cantidad, paraPedido, titulo, editar }: { secc
                     {f.d.exhibir && n > paraPedido(f) && titulo === 'Reponer' && (
                       <span title="Local en 0: la primera va con alarma, etiqueta de precio y etiqueta de formas de pago" style={{ marginLeft: 6 }}>
                         <Badge tone="warning">para exhibir</Badge>
+                      </span>
+                    )}
+                    {noEncontrados?.[f.it.vid] && (
+                      <span title={`El armado no lo encontró en el Depósito ${noEncontrados[f.it.vid].veces === 1 ? '1 vez' : `${noEncontrados[f.it.vid].veces} veces`}: administración está revisando el stock.`} style={{ marginLeft: 6 }}>
+                        <Badge tone="danger">No encontrado</Badge>
                       </span>
                     )}
                     {f.d.soloAlarma && n > paraPedido(f) + (f.d.exhibir ? 1 : 0) && titulo === 'Reponer' && (

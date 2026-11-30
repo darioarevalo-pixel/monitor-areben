@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import { useAvisos } from '@/store/useAvisos'
 import { useAgenda } from '@/store/useAgenda'
@@ -9,7 +9,8 @@ import { contarSinLeer, useSistema } from '@/store/useSistema'
 import { contarSinTildar, hoyIso } from '@/lib/agenda'
 import { comoLeLlamamos } from '@/lib/inicio/core'
 import { catsVisibles, estaEnVariosGrupos, iconoDe, labelDeMenu, type Marca, type NavGrupo, type NavItem } from '@/lib/nav'
-import { puedeCambiarMarca } from '@/lib/permisos'
+import { esAdmin, puedeCambiarMarca } from '@/lib/permisos'
+import { contarAlertas } from '@/lib/alertas/cliente'
 import { CUENTAS } from '@/lib/cuentas'
 import { useConfirmar } from '@/components/ui/Confirm'
 import { color } from '@/components/ui/tokens'
@@ -34,7 +35,7 @@ function rutaActiva(it: NavItem, activa: string, sub?: string | null): boolean {
 // `sistema` está acá pero la condición mira además que el grupo tenga UNA sola key: hoy es
 // Novedades y se dibuja como una entrada suelta; el día que se le sume Manuales pasa a ser un
 // grupo desplegable solo, sin tocar esta línea.
-const APLANAR = new Set(['inicio', 'clientes', 'sistema', 'agenda', 'erp'])
+const APLANAR = new Set(['inicio', 'alertas', 'clientes', 'sistema', 'agenda', 'erp'])
 
 export function Sidebar({
   activa,
@@ -55,6 +56,20 @@ export function Sidebar({
   const { perfil, marca, setMarca, salir } = useSesion()
   // Lo único que el menú lee de los datos. El refresco lo hace el shell (useAvisosPoll), no acá.
   const nuevos = useAvisos((st) => st.nuevos)
+  /**
+   * Las alertas abiertas de la bandeja de administración (Bruno 30-nov). Sólo admin —a nadie más le aparece el grupo— y
+   * cada 5 minutos: es un número del SERVIDOR (la tabla `alertas`), ⛔ se deriva en el navegador.
+   */
+  const admin = !!perfil && esAdmin(perfil)
+  const [alertasAbiertas, setAlertasAbiertas] = useState(0)
+  useEffect(() => {
+    if (!admin) return
+    let vivo = true
+    const leer = () => contarAlertas().then((n) => vivo && setAlertasAbiertas(n)).catch(() => {})
+    void leer()
+    const r = setInterval(leer, 5 * 60_000)
+    return () => { vivo = false; clearInterval(r) }
+  }, [admin])
   /**
    * 🔑 **El número de «Decidir» sale del MISMO store que ya alimenta Inicio**, ⛔ no de una consulta
    * nueva ni de un criterio nuevo: son los avisos de tipo `hallazgo`, que `avisosDeHallazgo` ya
@@ -187,6 +202,11 @@ export function Sidebar({
                       bloque de Inicio: un contador con criterio propio marcaría un 1 que no se
                       corresponde con ninguna fila de ninguna pantalla.
                     */}
+                    {k === 'alertas' && alertasAbiertas > 0 && (
+                      <span className="nav-badge" title={`${alertasAbiertas} ${alertasAbiertas === 1 ? 'alerta abierta' : 'alertas abiertas'}`}>
+                        {alertasAbiertas > 99 ? '99+' : alertasAbiertas}
+                      </span>
+                    )}
                     {k === 'agenda' && sinTildar > 0 && (
                       <span className="nav-badge" title={`${sinTildar} ${sinTildar === 1 ? 'pendiente de hoy sin tildar' : 'pendientes de hoy sin tildar'}`}>
                         {sinTildar > 99 ? '99+' : sinTildar}

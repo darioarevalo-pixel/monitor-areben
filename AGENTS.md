@@ -141,6 +141,9 @@ ya tienen ficha:
   de tocar `components/modelos/`, `lib/modelos/`, `api/_modelos.js` o `sql/migrate-modelos.sql`.
   ⛔ **`lib/modelos/core.core.js` NO es sólo de esta sección**: de ahí saca `lib/sesionfotos/modelo.ts`
   la normalización del talle y de la altura, que salen a la descripción del producto.
+- Alertas (la bandeja de administración, sólo admin) → **leer `docs/secciones/alertas.md`** antes de tocar
+  `components/alertas/`, `lib/alertas/` o `api/_alertas.js`. ⛔ **Las «No encontrado» salen de LEER los armados
+  transferidos**, no de la transferencia: no se toca el armado para abrir una alerta.
 - Liquidación → **leer `docs/secciones/liquidacion.md`** antes de tocar `components/liquidacion/`,
   `lib/liquidacion/` o `api/_liquidacion.js` — ⛔ ese handler lo abren también Etiquetas y Análisis.
 - Precios de campaña (la lista de precios que ve Marketing) → **leer `docs/secciones/precios.md`**
