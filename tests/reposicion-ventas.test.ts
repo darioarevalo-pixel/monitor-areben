@@ -233,6 +233,18 @@ describe('sin etiqueta de precio (bikinis en la caja «todo a $5.000», Darío 1
   it('si no se lleva nada, no se marca', () => {
     expect(d(item({ local: 5, deposito: 0 }), c).soloAlarma).toBe(false)
   })
+  // 🩱 Bruno 30-nov: las bikinis nuevas van todas alarmadas y sin etiqueta de precio, «exceptuando el de exhibición».
+  it('🩱 con «Exhibir con etiquetas» y el local en 0: van con alarma y la primera, para exhibir', () => {
+    const r = d(item({ local: 0 }), cfg({}, { sinPrecio: { '1': { exhibe: true } } }))
+    expect(r.soloAlarma).toBe(true)
+    expect(r.exhibir).toBe(true)
+  })
+  it('🩱 con «Exhibir con etiquetas» y algo en el local: todas con alarma, ninguna para exhibir', () => {
+    const r = d(item({ local: 1, vv: 120 }), cfg({}, { sinPrecio: { '1': { exhibe: true } } }))
+    expect(r.llevar).toBeGreaterThan(0)
+    expect(r.soloAlarma).toBe(true)
+    expect(r.exhibir).toBe(false)
+  })
 })
 
 describe('BDI: mínimo 1, 2 en los modelos que más venden, 1 siempre en el depósito (12-oct)', () => {

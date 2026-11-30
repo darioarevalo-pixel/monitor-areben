@@ -136,8 +136,10 @@ export function leerCodigo(pedido: LineaPedido[], escaneos: Record<string, numbe
     const deBolsa = abierta.paraPedido || 0
     const pedido = n <= deBolsa
     // La marca «para exhibir» va con la PRIMERA que va al perchero: es la que sale con alarma y etiquetas.
-    // «Sin etiqueta de precio» va con TODAS las del perchero: cada una sale con alarma (todo exhibido).
-    return { tipo: 'suma', linea: abierta, n, faltan: abierta.cant - n, exhibir: abierta.exhibir && n === deBolsa + 1, soloAlarma: !pedido && !!abierta.soloAlarma, pedido }
+    // «Sin etiqueta de precio» va con TODAS las del perchero: cada una sale con alarma (todo exhibido). 🩱 Si además la primera
+    // va para exhibir (las bikinis nuevas, Bruno 30-nov), ésa lleva etiquetas y ⛔ dice «sin precio».
+    const exhibir = !!abierta.exhibir && n === deBolsa + 1
+    return { tipo: 'suma', linea: abierta, n, faltan: abierta.cant - n, exhibir, soloAlarma: !pedido && !exhibir && !!abierta.soloAlarma, pedido }
   }
   const otra = coinciden(inv.map((x) => ({ ...x, sku: x.sku || '', barcode: x.barcode || '' })), code)[0]
   return otra ? { tipo: 'no-pedida', nombre: `${otra.name}${talle(otra.size) ? ` ${talle(otra.size)}` : ''}` } : { tipo: 'desconocido' }
