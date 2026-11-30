@@ -446,7 +446,12 @@ function POS() {
 
   // ── El modo «Cambios» (Bruno, 27-oct): el cambio de las líneas que ya cortaron, en el POS. El estado y las cuentas viven en `useCambio`
   // (el mismo que usa erp › Caja › Cambio); acá sólo se decide en qué paso está y qué se muestra. ──
-  const cambio = useCambio({ store: storeCaja() as MarcaErp, config, precioDe: (v) => precioDeProducto(v.product_id)?.precio ?? null, esStunned: esStunnedVariante, enOferta: (v) => !!precioDeProducto(v.product_id)?.oferta })
+  const cambio = useCambio({
+    store: storeCaja() as MarcaErp, config, precioDe: (v) => precioDeProducto(v.product_id)?.precio ?? null, esStunned: esStunnedVariante, enOferta: (v) => !!precioDeProducto(v.product_id)?.oferta,
+    // «Última» también en lo que se lleva del cambio (Bruno 30-nov: «no aparece lo de ultima unidad como en la venta normal»).
+    stockDe: async (v) => { const r = await elegirVariante(v); return 'candidatos' in r ? null : r.stock },
+    alQuedarUltima: () => avisar('ojo', 'Última'),
+  })
   const [enCambio, setEnCambio] = useState(false)
   const [pasoCambio, setPasoCambio] = useState<1 | 2>(1)
   const [verVentaOriginal, setVerVentaOriginal] = useState(false)
@@ -628,11 +633,13 @@ function POS() {
     // En el modo «Cambios» la prenda va a la devolución (paso 1) o a lo que se lleva (paso 2), ⛔ al pedido de venta.
     if (enCambio) {
       try {
-        if (pasoCambio === 1) cambio.devolverPrenda(variante)
-        else cambio.sumarNueva(variante)
+        const r = pasoCambio === 1 ? (cambio.devolverPrenda(variante), 'ok') : cambio.sumarNueva(variante, stock)
         cambio.setError(null)
         setAviso(null)
-        avisar('ok')
+        // Lo que se lleva avisa «Última» como la venta (Bruno 30-nov); la bikini avisa al elegir la otra parte (`alQuedarUltima`).
+        if (r === 'ultima') avisar('ojo', 'Última')
+        else if (r === 'pregunta') avisar('mira')
+        else avisar('ok')
       } catch (e) {
         avisar('no')
         setAviso({ tono: 'danger', texto: (e as Error).message })
