@@ -991,33 +991,44 @@ export function mensajeCobrar(p: Pick<PreparadoSinPagar, 'numero' | 'debe'>): st
   return `Hola! Tu pedido ${codigoPedido(p.numero)} ya esta listo. Para despacharlo falta el pago de ${plata(p.debe)}`
 }
 
-export function PreparadosSinPagar({ onCuantos }: { onCuantos?: (n: number, plata: number) => void } = {}) {
+export function PreparadosSinPagar({ onCuantos, lista: dada, onCambio, comoPaso }: {
+  onCuantos?: (n: number, plata: number) => void
+  /** Ya leída por la solapa (Darío 30-nov, una sola consulta): ⛔ se vuelve a pedir. */ lista?: PreparadoSinPagar[]
+  /** Con `lista`: algo cambió en la hoja, que la solapa vuelva a leer. */ onCambio?: () => void
+  /** Un paso adentro de «En el depósito», ⛔ un bloque aparte. */ comoPaso?: boolean
+} = {}) {
   const prendido = useCuentaPrendida()
-  const [lista, setLista] = useState<PreparadoSinPagar[]>([])
+  const [leida, setLista] = useState<PreparadoSinPagar[]>([])
+  const lista = dada ?? leida
   const [hoja, setHoja] = useState<string | null>(null)
   const [vuelta, setVuelta] = useState(0)
   const [copiado, setCopiado] = useState<string | null>(null)
   useEffect(() => {
-    if (!prendido) return
+    if (!prendido || dada) return
     let vivo = true
     leerPreparadosSinPagar().then((r) => { if (vivo) setLista(r.prendido ? r.pedidos : []) }).catch(() => { if (vivo) setLista([]) })
     return () => { vivo = false }
-  }, [prendido, vuelta])
+  }, [prendido, vuelta, dada])
   useEffect(() => { onCuantos?.(lista.length, lista.reduce((a, p) => a + p.debe, 0)) }, [lista, onCuantos])
-  if (!lista.length) return null
+  if (!lista.length && !comoPaso) return null
+  const hecho = () => (onCambio ? onCambio() : setVuelta((v) => v + 1))
   const cobrar = async (p: PreparadoSinPagar) => {
     const ok = await copiarAlPortapapeles(mensajeCobrar(p))
     setCopiado(ok ? p.id : null)
     if (ok) setTimeout(() => setCopiado(null), 1400)
   }
+  const renglones = (<>
+    {lista.map((p) => (
+      <Renglon key={p.id} nombre={p.cliente} onTocar={() => setHoja(p.id)} tituloTocar="Ver el pedido"
+        detalle={<>{codigoPedido(p.numero)} · {plata(p.debe)} · <Cuando iso={p.preparado_en} /></>}
+        botones={<BotonPaso onClick={() => cobrar(p)} title="Copiar el mensaje para cobrarle">{copiado === p.id ? '✓ Copiado' : '💬 Cobrar'}</BotonPaso>} />
+    ))}
+    {hoja && <HojaPedido pedidoId={hoja} onCerrar={() => setHoja(null)} onHecho={hecho} />}
+  </>)
+  if (comoPaso) return <Paso titulo="Retenidos" tono="rojo" cuantos={lista.length} siempre>{renglones}</Paso>
   return (
     <Bloque titulo="Retenidos" tono="rojo" detalle={`${lista.length} · ${plata(lista.reduce((a, p) => a + p.debe, 0))}`}>
-      {lista.map((p) => (
-        <Renglon key={p.id} nombre={p.cliente} onTocar={() => setHoja(p.id)} tituloTocar="Ver el pedido"
-          detalle={<>{codigoPedido(p.numero)} · {plata(p.debe)} · <Cuando iso={p.preparado_en} /></>}
-          botones={<BotonPaso onClick={() => cobrar(p)} title="Copiar el mensaje para cobrarle">{copiado === p.id ? '✓ Copiado' : '💬 Cobrar'}</BotonPaso>} />
-      ))}
-      {hoja && <HojaPedido pedidoId={hoja} onCerrar={() => setHoja(null)} onHecho={() => setVuelta((v) => v + 1)} />}
+      {renglones}
     </Bloque>
   )
 }
@@ -1029,21 +1040,28 @@ export function PreparadosSinPagar({ onCuantos }: { onCuantos?: (n: number, plat
  * próximos pedidos entran solos— y le pasa el pedido. Tocar el pedido abre su hoja. Textos (Darío 15-nov): sin pie, ⛔ aviso al
  * terminar (el pedido pasa solo a su cliente y sale de acá) y ⛔ se habla de fundas «apartadas». Vacío ⇒ ⛔ se dibuja.
  */
-export function PedidosSinCliente({ onCuantos }: { onCuantos?: (n: number, plata: number) => void } = {}) {
+export function PedidosSinCliente({ onCuantos, lista: dada, onCambio, siempre }: {
+  onCuantos?: (n: number, plata: number) => void
+  /** Ya leída por la solapa (Darío 30-nov, una sola consulta): ⛔ se vuelve a pedir. */ lista?: PedidoSinCliente[]
+  /** Con `lista`: algo cambió, que la solapa vuelva a leer. */ onCambio?: () => void
+  /** Con 0 igual se ve (la solapa quieta). */ siempre?: boolean
+} = {}) {
   const prendido = useCuentaPrendida()
-  const [lista, setLista] = useState<PedidoSinCliente[]>([])
+  const [leida, setLista] = useState<PedidoSinCliente[]>([])
+  const lista = dada ?? leida
   const [abierto, setAbierto] = useState<string | null>(null)
   const [hoja, setHoja] = useState<string | null>(null)
   const [vuelta, setVuelta] = useState(0)
   useEffect(() => {
-    if (!prendido) return
+    if (!prendido || dada) return
     let vivo = true
     leerPedidosSinCliente().then((r) => { if (vivo) setLista(r.prendido ? r.pedidos : []) }).catch(() => { if (vivo) setLista([]) })
     return () => { vivo = false }
-  }, [prendido, vuelta])
+  }, [prendido, vuelta, dada])
   useEffect(() => { onCuantos?.(lista.length, lista.reduce((a, p) => a + p.total, 0)) }, [lista, onCuantos])
+  const hecho = () => (onCambio ? onCambio() : setVuelta((v) => v + 1))
   return (
-    <Paso titulo="Sin cliente" tono="rojo" cuantos={lista.length}>
+    <Paso titulo="Sin cliente" tono="rojo" cuantos={lista.length} siempre={siempre}>
       {lista.map((p) => (
         <div key={p.id}>
           <Renglon nombre={<>{p.nombre ?? 'Sin nombre'}{p.telefono ? <span style={{ fontWeight: 400, color: color.mut }}> · {p.telefono}</span> : null}</>}
@@ -1052,13 +1070,13 @@ export function PedidosSinCliente({ onCuantos }: { onCuantos?: (n: number, plata
             botones={p.telefono && abierto !== p.id ? <BotonPaso solido onClick={() => setAbierto(p.id)}>Elegir cliente</BotonPaso> : undefined} />
           {p.telefono && abierto === p.id && (<div style={{ padding: `0 ${space[3]}px ${space[2]}px` }}>
             <ElegirCliente tel={p.telefono} persona={p.nombre} escribir decir={() => {}}
-              onCambio={() => { setAbierto(null); setVuelta((v) => v + 1) }}
+              onCambio={() => { setAbierto(null); hecho() }}
               onElegido={async (c) => { await entrarPedidoPanel({ pedidoId: p.id, clienteId: c.id }); return '' }} />
             <Button size="sm" variant="ghost" onClick={() => setAbierto(null)}>Cancelar</Button>
           </div>)}
         </div>
       ))}
-      {hoja && <HojaPedido pedidoId={hoja} onCerrar={() => setHoja(null)} onHecho={() => setVuelta((v) => v + 1)} />}
+      {hoja && <HojaPedido pedidoId={hoja} onCerrar={() => setHoja(null)} onHecho={hecho} />}
     </Paso>
   )
 }

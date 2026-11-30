@@ -63,9 +63,20 @@ export function Bloque({ titulo, detalle, tono, accion, children }: { titulo: st
   )
 }
 
-/** Un paso adentro del bloque: el punto de color, la palabra y el número. Vacío ⇒ ⛔ se dibuja. */
-export function Paso({ titulo, tono, cuantos, children }: { titulo: string; tono: TonoPaso; cuantos: number; children: React.ReactNode }) {
-  if (!cuantos) return null
+/**
+ * Un paso adentro del bloque: el punto de color, la palabra y el número. Vacío ⇒ ⛔ se dibuja, salvo con `siempre` (Darío 30-nov:
+ * «tiene mucho movimiento»): entonces queda un renglón gris y chico con el 0, así nada se corre cuando algo llega o se va.
+ */
+export function Paso({ titulo, tono, cuantos, children, siempre }: { titulo: string; tono: TonoPaso; cuantos: number; children?: React.ReactNode; siempre?: boolean }) {
+  if (!cuantos && !siempre) return null
+  if (!cuantos)
+    return (
+      <div data-paso={titulo} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: `4px ${MARGEN_PASO}px`, borderTop: `1px solid ${color.line2}`, fontSize: font.xs, fontWeight: 600, color: color.mut2 }}>
+        <i aria-hidden style={{ width: 7, height: 7, borderRadius: '50%', background: color.line, flex: 'none' }} />
+        <span style={{ flex: 1 }}>{titulo}</span>
+        <span style={{ minWidth: 22, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>0</span>
+      </div>
+    )
   const t = TONO[tono]
   return (
     <div data-paso={titulo}>

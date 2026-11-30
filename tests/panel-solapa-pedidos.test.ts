@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { esperaPago, pasoEntrega } from '@/components/panel/PedidosDelDia'
-import { estadoDePedidosDelPanel } from '@/api/_erp-pedido.js'
+import { claveLink, pasoEntrega } from '@/components/panel/PedidosDelDia'
+import { estadoDePedidosDelPanel, pedidosAbiertosDelPanel } from '@/api/_erp-pedido.js'
+import { comoCatalogo, pasoDePedido, repartirPedidos } from '@/lib/crm/pedidos-etapas'
+import type { PedidoAbierto } from '@/lib/erp/cliente'
 import { mensajeCobrar } from '@/components/panel/PedidosMayoristas'
 import { hace } from '@/components/panel/pasos-pedido'
 import type { PendienteLogistica } from '@/lib/crm/logistica'
@@ -38,20 +40,49 @@ describe('textos', () => {
   })
 })
 
-/** «Sin pago» (Darío 17-nov, Lucila Reales): sólo lo que de verdad espera el pago. */
-describe('esperaPago', () => {
-  const e = (x: object) => ({ pago: 'sin_pagar', cuenta: false, anulado: false, sinCliente: false, ...x }) as never
-  it('pagado, anulado o todavía sin cliente: sale de «Sin pago»', () => {
-    expect(esperaPago(e({ pago: 'pagado' }))).toBe(false)
-    expect(esperaPago(e({ anulado: true, pago: null }))).toBe(false)
-    expect(esperaPago(e({ sinCliente: true, pago: null }))).toBe(false)
+/** La solapa por ETAPA (Darío 30-nov: «un pedido enviado a preparar no aparece»): cada pedido abierto cae en UN paso. */
+const pa = (x: Partial<PedidoAbierto>): PedidoAbierto => ({
+  id: 'a', numero: 120, origen: 'catalogo', recibido_en: '2026-11-30T12:00:00Z', total: 100000, unidades: 10, etapa: 'pedido', a_preparar_en: null, preparado_en: null,
+  sinCliente: false, cliente_id: 'c1', cliente: 'Ana', telefono: '5493410000000', pago: 'sin_pagar', falta: 100000, cuenta: false, zona: 'pendiente_pago', ...x,
+})
+describe('pasoDePedido', () => {
+  it('sin cliente va primero, aunque esté pago', () => {
+    expect(pasoDePedido(pa({ sinCliente: true, pago: null }))).toBe('sinCliente')
   })
-  it('sin pagar o pagado a medias: sigue', () => {
-    expect(esperaPago(e({}))).toBe(true)
-    expect(esperaPago(e({ pago: 'parcial' }))).toBe(true)
+  it('sin enviar: sin pago o a medias ⇒ Sin pago; pagado o con cuenta corriente ⇒ Para enviar a preparar', () => {
+    expect(pasoDePedido(pa({}))).toBe('sinPago')
+    expect(pasoDePedido(pa({ pago: 'parcial' }))).toBe('sinPago')
+    expect(pasoDePedido(pa({ pago: 'pagado' }))).toBe('paraPreparar')
+    expect(pasoDePedido(pa({ cuenta: true }))).toBe('paraPreparar')
   })
-  it('sin estado del ERP (pedido viejo de GN, o la lectura falló): sigue, como antes', () => {
-    expect(esperaPago(undefined)).toBe(true)
+  it('enviado (esté o no pago) ⇒ En preparación, hasta que se termina de preparar', () => {
+    expect(pasoDePedido(pa({ etapa: 'a_preparar' }))).toBe('deposito')
+    expect(pasoDePedido(pa({ etapa: 'en_preparacion', pago: 'pagado' }))).toBe('deposito')
+  })
+  it('preparado: debe y sin cuenta ⇒ Retenidos; si no, ya es de Entregas', () => {
+    expect(pasoDePedido(pa({ etapa: 'preparado', zona: 'pendiente_pago' }))).toBe('retenidos')
+    expect(pasoDePedido(pa({ etapa: 'preparado', zona: 'despacho' }))).toBe('entregas')
+  })
+  it('repartir: el más viejo arriba; ningún pedido queda afuera', () => {
+    const g = repartirPedidos([pa({ id: 'n', recibido_en: '2026-11-30T10:00:00Z' }), pa({ id: 'v', recibido_en: '2026-11-27T10:00:00Z' }), pa({ id: 'x', etapa: 'a_preparar' })])
+    expect(g.sinPago.map((p) => p.id)).toEqual(['v', 'n'])
+    expect(Object.values(g).flat()).toHaveLength(3)
+  })
+  it('Sin pago muestra lo que FALTA y el número del pedido', () => {
+    expect(comoCatalogo(pa({ pago: 'parcial', falta: 40000 }))).toMatchObject({ id: 120, total: 40000, cliente: 'Ana' })
+  })
+})
+
+describe('claveLink', () => {
+  it('«M-0112» se busca como 112 (el catálogo guarda pedido:112); el de GN, con sus dígitos', () => {
+    expect(claveLink('M-0112')).toBe('112')
+    expect(claveLink('#29561')).toBe('29561')
+  })
+})
+
+describe('pedidosAbiertosDelPanel', () => {
+  it('con el panel apagado no contesta nada', async () => {
+    expect(await pedidosAbiertosDelPanel({}, { prendido: false, conMotor: async () => ({}) })).toEqual({ prendido: false })
   })
 })
 

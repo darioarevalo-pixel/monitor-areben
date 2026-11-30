@@ -942,6 +942,15 @@ export const leerPedidosSinCliente = () =>
 export type EstadoPedidoPanel = { pago: 'pagado' | 'parcial' | 'sin_pagar' | null; cuenta: boolean; anulado: boolean; sinCliente: boolean; /** El del pedido, para el WhatsApp de Entregas cuando Logística no lo trae. */ telefono?: string | null }
 export const leerEstadoPedidos = (numeros: number[]) =>
   pedir<{ prendido: false } | { prendido: true; estados: Record<string, EstadoPedidoPanel>; falta064?: boolean }>(null, `&vista=estado-pedidos-panel&marca=bdi&numeros=${numeros.slice(0, 200).join(',')}&nc=${Date.now()}`, 'No se pudo leer el estado de los pedidos.')
+/** Un pedido abierto del ERP para la solapa «Pedidos» (Darío 30-nov): su etapa y su pago, para que caiga siempre en algún paso. */
+export type PedidoAbierto = {
+  id: string; numero: number; origen: string | null; recibido_en: string; total: number; unidades: number
+  etapa: 'pedido' | 'a_preparar' | 'en_preparacion' | 'preparado'; a_preparar_en: string | null; preparado_en: string | null
+  sinCliente: boolean; cliente_id: string | null; cliente: string | null; telefono: string | null
+  pago: 'pagado' | 'parcial' | 'sin_pagar' | null; falta: number; cuenta: boolean; zona: 'despacho' | 'pendiente_pago'
+}
+export const leerPedidosAbiertos = () =>
+  pedir<{ prendido: false } | { prendido: true; pedidos: PedidoAbierto[]; falta064?: boolean }>(null, `&vista=pedidos-abiertos-panel&marca=bdi&nc=${Date.now()}`, 'No se pudieron leer los pedidos.')
 export const leerPreparadosSinPagar = () =>
   pedir<{ prendido: false } | { prendido: true; pedidos: PreparadoSinPagar[]; falta064?: boolean }>(null, `&vista=preparados-sin-pagar&marca=bdi&nc=${Date.now()}`, 'No se pudo leer «Preparados sin pagar».')
 type RespuestaPedido = { ok: true; ya: boolean; sinCambios: boolean; avisarDeposito: boolean; ventaId: string | null; avisos?: string[]; /** Cambio y envío: la hoja ya actualizada (⛔ volver a pedirla). */ ficha?: FichaPedido; /** El número del pedido si YA estaba mandado a preparar: Logística lo tiene que releer. */ logistica?: number }

@@ -282,6 +282,54 @@ export async function estadoDePedidosDelPanel({ numeros = '', usuario = null }, 
 }
 
 /**
+ * La solapa «Pedidos» del panel en UNA consulta (Darío 30-nov: «tiene mucho movimiento», «un pedido enviado a preparar no
+ * aparece»). TODOS los pedidos del ERP abiertos —entrados, sin despachar ni anular— con su etapa y su pago, así cada pedido cae
+ * siempre en algún paso: Sin cliente → Sin pago → Para enviar a preparar → En el depósito → Retenidos. Despachar, Retiro y
+ * Seguimiento siguen saliendo de Logística (lo que pasa después de armado lo sabe ella).
+ * 🔑 Pocas idas a la base (está lejos, ~70 ms cada una): los pedidos, la deuda de todas sus ventas y el crédito de todos sus
+ * clientes, cada cosa en una sola consulta. ⛔ se usa `pagosDe` del motor: pregunta el crédito cliente por cliente.
+ * Los importados de GN (`gn_sale_id`) ⛔: viven en GN. Es lectura: la misma llave que la ficha. Sin la sql/064, vacío.
+ * @param {{ usuario?: any }} p @param {{ conMotor: Function, prendido?: boolean }} deps
+ */
+export async function pedidosAbiertosDelPanel({ usuario = null }, deps) {
+  if (!(deps.prendido ?? await panelAbierto(usuario))) return { prendido: false }
+  return deps.conMotor('bdi', 'Los pedidos abiertos', async (pg) => {
+    if (!(await hay064(pg))) return { prendido: true, pedidos: [], falta064: true }
+    const [{ estadoDePago, zonaDeDespacho, etapaDe }, { pendienteDeVentas }, { creditosDeClientes }, { esFichaSinCliente }] = await Promise.all([
+      import('../motor/pedido/venta.mjs'), import('../motor/cuenta/cuenta.mjs'), import('../motor/cuenta/libro.mjs'), import('../motor/venta/cliente.mjs'),
+    ])
+    const { rows } = await pg.query(`select p.id::text, p.numero, p.origen, p.recibido_en, p.total, p.unidades, p.cliente_id::text, p.venta_id::text, p.contacto,
+        p.a_preparar_en, p.preparacion_en, p.preparado_en, c.nombre as cliente, coalesce(w.whatsapp, c.whatsapp) as whatsapp
+      from pedido_mayorista p left join cliente c on c.id = p.cliente_id left join cliente_whatsapp w on w.id = p.persona_id
+      where p.marca = 'bdi' and p.gn_sale_id is null and p.venta_id is not null and p.anulado_en is null and p.despachado_en is null
+      order by p.recibido_en desc limit 300`)
+    const conCliente = rows.filter((p) => p.cliente_id && !esFichaSinCliente(p.cliente_id))
+    const [deudas, creditos] = await Promise.all([
+      conCliente.length ? pendienteDeVentas(pg, { venta_ids: conCliente.map((p) => p.venta_id) }) : { pendientes: {} },
+      conCliente.length ? creditosDeClientes(pg, [...new Set(conCliente.map((p) => p.cliente_id))]) : new Map(),
+    ])
+    const pendientes = deudas.pendientes ?? {}
+    return {
+      prendido: true,
+      pedidos: rows.map((p) => {
+        const sinCliente = !p.cliente_id || esFichaSinCliente(p.cliente_id)
+        const total = Number(p.total)
+        const pago = sinCliente ? null : estadoDePago({ total, pendiente: pendientes[p.venta_id] ?? 0 })
+        const cuenta = !sinCliente && creditos.get(p.cliente_id)?.credito === true
+        return {
+          id: p.id, numero: Number(p.numero), origen: p.origen ?? null, recibido_en: p.recibido_en, total, unidades: Number(p.unidades),
+          etapa: etapaDe(p), a_preparar_en: p.a_preparar_en, preparado_en: p.preparado_en,
+          sinCliente, cliente_id: sinCliente ? null : p.cliente_id, cliente: sinCliente ? (p.contacto?.nombre ?? null) : (p.cliente ?? p.contacto?.nombre ?? null),
+          telefono: (sinCliente ? null : p.whatsapp) || p.contacto?.telefono || null,
+          pago: pago?.estado ?? null, falta: pago ? pago.falta : total, cuenta,
+          zona: pago ? zonaDeDespacho({ pago, cuentaHabilitada: cuenta }) : 'pendiente_pago',
+        }
+      }),
+    }
+  })
+}
+
+/**
  * «Agregar producto» en la hoja (Darío §2): el catálogo de la marca del pedido por nombre, SKU o código, con la variante, el
  * stock del depósito del pedido y el precio de la lista mayorista (el mismo que va a cobrar el cambio). Sin precio ⇒ `precio:
  * null` y la pantalla ⛔ deja agregarlo. Es lectura: la misma llave que la ficha.
