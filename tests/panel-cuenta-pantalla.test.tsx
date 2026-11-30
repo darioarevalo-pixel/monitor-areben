@@ -109,7 +109,7 @@ describe('Cargar pago desde el panel (pantalla)', () => {
     expect(onHecho).toHaveBeenCalledTimes(1)
   })
 
-  it('Darío 30-nov: cuatro botones y la cuenta real se pone sola (mayorista → MP de Darío), con «Otra» para cambiarla', async () => {
+  it('Darío 30-nov: cuatro botones; mayorista elige entre las de Darío y terceros, Areben va sola a Galicia; «Otra» la cambia', async () => {
     const { HojaCargarPago } = await import('@/components/panel/CuentaCorriente')
     const ruta = (medio: string) => ({ marca: 'bdi', canal: 'mayorista', medio, cuenta_real_id: null, desde: '2026-11-08T00:00:00Z' })
     const conFormas = {
@@ -122,6 +122,7 @@ describe('Cargar pago desde el panel (pantalla)', () => {
       cuentasReales: [
         { id: 'r1', titular: 'areben', banco: 'Galicia', nombre: 'Cuenta Corriente' }, { id: 'r2', titular: 'dario', banco: 'Mercado Pago', nombre: 'Caja de Ahorro' },
         { id: 'r3', titular: 'areben', banco: 'Areben', nombre: 'Efectivo' }, { id: 'r4', titular: 'bruno', banco: 'Macro', nombre: 'Caja de Ahorro' },
+        { id: 'r5', titular: 'tercero', banco: 'Mercado Pago', nombre: 'Santiago Gómez' },
       ],
     }
     host = document.createElement('div'); document.body.appendChild(host)
@@ -130,7 +131,12 @@ describe('Cargar pago desde el panel (pantalla)', () => {
     expect(boton('Credito')).toBeUndefined()
     await poner(document.querySelector('input[inputmode="decimal"]') as HTMLInputElement, '1000')
     await act(async () => { boton('Transf. mayorista')!.click() })
-    expect(document.body.textContent).toContain('Entra en Mercado Pago · Caja de Ahorro · de dario')
+    expect(boton('Confirmar pago')?.disabled).toBe(true)
+    expect(boton('Mercado Pago · Darío')).toBeDefined()
+    expect(boton('Santiago Gómez')).toBeDefined()
+    expect(boton('Galicia')).toBeUndefined()
+    await act(async () => { boton('Santiago Gómez')!.click() })
+    expect(boton('Confirmar pago')?.disabled).toBe(false)
     await act(async () => { boton('Transf. Areben')!.click() })
     expect(document.body.textContent).toContain('Entra en Galicia · Cuenta Corriente')
     await act(async () => { boton('Otra')!.click() })

@@ -22,7 +22,7 @@ import { Button, Field, Input, Modal, Notice, Select } from '@/components/ui'
 import { color, font, radius, space } from '@/components/ui/tokens'
 import { CampoCuentaReal } from '@/components/erp/ventas/CampoCuentaReal'
 import { nombreCuentaReal, pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
-import { cuentaRealDeLaForma, formasDelPanel } from '@/lib/erp/pago-panel.core.js'
+import { cuentaRealDeLaForma, cuentasRealesDeLaForma, formasDelPanel, nombreCortoReal } from '@/lib/erp/pago-panel.core.js'
 import { useChequeDelCobro } from '@/components/erp/ventas/CamposCheque'
 import { anotarWhatsappPanel, cobrarCuentaErp, leerBcraPanel, leerCuentaPanel, leerCuentasCorrientes, sacarWhatsappPanel, type BcraDelPanel, type CuentaDelMotor, type CuentaPanel } from '@/lib/erp/cliente'
 import { mensajeDeSaldo, repartirPago } from '@/lib/erp/cuenta-panel.core.js'
@@ -330,6 +330,8 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
     setCuentaReal(cuentaRealDeLaForma(f.clave, cuenta.cuentasReales ?? []))
   }
   const realElegida = (cuenta.cuentasReales ?? []).find((c) => c.id === cuentaReal)
+  const formaElegida = formas.find((f) => f.id === entro)
+  const realesAMano = formaElegida ? cuentasRealesDeLaForma(formaElegida.clave, cuenta.cuentasReales ?? []) : []
 
   async function confirmar(igual = false) {
     if (n == null || n <= 0) return setError('Poné cuánto pagó.')
@@ -389,7 +391,17 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
             </div>
           </Field>
         )}
-        {formas.length > 0 && pide && cuentaReal && !otraReal && realElegida && (
+        {formas.length > 0 && pide && realesAMano.length > 0 && !otraReal && (
+          <Field label="¿A qué cuenta?">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {realesAMano.map((c) => (
+                <Button key={c.id} size="sm" variant={cuentaReal === c.id ? 'solid' : 'outline'} tone="brand" aria-pressed={cuentaReal === c.id} onClick={() => setCuentaReal(c.id)}>{nombreCortoReal(c)}</Button>
+              ))}
+              <Button size="sm" variant="ghost" onClick={() => setOtraReal(true)}>Otra</Button>
+            </div>
+          </Field>
+        )}
+        {formas.length > 0 && pide && realesAMano.length === 0 && cuentaReal && !otraReal && realElegida && (
           <div style={{ fontSize: font.sm, color: color.mut, marginTop: -6 }}>
             Entra en {nombreCuentaReal(realElegida)} · <button type="button" onClick={() => setOtraReal(true)} style={{ height: 'auto', padding: 0, border: 0, background: 'none', color: color.brand, cursor: 'pointer', font: 'inherit', textDecoration: 'underline' }}>Otra</button>
           </div>
@@ -403,7 +415,7 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
           </Field>}
           <Field label="Fecha"><Input type="date" value={fecha} max={hoyDia} onChange={(e) => setFecha(e.target.value)} /></Field>
         </div>
-        {pide && (formas.length === 0 || !cuentaReal || otraReal) && <CampoCuentaReal cuentas={cuenta.cuentasReales ?? []} valor={cuentaReal} onCambio={setCuentaReal} />}
+        {pide && (formas.length === 0 || otraReal || (!cuentaReal && realesAMano.length === 0)) && <CampoCuentaReal cuentas={cuenta.cuentasReales ?? []} valor={cuentaReal} onCambio={setCuentaReal} />}
         {chq.campos}
         <Field label="N° de operación (opcional)">
           <Input value={operacion} onChange={(e) => { setOperacion(e.target.value); setRepetida(null) }} placeholder="El del comprobante" />
