@@ -286,3 +286,15 @@ A mano, y esto es lo que no se ve en los tests:
 - Para ver el circuito entero sin tocar el ledger: crear una cuenta manual, cargarle un monto
   chico, anotar dos compromisos y confirmarlos. Al llegar al monto la cuenta tiene que quedar
   dormida sola.
+
+## ✅ 30-nov-2026 — confirmar también le baja la deuda al CLIENTE en el ERP
+
+Pedido por Darío: el cliente le transfiere al tercero (adelanto de Candela, acreedor, cuenta manual) y se confirmaba acá, pero
+en el ERP el cliente seguía debiendo hasta cargar el pago otra vez a mano (caso Tomás Scozzina, 30-nov).
+
+- 🔑 Los DOS formularios de confirmar (panel y sección) llaman a `cobrarCompromisoEnErp` (`lib/compromisos/al-erp.ts`)
+  DESPUÉS de `confirmarCompromiso`: cobra a la cuenta del cliente con «Transferencia Mayorista», **sin cuenta real** (la
+  plata ⛔ entró a una cuenta nuestra) y con **la clave = id del compromiso** ⇒ reintentar ⛔ cobra dos veces.
+- Si el ERP falla o no encuentra al cliente, el compromiso queda confirmado igual y el aviso dice «Falta cargar el pago del
+  cliente con «$ Cargar pago»». ⛔ Se tira error: la plata ya se movió.
+- ⚠️ Los confirmados ANTES del 30-nov no se cargan solos.
