@@ -57,6 +57,13 @@ describe('lo puro', () => {
     expect(leerCodigo(pedido, { '1_1': 2 }, '779001', [])).toMatchObject({ pedido: false, exhibir: false })
   })
 
+  it('🩱 bikini nueva (alarma + exhibir): la primera del perchero va para exhibir con etiquetas, las demás con alarma y sin precio', () => {
+    const pedido = [L({ soloAlarma: true, exhibir: true, cant: 3 })]
+    expect(leerCodigo(pedido, {}, '779001', [])).toMatchObject({ exhibir: true, soloAlarma: false })
+    expect(leerCodigo(pedido, { '1_1': 1 }, '779001', [])).toMatchObject({ exhibir: false, soloAlarma: true })
+    expect(leerCodigo(pedido, { '1_1': 2 }, '779001', [])).toMatchObject({ exhibir: false, soloAlarma: true })
+  })
+
   it('la prenda de un pedido no sale con alarma, las del perchero sí', () => {
     const pedido = [L({ soloAlarma: true, cant: 2, paraPedido: 1 })]
     expect(leerCodigo(pedido, {}, '779001', [])).toMatchObject({ pedido: true, soloAlarma: false })

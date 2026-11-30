@@ -106,8 +106,10 @@ export type CfgVentas = {
    * Productos que van SIN etiqueta de precio y con alarma en TODAS las unidades (Darío, 12-oct-2026:
    * las bikinis en la caja «todo a $5.000», todo exhibido). No cambia cuánto se lleva: sólo el aviso
    * a Lorena al escanear. `hasta` vencido = no existe.
+   * 🩱 `exhibe` (Bruno 30-nov, las bikinis nuevas): igual, pero con el local en 0 la PRIMERA va «para exhibir» (alarma +
+   * etiquetas), como cualquier prenda; las demás, con alarma y sin precio.
    */
-  sinPrecio: Record<string, { hasta?: string }>
+  sinPrecio: Record<string, { hasta?: string; exhibe?: boolean }>
   /**
    * Devolución: si el producto vuelve en su bolsa con la etiqueta de 10 × 15 (`true`) o suelto en el
    * carro (`false`). Lo elige Darío o Bruno al confirmar y queda recordado; sin elegir, decide el
@@ -419,7 +421,7 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   if (nuevo && it.local > objetivo) porque = [porque, 'Producto nuevo: no se devuelve'].filter(Boolean).join(' · ')
   // La columna «Vende x sem.» muestra el ritmo que decidió: el de la semana si se disparó, si no el largo.
   const ritmoSemana = r1((pico ? porDiaCorto : porDiaLargo) * 7)
-  return { ...base, porSemana: ritmoSemana, pico, objetivo, llevar, devolver, porque, exhibir: !bdi && !soloAlarma && llevar > 0 && it.local <= 0, soloAlarma: soloAlarma && llevar > 0 }
+  return { ...base, porSemana: ritmoSemana, pico, objetivo, llevar, devolver, porque, exhibir: !bdi && (!soloAlarma || !!sp?.exhibe) && llevar > 0 && it.local <= 0, soloAlarma: soloAlarma && llevar > 0 }
 }
 
 export type FilaVentas = { it: RepoItem; d: Decision }

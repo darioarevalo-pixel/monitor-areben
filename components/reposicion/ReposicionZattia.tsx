@@ -147,7 +147,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const secciones = agruparLista(llevar, enPedidos, cantLlevar)
   const exclusivos = useMemo(() => filas.filter((f) => f.d.modo.modo === 'online'), [filas])
   const paraExhibir = llevar.filter((f) => f.d.exhibir && cantLlevar(f) > paraPedido(f)).length
-  const conAlarma = llevar.filter((f) => f.d.soloAlarma).reduce((s, f) => s + cantLlevar(f), 0)
+  // La de exhibir (si la hay) lleva etiquetas: ⛔ cuenta como «sin precio».
+  const conAlarma = llevar.filter((f) => f.d.soloAlarma).reduce((s, f) => s + Math.max(0, cantLlevar(f) - paraPedido(f) - (f.d.exhibir ? 1 : 0)), 0)
 
   // 🔑 «Actualizar» vuelve a leer Areben Gestión (unos segundos, 25-nov-2026). Antes disparaba el sync de GN y esperaba
   // hasta 10 min a que `sync_state` se moviera; desde el corte ese reloj ⛔ se movía y la espera terminaba siempre en aviso.
@@ -694,7 +695,7 @@ function TablaVentas({ secciones, cantidad, paraPedido, titulo, editar }: { secc
                         <Badge tone="warning">para exhibir</Badge>
                       </span>
                     )}
-                    {f.d.soloAlarma && n > paraPedido(f) && titulo === 'Reponer' && (
+                    {f.d.soloAlarma && n > paraPedido(f) + (f.d.exhibir ? 1 : 0) && titulo === 'Reponer' && (
                       <span title="Todas con alarma, ninguna con etiqueta de precio" style={{ marginLeft: 6 }}>
                         <Badge tone="brand">con alarma, sin precio</Badge>
                       </span>
@@ -771,9 +772,10 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
   }, [filas])
   const encontrarSp = (q: string) => (q.trim().length >= 2 ? productos.filter(([pid, n]) => !cv.sinPrecio[pid] && n.toLowerCase().includes(q.trim().toLowerCase())) : [])
   const encontradosSp = encontrarSp(buscarSp)
-  const setSinPrecio = (pids: string[], v: { hasta?: string } | null) => {
+  const setSinPrecio = (pids: string[], v: { hasta?: string; exhibe?: boolean } | null) => {
     const next = { ...cv.sinPrecio }
-    pids.forEach((pid) => (v ? (next[pid] = v) : delete next[pid]))
+    // Se suma a lo que ya tenía: cambiar la fecha ⛔ le saca «la de exhibir» (y al revés).
+    pids.forEach((pid) => (v ? (next[pid] = { ...next[pid], ...v }) : delete next[pid]))
     guardar({ ...cv, sinPrecio: next })
   }
   const [buscarOnline, setBuscarOnline] = useState('')
@@ -996,7 +998,7 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
       {/* Darío, 12-oct-2026: las bikinis van a una caja «todo a $5.000» → sin etiqueta de precio, y
           como todo está exhibido, cada unidad va con alarma. No cambia cuánto se lleva. */}
       <div style={{ fontSize: 13, fontWeight: 700, margin: '16px 0 6px' }}>Sin etiqueta de precio</div>
-      <div style={{ fontSize: 11.5, color: color.mut2, marginBottom: 8 }}>Al escanear, cada unidad se marca «con alarma, sin etiqueta de precio».</div>
+      <div style={{ fontSize: 11.5, color: color.mut2, marginBottom: 8 }}>Al escanear, cada unidad se marca «con alarma, sin etiqueta de precio». Con «Exhibir con etiquetas», si el local está en 0 la primera va para exhibir (alarma y etiquetas).</div>
       {Object.keys(cv.sinPrecio).length > 1 && puede && (
         <div style={{ marginBottom: 6 }}>
           <Button size="sm" variant="ghost" onClick={() => setSinPrecio(Object.keys(cv.sinPrecio), null)}>
@@ -1012,6 +1014,11 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: color.mut }}>
               hasta
               <input type="date" defaultValue={m.hasta ?? ''} disabled={!puede} onChange={(e) => setSinPrecio([pid], { hasta: e.target.value || undefined })} style={{ padding: '2px 4px', border: `1px solid ${color.line2}`, borderRadius: 6 }} />
+            </label>
+            {/* 🩱 Las bikinis nuevas (Bruno 30-nov): todas con alarma y sin precio, salvo la de exhibir. */}
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: color.mut }}>
+              <input type="checkbox" checked={!!m.exhibe} disabled={!puede} onChange={(e) => setSinPrecio([pid], { exhibe: e.target.checked || undefined })} />
+              Exhibir con etiquetas
             </label>
             {puede && (
               <Button size="sm" variant="ghost" onClick={() => setSinPrecio([pid], null)}>
