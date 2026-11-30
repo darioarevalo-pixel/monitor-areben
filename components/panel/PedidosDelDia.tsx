@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { color, radius, space } from '@/components/ui/tokens'
-import { Button, Icono } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { telefonoDeCliente } from '@/lib/crm/panel'
 import { telDelChat } from '@/lib/crm/telefono.core.js'
 import { type EscritosHoy } from '@/lib/crm/escritos'
@@ -32,7 +32,7 @@ import { enviarMedicion, marca } from '@/lib/medir'
 import { enGrupoDeposito, estadoDeposito, faltanUnidades, formaCorta, pasoPanel, pendientesLogistica, TRANSPORTE, type PendienteLogistica, type Resultado } from '@/lib/crm/logistica'
 import { leerPedidosAbiertos, PEDIDOS_CAMBIARON, type PedidoAbierto } from '@/lib/erp/cliente'
 import { HojaPedido, PedidosSinCliente, PreparadosSinPagar } from './PedidosMayoristas'
-import { Bloque, BotonLink, Cuando, Paso, Renglon, plataPedido as plata } from './pasos-pedido'
+import { Bloque, BotonChat, BotonLink, CUADRADO, Cuando, Paso, Renglon, plataPedido as plata } from './pasos-pedido'
 
 /**
  * Los pedidos del catálogo de hoy y ayer (Darío, 20-oct-2026). Ver `lib/crm/pedidos-catalogo.ts`.
@@ -223,22 +223,7 @@ function useLinks(claves: string[]): Record<string, LinkPedido> {
 }
 
 
-const CUADRADO = { width: 32, minWidth: 32, height: 32, padding: 0, display: 'grid', placeItems: 'center', borderRadius: radius.md } as const
 
-function BotonChat({ tel, nombre, onAbrir, buscando }: { tel: string; nombre: string; onAbrir: () => void; buscando?: boolean }) {
-  return (
-    <button
-      type="button"
-      disabled={!tel}
-      onClick={onAbrir}
-      title={tel ? 'Abrir el chat' : buscando ? 'Buscando el teléfono…' : 'No tiene teléfono cargado, así que no puedo abrir el chat'}
-      aria-label={`Abrir el chat de ${nombre}`}
-      style={{ ...CUADRADO, border: tel ? 0 : `1px solid ${color.line2}`, background: tel ? color.whatsapp : 'none', color: tel ? color.sideActiveInk : color.mut2, cursor: tel ? 'pointer' : 'default', opacity: tel ? 1 : 0.5 }}
-    >
-      <Icono nombre="whatsapp" size={16} />
-    </button>
-  )
-}
 
 /** La marca «Sin contactar», ámbar: lo primero que se ve en «Sin pago». */
 function SinContactar() {
@@ -492,7 +477,7 @@ export function PedidosDelDia({
       {errorErp && <div style={{ margin: `${space[2]}px ${space[2]}px 0`, fontSize: 12, color: color.warningInk }}>No pude actualizar los pedidos: se ve lo último que llegó. {errorErp}</div>}
 
       <Bloque titulo="Nuevos" detalle={nuevos ? `${nuevos} · ${plata(plataNuevos)}` : '0'}>
-        <PedidosSinCliente lista={porPasoErp.sinCliente.map(comoSinCliente)} onCambio={releer} siempre />
+        <PedidosSinCliente lista={porPasoErp.sinCliente.map(comoSinCliente)} onCambio={releer} siempre onAbrirChat={(tel) => onAbrirChat(0, tel)} />
         <Paso titulo="Sin pago" tono="ambar" cuantos={filas.length} siempre>
           {filas.map((p) => <FilaSinPago key={p.key} p={p} link={p.id != null && p.id !== '' ? links[String(p.id)] : undefined} onAbrir={onAbrirChat} onFicha={onVerFicha} onTildar={onTildar} />)}
         </Paso>

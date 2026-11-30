@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { color, font, radius, space } from '@/components/ui/tokens'
 import { mensajeLink, type LinkPedido } from '@/lib/crm/pedidos-catalogo'
 import { copiarAlPortapapeles } from '@/lib/portapapeles'
+import { Icono } from '@/components/ui'
 
 export type TonoPaso = 'rojo' | 'ambar' | 'verde' | 'azul' | 'celeste' | 'gris'
 
@@ -147,6 +148,24 @@ export function BotonLink({ l }: { l: LinkPedido }) {
       style={{ width: 32, minWidth: 32, height: 32, padding: 0, display: 'grid', placeItems: 'center', borderRadius: radius.md, border: `1px solid ${copiado ? color.success : color.line}`, background: copiado ? color.successBg : color.bg2, color: copiado ? color.successInk : color.ink, fontSize: 14, cursor: 'pointer' }}
     >
       {copiado ? '✓' : copiado === false ? '!' : '🔗'}
+    </button>
+  )
+}
+
+export const CUADRADO = { width: 32, minWidth: 32, height: 32, padding: 0, display: 'grid', placeItems: 'center', borderRadius: radius.md } as const
+
+/** El botón verde que abre el chat del cliente. Sin teléfono queda gris y apagado. */
+export function BotonChat({ tel, nombre, onAbrir, buscando }: { tel: string; nombre: string; onAbrir: () => void; buscando?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={!tel}
+      onClick={onAbrir}
+      title={tel ? 'Abrir el chat' : buscando ? 'Buscando el teléfono…' : 'No tiene teléfono cargado, así que no puedo abrir el chat'}
+      aria-label={`Abrir el chat de ${nombre}`}
+      style={{ ...CUADRADO, border: tel ? 0 : `1px solid ${color.line2}`, background: tel ? color.whatsapp : 'none', color: tel ? color.sideActiveInk : color.mut2, cursor: tel ? 'pointer' : 'default', opacity: tel ? 1 : 0.5 }}
+    >
+      <Icono nombre="whatsapp" size={16} />
     </button>
   )
 }

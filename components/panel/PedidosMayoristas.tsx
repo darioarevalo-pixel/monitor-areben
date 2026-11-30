@@ -30,7 +30,7 @@ import { cuentaDelPedido } from '@/lib/erp/precio-tienda.core.js'
 import { esAprobador } from '@/lib/reposicion/armado.core.js'
 import { usePerfilOpcional } from '@/components/SesionProvider'
 import { copiarAlPortapapeles } from '@/lib/portapapeles'
-import { Bloque, BotonLink, BotonPaso, Cuando, Paso, Renglon } from './pasos-pedido'
+import { Bloque, BotonChat, BotonLink, BotonPaso, Cuando, Paso, Renglon } from './pasos-pedido'
 import { linksDePedidos, type LinkPedido } from '@/lib/crm/pedidos-catalogo'
 import { Pliegue } from './Pliegue'
 import { anotarEm, leerEmAnotado, type EmAnotado } from '@/lib/crm/logistica'
@@ -1040,11 +1040,12 @@ export function PreparadosSinPagar({ onCuantos, lista: dada, onCambio, comoPaso 
  * próximos pedidos entran solos— y le pasa el pedido. Tocar el pedido abre su hoja. Textos (Darío 15-nov): sin pie, ⛔ aviso al
  * terminar (el pedido pasa solo a su cliente y sale de acá) y ⛔ se habla de fundas «apartadas». Vacío ⇒ ⛔ se dibuja.
  */
-export function PedidosSinCliente({ onCuantos, lista: dada, onCambio, siempre }: {
+export function PedidosSinCliente({ onCuantos, lista: dada, onCambio, siempre, onAbrirChat }: {
   onCuantos?: (n: number, plata: number) => void
   /** Ya leída por la solapa (Darío 30-nov, una sola consulta): ⛔ se vuelve a pedir. */ lista?: PedidoSinCliente[]
   /** Con `lista`: algo cambió, que la solapa vuelva a leer. */ onCambio?: () => void
   /** Con 0 igual se ve (la solapa quieta). */ siempre?: boolean
+  /** El botón verde: abrir el chat de ese número (Darío 30-nov: «no tengo un botón de WhatsApp»). */ onAbrirChat?: (tel: string) => void
 } = {}) {
   const prendido = useCuentaPrendida()
   const [leida, setLista] = useState<PedidoSinCliente[]>([])
@@ -1067,7 +1068,10 @@ export function PedidosSinCliente({ onCuantos, lista: dada, onCambio, siempre }:
           <Renglon nombre={<>{p.nombre ?? 'Sin nombre'}{p.telefono ? <span style={{ fontWeight: 400, color: color.mut }}> · {p.telefono}</span> : null}</>}
             onTocar={() => setHoja(p.id)} tituloTocar={`Ver el pedido ${codigoPedido(p.numero)}`}
             detalle={<>{codigoPedido(p.numero)} · {plata(p.total)} · {p.unidades} u · <Cuando iso={p.recibido_en} /></>}
-            botones={p.telefono && abierto !== p.id ? <BotonPaso solido onClick={() => setAbierto(p.id)}>Elegir cliente</BotonPaso> : undefined} />
+            botones={abierto !== p.id && (p.telefono || onAbrirChat) ? <>
+              {p.telefono && <BotonPaso solido onClick={() => setAbierto(p.id)}>Elegir cliente</BotonPaso>}
+              {onAbrirChat && <BotonChat tel={p.telefono ?? ''} nombre={p.nombre ?? 'Sin nombre'} onAbrir={() => onAbrirChat(p.telefono ?? '')} />}
+            </> : undefined} />
           {p.telefono && abierto === p.id && (<div style={{ padding: `0 ${space[3]}px ${space[2]}px` }}>
             <ElegirCliente tel={p.telefono} persona={p.nombre} escribir decir={() => {}}
               onCambio={() => { setAbierto(null); hecho() }}
