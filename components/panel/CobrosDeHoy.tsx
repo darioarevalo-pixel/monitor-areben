@@ -16,11 +16,11 @@ import { Bloque, BotonChat, BotonPaso, Renglon } from './pasos-pedido'
 const plata = (n: number) => '$' + Math.round(n).toLocaleString('es-AR')
 const diaMes = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
 
-/** El mensaje para cobrarle (sin tildes, como los otros del panel). */
-export function mensajeCobroAgendado(c: Pick<CobroAgendado, 'numero' | 'monto' | 'dias' | 'fecha'>): string {
+/** El mensaje para cobrarle: el texto lo eligió Darío (30-nov), sin número ni monto, como el de Retenidos. */
+export function mensajeCobroAgendado(c: Pick<CobroAgendado, 'dias' | 'fecha'>): string {
   return c.dias > 0
-    ? `Hola! Te recuerdo que el ${diaMes(c.fecha)} vencio el pago de tu pedido ${codigoPedido(c.numero)} por ${plata(c.monto)}`
-    : `Hola! Te recuerdo que hoy vence el pago de tu pedido ${codigoPedido(c.numero)} por ${plata(c.monto)}`
+    ? `Hola! Te recuerdo que el ${diaMes(c.fecha)} vencio el pago de tu pedido, avisame cuando lo puedas realizar!`
+    : 'Hola! Hoy vence el pago de tu pedido, avisame cuando lo puedas realizar!'
 }
 
 export function CobrosDeHoy({ activa, onAbrirChat, onVerFicha, onCuantos }: {

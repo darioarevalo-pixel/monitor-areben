@@ -1470,7 +1470,7 @@ quedan afuera de `empleados` y `saldos`: se pagan siempre desde la cuenta de la 
   Entregas (Armando · Despachar · Retiro · Seguimiento, de Logística con `pasoEntrega`). Un color por paso, lo de más de
   un día en rojo. ⛔ Sin grupo «Contactados»: «Sin contactar» primero, y el ✓ sólo si WhatsApp Web ⛔ vio que le escribiste.
   El número cuenta lo que te necesita: ⛔ Armando ni lo contactado. «Retenidos» = el viejo «Preparados sin pagar», con
-  «💬 Cobrar» que copia el mensaje (`mensajeCobrar`).
+  «💬 Cobrar» que copia el mensaje (`mensajeCobrar`; 30-nov Darío: «Hola! Ya tenemos tu pedido listo, avisame si pudiste realizar el pago!»).
 - **Agenda**: lo de siempre, sin los pedidos; arriba Para hoy · Atrasados · Hechos. Número = Falta la fecha + Para hoy +
   Atrasados (lo que se ve).
 - ⏭️ **Del lado del ERP (Bruno)**: una lista de todos los pedidos abiertos + cerrados de 60 días con su pago y crédito. Con
@@ -1505,6 +1505,6 @@ quedan afuera de `empleados` y `saldos`: se pagan siempre desde la cuenta de la 
   - `base` = lo pagado al anotarlas: las fechas reparten lo que FALTABA. Lo pagado después cubre de la primera fecha a la última;
     qué parte está paga ⛔ se tilda. «Cambiar» vuelve a repartir sólo lo que falta.
   - **«Cobros de hoy»** arriba de la solapa Agenda (`CobrosDeHoy.tsx`, `vista=pagos-agendados` sin número): lo vencido que falta,
-    con «💬 Cobrar» (texto a confirmar con Darío). Suma al número de Agenda. Se lee al montar y al entrar a Agenda.
+    con «💬 Cobrar» («Hola! Hoy vence el pago de tu pedido, avisame cuando lo puedas realizar!», texto de Darío). Suma al número de Agenda. Se lee al montar y al entrar a Agenda.
   - Lo pagado sale de `estadoDePedidosDelPanel` (ahora trae `pagado`, `cliente`, `whatsapp`). Las notas de pedidos anulados, o
     pagados con la última fecha hace +30 días, se sacan solas al leer.

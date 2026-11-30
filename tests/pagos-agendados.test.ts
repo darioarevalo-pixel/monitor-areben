@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cobrosDeHoy, estadoDeCuotas, validarCuotas } from '@/lib/crm/pagos-agendados.core.js'
+import { mensajeCobroAgendado } from '@/components/panel/CobrosDeHoy'
 
 vi.mock('@vercel/blob', () => ({ list: vi.fn(), put: vi.fn(), del: vi.fn() }))
 
@@ -38,6 +39,13 @@ describe('fechas de pago de un pedido (Darío 30-nov)', () => {
     expect(cobrosDeHoy(notas, estados, '2026-12-10')).toEqual([
       { numero: 120, cliente: 'Ana', telefono: '5493410000000', fecha: '2026-12-01', dias: 9, monto: 30000 },
     ])
+  })
+})
+
+describe('«💬 Cobrar» de Cobros de hoy (texto de Darío)', () => {
+  it('hoy y atrasado', () => {
+    expect(mensajeCobroAgendado({ dias: 0, fecha: '2026-12-15' })).toBe('Hola! Hoy vence el pago de tu pedido, avisame cuando lo puedas realizar!')
+    expect(mensajeCobroAgendado({ dias: 3, fecha: '2026-12-15' })).toBe('Hola! Te recuerdo que el 15/12 vencio el pago de tu pedido, avisame cuando lo puedas realizar!')
   })
 })
 
