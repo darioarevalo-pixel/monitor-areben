@@ -49,6 +49,7 @@ import { NuevoCompromiso, type QuienPaga } from './NuevoCompromiso'
 import { ListaCuentas, useCuentaPrendida } from './CuentaCorriente'
 import type { Acreedor, CuentaBancaria } from '@/lib/acreedores/cliente'
 import { cambiarEstado, confirmarCompromiso, vincularCompromiso } from '@/lib/compromisos/cliente'
+import { cobrarCompromisoEnErp } from '@/lib/compromisos/al-erp'
 import { destinoDeAcreedor, destinosDeCuentas, type DestinoCompromiso } from '@/lib/compromisos/destino'
 import { useCuentas } from '@/components/acreedores/useCuentas'
 import { useAdelantos } from '@/components/acreedores/useAdelantos'
@@ -862,18 +863,20 @@ export function Pagos({ cliente, buscandoCliente, onIrAlCliente }: {
               await correr(async () => {
                 const r = await confirmarCompromiso(x.id, monto, fecha)
                 setConfirmando(null)
+                // Darío 30-nov: la misma plata es el pago del cliente ⇒ también le baja la deuda en el ERP.
+                const erp = await cobrarCompromisoEnErp(x, monto, fecha)
                 if (x.origen === 'empleado') {
                   // Qué pasó con el sueldo: casi siempre todavía no se liquidó, y eso es lo normal.
                   const entro = Number(r.adelanto?.montoAplicado || 0)
                   // El sueldo es el del mes en que entró la transferencia (lo fija el servidor igual).
                   const sueldo = nombreDelMes(fecha.slice(0, 7), hoy)
                   return entro > 0
-                    ? `Listo: ${plata(monto)} acreditados. El sueldo de ${sueldo} ya estaba liquidado y entraron ${plata(entro)}.`
-                    : `Listo: ${plata(monto)} acreditados. Se descuenta del sueldo de ${sueldo} cuando se liquide.`
+                    ? `Listo: ${plata(monto)} acreditados. El sueldo de ${sueldo} ya estaba liquidado y entraron ${plata(entro)}.${erp}`
+                    : `Listo: ${plata(monto)} acreditados. Se descuenta del sueldo de ${sueldo} cuando se liquide.${erp}`
                 }
                 return r.nueva
-                  ? `Listo: ${plata(monto)} acreditados. Como entró menos, quedó un pedido nuevo por ${plata(Number(r.nueva.monto))}.`
-                  : `Listo: ${plata(monto)} acreditados.`
+                  ? `Listo: ${plata(monto)} acreditados. Como entró menos, quedó un pedido nuevo por ${plata(Number(r.nueva.monto))}.${erp}`
+                  : `Listo: ${plata(monto)} acreditados.${erp}`
               })
             }}
             onIrAlCliente={onIrAlCliente}

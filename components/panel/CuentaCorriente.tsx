@@ -21,11 +21,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Field, Input, Modal, Notice, Select } from '@/components/ui'
 import { color, font, radius, space } from '@/components/ui/tokens'
 import { CampoCuentaReal } from '@/components/erp/ventas/CampoCuentaReal'
-import { nombreCuentaReal, pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
+import { pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
 import { cuentaRealDeLaForma, cuentasRealesDeLaForma, formasDelPanel, nombreCortoReal } from '@/lib/erp/pago-panel.core.js'
 import { useChequeDelCobro } from '@/components/erp/ventas/CamposCheque'
 import { anotarWhatsappPanel, cobrarCuentaErp, leerBcraPanel, leerCuentaPanel, leerCuentasCorrientes, sacarWhatsappPanel, type BcraDelPanel, type CuentaDelMotor, type CuentaPanel } from '@/lib/erp/cliente'
-import { mensajeDeSaldo, repartirPago } from '@/lib/erp/cuenta-panel.core.js'
+import { mensajeDeSaldo } from '@/lib/erp/cuenta-panel.core.js'
 import { ResumenBcra } from './Bcra'
 import { ConsultaCuit } from './ConsultaCuit'
 import { FacturasCliente } from './FacturasCliente'
@@ -301,9 +301,8 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
 }) {
   const saldo = cuenta.estado.saldo
   const pendientes = cuenta.estado.pendientes
-  const vieja = [...pendientes].sort((a, b) => a.fecha.localeCompare(b.fecha))[0]
   const refPedido = pedido ? `venta:${pedido.ventaId}` : null
-  const [monto, setMonto] = useState(() => (pedido && pedido.falta > 0 ? paraEditar(pedido.falta) : ''))
+  const [monto, setMonto] = useState(() => (pedido && pedido.falta > 0 ? paraEditar(pedido.falta) : !pedido && cuenta.estado.saldo > 0 ? paraEditar(cuenta.estado.saldo) : ''))
   const [operacion, setOperacion] = useState('')
   const [repetida, setRepetida] = useState<string | null>(null)
   const [entro, setEntro] = useState(cuenta.cuentas.length === 1 ? String(cuenta.cuentas[0].id) : '')
@@ -314,8 +313,6 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
   const [trabajando, setTrabajando] = useState(false)
   const [ref] = useState(() => crypto.randomUUID())
   const n = parsearMonto(monto)
-  const { partes, aFavor } = repartirPago(pendientes, n ?? 0, refPedido)
-  const nombre = (r: string) => (r === refPedido && pedido ? `Pedido ${pedido.numero}` : pendientes.find((p) => p.ref === r)?.nombre || 'Compra')
   const delPedido = refPedido ? pendientes.find((p) => p.ref === refPedido)?.pendiente ?? 0 : 0
   const despues = saldo - (n ?? 0)
   const chq = useChequeDelCobro('bdi', cuenta.cuentas, entro)
@@ -358,41 +355,46 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
     }
   }
 
+  // Darío 30-nov: una sola línea al final, ⛔ el cuadro de saldo antes/después.
+  const base = pedido ? delPedido : saldo
+  const resultado = n == null || n <= 0 ? null : n >= base ? { ok: true, txt: despues < 0 ? `Pagado · ${plata(-despues)} a favor` : 'Pagado' } : { ok: false, txt: `Resta ${plata(base - n)}` }
+  const enlace = { height: 'auto', padding: 0, border: 0, background: 'none', color: color.brand, cursor: 'pointer', font: 'inherit', textDecoration: 'underline' } as const
+
   return (
     <Modal
-      abierto onCerrar={onCerrar} titulo={pedido ? `Cargar pago · pedido ${pedido.numero}` : 'Cargar pago'}
+      abierto onCerrar={onCerrar} titulo={pedido ? `Pago · M-${String(pedido.numero).padStart(4, '0')}` : 'Pago'}
       pie={<>
         <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
         {repetida
           ? <Button tone="warning" disabled={trabajando} onClick={() => void confirmar(true)}>Cargar igual</Button>
-          : <Button tone="success" disabled={trabajando || n == null || n <= 0 || !entro || faltaReal || !!chq.falta} onClick={() => void confirmar()}>Confirmar pago</Button>}
+          : <Button tone="success" disabled={trabajando || n == null || n <= 0 || !entro || faltaReal || !!chq.falta} onClick={() => void confirmar()}>Confirmar</Button>}
       </>}
     >
-      <p style={{ marginTop: 0, color: color.mut }}>{cuenta.cliente.nombre} · {saldo > 0 ? `debe ${plata(saldo)}` : saldo < 0 ? `${plata(-saldo)} a favor` : 'al día'}{cuenta.prueba ? ' · de prueba' : ''}</p>
+      <p style={{ marginTop: 0, color: color.mut }}>{cuenta.cliente.nombre} · {plata(base > 0 ? base : saldo)}{cuenta.prueba ? ' · de prueba' : ''}</p>
       {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
-      {repetida && <Notice tone="warning">{repetida}. Fijate que no sea el mismo comprobante; si es otro pago, «Cargar igual».</Notice>}
+      {repetida && <Notice tone="warning">{repetida}. Si es otro pago, «Cargar igual».</Notice>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
-        <Field label="Cuánto pagó">
+        <Field label="Monto">
           <Input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} placeholder="$ 0" autoFocus />
         </Field>
-        {(vieja || saldo > 0) && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: -6 }}>
-            {pedido && delPedido > 0 && <Button size="sm" variant="outline" onClick={() => setMonto(paraEditar(delPedido))}>Lo que falta del pedido · {plata(delPedido)}</Button>}
-            {!pedido && vieja && <Button size="sm" variant="outline" onClick={() => setMonto(paraEditar(vieja.pendiente))}>La más vieja · {plata(vieja.pendiente)}</Button>}
-            {saldo > 0 && <Button size="sm" variant="outline" onClick={() => setMonto(paraEditar(saldo))}>Todo · {plata(saldo)}</Button>}
-          </div>
-        )}
-        {formas.length > 0 && (
-          <Field label="Cómo pagó">
+        {formas.length > 0 ? (
+          <Field label="Forma de pago">
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {formas.map((f) => (
                 <Button key={f.clave} size="sm" variant={entro === f.id ? 'solid' : 'outline'} tone="brand" aria-pressed={entro === f.id} onClick={() => elegirForma(f)}>{f.etiqueta}</Button>
               ))}
             </div>
           </Field>
+        ) : (
+          <Field label="Forma de pago">
+            <Select value={entro} onChange={(e) => setEntro(e.target.value)}>
+              <option value="">{chq.cuentas.length ? 'Elegí' : 'No hay cuentas para cobrar'}</option>
+              {chq.cuentas.map((c) => <option key={String(c.id)} value={String(c.id)}>{c.nombre}</option>)}
+            </Select>
+          </Field>
         )}
         {formas.length > 0 && pide && realesAMano.length > 0 && !otraReal && (
-          <Field label="¿A qué cuenta?">
+          <Field label="Cuenta">
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {realesAMano.map((c) => (
                 <Button key={c.id} size="sm" variant={cuentaReal === c.id ? 'solid' : 'outline'} tone="brand" aria-pressed={cuentaReal === c.id} onClick={() => setCuentaReal(c.id)}>{nombreCortoReal(c)}</Button>
@@ -403,38 +405,20 @@ export function HojaCargarPago({ cuenta, pedido = null, onCerrar, onHecho }: {
         )}
         {formas.length > 0 && pide && realesAMano.length === 0 && cuentaReal && !otraReal && realElegida && (
           <div style={{ fontSize: font.sm, color: color.mut, marginTop: -6 }}>
-            Entra en {nombreCuentaReal(realElegida)} · <button type="button" onClick={() => setOtraReal(true)} style={{ height: 'auto', padding: 0, border: 0, background: 'none', color: color.brand, cursor: 'pointer', font: 'inherit', textDecoration: 'underline' }}>Otra</button>
+            {nombreCortoReal(realElegida)} · <button type="button" onClick={() => setOtraReal(true)} style={enlace}>Otra</button>
           </div>
         )}
-        <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
-          {formas.length === 0 && <Field label="Entró a" style={{ flex: '1 1 180px' }}>
-            <Select value={entro} onChange={(e) => setEntro(e.target.value)}>
-              <option value="">{chq.cuentas.length ? 'Elegí la cuenta' : 'No hay cuentas para cobrar'}</option>
-              {chq.cuentas.map((c) => <option key={String(c.id)} value={String(c.id)}>{c.nombre}</option>)}
-            </Select>
-          </Field>}
-          <Field label="Fecha"><Input type="date" value={fecha} max={hoyDia} onChange={(e) => setFecha(e.target.value)} /></Field>
-        </div>
         {pide && (formas.length === 0 || otraReal || (!cuentaReal && realesAMano.length === 0)) && <CampoCuentaReal cuentas={cuenta.cuentasReales ?? []} valor={cuentaReal} onCambio={setCuentaReal} />}
         {chq.campos}
-        <Field label="N° de operación (opcional)">
-          <Input value={operacion} onChange={(e) => { setOperacion(e.target.value); setRepetida(null) }} placeholder="El del comprobante" />
-        </Field>
-        <div style={{ padding: '10px 12px', borderRadius: 9, background: color.bg, border: `1px solid ${color.line}`, display: 'flex', flexDirection: 'column', gap: 4, fontSize: font.sm }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Saldo hoy</span><b>{plata(saldo)}</b></div>
-          {n != null && n > 0 ? (
-            <>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Pago</span><b style={{ color: color.successInk }}>− {plata(n)}</b></div>
-              <ul style={{ margin: '2px 0', paddingLeft: 18 }}>
-                {partes.map((p) => <li key={p.ref}>{nombre(p.ref)} ({diaMes(p.fecha)}): {plata(p.paga)} · {p.queda > 0 ? `le quedan ${plata(p.queda)}` : <b>queda pagada</b>}</li>)}
-                {aFavor > 0 && <li>{plata(aFavor)} quedan <b>a favor</b></li>}
-              </ul>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1px solid ${color.line2}`, paddingTop: 4 }}>
-                <span>Saldo después</span><b style={{ color: despues > 0 ? color.dangerInk : color.successInk }}>{despues > 0 ? plata(despues) : despues < 0 ? `${plata(-despues)} a favor` : 'al día'}</b>
-              </div>
-            </>
-          ) : <div style={{ color: color.mut2 }}>Poné el monto y ves cómo queda.</div>}
+        <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
+          <Field label="Fecha" style={{ flex: '1 1 140px' }}><Input type="date" value={fecha} max={hoyDia} onChange={(e) => setFecha(e.target.value)} /></Field>
+          <Field label="Operación" style={{ flex: '1 1 140px' }}>
+            <Input aria-label="Operación" value={operacion} onChange={(e) => { setOperacion(e.target.value); setRepetida(null) }} />
+          </Field>
         </div>
+        {resultado && (
+          <div style={{ padding: '10px 12px', borderRadius: 9, fontWeight: 600, fontSize: font.sm, background: resultado.ok ? color.successBg : color.warningBg, color: resultado.ok ? color.successInk : color.warningInk }}>{resultado.txt}</div>
+        )}
       </div>
     </Modal>
   )

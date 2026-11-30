@@ -28,6 +28,7 @@ import {
   cambiarEstado, confirmarCompromiso, crearCompromiso,
   type PuedeCompromisos,
 } from '@/lib/compromisos/cliente'
+import { cobrarCompromisoEnErp } from '@/lib/compromisos/al-erp'
 import {
   estaAbierto, comprometidoPorAcreedor, sePuedeComprometer,
   // 🔑 El mismo par de siempre, no el formateador general del kit: acá los montos pueden tener
@@ -160,6 +161,8 @@ export function Compromisos({ destino, compromisos, puede, onCambio }: {
               await correr(async () => {
                 const r = await confirmarCompromiso(confirmando.id, monto, fecha)
                 setConfirmando(null)
+                // Darío 30-nov: la misma plata es el pago del cliente ⇒ también le baja la deuda en el ERP (igual que el panel).
+                const erp = await cobrarCompromisoEnErp(confirmando, monto, fecha)
                 // Lo primero es siempre qué pasó con la plata; lo demás se agrega sólo cuando hay
                 // algo distinto que contar.
                 const partes = [
@@ -170,6 +173,7 @@ export function Compromisos({ destino, compromisos, puede, onCambio }: {
                 if (r.se_paso > 0) partes.push(`Entraron ${formatMoney(r.se_paso)} más de lo que faltaba: fijate en el banco.`)
                 if (r.cuenta_completa) partes.push('Se completó el monto: la cuenta quedó pagada y en pausa.')
                 if (r.nueva) partes.push(`Como entró menos de lo pedido, quedó un compromiso nuevo por ${formatMoney(Number(r.nueva.monto))}.`)
+                if (erp) partes.push(erp.trim())
                 setAviso(partes.join(' '))
               })
             }}
