@@ -34,6 +34,9 @@ export type LineaPedido = {
   caja?: number
   /** Devolución: el producto vuelve en su bolsa con la etiqueta de 10 × 15 (Darío, 15-oct-2026). */
   bolsa?: boolean
+  /** Cuántas se sumaron DE MÁS con el PIN de la encargada, y quién autorizó cada una (Bruno 30-nov). */
+  deMas?: number
+  autorizo?: string[]
 }
 export type MotivoFaltante = 'no-estaba' | 'despues' | 'rechazada'
 export type EstadoArmado = 'sin_enviar' | 'en_curso' | 'transfiriendo' | 'transferido' | 'revisar' | 'cancelado'
@@ -104,7 +107,7 @@ export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => nu
 export type Lectura =
   | { tipo: 'suma'; linea: LineaPedido; n: number; faltan: number; exhibir: boolean; soloAlarma: boolean; pedido: boolean }
   | { tipo: 'sobra'; linea: LineaPedido }
-  | { tipo: 'no-pedida'; nombre: string }
+  | { tipo: 'no-pedida'; nombre: string; prenda: Prenda }
   | { tipo: 'desconocido' }
 
 /** Barcode exacto → barcode normalizado → SKU normalizado; el primer escalón que da algo (como en Exhibición). */
@@ -124,7 +127,7 @@ function coinciden<T extends { barcode?: string; sku: string }>(items: T[], code
  * Si el código engancha más de un renglón (dos variantes con el mismo SKU), suma en el primero que
  * todavía no está completo.
  */
-export function leerCodigo(pedido: LineaPedido[], escaneos: Record<string, number>, codigo: string, inv: Pick<RepoItem, 'barcode' | 'sku' | 'name' | 'size'>[]): Lectura {
+export function leerCodigo(pedido: LineaPedido[], escaneos: Record<string, number>, codigo: string, inv: Pick<RepoItem, 'pid' | 'sid' | 'barcode' | 'sku' | 'name' | 'size'>[]): Lectura {
   const code = codigo.trim()
   if (!code) return { tipo: 'desconocido' }
   const enPedido = coinciden(pedido, code)
@@ -142,7 +145,7 @@ export function leerCodigo(pedido: LineaPedido[], escaneos: Record<string, numbe
     return { tipo: 'suma', linea: abierta, n, faltan: abierta.cant - n, exhibir, soloAlarma: !pedido && !exhibir && !!abierta.soloAlarma, pedido }
   }
   const otra = coinciden(inv.map((x) => ({ ...x, sku: x.sku || '', barcode: x.barcode || '' })), code)[0]
-  return otra ? { tipo: 'no-pedida', nombre: `${otra.name}${talle(otra.size) ? ` ${talle(otra.size)}` : ''}` } : { tipo: 'desconocido' }
+  return otra ? { tipo: 'no-pedida', nombre: `${otra.name}${talle(otra.size) ? ` ${talle(otra.size)}` : ''}`, prenda: { pid: otra.pid, sid: otra.sid, sku: otra.sku, barcode: otra.barcode, name: otra.name, size: otra.size } } : { tipo: 'desconocido' }
 }
 
 /** El talle para mostrar y decir: «Variante Única» no dice nada, así que no se muestra. */
@@ -276,6 +279,13 @@ export async function enviarSolicitud(linea: LineaZ, id: string): Promise<Armado
   const d = await escribir<{ ok: true; armado: Armado }>(linea, 'enviar', { id })
   return d.armado
 }
+
+/** La prenda que se suma de más: lo que identifica la variante. */
+export type Prenda = Pick<LineaPedido, 'pid' | 'sid' | 'sku' | 'barcode' | 'name' | 'size'>
+
+/** Suma una prenda DE MÁS con el PIN de la encargada (Bruno 30-nov). El servidor verifica el PIN y devuelve el armado con el renglón. */
+export const sumarDeMasArmado = (linea: LineaZ, id: string, prenda: Prenda, persona: string, pin: string) =>
+  escribir<{ ok: true; armado: Armado; autorizo: string }>(linea, 'de-mas', { id, prenda, persona, pin })
 
 export const guardarArmado = (linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>) => escribir(linea, 'guardar', { id, escaneos, faltantes })
 export const cancelarArmado = (linea: LineaZ, id: string) => escribir(linea, 'cancelar', { id })

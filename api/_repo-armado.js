@@ -3,7 +3,8 @@
 //   GET  ?recurso=repo-armado&store=zattia&action=hoy&linea=zattia&sentido=llevar → el armado de hoy (o null)
 //   GET  ?recurso=repo-armado&store=zattia&action=historial&linea=zattia&limit=60   → los últimos armados, del más nuevo
 //   GET  ?recurso=repo-armado&store=zattia&action=confirmados&linea=zattia                → la solicitud de devolución sin enviar (o null)
-//   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cancelar'|'transferir'|'resolver'|'confirmados'|'enviar', store, … }
+//   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cantidades'|'de-mas'|'cancelar'|'transferir'|'resolver'|'confirmados'|'enviar', store, … }
+//        'de-mas' { id, prenda, persona, pin }: suma una prenda que sobra o no estaba pedida con el PIN de la encargada (Bruno 30-nov)
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js` (12 funciones en Hobby).
 // Zattia (con su línea Stunned) desde el 11-oct-2026 y BDI desde el 12-oct: cada uno en su base.
@@ -27,6 +28,26 @@ import { leerPedidosWeb } from './_caja.js'
 import { recibirDe } from '../lib/erp/transferencia-doc.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { GN_BASE, GN_TOKENS, dormir } from './_gn.js'
+import { autorizarConPin } from './_erp-pin.js'
+import { configPg } from '../lib/pg.core.js'
+
+/** La base del motor de la marca (donde viven los PINs), para `autorizarConPin`. Sin la variable: 409, dicho. */
+const PG_DE_MARCA = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
+async function conMotor(marca, que, fn) {
+  const conexion = process.env[PG_DE_MARCA[marca]]
+  if (!conexion) {
+    console.error(`[repo-armado] ${que}: falta ${PG_DE_MARCA[marca]} en este servidor`)
+    return { status: 409, error: 'Todavía no disponible.' }
+  }
+  const { default: pg } = await import('pg')
+  const db = new pg.Client({ ...configPg(conexion), connectionTimeoutMillis: 5000, statement_timeout: 15000 })
+  try {
+    await db.connect()
+    return await fn(db)
+  } finally {
+    await db.end().catch(() => {})
+  }
+}
 import {
   SIN_ENVIAR,
   SENTIDOS,
@@ -39,6 +60,7 @@ import {
   sanearFaltantes,
   sanearPedido,
   cambiarCantidades,
+  sumarDeMas,
   conTransferido,
   depositosDelArmado,
   depositosEnMotor,
@@ -251,6 +273,21 @@ export default async function handler(req, res) {
       if (error) throw new Error(error.message)
       if (!data || !data.length) return res.status(409).json({ error: 'Este armado ya se cerró.', armado: await leer(armado.id) })
       return res.status(200).json({ ok: true, armado: await leer(armado.id), topes })
+    }
+
+    if (accion === 'de-mas') {
+      // 🔑 Una prenda DE MÁS (sobra o no estaba pedida) con el PIN de la encargada (Bruno 30-nov). El PIN se verifica ACÁ:
+      // la pantalla sólo lo pide. Sólo la reposición: lo que vuelve se decide en la solicitud.
+      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Este armado ya se cerró.', armado })
+      if (armado.sentido !== 'llevar') return res.status(400).json({ error: 'En la devolución lo que vuelve se decide en la solicitud.' })
+      const a = await autorizarConPin({ marca: armado.store, persona: b.persona, pin: b.pin }, { conMotor })
+      if (!a.autoriza) return res.status(a.status || 409).json({ error: a.error || 'No se pudo verificar el PIN.' })
+      const pedido = sumarDeMas(armado.pedido, b.prenda, a.autoriza.usuario)
+      if (!pedido) return res.status(400).json({ error: 'No se pudo sumar esa prenda.' })
+      const { data, error } = await sb.from('repo_armado').update({ pedido, actualizado_en: new Date().toISOString() }).eq('id', armado.id).eq('estado', 'en_curso').select('id')
+      if (error) throw new Error(error.message)
+      if (!data || !data.length) return res.status(409).json({ error: 'Este armado ya se cerró.', armado: await leer(armado.id) })
+      return res.status(200).json({ ok: true, armado: await leer(armado.id), autorizo: a.autoriza.usuario })
     }
 
     if (accion === 'cancelar') {

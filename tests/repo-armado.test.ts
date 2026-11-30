@@ -4,7 +4,7 @@
 // 🔴 Lo que más importa acá es que **la transferencia no salga dos veces** y que **sólo lleve lo
 // escaneado, nunca más de lo pedido**: mueve stock real en GN.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cambiarCantidades, itemsTransferencia, sanearEscaneos, sanearPedido } from '@/lib/reposicion/armado.core.js'
+import { cambiarCantidades, itemsTransferencia, sanearEscaneos, sanearPedido, sumarDeMas } from '@/lib/reposicion/armado.core.js'
 import { estadoRenglon, frase, leerCodigo, masNoEncontradas, noEncontradas, type Armado, type LineaPedido } from '@/lib/reposicion/armado'
 
 const L = (x: Partial<LineaPedido>): LineaPedido => ({ vid: '1_1', pid: '1', sid: '1', sku: 'RTO-1-NG', barcode: '779001', name: 'TOP ZOE', size: 'S', cant: 2, exhibir: false, ...x })
@@ -78,9 +78,36 @@ describe('lo puro', () => {
   })
 
   it('lo que no se pidió se nombra, y lo desconocido se dice', () => {
-    const inv = [{ barcode: '555', sku: 'X', name: 'BODY LIA', size: 'M' }]
-    expect(leerCodigo([L({})], {}, '555', inv)).toEqual({ tipo: 'no-pedida', nombre: 'BODY LIA M' })
+    const inv = [{ pid: '9', sid: '2', barcode: '555', sku: 'X', name: 'BODY LIA', size: 'M' }]
+    expect(leerCodigo([L({})], {}, '555', inv)).toEqual({ tipo: 'no-pedida', nombre: 'BODY LIA M', prenda: { pid: '9', sid: '2', barcode: '555', sku: 'X', name: 'BODY LIA', size: 'M' } })
     expect(leerCodigo([L({})], {}, '000', inv).tipo).toBe('desconocido')
+  })
+
+  // 🔑 Bruno 30-nov: «si quieren transferirlo igual … que pueda hacerlo y que cargue su pin».
+  describe('de más con el PIN de la encargada (sumarDeMas)', () => {
+    it('lo que sobra: el renglón sube 1, la prenda se puede escanear y queda quién autorizó', () => {
+      const pedido = sanearPedido([L({ cant: 2 })])
+      expect(leerCodigo(pedido, { '1_1': 2 }, '779001', []).tipo).toBe('sobra')
+      const nuevo = sumarDeMas(pedido, pedido[0], 'ana')!
+      expect(nuevo[0]).toMatchObject({ cant: 3, deMas: 1, autorizo: ['ana'] })
+      expect(leerCodigo(nuevo, { '1_1': 2 }, '779001', [])).toMatchObject({ tipo: 'suma', n: 3 })
+      expect(sumarDeMas(nuevo, pedido[0], 'sofi')![0]).toMatchObject({ cant: 4, deMas: 2, autorizo: ['ana', 'sofi'] })
+    })
+    it('lo que no estaba pedido entra con 1, sin «para exhibir» ni alarma', () => {
+      const pedido = sanearPedido([L({})])
+      const nuevo = sumarDeMas(pedido, { pid: '9', sid: '2', barcode: '555', sku: 'X', name: 'BODY LIA', size: 'M' }, 'ana')!
+      expect(nuevo).toHaveLength(2)
+      expect(nuevo[1]).toMatchObject({ vid: '9_2', cant: 1, deMas: 1, autorizo: ['ana'], exhibir: false, soloAlarma: false })
+      expect(leerCodigo(nuevo, {}, '555', [])).toMatchObject({ tipo: 'suma', n: 1 })
+    })
+    it('sin prenda o sin quién autoriza, no suma', () => {
+      expect(sumarDeMas([], { pid: '', sid: '2' }, 'ana')).toBeNull()
+      expect(sumarDeMas([], { pid: '9', sid: '2' }, '')).toBeNull()
+    })
+    it('cambiar cantidades después conserva quién autorizó', () => {
+      const nuevo = sumarDeMas(sanearPedido([L({ cant: 1 })]), { pid: '1', sid: '1' }, 'ana')!
+      expect(cambiarCantidades(nuevo, [], {}, {}).pedido[0]).toMatchObject({ deMas: 1, autorizo: ['ana'] })
+    })
   })
 
   it('por SKU también engancha (con o sin guiones)', () => {
@@ -145,6 +172,14 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: () => con
 // `erp_corte` y el documento del motor: la base ⛔ está en estos tests.
 const corte = vi.hoisted(() => ({ cortes: {} as Record<string, string>, falla: false, documentos: [] as Record<string, unknown>[] }))
 vi.mock('../api/_caja-corte.js', () => ({ cortesDeCaja: async () => { if (corte.falla) throw new Error('la base no contesta'); return corte.cortes } }))
+// El PIN de la encargada: la base del motor ⛔ está en estos tests.
+const pin = vi.hoisted(() => ({ llamadas: [] as Record<string, unknown>[], bueno: '1234' }))
+vi.mock('../api/_erp-pin.js', () => ({
+  autorizarConPin: async (p: { marca: string; persona: string; pin: string }) => {
+    pin.llamadas.push(p)
+    return p.pin === pin.bueno ? { autoriza: { usuario: p.persona, motivo: 'pin_encargada' } } : { status: 409, error: 'PIN incorrecto' }
+  },
+}))
 vi.mock('../api/_repo-documento.js', async (original) => ({
   ...(await original<typeof import('../api/_repo-documento.js')>()),
   documentarTanda: async () => ({ ok: true }),
@@ -204,6 +239,24 @@ const PEDIDO = [
   { pid: '11', sid: '4', name: 'BODY LIA', size: 'M', cant: 1 },
 ]
 const abrir = () => correr({ action: 'abrir', id: 'ra1', linea: 'zattia', sentido: 'llevar', pedido: PEDIDO })
+
+describe('api/_repo-armado.js · de más con PIN (Bruno 30-nov)', () => {
+  const TOP = { pid: '10', sid: '3', name: 'TOP ZOE', size: 'S' }
+  it('🔴 con el PIN mal ⛔ suma nada', async () => {
+    await abrir()
+    const r = await correr({ action: 'de-mas', id: 'ra1', prenda: TOP, persona: 'ana', pin: '0000' })
+    expect(r.code).toBe(409)
+    expect((tabla[0].pedido as { vid: string; cant: number }[]).find((l) => l.vid === '10_3')!.cant).toBe(2)
+  })
+  it('🔑 con el PIN de la encargada suma 1 y queda quién autorizó, en la marca del armado', async () => {
+    await abrir()
+    pin.llamadas = []
+    const r = await correr({ action: 'de-mas', id: 'ra1', prenda: TOP, persona: 'ana', pin: '1234' })
+    expect(r.code).toBe(200)
+    expect(pin.llamadas[0]).toMatchObject({ marca: 'zattia', persona: 'ana' })
+    expect((tabla[0].pedido as Record<string, unknown>[]).find((l) => l.vid === '10_3')).toMatchObject({ cant: 3, deMas: 1, autorizo: ['ana'] })
+  })
+})
 
 describe('api/_repo-armado.js', () => {
   it('abre con la firma del servidor, no la del body', async () => {

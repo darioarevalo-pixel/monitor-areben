@@ -31,6 +31,8 @@ import {
   leerArmadoHoy,
   leerCodigo,
   motivoRechazo,
+  sumarDeMasArmado,
+  storeDeLinea,
   resumenArmado,
   talle,
   transferirArmado,
@@ -38,8 +40,10 @@ import {
   type Lectura,
   type LineaPedido,
   type MotivoFaltante,
+  type Prenda,
   type Rechazado,
 } from '@/lib/reposicion/armado'
+import { leerEncargadas } from '@/lib/erp/cliente'
 import { avisar, prepararSonido } from '@/lib/sonido'
 import { bolsaDeLectura } from '@/lib/reposicion/solicitud'
 import type { RepoItem } from '@/lib/reposicion/tipos'
@@ -47,10 +51,11 @@ import { aVarianteEti } from '@/lib/reposicion/etiquetasExhibir'
 import type { VarianteEti } from '@/lib/etiquetas/tipos'
 import type { Producto } from '@/lib/etl/tipos'
 import { BotonEtiquetasExhibir, ImpresionRapida, useEtiquetasArmado, type EtiquetasArmado } from './EtiquetasArmado'
-import { Badge, Button, Modal, Notice, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
+import { Badge, Button, Field, Input, Modal, Notice, Select, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
 
 type Guardado = 'ok' | 'guardando' | 'error'
-type Cartel = { titulo: string; texto: string; nombre?: string }
+/** `deMas`: la prenda que sobra o no está pedida, y su código: con el PIN de la encargada se lleva igual (Bruno 30-nov). */
+type Cartel = { titulo: string; texto: string; nombre?: string; deMas?: { prenda: Prenda; codigo: string } }
 
 const claveLocal = (id: string) => `monitor_repo_armado_${id}`
 const claveModelo = (id: string) => `monitor_repo_armado_modelo_${id}`
@@ -246,28 +251,45 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, onSa
       avisar('no', 'Otro modelo')
       return
     }
-    if (l.tipo === 'suma') {
-      setUltima(l)
-      // Devolución: a qué bolsa va (la primera de un producto abre su bolsa) o suelta al carro.
-      setBolsa(devolucion ? { va: bolsaDeLectura(pedido, { ...escaneos, [l.linea.vid]: l.n }, l.linea) } : null)
-      setEscaneos((e) => ({ ...e, [l.linea.vid]: l.n }))
-      // Si estaba anotada como «no estaba», apareció: se saca la marca.
-      if (faltantes[l.linea.vid]) setFaltantes(({ [l.linea.vid]: _, ...resto }) => resto)
-      avisar(l.pedido || l.exhibir || l.soloAlarma ? 'mira' : l.faltan > 0 ? 'ok' : 'suma', frase(l))
-      if (fundas) imprimirFunda(l.linea)
-      return
-    }
+    if (l.tipo === 'suma') return sumarLectura(l)
     setExtra(0)
+    // Lo que sobra o no está pedido se puede llevar igual con el PIN de la encargada (Bruno 30-nov): sólo en la reposición.
     if (l.tipo === 'sobra') {
-      setCartel({ titulo: 'Artículo excedente', texto: `Este producto ya está completo: se ${l.linea.cant === 1 ? 'pidió 1' : `pidieron ${l.linea.cant}`}.`, nombre: `${l.linea.name}${talle(l.linea.size) ? ` ${talle(l.linea.size)}` : ''}` })
+      setCartel({ titulo: 'Artículo excedente', texto: `Este producto ya está completo: se ${l.linea.cant === 1 ? 'pidió 1' : `pidieron ${l.linea.cant}`}.`, nombre: `${l.linea.name}${talle(l.linea.size) ? ` ${talle(l.linea.size)}` : ''}`, ...(devolucion ? {} : { deMas: { prenda: l.linea, codigo } }) })
       avisar('no', 'Excedente')
     } else if (l.tipo === 'no-pedida') {
-      setCartel({ titulo: 'Artículo NO solicitado', texto: `Este producto no se encuentra en la ${devolucion ? 'devolución' : 'reposición'} de hoy.`, nombre: l.nombre })
+      setCartel({ titulo: 'Artículo NO solicitado', texto: `Este producto no se encuentra en la ${devolucion ? 'devolución' : 'reposición'} de hoy.`, nombre: l.nombre, ...(devolucion ? {} : { deMas: { prenda: l.prenda, codigo } }) })
       avisar('no', 'No solicitado')
     } else {
       setCartel({ titulo: 'Código desconocido', texto: `«${codigo.trim()}» no corresponde a ${art.ninguna}.` })
       avisar('no', 'Código desconocido')
     }
+  }
+
+  /** Una prenda que suma al pedido (escaneada, o de más ya autorizada). */
+  const sumarLectura = (l: Extract<Lectura, { tipo: 'suma' }>) => {
+    setUltima(l)
+    // Devolución: a qué bolsa va (la primera de un producto abre su bolsa) o suelta al carro.
+    setBolsa(devolucion ? { va: bolsaDeLectura(pedido, { ...escaneos, [l.linea.vid]: l.n }, l.linea) } : null)
+    setEscaneos((e) => ({ ...e, [l.linea.vid]: l.n }))
+    // Si estaba anotada como «no estaba», apareció: se saca la marca.
+    if (faltantes[l.linea.vid]) setFaltantes(({ [l.linea.vid]: _, ...resto }) => resto)
+    avisar(l.pedido || l.exhibir || l.soloAlarma ? 'mira' : l.faltan > 0 ? 'ok' : 'suma', frase(l))
+    if (fundas) imprimirFunda(l.linea)
+  }
+
+  // ── De más con el PIN de la encargada (Bruno 30-nov) ──────────────────────────────────────
+  const [deMas, setDeMas] = useState<NonNullable<Cartel['deMas']> | null>(null)
+  /** El servidor verificó el PIN y sumó el renglón: la prenda entra como un escaneo más. */
+  const llevadaDeMas = (a: Armado, codigo: string) => {
+    setDeMas(null)
+    setCartel(null)
+    setExtra(0)
+    pedidoRef.current = JSON.stringify(a.pedido)
+    setPedido(a.pedido)
+    const l = leerCodigo(a.pedido, escaneos, codigo, inv)
+    if (l.tipo === 'suma') sumarLectura(l)
+    setTimeout(() => inputRef.current?.focus(), 0)
   }
 
   // Caja cerrada de vidrios (BDI): no tiene etiqueta, se suma entera sin escanear (hasta lo pedido).
@@ -491,6 +513,16 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, onSa
           cartel={cartel}
           extra={extra}
           onSeguir={seguirTrasCartel}
+          onLlevarIgual={cartel.deMas ? () => setDeMas(cartel.deMas!) : undefined}
+        />
+      )}
+      {deMas && (
+        <ModalDeMas
+          armado={armado}
+          nombre={`${deMas.prenda.name}${talle(deMas.prenda.size) ? ` ${talle(deMas.prenda.size)}` : ''}`}
+          prenda={deMas.prenda}
+          onCerrar={() => setDeMas(null)}
+          onListo={(a) => llevadaDeMas(a, deMas.codigo)}
         />
       )}
 
@@ -714,7 +746,63 @@ function SelectorModelo({ modelos, modelo, onElegir, imprimir, setImprimir }: {
   )
 }
 
-function CartelFreno({ cartel, extra, onSeguir }: { cartel: Cartel; extra: number; onSeguir: () => void }) {
+/**
+ * Llevar igual lo que sobra o no estaba pedido: la encargada elige su usuario y pone su PIN (Bruno 30-nov). El PIN lo verifica el
+ * servidor, que suma el renglón y deja quién autorizó.
+ */
+function ModalDeMas({ armado, nombre, prenda, onCerrar, onListo }: { armado: Armado; nombre: string; prenda: Prenda; onCerrar: () => void; onListo: (a: Armado) => void }) {
+  const marca = storeDeLinea(armado.linea)
+  const [personas, setPersonas] = useState<{ usuario: string; nombre: string }[] | null>(null)
+  const [persona, setPersona] = useState('')
+  const [pin, setPin] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [trabajando, setTrabajando] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    leerEncargadas(marca).then((r) => vivo && setPersonas(r.encargadas ?? [])).catch(() => vivo && setPersonas([]))
+    return () => { vivo = false }
+  }, [marca])
+  const falta = !persona.trim() || pin.length !== 4
+  const autorizar = async () => {
+    if (falta || trabajando) return
+    setTrabajando(true)
+    setError(null)
+    try {
+      const r = await sumarDeMasArmado(armado.linea, armado.id, prenda, persona.trim(), pin)
+      onListo(r.armado)
+    } catch (e) {
+      setError((e as Error).message)
+      setPin('')
+    } finally {
+      setTrabajando(false)
+    }
+  }
+  return (
+    <Modal abierto onCerrar={onCerrar} titulo="Llevar igual" cerrarConFondo={false}
+      pie={
+        <>
+          <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
+          <Button variant="solid" tone="brand" disabled={falta} loading={trabajando} onClick={() => void autorizar()}>Autorizar</Button>
+        </>
+      }>
+      <form onSubmit={(ev) => { ev.preventDefault(); void autorizar() }} style={{ display: 'grid', gap: space[3] }}>
+        <div style={{ fontSize: font.lg, fontWeight: 600 }}>{nombre}</div>
+        <span style={{ color: color.mut }}>Se suma 1 a la reposición de hoy. Lo autoriza la encargada con su PIN.</span>
+        <Field label="Encargada">
+          {personas && personas.length > 0
+            ? <Select value={persona} onChange={(ev) => setPersona(ev.target.value)}><option value="">Elegir…</option>{personas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nombre}</option>)}</Select>
+            : <Input value={persona} onChange={(ev) => setPersona(ev.target.value)} placeholder="Su usuario del monitor" autoComplete="off" />}
+        </Field>
+        <Field label="PIN de 4 dígitos">
+          <Input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(ev) => setPin(ev.target.value.replace(/\D/g, '').slice(0, 4))} autoComplete="off" autoFocus style={{ letterSpacing: '0.4em', width: 120 }} />
+        </Field>
+        {error && <Notice tone="danger">{error}</Notice>}
+      </form>
+    </Modal>
+  )
+}
+
+function CartelFreno({ cartel, extra, onSeguir, onLlevarIgual }: { cartel: Cartel; extra: number; onSeguir: () => void; onLlevarIgual?: () => void }) {
   return (
     <div
       role="alertdialog"
@@ -736,6 +824,11 @@ function CartelFreno({ cartel, extra, onSeguir }: { cartel: Cartel; extra: numbe
           <Button variant="solid" tone="neutral" size="lg" onMouseDown={(e) => e.preventDefault()} onClick={onSeguir}>
             Continuar
           </Button>
+          {onLlevarIgual && (
+            <Button variant="outline" tone="neutral" size="lg" onMouseDown={(e) => e.preventDefault()} onClick={onLlevarIgual} style={{ marginLeft: space[3], background: 'rgba(255,255,255,.15)', color: '#fff' }}>
+              Llevar igual (PIN)
+            </Button>
+          )}
           <div style={{ fontSize: font.sm, marginTop: space[2], opacity: 0.85 }}>o apretá Esc o la barra espaciadora</div>
         </div>
       </div>
