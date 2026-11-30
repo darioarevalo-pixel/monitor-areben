@@ -1093,8 +1093,9 @@ const MOTIVO: Record<string, string> = { cambio: 'cambió el pedido', anulado: '
  * que deben, con cuánto deben y hace cuánto están listos — para salir a buscar esos pagos. Tocar el pedido abre su hoja;
  * «💬 Cobrar» copia el mensaje. Vacío ⇒ ⛔ se dibuja. `onCuantos` le pasa a la solapa cuántos son y cuánta plata.
  */
-export function mensajeCobrar(p: Pick<PreparadoSinPagar, 'numero' | 'debe'>): string {
-  return `Hola! Tu pedido ${codigoPedido(p.numero)} ya esta listo. Para despacharlo falta el pago de ${plata(p.debe)}`
+/** El texto lo eligió Darío (30-nov): sin número ni monto, como lo escribe él. */
+export function mensajeCobrar(_p?: Pick<PreparadoSinPagar, 'numero' | 'debe'>): string {
+  return 'Hola! Ya tenemos tu pedido listo, avisame si pudiste realizar el pago!'
 }
 
 export function PreparadosSinPagar({ onCuantos, lista: dada, onCambio, comoPaso }: {

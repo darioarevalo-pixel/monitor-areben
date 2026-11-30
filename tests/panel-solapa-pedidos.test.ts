@@ -30,7 +30,7 @@ describe('pasoEntrega', () => {
 
 describe('textos', () => {
   it('«💬 Cobrar» dice el pedido y cuánto falta, sin cantidades', () => {
-    expect(mensajeCobrar({ numero: 1187, debe: 430000 })).toBe('Hola! Tu pedido M-1187 ya esta listo. Para despacharlo falta el pago de $430.000')
+    expect(mensajeCobrar({ numero: 1187, debe: 430000 })).toBe('Hola! Ya tenemos tu pedido listo, avisame si pudiste realizar el pago!')
   })
   it('hace: hoy, ayer y «hace N días» (lo de más de un día va en rojo)', () => {
     const ahora = new Date(2026, 10, 15, 12).getTime()
