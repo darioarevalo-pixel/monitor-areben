@@ -1,0 +1,132 @@
+'use client'
+
+/**
+ * ALERTAS — la bandeja de administración (Bruno 28-nov y 30-nov-2026). La ven sólo los admin, y el servidor lo vuelve a
+ * pedir. Cada alerta queda GUARDADA: Abierta → Resuelta, y si el problema vuelve, Reabierta (la misma).
+ *
+ * La 1ª: **No encontrado** — el armado de la reposición marcó «No encontrada» una prenda que el sistema dice que está en
+ * el Depósito ⇒ hay que revisar el stock de ese artículo. Mientras está abierta, Reposiciones le pone la etiqueta.
+ * La regla: `lib/alertas/core.core.js`. La ficha: `docs/secciones/alertas.md`.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Badge, Button, EmptyState, Esqueleto, Notice, SectionCard, Tabs, color, font, space, useToast } from '@/components/ui'
+import { actuarSobreAlerta, leerAlertas, type AccionAlerta, type Alerta } from '@/lib/alertas/cliente'
+import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
+
+type Pestana = 'abiertas' | 'resueltas' | 'sin_aviso'
+type FiltroMarca = 'todas' | 'zattia' | 'bdi'
+
+const fecha = (iso?: string | null) => {
+  if (!iso) return '—'
+  const [a, m, d] = iso.slice(0, 10).split('-')
+  return `${d}/${m}/${a.slice(2)}`
+}
+const nombreLinea = (l: string | null) => (l ? ETIQUETA_LINEA[l as Linea] ?? l : '')
+
+export function Alertas() {
+  const toast = useToast()
+  const [alertas, setAlertas] = useState<Alerta[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [pestana, setPestana] = useState<Pestana>('abiertas')
+  const [marca, setMarca] = useState<FiltroMarca>('todas')
+  const [trabajando, setTrabajando] = useState<string | null>(null)
+
+  const recargar = useCallback(() => leerAlertas()
+    .then((a) => { setAlertas(a); setError(null) })
+    .catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron leer las alertas.')), [])
+  useEffect(() => { void recargar() }, [recargar])
+
+  const deMarca = useMemo(() => (alertas ?? []).filter((a) => marca === 'todas' || a.store === marca), [alertas, marca])
+  const por = useMemo(() => ({
+    abiertas: deMarca.filter((a) => a.estado === 'abierta' || a.estado === 'reabierta'),
+    resueltas: deMarca.filter((a) => a.estado === 'resuelta'),
+    sin_aviso: deMarca.filter((a) => a.estado === 'sin_aviso'),
+  }), [deMarca])
+
+  const actuar = async (a: Alerta, accion: AccionAlerta) => {
+    setTrabajando(a.id)
+    try {
+      const nueva = await actuarSobreAlerta(a.id, accion)
+      setAlertas((xs) => (xs ?? []).map((x) => (x.id === nueva.id ? nueva : x)))
+    } catch (e) {
+      toast.error((e as Error).message)
+      void recargar()
+    } finally {
+      setTrabajando(null)
+    }
+  }
+
+  if (error) return <Notice tone="danger">{error}</Notice>
+  if (!alertas) return <Esqueleto filas={4} />
+
+  const lista = por[pestana]
+  return (
+    <SectionCard
+      title="Alertas"
+      subtitle="Lo que alguien de administración tiene que mirar. Queda guardado: si el problema vuelve, la alerta se reabre."
+    >
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: space[3], alignItems: 'center', marginBottom: space[3] }}>
+        <Tabs
+          value={pestana}
+          onChange={(k) => setPestana(k as Pestana)}
+          items={[
+            { key: 'abiertas', label: 'Abiertas', badge: por.abiertas.length || undefined },
+            { key: 'resueltas', label: 'Resueltas' },
+            { key: 'sin_aviso', label: 'Sin aviso', badge: por.sin_aviso.length || undefined },
+          ]}
+        />
+        <Tabs
+          variant="underline"
+          value={marca}
+          onChange={(k) => setMarca(k as FiltroMarca)}
+          items={[{ key: 'todas', label: 'Las dos' }, { key: 'zattia', label: 'Zattia' }, { key: 'bdi', label: 'BDI' }]}
+          style={{ marginLeft: 'auto' }}
+        />
+      </div>
+      {!lista.length ? (
+        <EmptyState dashed title={pestana === 'abiertas' ? 'No hay alertas abiertas' : pestana === 'resueltas' ? 'Todavía no se resolvió ninguna' : 'Ninguna está sin aviso'} />
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
+          {lista.map((a) => <Fila key={a.id} a={a} trabajando={trabajando === a.id} onAccion={(x) => void actuar(a, x)} />)}
+        </div>
+      )}
+    </SectionCard>
+  )
+}
+
+function Fila({ a, trabajando, onAccion }: { a: Alerta; trabajando: boolean; onAccion: (x: AccionAlerta) => void }) {
+  const [verHistorial, setVerHistorial] = useState(false)
+  const viva = a.estado === 'abierta' || a.estado === 'reabierta'
+  const veces = a.datos.veces ?? 1
+  return (
+    <div style={{ border: `1px solid ${color.line}`, borderRadius: 10, padding: space[3], display: 'grid', gap: space[1.5] }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
+        <Badge tone="danger">No encontrado</Badge>
+        {a.estado === 'reabierta' && <Badge tone="warning">Reabierta</Badge>}
+        <b style={{ fontSize: font.md }}>{a.titulo}</b>
+        <span style={{ color: color.mut, fontSize: font.sm }}>{a.store === 'bdi' ? 'BDI' : 'Zattia'}{a.linea && a.linea !== a.store ? ` · ${nombreLinea(a.linea)}` : ''}{a.datos.sku ? ` · ${a.datos.sku}` : ''}</span>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: space[2] }}>
+          {viva && <Button size="sm" variant="solid" tone="success" loading={trabajando} onClick={() => onAccion('resolver')}>Resuelta</Button>}
+          {a.estado !== 'sin_aviso' && a.estado !== 'resuelta' && <Button size="sm" variant="ghost" disabled={trabajando} onClick={() => onAccion('no-avisar')}>No avisar</Button>}
+          {a.estado === 'sin_aviso' && <Button size="sm" variant="outline" loading={trabajando} onClick={() => onAccion('volver-a-avisar')}>Volver a avisar</Button>}
+        </span>
+      </div>
+      <div style={{ fontSize: font.sm, color: color.ink }}>
+        El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.
+      </div>
+      <div style={{ display: 'flex', gap: space[2], alignItems: 'center', fontSize: font.xs, color: color.mut }}>
+        {a.estado === 'resuelta' && <span>Resuelta {a.como === 'se_corrigio' ? '(se corrigió)' : '(a mano)'} por {a.resuelta_por ?? '—'} el {fecha(a.resuelta_en)}{a.nota ? ` · ${a.nota}` : ''}</span>}
+        {!!a.historial?.length && (
+          <button type="button" onClick={() => setVerHistorial((v) => !v)} style={{ height: 'auto', border: 0, background: 'transparent', padding: 0, color: color.brand, cursor: 'pointer', fontSize: font.xs }}>
+            {verHistorial ? 'Ocultar historial' : `Historial (${a.historial.length})`}
+          </button>
+        )}
+      </div>
+      {verHistorial && (
+        <ul style={{ margin: 0, paddingLeft: space[4], fontSize: font.xs, color: color.mut }}>
+          {a.historial.map((h, i) => <li key={i}>{fecha(h.cuando)} · {h.que}{h.quien ? ` · ${h.quien}` : ''}{h.nota ? ` · ${h.nota}` : ''}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}

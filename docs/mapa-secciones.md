@@ -12,7 +12,7 @@ el código no dice solo.
 
 ## El mapa
 
-71 secciones. `key → components/… + lib/…`. Cuando no figura `lib/`, la lógica está en un archivo
+72 secciones. `key → components/… + lib/…`. Cuando no figura `lib/`, la lógica está en un archivo
 suelto de `lib/` con el mismo nombre (`resumen.ts`, `variantes.ts`, …).
 
 **Análisis** — `resumen` · `productos` · `variantes` · `ventas-mensuales` · `margenes` · `talles` ·
@@ -98,6 +98,9 @@ esto?». Tablas `organizacion_nodos` y `organizacion_resp`; el sub-permiso es `o
 🔴 **Y ⛔ NO está en `KEYS_PARA_TODOS`, a diferencia de sus dos hermanas de área**: está en obra
 (Bruno, 30-ago-2026) y hoy la ven **sólo los admin**, porque ninguna función hereda esa área.
 Se abre al equipo con una línea, cuando la vista esté.
+
+Y `alertas → components/alertas + lib/alertas` (la bandeja de administración, grupo propio abajo de Inicio).
+**Admin-only**; tabla `alertas` en la base de BDI con `store`; handler `api/_alertas.js`. Ficha: `docs/secciones/alertas.md`.
 
 Y `archivos → components/archivos + lib/blob` (qué hay guardado en el Blob, cuánto lugar queda del
 plan y qué se puede eliminar). **Admin-only y sin `store`**: los archivos son de las tres marcas.

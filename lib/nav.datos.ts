@@ -1025,6 +1025,17 @@ export const PERM_CAT: PermCat[] = [
     ]
   },
   {
+    "key": "alertas",
+    "area": "alertas",
+    "label": "Alertas",
+    "info": "La bandeja de administración: lo que alguien tiene que mirar, guardado (Abierta, Resuelta y, si vuelve, Reabierta). La primera: «No encontrado», cuando el armado de la reposición no encuentra en el Depósito una prenda que el sistema dice que hay; mientras está abierta, Reposiciones le pone la etiqueta. 🔴 LA VEN SÓLO LOS ADMINISTRADORES, y el servidor lo vuelve a pedir. Tildar esta fila acá NO se la muestra a nadie más.",
+    "brands": [
+      "bdi",
+      "zattia"
+    ],
+    "subs": []
+  },
+  {
     "key": "archivos",
     "area": "sistema",
     "label": "Archivos",
@@ -1061,6 +1072,16 @@ export const NAV_CATS: NavCat[] = [
     "label": "Inicio",
     "keys": [
       "inicio"
+    ]
+  },
+  {
+    // La bandeja de administración (Bruno 30-nov), un click abajo de Inicio con su contador. Sólo admin: el área
+    // `sistema` ⛔ la hereda ninguna función ⇒ a quien no es admin el grupo ⛔ le aparece.
+    "id": "alertas",
+      "icono": "alertas",
+    "label": "Alertas",
+    "keys": [
+      "alertas"
     ]
   },
   {

@@ -25,6 +25,7 @@ import atencion from './_atencion.js';
 import sistema from './_sistema.js';
 import organizacion from './_organizacion.js';
 import reportes from './_reportes.js';
+import alertas from './_alertas.js';
 import agenda from './_agenda.js';
 import vigiaErp from './_vigia-erp.js';
 import syncTn from './_sync-tn.js';
@@ -120,6 +121,8 @@ const RECURSOS = {
   organizacion,
   // «Ayuda / problemas» (Bruno, 12-oct): el botón de abajo a la derecha. Sin marca, como `organizacion`.
   reportes,
+  // La bandeja de ADMINISTRACIÓN (Bruno 30-nov): la 1ª alerta es «No encontrado» del armado de la reposición.
+  alertas,
   agenda,
   // Ledger del sync de ventas TN→GN (Stunned). Entra por acá y no por un archivo propio en `api/`
   // porque el repo está a 3 funciones del límite del plan Hobby.

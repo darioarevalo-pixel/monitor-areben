@@ -134,6 +134,14 @@ const TRAZOS = {
       <rect x="9.7" y="8.4" width="4.6" height="6.8" rx="0.8" strokeDasharray="2 2" />
     </>
   ),
+  /** Alertas — el triángulo con el signo: algo que alguien de administración tiene que mirar (Bruno 30-nov). */
+  alertas: (
+    <>
+      <path d="M12 3.6 2.8 19.6h18.4L12 3.6Z" />
+      <path d="M12 9.6v4.4" />
+      <path d="M12 16.8v.2" />
+    </>
+  ),
   /** Clientes — dos personas. */
   /**
    * Modelos — una persona de medio cuerpo dentro del encuadre de una foto.
