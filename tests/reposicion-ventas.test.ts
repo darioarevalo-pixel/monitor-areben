@@ -336,6 +336,37 @@ describe('BDI: mínimo 1, 2 en los modelos que más venden, 1 siempre en el dep�
   })
 })
 
+describe('BDI: el depósito guarda lo de los pedidos web sin armar (30-nov)', () => {
+  // Pretty Case 17 Pro, 30-nov: 2 en el depósito, 2 en pedidos sin armar, local en 0 ⇒ la reposición se llevó 1
+  // y el pedido de Renzo (#22716) se quedó sin funda.
+  const funda = (over: Partial<RepoItem> = {}) =>
+    item({ name: 'PRETTY CASE', size: 'iPhone 17 Pro', modelo: 'iPhone 17 Pro', sku: 'F-0269-17P', local: 0, deposito: 2, vv: 5, ...over })
+  const uno = (it: RepoItem) => decidirTodo([it], cfg(), HOY, 'bdi')[0].d
+
+  it('sin leer los pedidos, la regla de siempre: queda 1 en el depósito', () => {
+    expect(uno(funda()).llevar).toBe(1)
+  })
+  it('con 2 en pedidos sin armar y 2 en el depósito, no se lleva nada y dice por qué', () => {
+    const r = uno(funda({ reservadoPedidos: 2 }))
+    expect(r.llevar).toBe(0)
+    expect(r.porque).toContain('2 en pedidos web sin armar')
+  })
+  it('se lleva lo que sobra de los pedidos', () => {
+    expect(uno(funda({ deposito: 5, reservadoPedidos: 2 })).llevar).toBe(1) // objetivo 1, sobran 3
+    expect(uno(funda({ deposito: 3, reservadoPedidos: 2, vv: 90 })).llevar).toBe(1) // quería 2, hay 1 libre
+  })
+  it('1 pedido no cambia nada: la reserva fija ya guarda 1, y no se avisa', () => {
+    const r = uno(funda({ reservadoPedidos: 1 }))
+    expect(r.llevar).toBe(1)
+    expect(r.porque).not.toContain('pedidos web')
+  })
+  it('vale también para los vidrios por caja', () => {
+    const vidrio = item({ name: 'TEMPLADO 9D PREMIUM', sku: 'ATE-025-17P-9DP', size: 'iPhone 17 Pro', modelo: 'iPhone 17 Pro', vv: 50, local: 0, deposito: 6 })
+    expect(uno(vidrio).llevar).toBe(5)
+    expect(uno({ ...vidrio, reservadoPedidos: 4 }).llevar).toBe(2)
+  })
+})
+
 describe('BDI: funda, templado o accesorio (12-oct)', () => {
   it('por el prefijo del SKU', () => {
     expect(tipoBdi({ sku: 'F-0160-17P', name: 'SPACE GRAY CASE' })).toBe('funda')

@@ -12,6 +12,7 @@
  *   «Hoy no se devuelven fundas y eso es lo que más me preocupa, porque se podrían vender»: la funda
  *   guardada en el local no se vende online, la del depósito sí.
  * - **Siempre queda `reservaDeposito` (1) en el depósito**: la venta online sale de ahí.
+ *   🔑 Y nunca menos que lo de los pedidos web sin armar (`reservadoPedidos`, Darío 30-nov-2026).
  * - Cuentan **sólo las ventas del local** (`ventasLocal`): el online no descuenta del local.
  * - Ni «para exhibir» ni «todo exhibido» por nombre: son de la ropa.
  *
@@ -297,6 +298,9 @@ export type Contexto = {
 export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, ctx: Contexto = {}): Decision {
   const bdi = !!ctx.bdi
   const modo = modoDe(it, cv, hoy, !bdi)
+  // Lo que queda en el depósito: la reserva fija para la venta online o, si es más, lo de los pedidos web sin armar.
+  const enPedidos = Math.max(0, it.reservadoPedidos ?? 0)
+  const guardar = Math.max(cv.reservaDeposito, enPedidos)
   const vendidas = it.vv || 0
   const vivo = it.diasVivo ?? null
   const dias = Math.max(1, vivo != null ? Math.min(cv.ventanaDias, vivo) : cv.ventanaDias)
@@ -318,7 +322,7 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
 
   if (modo.modo === 'online') {
     // ⛔ Sin «para exhibir» ni alarma: lo que viene va a un pedido. Sus ventas no cuentan, y apagado no lo frena.
-    const llevarOnline = it.local < 0 ? Math.min(-it.local, Math.max(0, it.deposito - cv.reservaDeposito)) : 0
+    const llevarOnline = it.local < 0 ? Math.min(-it.local, Math.max(0, it.deposito - guardar)) : 0
     return { ...base, pico, objetivo: 0, llevar: llevarOnline, devolver: Math.max(0, it.local), porque: 'Exclusivo online' }
   }
 
@@ -388,8 +392,10 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   // BDI los usa. Para un número a mano en Zattia está «cantidad fija». Los apagados sí se respetan.
 
   const apagado = cfg.apagados.map(String).includes(String(it.pid))
-  // Lo que se puede sacar del depósito sin tocar la reserva para la venta online (BDI).
-  const disponible = Math.max(0, it.deposito - cv.reservaDeposito)
+  // Lo que se puede sacar del depósito sin tocar la reserva para la venta online ni lo de los pedidos sin armar (BDI).
+  const disponible = Math.max(0, it.deposito - guardar)
+  // Cuánto frenaron los pedidos: lo que se habría llevado con la reserva fija sola.
+  const sinPedidos = Math.max(0, it.deposito - cv.reservaDeposito)
 
   // 🔑 BDI, vidrios que venden: POR CAJA. «Cuándo pedir» (quedan `diasPedidoTemplado` días de venta)
   // separado de «cuánto traer» (cajas enteras). Con la regla común salían de a 1 o 2 por día y el del
@@ -417,6 +423,9 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   // Apagado no quiere decir que no se vende: con el Depósito en Tienda Nube (1-nov-2026) una venta online
   // deja el Local en negativo, y ese negativo es lo único que se lleva. BDI no entra: sus apagados son otra cosa.
   if (apagado && !bdi && it.local < 0 && disponible > 0) llevar = Math.min(-it.local, disponible)
+  if (!apagado && falta > 0 && enPedidos > 0 && Math.min(falta, sinPedidos) > llevar) {
+    porque = [porque, `${enPedidos} en pedidos web sin armar`].filter(Boolean).join(' · ')
+  }
   const devolver = !nuevo && it.local > objetivo ? it.local - objetivo : 0
   if (nuevo && it.local > objetivo) porque = [porque, 'Producto nuevo: no se devuelve'].filter(Boolean).join(' · ')
   // La columna «Vende x sem.» muestra el ritmo que decidió: el de la semana si se disparó, si no el largo.

@@ -54,6 +54,12 @@ export type RepoItem = {
   barcode?: string
   local: number
   deposito: number
+  /**
+   * BDI: unidades en pedidos web SIN ARMAR (salen del depósito). Desde el corte el pedido reserva sin bajar el libro:
+   * el depósito guarda al menos esto (Darío 30-nov-2026, Pretty Case 17 Pro: la reposición se llevó al local 1 de 2
+   * reservadas y el pedido de Renzo se quedó sin funda). `undefined` = no se leyeron los pedidos (regla vieja).
+   */
+  reservadoPedidos?: number
   /** Categorías candidatas (GN + TN, ya filtradas). */
   cats: string[]
   /** Categoría de respaldo (la de GN). */

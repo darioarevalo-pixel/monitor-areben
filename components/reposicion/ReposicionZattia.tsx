@@ -93,11 +93,10 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // La lectura queda con la clave de lo que se leyó (línea + stock): con otra clave es «leyendo», ⛔ la de la otra línea.
   const [lectura, setLectura] = useState<{ clave: string; datos: { prendas: PrendaPedido[]; noLeidas: number } | null } | null>(null)
   // 🔴 Siempre (⛔ sólo con un negativo): desde el corte el pedido reserva sin bajar el libro, y el Local ⛔ queda en negativo.
-  const leePedidos = !bdi
+  // 🔑 BDI también (Darío 30-nov-2026): su venta online sale del DEPÓSITO, y lo de un pedido sin armar no se lleva al local.
   const claveLectura = `${linea}|${rep.lastUpdate?.getTime() ?? ''}`
   const prendasLeidas = lectura && lectura.clave === claveLectura ? lectura.datos : undefined
   useEffect(() => {
-    if (!leePedidos) return
     let vivo = true
     leerPedidosSinArmar(linea)
       .then((d) => {
@@ -109,8 +108,9 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     return () => {
       vivo = false
     }
-  }, [linea, leePedidos, claveLectura])
-  const prendasWeb = leePedidos ? prendasLeidas : SIN_PEDIDOS
+  }, [linea, claveLectura])
+  // Lo del Local (alerta «Pedido», negativos) es de Zattia y Stunned: en BDI el pedido sale del depósito.
+  const prendasWeb = bdi ? SIN_PEDIDOS : prendasLeidas
   const enPedidos = useMemo(() => unidadesEnPedidos(inv, prendasWeb?.prendas ?? []), [inv, prendasWeb])
   // 🔑 Negativo sin pedido = error de stock, ⛔ se repone (Darío, 12-nov-2026): va a «A revisar» y el cálculo lo toma como 0.
   // Mientras se leen o si no se pudieron leer, el negativo cuenta como antes: ⛔ se sabe si es de un pedido.
@@ -120,7 +120,14 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     () => (prendasWeb ? separarNegativos(descontarReservas(inv, reservadas), enPedidos) : { inv, revisar: [] as NegativoSinPedido<(typeof inv)[number]>[] }),
     [inv, reservadas, enPedidos, prendasWeb],
   )
-  const filas = useMemo(() => decidirTodo(invCalculo, cfg, hoy, linea), [invCalculo, cfg, hoy, linea])
+  // BDI: cada variante sabe cuánto tiene en pedidos sin armar, y el depósito guarda al menos eso (`decidir`).
+  // Sin leerlos (leyendo o falló), la regla de siempre: queda `reservaDeposito`.
+  const invBdi = useMemo(() => {
+    if (!bdi || !prendasLeidas) return invCalculo
+    const res = reservadasEnPedidos(invCalculo, prendasLeidas.prendas)
+    return invCalculo.map((it) => ({ ...it, reservadoPedidos: res[it.vid] || 0 }))
+  }, [bdi, prendasLeidas, invCalculo])
+  const filas = useMemo(() => decidirTodo(invBdi, cfg, hoy, linea), [invBdi, cfg, hoy, linea])
   // La Propuesta de devolución muestra el alta en Tienda Nube y si tiene precio promocional (Darío,
   // 19-oct-2026). Se cruza con el producto de GN (su SKU y nombre), como las categorías.
   const tnDe = useCallback(
@@ -260,10 +267,10 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     // La devolución se arma sólo desde una solicitud enviada (ya está abierta): acá no se inicia.
     if (sentido === 'devolver') return
     // La lista sale de los pedidos: hasta leerlos no se sabe qué negativo se lleva.
-    if (leePedidos && prendasLeidas === undefined) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')
+    if (prendasLeidas === undefined) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')
     // La alerta «Pedido» (Zattia 1-nov-2026, Stunned 12-nov): al iniciar se vuelven a leer, para congelar lo último.
     let enPedidosAhora: Record<string, number> = {}
-    if (leePedidos) {
+    if (!bdi) {
       let aviso = ''
       try {
         const d = await leerPedidosSinArmar(linea)
@@ -499,10 +506,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             {botonArmado('llevar', llevar.length > 0)}
           </div>
           <EstadoArmado armado={armados.llevar} onResolver={(a, h) => void onResolver(a, h)} />
-          {prendasWeb === null && (
+          {prendasLeidas === null && (
             <div style={{ marginBottom: space[3] }}>
               <Notice tone="warning" icon="⚠">
-                No se pudieron leer los pedidos web: la lista no separa lo que va a la bolsa.
+                {bdi
+                  ? 'No se pudieron leer los pedidos web: la lista puede llevar fundas que son de un pedido.'
+                  : 'No se pudieron leer los pedidos web: la lista no separa lo que va a la bolsa.'}
               </Notice>
             </div>
           )}
