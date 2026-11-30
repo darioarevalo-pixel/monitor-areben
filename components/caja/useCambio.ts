@@ -17,7 +17,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { cuentaDeMedio, renglones } from '@/lib/caja/core.core.js'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
-import type { Config, Variante } from '@/lib/caja/cliente'
+import type { Config, Stock, Variante } from '@/lib/caja/cliente'
 import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type VentaGnCambio } from '@/lib/erp/cliente'
 import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
@@ -45,11 +45,11 @@ export type Origen =
 export type VentaOriginal = { origen: Origen; vendidas: Vendida[]; /** 🩱 Las bikinis de la venta (sólo la del ERP). */ conjuntos?: ConjuntoDeVenta[] }
 export type Devuelta = { clave: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string }
 /** `conjunto`: la parte de una bikini que se lleva entera; `parte`: la parte que sale SOLA en otro talle. En las dos, el precio es el de la bikini. */
-export type Nueva = { variante: Variante; cantidad: number; precio: number | ''; conjunto?: { variant_id: number; n: number; nombre: string } | null; parte?: boolean }
+export type Nueva = { variante: Variante; cantidad: number; precio: number | ''; conjunto?: { variant_id: number; n: number; nombre: string } | null; parte?: boolean; /** El stock del local al escanearla, para el «ÚLTIMA» del renglón (como en la venta, Bruno 30-nov). Sin él, el renglón ⛔ dice nada. */ stock?: Stock }
 /** 🩱 Lo que la pantalla pregunta de una bikini: qué cambia de la que devuelve, o con qué otra parte se lleva una. */
 export type PreguntaBikini =
   | { tipo: 'devuelve'; indice: number; nombre: string; clave: string; parte: string }
-  | { tipo: 'lleva'; variante: Variante; opciones: ConjuntoCaja[] }
+  | { tipo: 'lleva'; variante: Variante; opciones: ConjuntoCaja[]; stock?: Stock }
 export type Hecho = { numero: number; cobrado: number; aFavor: number; /** Lo que la clienta dejó (desestimado con PIN). */ desestimado: number; saldo: number | null; ncPendiente: boolean; /** Para imprimir (y reimprimir) el comprobante del cambio. */ comprobante: ComprobanteCambio }
 export type Espera = { desde: string; monto: number; cruce: CruceCambio; recientes: PagoMp[] }
 
@@ -124,12 +124,19 @@ type Entrada = {
   esStunned: (v: Variante) => boolean
   /** ¿La prenda está en la oferta de su línea? La misma pregunta que la venta: su diferencia paga el % de la prenda (Bruno, 3-nov). */
   enOferta?: (v: Variante) => boolean
+  /** Del POS: el stock del local de la otra parte de una bikini que se lleva (la escaneada ya lo trae). Sin esto, ese renglón ⛔ avisa. */
+  stockDe?: (v: Variante) => Promise<Stock | null>
+  /** Del POS: lo que se lleva deja el local en 0 ⇒ suena «Última», como en la venta (Bruno 30-nov). Para la bikini, que entra desde la pregunta. */
+  alQuedarUltima?: () => void
 }
+
+/** ¿Lo que se lleva deja el local sin esa prenda? La misma cuenta que el renglón de la venta (`quedan <= 0`). */
+export const esUltima = (stock: Stock | undefined, cantidad: number) => !!stock && stock.local - cantidad <= 0
 
 /** Cómo se nombra una línea en un aviso. */
 const nombreDe = (l: string) => ETIQUETA_LINEA[l as Linea] ?? l
 
-export function useCambio({ store, config, precioDe, esStunned, enOferta }: Entrada) {
+export function useCambio({ store, config, precioDe, esStunned, enOferta, stockDe, alQuedarUltima }: Entrada) {
   /** Las líneas de esta Caja que ya venden por el ERP (su corte): las únicas que cambian sin venta del ERP. Sin config, ninguna. */
   const erpLineas = useMemo(() => config?.erp_lineas ?? [], [config])
   /** La marca de una prenda en esta Caja (la de Zattia trae a Stunned de la mano). */
@@ -326,7 +333,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta }: Entr
 
   const ponerPrecioDevuelta = (clave: string, p: number | '') => setDevueltas((xs) => xs.map((x) => (x.clave === clave ? { ...x, precio: p } : x)))
 
-  function sumarNueva(v: Variante) {
+  /** Devuelve qué pasó, para el sonido del POS: entró y deja el local en 0 (`ultima`), entró (`ok`) o se abrió la pregunta de la bikini. */
+  function sumarNueva(v: Variante, stock?: Stock): 'ultima' | 'ok' | 'pregunta' {
     // Un cambio es de UNA marca (Bruno, 26-oct): en el cambio suelto, lo que se lleva es de la marca de lo que devuelve.
     if (tipo && tipo !== 'erp' && lineaDelCambio && lineaDe(v) !== lineaDelCambio) throw new Error(`Lo que se lleva tiene que ser de ${nombreDe(lineaDelCambio)}: un cambio es de una sola marca.`)
     // 🩱 La parte de una bikini: sola, SÓLO la misma parte en otro talle de la que vuelve sola (a lo que vale en la bikini); si no, se
@@ -336,37 +344,59 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta }: Entr
       const suelta = sueltas.find((x) => x.product_id === v.product_id && x.size_id !== v.size_id)
       const yaSale = nuevas.filter((x) => x.parte && x.variante.product_id === v.product_id).reduce((s, x) => s + x.cantidad, 0)
       if (suelta && yaSale < sueltas.filter((x) => x.product_id === v.product_id).reduce((s, x) => s + x.cantidad, 0)) {
+        const esta = (x: Nueva) => !!x.parte && x.variante.product_id === v.product_id && x.variante.size_id === v.size_id
+        const cant = (nuevas.find(esta)?.cantidad ?? 0) + 1
         setNuevas((xs) => {
-          const i = xs.findIndex((x) => x.parte && x.variante.product_id === v.product_id && x.variante.size_id === v.size_id)
-          if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x))
-          return [...xs, { variante: v, cantidad: 1, precio: precioDeParte(config?.conjuntos, v.product_id, v.size_id) ?? '', parte: true }]
+          const i = xs.findIndex(esta)
+          if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1, stock: stock ?? x.stock } : x))
+          return [...xs, { variante: v, cantidad: 1, precio: precioDeParte(config?.conjuntos, v.product_id, v.size_id) ?? '', parte: true, stock }]
         })
-        return
+        return esUltima(stock, cant) ? 'ultima' : 'ok'
       }
-      setPreguntaBikini({ tipo: 'lleva', variante: v, opciones })
-      return
+      setPreguntaBikini({ tipo: 'lleva', variante: v, opciones, stock })
+      return 'pregunta'
     }
+    const esta = (x: Nueva) => !x.conjunto && !x.parte && x.variante.product_id === v.product_id && x.variante.size_id === v.size_id
+    const cant = (nuevas.find(esta)?.cantidad ?? 0) + 1
     setNuevas((xs) => {
-      const i = xs.findIndex((x) => !x.conjunto && !x.parte && x.variante.product_id === v.product_id && x.variante.size_id === v.size_id)
-      if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x))
-      return [...xs, { variante: v, cantidad: 1, precio: precioDe(v) ?? '' }]
+      const i = xs.findIndex(esta)
+      if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1, stock: stock ?? x.stock } : x))
+      return [...xs, { variante: v, cantidad: 1, precio: precioDe(v) ?? '', stock }]
     })
+    return esUltima(stock, cant) ? 'ultima' : 'ok'
   }
 
   /** 🩱 La bikini que se lleva: un renglón por parte, a lo que vale cada parte, atados por `conjunto` (como en la venta de la Caja). */
   function llevarBikini(c: ConjuntoCaja) {
+    // La parte escaneada ya trae su stock; el de la otra lo lee el POS (`stockDe`), como la venta (`elegirBikini`).
+    const escaneada = preguntaBikini?.tipo === 'lleva' ? preguntaBikini : null
     setPreguntaBikini(null)
+    const deLaPieza = (pz: ConjuntoCaja['piezas'][number]) => (x: Nueva) => x.conjunto?.variant_id === c.variant_id && x.conjunto.n === pz.n
+    const varianteDe = (pz: ConjuntoCaja['piezas'][number]): Variante => ({ product_id: pz.product_id, size_id: pz.size_id, product_name: pz.producto ?? pz.nombre ?? `Producto ${pz.product_id}`, size_name: pz.talle ?? '', sku: null, barcode: null })
+    const partes = c.piezas.map((pz) => {
+      const ya = nuevas.find(deLaPieza(pz))
+      const esLaEscaneada = !!escaneada && pz.product_id === escaneada.variante.product_id && pz.size_id === escaneada.variante.size_id
+      return { pz, cantidad: (ya?.cantidad ?? 0) + pz.cantidad, stock: (esLaEscaneada ? escaneada.stock : undefined) ?? ya?.stock }
+    })
     setNuevas((xs) => {
       const rs = xs.slice()
-      for (const pz of c.piezas) {
+      for (const { pz, stock } of partes) {
         const conjunto = { variant_id: c.variant_id, n: pz.n, nombre: c.nombre }
-        const i = rs.findIndex((x) => x.conjunto?.variant_id === c.variant_id && x.conjunto.n === pz.n)
-        const variante: Variante = { product_id: pz.product_id, size_id: pz.size_id, product_name: pz.producto ?? pz.nombre ?? `Producto ${pz.product_id}`, size_name: pz.talle ?? '', sku: null, barcode: null }
-        if (i >= 0) rs[i] = { ...rs[i], cantidad: rs[i].cantidad + pz.cantidad }
-        else rs.push({ variante, cantidad: pz.cantidad, precio: pz.precio, conjunto })
+        const i = rs.findIndex(deLaPieza(pz))
+        if (i >= 0) rs[i] = { ...rs[i], cantidad: rs[i].cantidad + pz.cantidad, stock: stock ?? rs[i].stock }
+        else rs.push({ variante: varianteDe(pz), cantidad: pz.cantidad, precio: pz.precio, conjunto, stock })
       }
       return rs
     })
+    void (async () => {
+      const leidas = await Promise.all(partes.map(async (p) => (p.stock || !stockDe ? p : { ...p, stock: (await stockDe(varianteDe(p.pz)).catch(() => null)) ?? undefined })))
+      const nuevasLeidas = leidas.filter((p, i) => p.stock && !partes[i].stock)
+      if (nuevasLeidas.length) setNuevas((xs) => xs.map((x) => {
+        const p = nuevasLeidas.find((l) => deLaPieza(l.pz)(x))
+        return p && !x.stock ? { ...x, stock: p.stock } : x
+      }))
+      if (leidas.some((p) => esUltima(p.stock, p.cantidad))) alQuedarUltima?.()
+    })()
   }
 
   // El precio de una parte es el de la bikini (el servidor lo exige): ⛔ se cambia a mano.

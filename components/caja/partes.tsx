@@ -458,7 +458,6 @@ export function FilaRenglon({
 }) {
   // Mientras se escribe, el texto; si ⛔ se está escribiendo, el precio del renglón.
   const [texto, setTexto] = useState<string | null>(null)
-  const quedan = r.stock.local - r.cantidad
   const lista = r.precio != null ? Math.round(r.cantidad * r.precio * 100) / 100 : null
   // Con descuento a mano: el de lista tachado y el que queda al lado (Bruno, 5-oct).
   const conRebaja = (!!r.rebaja || !!promos?.length) && importe != null && lista != null && lista - importe > 0.004
@@ -500,7 +499,7 @@ export function FilaRenglon({
         <span style={{ fontSize: font.sm }}>{r.variante.size_name}</span>
         {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
         <span>·</span>
-        {quedan < 0 ? <Badge tone="danger">Local: sin stock en {r.stock.fuente === 'erp' ? 'Areben Gestión' : 'Gestión Nube'}</Badge> : quedan === 0 ? <Badge tone="warning">ÚLTIMA</Badge> : <span>Local: quedan {quedan}</span>}
+        <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
         {/* En el local «depósito» es el de atrás de la percha, que ya está en `local`. El Depósito de GN
             (18210) ⛔ vende desde la caja: sólo repone. */}
         <span>· Para reponer: {r.stock.deposito}</span>
@@ -620,13 +619,12 @@ export function FilaBikini({
       {/* Las partes: sólo talle y stock, ⛔ precio (el stock es por prenda). */}
       <div style={{ display: 'grid', gap: 2, fontSize: font.xs, color: color.mut, minWidth: 0 }}>
         {partes.map((r) => {
-          const quedan = r.stock.local - r.cantidad
           return (
             <div key={claveDeRenglon(r)} style={{ display: 'flex', gap: space[1.5], alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
               <span style={{ fontSize: font.sm }}>{[parteDe(r.variante.product_name), r.variante.size_name].filter(Boolean).join(' ')}</span>
               {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
               <span>·</span>
-              {quedan < 0 ? <Badge tone="danger">Local: sin stock en {r.stock.fuente === 'erp' ? 'Areben Gestión' : 'Gestión Nube'}</Badge> : quedan === 0 ? <Badge tone="warning">ÚLTIMA</Badge> : <span>Local: quedan {quedan}</span>}
+              <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
               <span>· Para reponer: {r.stock.deposito}</span>
               {!!r.stock.atras?.length && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: weight.semibold, color: color.brand, background: color.brandBg, border: `1px solid ${color.brandBorder}`, padding: '0 6px', borderRadius: radius.pill }}>
@@ -807,6 +805,17 @@ export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVent
  * La venta recién cobrada (prototipo del 5-oct): verde con el tilde si llegó a GN; roja si quedó
  * pendiente. «Agregar otra venta» va en el mismo panel.
  */
+/**
+ * Lo que queda en el local con lo que ya está en el pedido: «quedan N», «ÚLTIMA» o sin stock. Lo usan el renglón de la venta, las partes
+ * de la bikini y lo que se lleva en un cambio (Bruno 30-nov: el cambio ⛔ decía «última unidad» como la venta).
+ */
+export function StockDelLocal({ stock, cantidad }: { stock: Stock; cantidad: number }) {
+  const quedan = stock.local - cantidad
+  if (quedan < 0) return <Badge tone="danger">Local: sin stock en {stock.fuente === 'erp' ? 'Areben Gestión' : 'Gestión Nube'}</Badge>
+  if (quedan === 0) return <Badge tone="warning">ÚLTIMA</Badge>
+  return <span>Local: quedan {quedan}</span>
+}
+
 export function UltimaVenta({
   venta,
   onReimprimir,

@@ -11,6 +11,7 @@ import { NOMBRE_MEDIO } from '@/lib/caja/core.core.js'
 import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
+import { StockDelLocal } from '@/components/caja/partes'
 import { MEDIOS_CAMBIO, buscarVentasDelCambio, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
 
 const tabular = { fontVariantNumeric: 'tabular-nums' as const }
@@ -331,6 +332,8 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
               : c.nuevas.map((n, i) => (
                 <div key={`${n.variante.product_id}/${n.variante.size_id}/${n.conjunto?.variant_id ?? (n.parte ? 'p' : '')}`} style={{ display: 'grid', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
                   <span style={{ fontWeight: weight.semibold }}>{n.variante.product_name}{n.variante.size_name ? ` · ${n.variante.size_name}` : ''} {n.conjunto && <Badge tone="brand">{n.conjunto.nombre}</Badge>}{n.parte && <Badge tone="brand">Otro talle</Badge>}</span>
+                  {/* Como en la venta: cuántas quedan en el local o «ÚLTIMA» (Bruno 30-nov). Sin stock leído (la pantalla del ERP) ⛔ dice nada. */}
+                  {n.stock && <span style={{ fontSize: font.xs, color: color.mut }}><StockDelLocal stock={n.stock} cantidad={n.cantidad} /></span>}
                   <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                     <PasoCantidad valor={n.cantidad} onCambio={(x) => c.cambiarCantidadNueva(i, x)} etiqueta="producto" etiquetaPlural="productos" />
                     {n.conjunto || n.parte

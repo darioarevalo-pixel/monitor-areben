@@ -22,6 +22,8 @@ const TURNO = { id: 't1', abierto_en: '2026-10-05T12:00:00.000Z', abierto_por: '
 let erpLineas: string[] = ['stunned']
 const REMERA = { product_id: 7, size_id: 3, product_name: 'Remera', size_name: 'M', sku: 'STU-REM-M', barcode: null }
 
+const sonido = vi.hoisted(() => ({ avisar: vi.fn() }))
+vi.mock('@/lib/sonido', () => ({ avisar: sonido.avisar, prepararSonido: vi.fn() }))
 vi.mock('@/components/SesionProvider', () => ({ useSesion: () => sesion }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/fundas/useDatosMonitor', () => ({ useDatosMonitor: () => ({ datos: { allProductos: [{ id: 7, sku: 'STU-REM' }] } }) }))
@@ -167,6 +169,26 @@ describe('POS · modo «Cambios»', () => {
     const cobrar = await armarCambioSinVenta()
     expect(texto()).toContain('Se lleva')
     expect(cobrar.disabled).toBe(false)
+  })
+
+  // 🔴 Bruno 30-nov: «cambio: no aparece lo de ultima unidad como en la venta normal». Lo que se lleva dice lo que queda en el local
+  // y, si es la última, el mismo «ÚLTIMA» y la misma voz «Última» que la venta.
+  it('🔴 lo que se lleva dice cuántas quedan en el local, como la venta', async () => {
+    await armarCambioSinVenta()
+    // El stock del local es 3 y se lleva 1.
+    expect(texto()).toContain('Local: quedan 2')
+    expect(sonido.avisar).not.toHaveBeenCalledWith('ojo', 'Última')
+  })
+
+  it('🔴 si lo que se lleva es la última del local: «ÚLTIMA» en el renglón y la voz «Última»', async () => {
+    const { buscarProducto } = await import('@/lib/caja/cliente')
+    // La devuelta (paso 1) con 3 en el local; la que se lleva (paso 2), la única que queda.
+    vi.mocked(buscarProducto).mockResolvedValueOnce({ variante: REMERA, stock: { local: 3, deposito: 0, fuente: 'vivo' } })
+    vi.mocked(buscarProducto).mockResolvedValueOnce({ variante: REMERA, stock: { local: 1, deposito: 0, fuente: 'vivo' } })
+    sonido.avisar.mockClear()
+    await armarCambioSinVenta()
+    expect(texto()).toContain('ÚLTIMA')
+    expect(sonido.avisar).toHaveBeenCalledWith('ojo', 'Última')
   })
 
   it('🔴 otra cuenta (sólo mirar) arma el cambio pero ⛔ lo cobra', async () => {
