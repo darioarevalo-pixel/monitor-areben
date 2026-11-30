@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * cuánto queda y baja el PDF; pasarse de lo que queda apaga el botón.
  */
 const cliente = vi.hoisted(() => ({
-  leerPedidoPanel: vi.fn(), leerFacturasClientePanel: vi.fn(), facturarPedidoPanel: vi.fn(), proponerPartePanel: vi.fn(), emitirPartePanel: vi.fn(),
+  leerPedidoPanel: vi.fn(), leerAgendaDePagos: vi.fn(async () => ({ nota: null })), agendarPagos: vi.fn(), leerFacturasClientePanel: vi.fn(), facturarPedidoPanel: vi.fn(), proponerPartePanel: vi.fn(), emitirPartePanel: vi.fn(),
   buscarProductosPedido: vi.fn(), cambiarPedidoPanel: vi.fn(), mandarAPrepararPanel: vi.fn(), anularPedidoPanel: vi.fn(),
   entrarPedidoPanel: vi.fn(), leerPedidosPanel: vi.fn(), leerPreparadosSinPagar: vi.fn(),
 }))

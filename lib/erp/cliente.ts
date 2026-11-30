@@ -951,6 +951,17 @@ export type PedidoAbierto = {
 }
 export const leerPedidosAbiertos = () =>
   pedir<{ prendido: false } | { prendido: true; pedidos: PedidoAbierto[]; falta064?: boolean }>(null, `&vista=pedidos-abiertos-panel&marca=bdi&nc=${Date.now()}`, 'No se pudieron leer los pedidos.')
+/** 📅 Fechas de pago de un pedido (Darío 30-nov, `api/_pagos-agendados.js`). */
+export type CuotaAgendada = { fecha: string; monto: number }
+export type AgendaDePagos = { numero: number; cuotas: CuotaAgendada[]; /** Lo pagado al anotarlas: las fechas reparten lo que faltaba. */ base: number; por: string | null; en: string }
+/** Lo que vence hoy o está atrasado, un renglón por pedido (`monto` = lo vencido que falta). */
+export type CobroAgendado = { numero: number; cliente: string; telefono: string | null; fecha: string; dias: number; monto: number }
+export const leerAgendaDePagos = (numero: number) =>
+  pedir<{ nota: AgendaDePagos | null }>(null, `&vista=pagos-agendados&marca=bdi&numero=${numero}&nc=${Date.now()}`, 'No se pudieron leer las fechas de pago.')
+export const leerCobrosAgendados = () =>
+  pedir<{ prendido: false } | { prendido: true; hoy: string; cobros: CobroAgendado[] }>(null, `&vista=pagos-agendados&marca=bdi&nc=${Date.now()}`, 'No se pudieron leer los cobros de hoy.')
+export const agendarPagos = (numero: number, cuotas: CuotaAgendada[], base: number) =>
+  pedir<{ nota: AgendaDePagos | null }>(post({ accion: 'agendar-pagos', marca: 'bdi', numero, cuotas, base }), '', 'No se pudieron guardar las fechas de pago.')
 export const leerPreparadosSinPagar = () =>
   pedir<{ prendido: false } | { prendido: true; pedidos: PreparadoSinPagar[]; falta064?: boolean }>(null, `&vista=preparados-sin-pagar&marca=bdi&nc=${Date.now()}`, 'No se pudo leer «Preparados sin pagar».')
 type RespuestaPedido = { ok: true; ya: boolean; sinCambios: boolean; avisarDeposito: boolean; ventaId: string | null; avisos?: string[]; /** Cambio y envío: la hoja ya actualizada (⛔ volver a pedirla). */ ficha?: FichaPedido; /** El número del pedido si YA estaba mandado a preparar: Logística lo tiene que releer. */ logistica?: number }

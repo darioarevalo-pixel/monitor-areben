@@ -260,8 +260,10 @@ export async function estadoDePedidosDelPanel({ numeros = '', usuario = null }, 
     const { pendienteDeVentas } = await import('../motor/cuenta/cuenta.mjs')
     const { creditoDe } = await import('../motor/cuenta/libro.mjs')
     const { esFichaSinCliente } = await import('../motor/venta/cliente.mjs')
-    const { rows } = await pg.query(`select numero, total, venta_id::text, cliente_id::text, anulado_en is not null as anulado, contacto->>'telefono' as telefono from pedido_mayorista
-      where marca = 'bdi' and gn_sale_id is null and numero = any($1::bigint[])`, [lista])
+    const { rows } = await pg.query(`select p.numero, p.total, p.venta_id::text, p.cliente_id::text, p.anulado_en is not null as anulado,
+        p.contacto->>'telefono' as telefono, coalesce(w.whatsapp, c.whatsapp) as whatsapp, coalesce(c.nombre, p.contacto->>'nombre') as cliente
+      from pedido_mayorista p left join cliente c on c.id = p.cliente_id left join cliente_whatsapp w on w.id = p.persona_id
+      where p.marca = 'bdi' and p.gn_sale_id is null and p.numero = any($1::bigint[])`, [lista])
     const ventas = rows.filter((p) => p.venta_id && !p.anulado).map((p) => p.venta_id)
     const { pendientes } = ventas.length ? await pendienteDeVentas(pg, { venta_ids: ventas }) : { pendientes: {} }
     const creditos = new Map()
@@ -269,13 +271,17 @@ export async function estadoDePedidosDelPanel({ numeros = '', usuario = null }, 
     for (const p of rows) {
       const sinCliente = !p.cliente_id || esFichaSinCliente(p.cliente_id)
       let pago = null
+      let pagado = 0
       let cuenta = false
       if (p.venta_id && !p.anulado && !sinCliente) {
-        pago = estadoDePago({ total: Number(p.total), pendiente: pendientes[p.venta_id] ?? 0 }).estado
+        const e = estadoDePago({ total: Number(p.total), pendiente: pendientes[p.venta_id] ?? 0 })
+        pago = e.estado
+        pagado = e.pagado
         if (!creditos.has(p.cliente_id)) creditos.set(p.cliente_id, (await creditoDe(pg, p.cliente_id))?.credito === true)
         cuenta = creditos.get(p.cliente_id)
       }
-      estados[String(p.numero)] = { pago, cuenta, anulado: !!p.anulado, sinCliente, telefono: p.telefono || null }
+      // `pagado` y `cliente`: para las fechas de pago del pedido (`api/_pagos-agendados.js`, Darío 30-nov).
+      estados[String(p.numero)] = { pago, cuenta, anulado: !!p.anulado, sinCliente, telefono: p.telefono || null, pagado, cliente: sinCliente ? null : (p.cliente || null), whatsapp: sinCliente ? null : (p.whatsapp || null) }
     }
     return { prendido: true, estados }
   })

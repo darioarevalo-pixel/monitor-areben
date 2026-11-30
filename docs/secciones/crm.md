@@ -1494,3 +1494,17 @@ quedan afuera de `empleados` y `saldos`: se pagan siempre desde la cuenta de la 
 - Link del catálogo: `M-0112` se busca como `112` (`claveLink`); con `0112` ⛔ aparecía.
 - ⚠️ **La versión de prueba (Preview) ⛔ tiene `DATABASE_URL_BDI` ni `PANEL_CUENTA_CORRIENTE`**: ahí la solapa sale vacía. Se miró
   inyectando la respuesta real en el navegador.
+
+# ✅ 30-nov-2026 — Crédito desde la ficha y fechas de pago por pedido (Darío: «no sé desde dónde dar crédito»)
+
+- **Crédito**: el cartel «Sin crédito · Dar crédito» de la ficha (`FranjaCuenta`) abre la MISMA `VentanaCredito` de ERP › Clientes
+  (`components/erp/clientes/FichaCuenta.tsx`, `poner-credito`, sólo admin). Es del cliente, de ahí en adelante (⛔ por pedido).
+- **Fechas de pago** (`FechasDePago` en la hoja; `api/_pagos-agendados.js`; regla pura `lib/crm/pagos-agendados.core.js`):
+  - Un archivo del Blob por pedido (`crm/pagos-agendados/<número>-<sello>.json`, como el EM anotado). 🔴 Adentro SÓLO número,
+    fechas, montos y `base`: el cliente y su teléfono se leen del ERP al mostrar (el Blob es público).
+  - `base` = lo pagado al anotarlas: las fechas reparten lo que FALTABA. Lo pagado después cubre de la primera fecha a la última;
+    qué parte está paga ⛔ se tilda. «Cambiar» vuelve a repartir sólo lo que falta.
+  - **«Cobros de hoy»** arriba de la solapa Agenda (`CobrosDeHoy.tsx`, `vista=pagos-agendados` sin número): lo vencido que falta,
+    con «💬 Cobrar» (texto a confirmar con Darío). Suma al número de Agenda. Se lee al montar y al entrar a Agenda.
+  - Lo pagado sale de `estadoDePedidosDelPanel` (ahora trae `pagado`, `cliente`, `whatsapp`). Las notas de pedidos anulados, o
+    pagados con la última fecha hace +30 días, se sacan solas al leer.

@@ -34,6 +34,10 @@ import { Bloque, BotonChat, BotonLink, BotonPaso, Cuando, Paso, Renglon } from '
 import { linksDePedidos, type LinkPedido } from '@/lib/crm/pedidos-catalogo'
 import { Pliegue } from './Pliegue'
 import { anotarEm, leerEmAnotado, type EmAnotado } from '@/lib/crm/logistica'
+import { agendarPagos, leerAgendaDePagos, type AgendaDePagos } from '@/lib/erp/cliente'
+import { estadoDeCuotas, MAX_FECHAS } from '@/lib/crm/pagos-agendados.core.js'
+import { paraEditar } from '@/lib/compromisos/plata.core.js'
+import { diaArgentino } from '@/lib/envios/portal.core.js'
 
 const plata = (n: number) => '$' + Math.round(n).toLocaleString('es-AR')
 const diaMes = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}` }
@@ -391,6 +395,105 @@ function EmDelPedido({ numero, mandado, cambiar }: { numero: number; mandado: bo
   )
 }
 
+/** «15/12» de `2026-12-15`. */
+const diaMesIso = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
+
+/**
+ * 📅 Las fechas de pago del pedido (Darío 30-nov: «las fechas se arreglan por pedido»): al cliente con crédito se le anota
+ * cuándo paga cada parte. Qué parte está paga ⛔ se marca: sale de lo pagado DESPUÉS de anotarlas (`base`, `estadoDeCuotas`).
+ * Las fechas reparten lo que falta pagar en ese momento. El día que vence
+ * aparece arriba de la solapa Agenda (`CobrosDeHoy`).
+ */
+function FechasDePago({ numero, total, pagado, falta, cambiar }: { numero: number; total: number; pagado: number; falta: number; cambiar: boolean }) {
+  const [nota, setNota] = useState<AgendaDePagos | null | undefined>(undefined)
+  const [filas, setFilas] = useState<Array<{ fecha: string; monto: string }> | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [hoy] = useState(() => diaArgentino(Date.now()))
+  useEffect(() => {
+    let vivo = true
+    leerAgendaDePagos(numero).then((r) => { if (vivo) setNota(r.nota) }).catch(() => { if (vivo) setNota(null) })
+    return () => { vivo = false }
+  }, [numero])
+  if (nota === undefined) return null
+  if (!nota && (!cambiar || falta <= 0)) return null
+  const fila = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: font.sm } as const
+  if (filas) {
+    const cuotas = filas.map((f) => ({ fecha: f.fecha, monto: parsearMonto(f.monto) ?? 0 }))
+    const suma = cuotas.reduce((a, c) => a + c.monto, 0)
+    const listas = cuotas.length > 0 && cuotas.every((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.fecha) && c.monto > 0)
+    const guardar = async (lista: typeof cuotas) => {
+      setOcupado(true)
+      setError(null)
+      try {
+        const r = await agendarPagos(numero, lista, pagado)
+        setNota(r.nota)
+        setFilas(null)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'No se pudieron guardar las fechas de pago.')
+      } finally {
+        setOcupado(false)
+      }
+    }
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${color.line2}`, paddingTop: 6 }}>
+        <div style={ROTULO}>Fechas de pago</div>
+        {filas.map((f, i) => (
+          <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <Input type="date" aria-label="Fecha" value={f.fecha} min={hoy} style={{ flex: '1 1 130px' }}
+              onChange={(e) => setFilas((l) => l!.map((x, j) => (j === i ? { ...x, fecha: e.target.value } : x)))} />
+            <Input inputMode="decimal" aria-label="Monto" value={f.monto} placeholder="$" style={{ flex: '1 1 100px' }}
+              onChange={(e) => setFilas((l) => l!.map((x, j) => (j === i ? { ...x, monto: e.target.value } : x)))} />
+            <Button size="sm" variant="ghost" title="Sacar esta fecha" disabled={filas.length === 1}
+              onClick={() => setFilas((l) => l!.filter((_, j) => j !== i))}>✕</Button>
+          </div>
+        ))}
+        <div style={{ ...fila, color: color.mut2, fontSize: font.xs }}>
+          <span>Suman <b style={{ color: Math.abs(suma - falta) > 1 ? color.dangerInk : color.ink2 }}>{plata(suma)}</b> · Falta pagar {plata(falta)}{pagado > 0 ? ` de ${plata(total)}` : ''}</span>
+          {filas.length < MAX_FECHAS && <Button size="sm" variant="outline" onClick={() => setFilas((l) => [...l!, { fecha: '', monto: paraEditar(Math.max(0, falta - suma)) }])}>+ Otra fecha</Button>}
+        </div>
+        {error && <Notice tone="danger">{error}</Notice>}
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Button size="sm" variant="outline" onClick={() => { setFilas(null); setError(null) }}>Cancelar</Button>
+          {nota && <Button size="sm" variant="ghost" tone="danger" disabled={ocupado} onClick={() => void guardar([])}>Sacar fechas</Button>}
+          <Button size="sm" variant="solid" tone="brand" disabled={!listas || ocupado} onClick={() => void guardar(cuotas)}>Guardar</Button>
+        </div>
+      </div>
+    )
+  }
+  const cuotas = nota ? estadoDeCuotas(nota.cuotas, pagado - (nota.base ?? 0), hoy) : []
+  const ESTADO = {
+    pagada: { txt: '✓ Pagada', tinta: color.successInk },
+    hoy: { txt: 'Hoy', tinta: color.warningInk },
+    atrasada: { txt: '', tinta: color.dangerInk },
+    agendada: { txt: '', tinta: color.mut2 },
+  } as const
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, borderTop: `1px solid ${color.line2}`, paddingTop: 6 }}>
+      <div style={fila}>
+        <span>Fechas de pago</span>
+        {cambiar && (
+          // Cambiar = volver a repartir lo que FALTA: las partes ya pagas ⛔ vuelven (se guardan con lo pagado de hoy como base).
+          <Button size="sm" variant="outline" onClick={() => {
+            const pendientes = cuotas.filter((c) => c.falta > 0).map((c) => ({ fecha: c.fecha, monto: paraEditar(c.falta) }))
+            setFilas(pendientes.length ? pendientes : [{ fecha: '', monto: paraEditar(falta) }])
+          }}>{nota ? 'Cambiar' : '+ Fecha de pago'}</Button>
+        )}
+      </div>
+      {cuotas.map((c, i) => {
+        const e = ESTADO[c.estado]
+        const txt = c.estado === 'atrasada' ? `Atrasada ${-c.dias} ${c.dias === -1 ? 'día' : 'días'}` : e.txt
+        return (
+          <div key={i} style={{ ...fila, fontSize: font.xs }}>
+            <span>{diaMesIso(c.fecha)} · <b style={{ fontVariantNumeric: 'tabular-nums' }}>{plata(c.monto)}</b>{c.falta > 0 && c.falta < c.monto ? <span style={{ color: color.mut2 }}> · falta {plata(c.falta)}</span> : null}</span>
+            {txt && <span style={{ color: e.tinta, fontWeight: 600 }}>{txt}</span>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /**
  * La hoja del pedido (Darío §2): los productos con el stock real al lado, cambiar cantidades (0 = se saca), agregar productos
  * (buscador del catálogo, precio de la lista mayorista), quién cambió qué, «Enviar a preparar» y anular. ⛔ se toca cuando el depósito ya empezó a escanear.
@@ -566,6 +669,9 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
           {p.numero != null && p.etapa !== 'anulado' && p.etapa !== 'despachado' && (
             <EmDelPedido numero={Number(p.numero)} mandado={p.etapa === 'a_preparar' || p.etapa === 'en_preparacion' || p.etapa === 'preparado'}
               cambiar={ficha.escribir && !ocupado} />
+          )}
+          {p.numero != null && p.venta_id && p.etapa !== 'anulado' && p.etapa !== 'sin_entrar' && (
+            <FechasDePago numero={Number(p.numero)} total={p.total} pagado={p.pago?.pagado ?? 0} falta={p.pago?.falta ?? p.total} cambiar={ficha.escribir && !ocupado} />
           )}
           {cuentaTienda && cuentaTienda.descuento > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: font.sm, borderTop: `1px solid ${color.line2}`, paddingTop: 6 }}>

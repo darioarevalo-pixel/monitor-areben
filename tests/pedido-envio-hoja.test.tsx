@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * con el pedido facturado ⛔ hay botón (la línea se ve igual); con envío, «💬 Total» copia el total con el envío incluido.
  */
 const cliente = vi.hoisted(() => ({
-  leerPedidoPanel: vi.fn(), leerFacturasClientePanel: vi.fn(), facturarPedidoPanel: vi.fn(), ponerEnvioPedidoPanel: vi.fn(),
+  leerPedidoPanel: vi.fn(), leerAgendaDePagos: vi.fn(async () => ({ nota: null })), agendarPagos: vi.fn(), leerFacturasClientePanel: vi.fn(), facturarPedidoPanel: vi.fn(), ponerEnvioPedidoPanel: vi.fn(),
   buscarProductosPedido: vi.fn(), cambiarPedidoPanel: vi.fn(), mandarAPrepararPanel: vi.fn(), anularPedidoPanel: vi.fn(),
   entrarPedidoPanel: vi.fn(), leerPedidosPanel: vi.fn(), leerPreparadosSinPagar: vi.fn(),
 }))

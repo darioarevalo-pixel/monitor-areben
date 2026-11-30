@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  */
 
 const cliente = vi.hoisted(() => ({
-  leerPedidoPanel: vi.fn(),
+  leerPedidoPanel: vi.fn(), leerAgendaDePagos: vi.fn(async () => ({ nota: null })), agendarPagos: vi.fn(),
   buscarProductosPedido: vi.fn(),
   cambiarPedidoPanel: vi.fn(),
   mandarAPrepararPanel: vi.fn(),

@@ -142,7 +142,7 @@ export function FranjaCuenta({ cuenta, onCargar, onCambio }: { cuenta: CuentaCon
         {/* 🔑 El crédito se da desde acá (Darío 30-nov: «quiero que sea fácil»): tocar el cartel abre la misma ventana de ERP › Clientes. */}
         <button
           type="button" onClick={() => setCredito(true)} title={conCredito ? 'Cambiar o sacar el crédito' : 'Darle crédito'}
-          style={{ fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px', border: `1px solid ${conCredito ? color.brand : color.line}`, background: 'transparent', color: conCredito ? color.brand : color.mut2, whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit' }}
+          style={{ fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px', border: `1px solid ${conCredito ? color.brand : color.line}`, background: 'transparent', color: conCredito ? color.brand : color.mut2, whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit', height: 'auto' }}
         >{conCredito ? textoCredito(cuenta.credito) : 'Sin crédito · Dar crédito'}</button>
       </div>
       {onCargar && <Button size="sm" variant="solid" tone="brand" onClick={onCargar}>$ Cargar pago</Button>}

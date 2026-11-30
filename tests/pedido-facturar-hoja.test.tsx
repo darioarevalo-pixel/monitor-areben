@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * «Facturado ✓» con el número y ⛔ hay botón; con partes ⇒ «Facturado $X de $Y»; con la llave apagada el botón está apagado.
  */
 const cliente = vi.hoisted(() => ({
-  leerPedidoPanel: vi.fn(), leerFacturasClientePanel: vi.fn(), facturarPedidoPanel: vi.fn(),
+  leerPedidoPanel: vi.fn(), leerAgendaDePagos: vi.fn(async () => ({ nota: null })), agendarPagos: vi.fn(), leerFacturasClientePanel: vi.fn(), facturarPedidoPanel: vi.fn(),
   buscarProductosPedido: vi.fn(), cambiarPedidoPanel: vi.fn(), mandarAPrepararPanel: vi.fn(), anularPedidoPanel: vi.fn(),
   entrarPedidoPanel: vi.fn(), leerPedidosPanel: vi.fn(), leerPreparadosSinPagar: vi.fn(),
 }))

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Icono } from '@/components/ui'
 import { Aislado } from './Aislado'
 import { Pagos } from './Pagos'
+import { CobrosDeHoy } from './CobrosDeHoy'
 import { anotarEnQuienCompra, FranjaCuenta, HojaCargarPago, MasDelCliente, TarjetaCuenta, useClienteQueCompraConEsteNumero, useCuentaPanel } from './CuentaCorriente'
 import { LoQueSigue, loQueSigue, refsDePedidosAbiertos, TarjetaPedidos, usePedidosPanel } from './PedidosMayoristas'
 import { ProximoContacto, RayaEstado, estadoDeFicha } from './ProximoContacto'
@@ -679,6 +680,8 @@ function PanelInterno({
    */
   const [pendPedidos, setPendPedidos] = useState<number | null>(null)
   const [pendAgenda, setPendAgenda] = useState<number | null>(null)
+  /** 📅 Los cobros de hoy (fechas de pago de los pedidos): suman al número de Agenda. */
+  const [pendCobros, setPendCobros] = useState(0)
   /**
    * ¿Corre adentro del panel de la extensión? Estar embebido es la única forma de saberlo desde
    * acá: el contenedor es de otro origen (`chrome-extension://…`) y no se puede leer. Alcanza —lo
@@ -1076,7 +1079,7 @@ function PanelInterno({
       {([
         ['cliente', 'Cliente', null],
         ['pedidos', 'Pedidos', pendPedidos],
-        ['agenda', 'Agenda', pendAgenda],
+        ['agenda', 'Agenda', (pendAgenda ?? 0) + pendCobros || null],
         ['pagos', 'Pagos', null],
       ] as const).map(([k, txt, n]) => (
         <button
@@ -1128,6 +1131,9 @@ function PanelInterno({
           </Aislado>
         </div>
         <div hidden={solapa !== 'agenda'}>
+          <Aislado nombre="Cobros de hoy">
+            <CobrosDeHoy activa={solapa === 'agenda'} onAbrirChat={abrirChat} onVerFicha={verFicha} onCuantos={setPendCobros} />
+          </Aislado>
           {kvListo ? (
             <AgendaDelDia activa={solapa === 'agenda'} onPendientes={setPendAgenda} crmSeg={crmSeg} crmLeads={crmLeads} today={today} onAbrirChat={abrirChat} onVerFicha={verFicha} onAgendar={agendarDesdeLista} onCorrerPorCompra={correrDesdeLista} puedeAbrirChat={enExtension} escritos={escritos} />
           ) : (

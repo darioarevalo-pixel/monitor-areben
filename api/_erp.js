@@ -36,6 +36,7 @@
  *   GET  ?vista=pedidos-panel&cliente=…&tel=… · pedido-panel&id=… · pedido-productos&id=…&q=… · preparados-sin-pagar · pedidos-sin-cliente · estado-pedidos-panel&numeros=… · pedidos-abiertos-panel   el pedido mayorista en el panel
  *   POST { accion: 'pedido-entrar' | 'pedido-cambiar' | 'pedido-a-preparar' | 'pedido-anular' | 'pedido-envio', pedidoId, … }  (VENTA_MAYORISTA_REAL)
  *   POST { accion: 'poner-credito', marca, clienteId, credito, tope?, dias? }   marcar o sacar el crédito (sólo admin)
+ *   GET  ?vista=pagos-agendados[&numero=…] · POST { accion: 'agendar-pagos', numero, cuotas: [{ fecha, monto }], base }   fechas de pago de un pedido
  *   POST { accion: 'poner-contacto', marca, clienteId, whatsapp?, email? }       cargar o corregir el contacto (sólo admin)
  *   GET  ?recurso=erp&vista=inicio-resultado&marca=bdi|zattia[&mes=AAAA-MM]   Inicio: vendido, costo y margen del mes, o de uno de antes (`api/_erp-inicio.js`)
  *   GET  ?recurso=erp&vista=stock&marca=bdi|zattia&q=texto            busca prendas (SKU, código, nombre)
@@ -2255,6 +2256,26 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && req.query.vista === 'preparados-sin-pagar') {
       const r = await preparadosSinPagarDelPanel({ usuario: [perfil.user, perfil.email] }, { conMotor })
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+    }
+    // 📅 Fechas de pago de un pedido (Darío 30-nov, `api/_pagos-agendados.js`): las de un pedido (la hoja) o lo que vence hoy (Agenda).
+    if (req.method === 'GET' && req.query.vista === 'pagos-agendados') {
+      try {
+        const { leerAgenda, cobrosDelPanel } = await import('./_pagos-agendados.js')
+        if (req.query.numero) return res.status(200).json({ nota: await leerAgenda(String(req.query.numero)) })
+        const r = await cobrosDelPanel({ usuario: [perfil.user, perfil.email] }, { conMotor })
+        return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+      } catch (e) {
+        return res.status(502).json({ error: e?.message || 'No se pudieron leer las fechas de pago.' })
+      }
+    }
+    if (req.method === 'POST' && body.accion === 'agendar-pagos') {
+      try {
+        const { guardarAgenda } = await import('./_pagos-agendados.js')
+        const r = await guardarAgenda(body.numero, body.cuotas, perfil.name || perfil.user || null, body.base)
+        return r.error ? res.status(400).json({ error: r.error }) : res.status(200).json(r)
+      } catch (e) {
+        return res.status(502).json({ error: e?.message || 'No se pudieron guardar las fechas de pago.' })
+      }
     }
     if (req.method === 'POST' && ACCIONES_PEDIDO.includes(body.accion)) {
       const r = await accionDePedido({ accion: body.accion, body, usuario: perfil.user || perfil.email || perfil.name || null, quien: [perfil.user, perfil.email] }, { conMotor, puedeAnular: esAprobador(perfil), precioManual: true })
