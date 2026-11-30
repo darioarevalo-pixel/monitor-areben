@@ -239,6 +239,20 @@ async function cargar<T>(cuerpo: Record<string, unknown>): Promise<{ ok: true; d
   }
 }
 
+/** 🏷️ El EM anotado en la hoja del pedido antes de mandarlo a preparar (Darío 30-nov, `api/_logistica-em.js`). */
+export type EmAnotado = { numero: string; em: number; por: string | null; en: string; estado: 'anotado' | 'cargado' | 'error'; motivo: string | null }
+
+export async function leerEmAnotado(numero: number): Promise<{ t: 'ok'; nota: EmAnotado | null } | { t: 'error'; motivo: string }> {
+  const r = await cargar<{ nota: EmAnotado | null }>({ action: 'em-anotado', numero })
+  return r.ok ? { t: 'ok', nota: r.d.nota } : { t: 'error', motivo: r.motivo }
+}
+
+/** Anotar el EM (`null` lo saca). Si el pedido ya está en Logística, se carga en el momento. */
+export async function anotarEm(numero: number, em: number | null): Promise<{ t: 'ok'; nota: EmAnotado | null } | { t: 'error'; motivo: string }> {
+  const r = await cargar<{ nota: EmAnotado | null }>({ action: 'em-anotar', numero, em })
+  return r.ok ? { t: 'ok', nota: r.d.nota } : { t: 'error', motivo: r.motivo }
+}
+
 export type Traido = { t: 'llego'; pedido: PedidoLogistica } | { t: 'todavia' } | { t: 'ignorado'; motivo: string } | { t: 'error'; motivo: string }
 
 /**

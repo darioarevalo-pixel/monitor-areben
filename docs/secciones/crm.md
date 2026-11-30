@@ -383,6 +383,17 @@ WhatsApp**: un local vive sólo acá («Sin contactar») hasta que **responde �
   23-ago-2026 con `ignoreDuplicates` + `scripts/sync-clientes.js`; de ahí salieron los 463
   teléfonos que hicieron viable el panel (722 de 785 mayoristas tienen teléfono usable).
 
+## 🏷️ EM anotado antes de que pague (Darío 30-nov-2026)
+
+La clienta nueva elige EM y Envío Nube ya dio el número, pero el pedido llega a Logística recién al enviarlo a preparación (y eso
+espera el pago). En la hoja del pedido, debajo de «Envío», va **«EM»**: se anota cuando sea y se carga solo en Logística (forma EM
++ número) cuando el pedido llega. Si no paga, nunca llega y no pasa nada.
+- Nota: Blob `logistica/em-anotado/<numero>-<sello>.json` (`api/_logistica-em.js`; ⛔ toca el pedido del ERP). Decisión pura en
+  `lib/crm/em-anotado.core.js`. Acciones `em-anotado` / `em-anotar` (admin) por `recurso=logistica`.
+- Se carga: al enviar a preparación (`api/_erp-pedido.js`, `waitUntil`, ~10 s), al anotar si ya estaba, y el cron de vercel.json
+  cada 10 min (`tarea=em-anotados`, CRON_SECRET). ⛔ Pisa un EM que ya estaba: queda `estado: 'error'` y la hoja lo dice.
+- Ya cargado, se cambia desde Logística (la tarjeta de la ficha). Tests: `tests/logistica-em-anotado.test.ts`.
+
 ## Pendiente
 
 - ✅ **Probado en WhatsApp real el 23-ago-2026** (v0.2.0): la ficha aparece al costado del chat.

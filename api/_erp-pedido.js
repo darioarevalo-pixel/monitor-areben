@@ -408,6 +408,19 @@ export async function accionDePedido({ accion, body, usuario, quien = usuario },
         console.warn('[erp-pedido] el número para Logística:', e?.message)
       }
     }
+    // 🏷️ El EM anotado en la hoja antes de que pagara (Darío 30-nov): se carga solo en Logística, por detrás (`_logistica-em.js`).
+    // ⛔ frena ni tumba el envío a preparar: si no entra ahora, lo levanta el cron.
+    if (accion === 'pedido-a-preparar' && logistica) {
+      try {
+        const cargarEm = deps.cargarEmAnotado || (async (n) => {
+          const [{ waitUntil }, { aplicarConEspera }] = await Promise.all([import('@vercel/functions'), import('./_logistica-em.js')])
+          waitUntil(aplicarConEspera(n).catch((e) => console.warn('[erp-pedido] EM anotado:', e?.message)))
+        })
+        await cargarEm(logistica)
+      } catch (e) {
+        console.warn('[erp-pedido] EM anotado:', e?.message)
+      }
+    }
     const reglas = (accion === 'pedido-cambiar' || accion === 'pedido-envio') ? leerReglas(deps) : null
     if (accion === 'pedido-entrar' || accion === 'pedido-a-preparar') await whatsappDesdeElPedido(pg, pedido_id)
     // Cambio y envío: la hoja nueva viaja en la misma respuesta, así la pantalla ⛔ la vuelve a pedir (Darío 18-nov, ~5 s).

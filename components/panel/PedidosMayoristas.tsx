@@ -33,6 +33,7 @@ import { copiarAlPortapapeles } from '@/lib/portapapeles'
 import { Bloque, BotonLink, BotonPaso, Cuando, Paso, Renglon } from './pasos-pedido'
 import { linksDePedidos, type LinkPedido } from '@/lib/crm/pedidos-catalogo'
 import { Pliegue } from './Pliegue'
+import { anotarEm, leerEmAnotado, type EmAnotado } from '@/lib/crm/logistica'
 
 const plata = (n: number) => '$' + Math.round(n).toLocaleString('es-AR')
 const diaMes = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}` }
@@ -324,6 +325,73 @@ function EnvioDelPedido({ envio, transporte, sinFactura, cambiar, guardar }: {
 }
 
 /**
+ * 🏷️ El EM de Envío Nube, anotado antes de que pague (Darío 30-nov): la clienta eligió EM y ya está el número, pero el pedido
+ * llega a Logística recién al enviarlo a preparación. Queda anotado y se carga solo en Logística cuando llega (forma EM +
+ * número). Si no paga, nunca llega y no pasa nada. Ya cargado, se cambia desde Logística (en la ficha).
+ */
+function EmDelPedido({ numero, mandado, cambiar }: { numero: number; mandado: boolean; cambiar: boolean }) {
+  const [nota, setNota] = useState<EmAnotado | null | undefined>(undefined)
+  const [abierto, setAbierto] = useState(false)
+  const [valor, setValor] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [vuelta, setVuelta] = useState(0)
+  useEffect(() => {
+    let vivo = true
+    leerEmAnotado(numero).then((r) => { if (vivo) setNota(r.t === 'ok' ? r.nota : null) })
+    return () => { vivo = false }
+  }, [numero, vuelta])
+  // Recién mandado a preparar: se vuelve a mirar en unos segundos para ver que entró.
+  const esperando = mandado && nota?.estado === 'anotado'
+  useEffect(() => {
+    if (!esperando || vuelta >= 6) return
+    const t = setTimeout(() => setVuelta((v) => v + 1), 5000)
+    return () => clearTimeout(t)
+  }, [esperando, vuelta])
+  const numeroEm = /^\d{1,10}$/.test(valor) ? Number(valor) : null
+  const guardar = async (em: number | null) => {
+    setOcupado(true)
+    setError(null)
+    const r = await anotarEm(numero, em)
+    setOcupado(false)
+    if (r.t !== 'ok') return setError(r.motivo)
+    setNota(r.nota)
+    setAbierto(false)
+    if (r.nota && mandado) setVuelta(0)
+  }
+  if (nota === undefined) return null
+  const editable = cambiar && nota?.estado !== 'cargado'
+  if (!nota && !cambiar) return null
+  const fila = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: font.sm, borderTop: `1px solid ${color.line2}`, paddingTop: 6 } as const
+  if (abierto) return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${color.line2}`, paddingTop: 6 }}>
+      <Field label="EM"><Input inputMode="numeric" autoFocus value={valor} onChange={(e) => setValor(e.target.value.replace(/\D/g, ''))}
+        onKeyDown={(e) => { if (e.key === 'Enter' && numeroEm && !ocupado) void guardar(numeroEm) }} placeholder="Número de Envío Nube" /></Field>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <div style={{ display: 'flex', gap: 6 }}>
+        <Button size="sm" variant="outline" onClick={() => { setAbierto(false); setError(null) }}>Cancelar</Button>
+        {nota && <Button size="sm" variant="ghost" tone="danger" disabled={ocupado} onClick={() => void guardar(null)}>Sacar</Button>}
+        <Button size="sm" variant="solid" tone="brand" disabled={!numeroEm || ocupado} onClick={() => numeroEm && void guardar(numeroEm)}>Guardar</Button>
+      </div>
+    </div>
+  )
+  const estado = !nota ? null
+    : nota.estado === 'cargado' ? <span style={{ color: color.successInk }}>✓ Cargado en Logística</span>
+    : nota.estado === 'error' ? <span style={{ color: color.dangerInk }}>No se cargó en Logística: {nota.motivo}</span>
+    : mandado ? <span style={{ color: color.mut2 }}>Cargándose en Logística…</span>
+    : <span style={{ color: color.mut2 }}>Se carga en Logística al enviar a preparación</span>
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <div style={fila}>
+        <span>EM{nota ? <> <b style={{ fontVariantNumeric: 'tabular-nums' }}>{nota.em}</b></> : ''}</span>
+        {editable && <Button size="sm" variant="outline" onClick={() => { setValor(nota ? String(nota.em) : ''); setAbierto(true) }}>{nota ? 'Cambiar' : '+ EM'}</Button>}
+      </div>
+      {estado && <div style={{ fontSize: font.xs }}>{estado}</div>}
+    </div>
+  )
+}
+
+/**
  * La hoja del pedido (Darío §2): los productos con el stock real al lado, cambiar cantidades (0 = se saca), agregar productos
  * (buscador del catálogo, precio de la lista mayorista), quién cambió qué, «Enviar a preparar» y anular. ⛔ se toca cuando el depósito ya empezó a escanear.
  */
@@ -494,6 +562,10 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
                 setFicha((f) => f && { ...f, pedido: { ...f.pedido, envio: envio || null, transporte: envio ? transporte : null, total: f.pedido.total - envioDelPedido + (envio || 0) } })
                 return hacer(() => ponerEnvioPedidoPanel(pedidoId, envio, transporte), envio ? 'Envío guardado.' : 'Envío sacado.', 'envio')
               }} />
+          )}
+          {p.numero != null && p.etapa !== 'anulado' && p.etapa !== 'despachado' && (
+            <EmDelPedido numero={Number(p.numero)} mandado={p.etapa === 'a_preparar' || p.etapa === 'en_preparacion' || p.etapa === 'preparado'}
+              cambiar={ficha.escribir && !ocupado} />
           )}
           {cuentaTienda && cuentaTienda.descuento > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: font.sm, borderTop: `1px solid ${color.line2}`, paddingTop: 6 }}>

@@ -17,6 +17,9 @@
 //   POST { recurso:'logistica', action:'vista-previa', id, datos }
 //                                                  → POST /mayorista/pedidos/{id}/etiqueta/vista-previa
 //                                                    (PNG; vuelve como `{ png: 'data:image/png;base64,…' }`)
+//   POST { recurso:'logistica', action:'em-anotado', numero }      → el EM anotado del pedido (Blob, ver `_logistica-em.js`)
+//   POST { recurso:'logistica', action:'em-anotar', numero, em }   → anotarlo (em null lo saca); se carga al llegar a Logística
+//   GET  ?recurso=logistica&tarea=em-anotados (cron, CRON_SECRET)   → carga los anotados que ya llegaron
 //   POST { recurso:'logistica', action:'etiqueta', id, datos, expected }
 //                                                  → POST /mayorista/pedidos/{id}/etiqueta (guarda y genera)
 //
@@ -46,6 +49,8 @@
 import { list, put } from '@vercel/blob';
 import { exigirUsuario } from './_auth.js';
 import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js';
+import { waitUntil } from '@vercel/functions';
+import { anotar, aplicar, barrer, leerAnotado } from './_logistica-em.js';
 
 const BASE = 'https://logistica.arebensrl.com/api/ext/v1';
 const ESPERA_MS = 10_000;
@@ -235,6 +240,17 @@ function entrega(body) {
 }
 
 export default async function handler(req, res) {
+  // 🏷️ El cron de los EM anotados (Darío 30-nov, `api/_logistica-em.js`): sin sesión, con CRON_SECRET.
+  if (req.method === 'GET' && String((req.query || {}).tarea || '') === 'em-anotados') {
+    const esperado = process.env.CRON_SECRET || '';
+    if (!esperado) return res.status(503).json({ error: 'Falta CRON_SECRET.' });
+    if (String(req.headers.authorization || '') !== `Bearer ${esperado}`) return res.status(401).json({ error: 'no autorizado' });
+    try {
+      return res.status(200).json({ ok: true, ...(await barrer()) });
+    } catch (e) {
+      return res.status(500).json({ error: e?.message || 'No se pudo.' });
+    }
+  }
   if (req.method !== 'POST') return res.status(405).json({ error: 'método no permitido' });
 
   const perfil = await exigirUsuario(req, res);
@@ -242,6 +258,24 @@ export default async function handler(req, res) {
   // Son pedidos con nombre y teléfono de clientes: el mismo gate que el CRM.
   if (!puedeVerAlguna(perfil, 'bdi', ['clientes'])) {
     return res.status(403).json({ error: 'No tenés acceso a Clientes.' });
+  }
+
+  // 🏷️ El EM anotado en la hoja del pedido, antes de mandarlo a preparar (`api/_logistica-em.js`). Anotar es de admin, como
+  // cargar en Logística: después se carga a su nombre.
+  const accionEm = String(req.body?.action || '');
+  if (accionEm === 'em-anotado' || accionEm === 'em-anotar') {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (accionEm === 'em-anotado') return res.status(200).json({ nota: await leerAnotado(req.body.numero) });
+      if (!esAdmin(perfil)) return res.status(403).json({ error: 'Cargar en Logística es sólo de administradores.' });
+      const r = await anotar(req.body.numero, req.body.em ?? null, perfil.name || perfil.user || perfil.email || null);
+      if (r.error) return res.status(400).json({ error: r.error });
+      // Si el pedido ya estaba en Logística, se carga ya; si no, queda esperando que lo manden a preparar.
+      if (r.nota) waitUntil(aplicar(r.nota.numero).catch(() => {}));
+      return res.status(200).json({ nota: r.nota });
+    } catch (e) {
+      return res.status(502).json({ error: e?.message || 'No se pudo guardar el EM.' });
+    }
   }
 
   const { ruta, metodo = 'GET', cuerpo, imagen, lectura, traer, error } = rutaDe(req.body);
