@@ -20,6 +20,16 @@ describe('completarProveedor', () => {
     expect(n).toBe(3)
     expect(productos.map((p) => p.proveedor ?? null)).toEqual(['FEI', 'FEI', 'Psychic', 'NOX', null])
   })
+
+  it('usa la forma ya escrita: «PSYCHIC» del ERP queda «Psychic» (Darío 1-dic, Psychic del 12/11 no salía)', () => {
+    const productos = [
+      { id: 1, proveedor: 'Psychic' },
+      { id: 2, proveedor: null },
+      { id: 3, proveedor: null },
+    ]
+    completarProveedor(productos, { '2': 'PSYCHIC', '3': ' MAYSIX ' })
+    expect(productos.map((p) => p.proveedor)).toEqual(['Psychic', 'Psychic', 'MAYSIX'])
+  })
 })
 
 describe('el código del proveedor en el buscador (Darío 1-dic: Bruno buscaba «26w-210» y no salía)', () => {

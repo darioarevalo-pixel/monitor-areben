@@ -27,14 +27,25 @@ export async function traerProveedoresErp(marca: Marca): Promise<DatosErp> {
   }
 }
 
-/** Completa `proveedor` donde viene vacío. El texto que ya está ⛔ se pisa. Muta y devuelve cuántos completó. */
+const clave = (s: string) => s.trim().toLowerCase()
+
+/**
+ * Completa `proveedor` donde viene vacío. El texto que ya está ⛔ se pisa. Muta y devuelve cuántos completó.
+ * 🔑 Si el nombre del ERP ya aparece escrito de otra forma («PSYCHIC» vs «Psychic»), se usa la forma que ya está: si no,
+ * el filtro de proveedor muestra dos y al elegir uno se pierden los del otro (Darío 1-dic, Psychic del 12/11 no salía).
+ */
 export function completarProveedor(productos: { id: number | string; proveedor?: string | null }[], mapa: MapaProveedores): number {
+  const escrito = new Map<string, string>()
+  for (const p of productos) {
+    const t = p.proveedor ? String(p.proveedor).trim() : ''
+    if (t && !escrito.has(clave(t))) escrito.set(clave(t), t)
+  }
   let n = 0
   for (const p of productos) {
     if (p.proveedor && String(p.proveedor).trim()) continue
     const nombre = mapa[String(p.id)]
-    if (nombre) {
-      p.proveedor = nombre
+    if (nombre && nombre.trim()) {
+      p.proveedor = escrito.get(clave(nombre)) ?? nombre.trim()
       n++
     }
   }
