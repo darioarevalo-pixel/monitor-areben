@@ -20,7 +20,8 @@ export default async function handler(req, res) {
   if (!perfil) return
   const marca = String(req.query?.marca || '').toLowerCase()
   if (!['bdi', 'zattia'].includes(marca)) return res.status(400).json({ error: 'marca inválida (bdi o zattia)' })
-  if (!puedeVerAlguna(perfil, marca, ['ubicaciones', 'reposicion'])) {
+  // El Conteo de depósito la muestra (Darío 1-dic): leer la posición ⛔ cambia nada.
+  if (!puedeVerAlguna(perfil, marca, ['ubicaciones', 'reposicion', 'conteo-deposito'])) {
     return res.status(403).json({ error: 'Pide la sección Posiciones o Reposición en esta marca.' })
   }
   try {

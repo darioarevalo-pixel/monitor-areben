@@ -109,3 +109,14 @@ describe('api/_conteo-pedidos', () => {
     expect(db.pedidos[0].estado).toBe('hecho')
   })
 })
+
+describe('posición en el Conteo de depósito', async () => {
+  const { posicionesPorProducto, ordenarPosicion } = await import('../lib/conteo-deposito/posicion')
+  it('por producto, sólo de ese depósito, sin repetir y en orden', () => {
+    const f = (deposito: string, pid: number, texto: string) => ({ deposito, product_id: pid, size_id: 1, texto })
+    expect(posicionesPorProducto([f('deposito_minorista', 1, '12-10'), f('deposito_minorista', 1, '12-3'), f('deposito_minorista', 1, '12-3'), f('local', 1, 'A1'), f('deposito_minorista', 2, ' ')], 'deposito_minorista')).toEqual({ '1': ['12-3', '12-10'] })
+  })
+  it('ordena por número y deja sin posición al final', () => {
+    expect(['13-1', null, '12-10', '12-3'].sort(ordenarPosicion)).toEqual(['12-3', '12-10', '13-1', null])
+  })
+})
