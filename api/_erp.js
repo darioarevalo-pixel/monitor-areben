@@ -35,7 +35,7 @@
  *   GET  ?vista=clientes-panel&q=… · POST { accion: 'cliente-nuevo-panel' }   «¿Es de un cliente que ya tenés?» / «Es nuevo»
  *   GET  ?vista=pedidos-panel&cliente=…&tel=… · pedido-panel&id=… · pedido-productos&id=…&q=… · preparados-sin-pagar · pedidos-sin-cliente · estado-pedidos-panel&numeros=… · pedidos-abiertos-panel   el pedido mayorista en el panel
  *   POST { accion: 'pedido-entrar' | 'pedido-cambiar' | 'pedido-a-preparar' | 'pedido-anular' | 'pedido-envio', pedidoId, … }  (VENTA_MAYORISTA_REAL)
- *   POST { accion: 'poner-credito', marca, clienteId, credito, tope?, dias? }   marcar o sacar el crédito (sólo admin)
+ *   POST { accion: 'poner-credito', marca, clienteId, credito, tope?, dias? }   marcar o sacar el crédito (permiso cuentas)
  *   GET  ?vista=pagos-agendados[&numero=…] · POST { accion: 'agendar-pagos', numero, cuotas: [{ fecha, monto }], base }   fechas de pago de un pedido
  *   POST { accion: 'poner-contacto', marca, clienteId, whatsapp?, email? }       cargar o corregir el contacto (sólo admin)
  *   GET  ?recurso=erp&vista=inicio-resultado&marca=bdi|zattia[&mes=AAAA-MM]   Inicio: vendido, costo y margen del mes, o de uno de antes (`api/_erp-inicio.js`)

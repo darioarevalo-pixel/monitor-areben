@@ -1498,7 +1498,7 @@ quedan afuera de `empleados` y `saldos`: se pagan siempre desde la cuenta de la 
 # ✅ 30-nov-2026 — Crédito desde la ficha y fechas de pago por pedido (Darío: «no sé desde dónde dar crédito»)
 
 - **Crédito**: el cartel «Sin crédito · Dar crédito» de la ficha (`FranjaCuenta`) abre la MISMA `VentanaCredito` de ERP › Clientes
-  (`components/erp/clientes/FichaCuenta.tsx`, `poner-credito`, sólo admin). Es del cliente, de ahí en adelante (⛔ por pedido).
+  (`components/erp/clientes/FichaCuenta.tsx`, `poner-credito`, permiso `cuentas`: Admin, Administración, Mayorista y el usuario del CRM). Es del cliente, de ahí en adelante (⛔ por pedido).
 - **Fechas de pago** (`FechasDePago` en la hoja; `api/_pagos-agendados.js`; regla pura `lib/crm/pagos-agendados.core.js`):
   - Un archivo del Blob por pedido (`crm/pagos-agendados/<número>-<sello>.json`, como el EM anotado). 🔴 Adentro SÓLO número,
     fechas, montos y `base`: el cliente y su teléfono se leen del ERP al mostrar (el Blob es público).
