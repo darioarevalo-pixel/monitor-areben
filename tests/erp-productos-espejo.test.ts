@@ -43,6 +43,8 @@ describe('planProductosErp: el catálogo del motor al espejo `productos` (Bruno 
   it('el precio es la lista ONLINE y, si no tiene, la LOCAL (⛔ oferta: el margen se mide contra la lista, como GN)', () => {
     expect(SQL_PRODUCTOS_LINEAS).toMatch(/coalesce\(\s*\(select l\.precio from precio_lista l where [^)]*'online'\),\s*\(select l\.precio from precio_lista l where [^)]*'local'\)\)/)
     expect(SQL_PRODUCTOS_LINEAS).not.toMatch(/'oferta'/)
+    // Darío 1-dic: lo cargado por Ingresos sólo llena la ficha de proveedor ⇒ el texto vacío se completa con ella.
+    expect(SQL_PRODUCTOS_LINEAS).toMatch(/coalesce\(nullif\(trim\(p\.proveedor\), ''\),[\s\S]*pr\.nombre_gn[\s\S]*pr\.id = p\.proveedor_id\)\) as proveedor/)
   })
 })
 
