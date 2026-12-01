@@ -27,6 +27,7 @@ import { redondeoDe } from '../venta/redondeo-db.mjs'
 import { pendienteDeVentas } from '../cuenta/cuenta.mjs'
 import { creditoDe } from '../cuenta/libro.mjs'
 import { leerCortes, ventaMayoristaReal } from '../llave-corte.mjs'
+import { reservadoOnlineDe } from '../tn/armado.mjs'
 import { clientePorWhatsapp, esFichaSinCliente, FICHA_SIN_CLIENTE, fichaSinCliente, NOMBRE_FICHA_SIN_CLIENTE } from '../venta/cliente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -306,6 +307,8 @@ export async function cambiarPedidoMayorista(db, e, { env = process.env } = {}) 
     const c = lineasCambiadas(p.lineas, e.lineas, await preciosMayoristas(db, p.marca, pedidasIds))
     if (!c.ok) return c
     if (mismasLineas(c.lineas, p.lineas)) return { ok: true, sin_cambios: true, pedido: { id: p.id, numero: p.numero }, venta_id: p.venta_id }
+    const sinStock = await faltaStock(db, p, c.lineas)
+    if (sinStock) return sinStock
     const totalCatalogo = pesos(c.lineas.reduce((s, l) => s + l.precio * l.cantidad, 0))
     // El envío (sql/084) ⛔ se redondea: va aparte, sumado.
     const total = pesos(redondear(totalCatalogo, await redondeoDe(db, { marca: p.marca, canal: 'mayorista' })) + envioDe(p))
@@ -323,6 +326,29 @@ export async function cambiarPedidoMayorista(db, e, { env = process.env } = {}) 
     return { ok: true, sin_cambios: false, pedido: { id: p.id, numero: p.numero, total, unidades }, venta_id: p.venta_id, avisar_deposito: !!(p.a_preparar_en || p.preparacion_en),
       avisos: r.avisos ?? [], ...(r.faltante ? { faltante: r.faltante } : {}) }
   }))
+}
+
+/**
+ * 🔑 Darío 1-dic: «no me tiene que permitir agregar productos si no tienen stock». Lo que SUBE (renglón nuevo o más cantidad) ⛔ puede
+ * pasar lo disponible del depósito (`nivelesDe`: libro menos lo apartado por la tienda online; lo de ESTE pedido ya está descontado,
+ * así que la cuenta es contra lo que sube, ⛔ contra la cantidad entera). Bajar, sacar o dejar igual ⛔ se frena nunca.
+ * @returns {Promise<null | ReturnType<typeof falla>>}
+ */
+export async function faltaStock(db, p, nuevas) {
+  const suma = (ls) => ls.filter((l) => l.size_id != null).reduce((m, l) => m.set(claveVar(l), (m.get(claveVar(l)) ?? 0) + Number(l.cantidad)), new Map())
+  const antes = suma(p.lineas)
+  const suben = [...suma(nuevas)].map(([k, n]) => ({ k, sube: n - (antes.get(k) ?? 0) })).filter((x) => x.sube > 0)
+  if (!suben.length) return null
+  const deposito = p.deposito ?? DEPOSITO_MAYORISTA[p.marca]
+  const vars = suben.map(({ k }) => { const [product_id, size_id] = k.split(':'); return { product_id, size_id } })
+  const niveles = await nivelesDe(db, p.marca, deposito, vars)
+  const faltan = suben.map((x) => ({ ...x, hay: Math.max(0, niveles.get(x.k) ?? 0) })).filter((x) => x.sube > x.hay)
+  if (!faltan.length) return null
+  const nombres = await q(db, `select v.product_id, v.size_id, p.nombre, v.talle from variante v join producto p on p.id = v.product_id
+    where (v.product_id, v.size_id) in (select * from unnest($1::bigint[], $2::bigint[]))`, [faltan.map((f) => Number(f.k.split(':')[0])), faltan.map((f) => Number(f.k.split(':')[1]))])
+  const nombre = new Map(nombres.map((n) => [claveVar(n), `${n.nombre}${n.talle ? ` ${n.talle}` : ''}`]))
+  const cuales = faltan.map((f) => `${nombre.get(f.k) ?? f.k}: ${f.hay ? `quedan ${f.hay}` : 'no hay'}`).join(' · ')
+  return { ...falla('SIN_STOCK', `Sin stock en el depósito — ${cuales}`), sin_stock: faltan.map((f) => ({ product_id: Number(f.k.split(':')[0]), size_id: Number(f.k.split(':')[1]), pide: f.sube, hay: f.hay })) }
 }
 
 /** Un `throw` con `falla` adentro (lo que frena DESPUÉS de escribir, p. ej. el ajuste del faltante) ⇒ rollback y la falla, ⛔ un 500. */
@@ -426,13 +452,23 @@ export async function anularPedidoDelErp(db, e) {
   return { ok: true, ya: false, pedido: { id: p.id, numero: p.numero } }
 }
 
-/** Lo que hay en el libro de un depósito, por variante. */
-async function nivelesDe(db, deposito, lineas) {
+/**
+ * Lo que se puede vender de un depósito, por variante: el libro MENOS lo apartado por la tienda online (pagado o no, sin armar).
+ * 🔑 Darío 1-dic (M-138): sin la resta, el panel ofrecía la funda que TN ya tenía vendida.
+ */
+async function nivelesDe(db, marca, deposito, lineas) {
   if (!lineas.length || !deposito) return new Map()
   const filas = await q(db, `select product_id, size_id, coalesce(sum(cantidad), 0)::int as nivel from stock_movimiento
     where deposito = $1 and (product_id, size_id) in (select * from unnest($2::bigint[], $3::bigint[])) group by 1, 2`,
   [deposito, lineas.map((l) => Number(l.product_id)), lineas.map((l) => Number(l.size_id))])
-  return new Map(filas.map((f) => [claveVar(f), f.nivel]))
+  const niveles = new Map(filas.map((f) => [claveVar(f), f.nivel]))
+  const reservado = await reservadoOnlineDe(db, marca, deposito)
+  for (const l of lineas) {
+    const k = claveVar(l)
+    const n = reservado.get(`${Number(l.product_id)}:${Number(l.size_id)}`)
+    if (n) niveles.set(k, (niveles.get(k) ?? 0) - n)
+  }
+  return niveles
 }
 
 /** El estado del pago y la cuenta habilitada de varios pedidos con venta. */
@@ -593,15 +629,15 @@ export function etapaDe(p) {
 }
 
 /**
- * La FICHA del pedido para el panel (Darío §2-§3): renglones con el STOCK REAL al lado (el libro del depósito; la reserva
- * del propio pedido ya está descontada), quién lo pidió, el estado del pago, la zona de despacho y quién cambió qué.
+ * La FICHA del pedido para el panel (Darío §2-§3): renglones con el STOCK al lado (el libro del depósito menos lo apartado por
+ * la tienda online; la reserva del propio pedido ya está descontada), quién lo pidió, el estado del pago, la zona de despacho y quién cambió qué.
  * @param {import('pg').ClientBase} db @param {{ pedido_id: string }} e
  */
 export async function fichaDePedidoMayorista(db, e) {
   const p = await leerPedido(db, e?.pedido_id)
   if (!p) return falla('NO_ENCONTRADO', 'No está ese pedido', 'pedido_id')
   const deposito = p.deposito ?? DEPOSITO_MAYORISTA[p.marca]
-  const niveles = await nivelesDe(db, deposito, p.lineas.filter((l) => l.size_id != null))
+  const niveles = await nivelesDe(db, p.marca, deposito, p.lineas.filter((l) => l.size_id != null))
   const [persona] = p.persona_id ? await q(db, 'select id::text, nombre, whatsapp, activo from cliente_whatsapp where id = $1', [p.persona_id]) : []
   const cambios = await q(db, `select motivo, antes, despues, usuario, cuando from pedido_mayorista_cambio where pedido_id = $1 order by cuando desc, id desc`, [p.id])
   const pago = (await pagosDe(db, [p])).get(p.id) ?? null
@@ -698,7 +734,7 @@ export async function productosParaPedido(db, e) {
     from prod join producto p on p.empresa_id = $1 and p.id = prod.id join variante v on v.empresa_id = $1 and v.product_id = p.id and v.activa
     order by p.nombre, p.id, v.size_id`, [p.empresa_id, p.marca, palabras, codigo, limite])
   const deposito = p.deposito ?? DEPOSITO_MAYORISTA[p.marca]
-  const niveles = await nivelesDe(db, deposito, filas)
+  const niveles = await nivelesDe(db, p.marca, deposito, filas)
   const precios = await preciosMayoristas(db, p.marca, [...new Set(filas.map((f) => Number(f.product_id)))])
   const en = new Set(p.lineas.map(claveVar))
   const porProducto = new Map()

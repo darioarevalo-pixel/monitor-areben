@@ -955,17 +955,19 @@ function RenglonesPorDiseno({ renglones, cantidades, puede, poner, packs, packIn
                 const k = `${r.product_id}:${r.size_id}`
                 const n = cantidades[k] ?? r.cantidad
                 const nombre = `${r.nombre ?? ''} ${r.talle ?? ''}`.trim()
+                // 🔑 Darío 1-dic: ⛔ se suma más de lo que hay. `stock` ya descuenta lo de ESTE pedido y lo apartado por la tienda online.
+                const tope = r.stock == null ? Infinity : r.cantidad + Math.max(0, r.stock)
                 return (
                   <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderTop: `1px solid ${color.line}`, fontSize: font.sm }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {sinIphone(r.talle)}{tipos.length > 1 && <> <MarcaPrecio tipo={r.tipo} /></>}{r.nuevo && <span style={{ fontSize: font.xs, color: color.brand }}> · nuevo</span>}
-                      <div style={{ fontSize: font.xs, color: r.stock != null && r.stock < 0 ? color.dangerInk : color.mut2 }}>stock {r.stock ?? '—'}{precios.length > 1 ? ` · ${plata(r.precio)}` : ''}</div>
+                      <div style={{ fontSize: font.xs, color: r.stock != null && (r.stock < 0 || (n >= tope && n > r.cantidad)) ? color.dangerInk : color.mut2 }}>{r.stock != null && n >= tope && n > r.cantidad ? 'no hay más' : `stock ${r.stock ?? '—'}`}{precios.length > 1 ? ` · ${plata(r.precio)}` : ''}</div>
                     </div>
                     {puede && r.size_id != null ? (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                         <Button size="sm" variant="outline" aria-label={`Uno menos de ${nombre}`} disabled={n <= 0} onClick={() => poner(k, n - 1)}>−</Button>
                         <b style={{ minWidth: 22, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{n}</b>
-                        <Button size="sm" variant="outline" aria-label={`Uno más de ${nombre}`} onClick={() => poner(k, n + 1)}>+</Button>
+                        <Button size="sm" variant="outline" aria-label={`Uno más de ${nombre}`} disabled={n >= tope} onClick={() => poner(k, n + 1)}>+</Button>
                       </div>
                     ) : <b style={{ fontVariantNumeric: 'tabular-nums' }}>{n}</b>}
                   </div>
@@ -1036,8 +1038,9 @@ function BuscarProducto({ pedidoId, onElegir, onCerrar, precioManual, sueltos, e
   }, [pedidoId, q])
   // Con menos de 2 letras ⛔ se muestra la lista vieja.
   const vista = q.trim().length < 2 ? null : lista
+  // 🔑 Darío 1-dic: ⛔ se pide más de lo que hay (el stock ya descuenta lo apartado por la tienda online).
   const poner = (prod: ProductoParaPedido, v: ProductoParaPedido['variantes'][number], n: number) =>
-    setPedir((m) => ({ ...m, [`${prod.product_id}:${v.size_id}`]: { prod, v, cantidad: Math.max(0, Math.min(9999, Math.floor(n) || 0)) } }))
+    setPedir((m) => ({ ...m, [`${prod.product_id}:${v.size_id}`]: { prod, v, cantidad: Math.max(0, Math.min(Math.max(0, v.stock), Math.floor(n) || 0)) } }))
   const precioDe = (pid: number) => { const n = parsearMonto(aMano[pid] ?? ''); return n != null && n > 0 ? n : undefined }
   /** Pack o suelta: lo que se puede, y si se pueden las dos, lo elegido (arranca en Pack). */
   const modoDe = (p: ProductoParaPedido): 'pack' | 'suelta' => {
@@ -1106,19 +1109,19 @@ function BuscarProducto({ pedidoId, onElegir, onCerrar, precioManual, sueltos, e
                   const n = pedir[`${p.product_id}:${v.size_id}`]?.cantidad ?? 0
                   const nombre = v.talle ?? 'Única'
                   const precio = precioDe(p.product_id) ?? v.precio ?? p.precio
-                  const no = precio == null || !puedeSuelta
+                  const no = precio == null || !puedeSuelta || v.stock <= 0
                   return (
                     <div key={v.size_id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 9px', borderTop: `1px solid ${color.line}` }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         {sinIphone(v.talle)}{tipos.length > 1 && <> <MarcaPrecio tipo={v.tipo} /></>}
-                        <div style={{ fontSize: font.xs, color: v.stock <= 0 ? color.dangerInk : color.mut2, fontVariantNumeric: 'tabular-nums' }}>{precio != null ? plata(precio) : '—'} · stock {v.stock}{v.en_pedido ? ' · ya está' : ''}</div>
+                        <div style={{ fontSize: font.xs, color: v.stock <= 0 ? color.dangerInk : color.mut2, fontVariantNumeric: 'tabular-nums' }}>{precio != null ? plata(precio) : '—'} · {v.stock <= 0 ? 'sin stock' : `stock ${v.stock}`}{v.en_pedido ? ' · ya está' : ''}</div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                         <Button size="sm" variant="outline" aria-label={`Uno menos de ${nombre}`} disabled={no || n <= 0} onClick={() => poner(p, v, n - 1)}>−</Button>
                         <Input value={n ? String(n) : ''} inputMode="numeric" placeholder="0" aria-label={`Cantidad de ${nombre}`} disabled={no}
                           onChange={(e) => poner(p, v, Number(e.target.value.replace(/\D/g, '')))} onFocus={(e) => e.target.select()}
                           style={{ width: 42, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }} />
-                        <Button size="sm" variant="outline" aria-label={`Uno más de ${nombre}`} disabled={no} onClick={() => poner(p, v, n + 1)}>+</Button>
+                        <Button size="sm" variant="outline" aria-label={`Uno más de ${nombre}`} disabled={no || n >= v.stock} onClick={() => poner(p, v, n + 1)}>+</Button>
                       </div>
                     </div>
                   )

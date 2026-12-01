@@ -15,14 +15,21 @@
  *     (Logística reintenta: el aviso de TN lo trae en segundos).
  *
  * Todo en PRUEBA (`prueba: true`, como el resto de las ventas de TN) hasta que Bruno pida otra cosa.
+ *
+ * 🔑 PAGO EN DOS PARTES (Bruno 26-nov: «seria de una entrega recibir dos cobros distintos con montos a seleccionar [...] seria lo
+ *    mismo que hoy seleccionar transferencia o efectivo, pero que sea parcial de cada uno»; Logística lo publica desde el 26-nov
+ *    10:53 como `split` + `payments[]`): forma `partido` con `pagos` = [{ forma: efectivo, monto }, { forma: transferencia, monto }]
+ *    ⇒ UNA venta con DOS cobros. Si los montos ⛔ suman lo que faltaba (el total del pedido), la entrega se anota igual y el cobro
+ *    queda PENDIENTE con su motivo (⛔ se inventa cuál de los dos está mal).
  */
 import { DEVUELTA, PAGADA } from './cruce.mjs'
 import { TIENDAS } from './orden.mjs'
 import { cargarOrdenesPorId } from './guardar.mjs'
 import { planDe } from './aplicar.mjs'
 import { registrarVenta } from '../venta/registrar.mjs'
+import { cuentaDeGateway } from './venta.mjs'
 
-export const FORMAS = ['efectivo', 'transferencia', 'ya_pagado']
+export const FORMAS = ['efectivo', 'transferencia', 'ya_pagado', 'partido']
 const GATEWAY = { efectivo: 'Efectivo', transferencia: 'Transferencia' }
 const DIA_MS = 24 * 3600 * 1000
 const pesos = (x) => Math.round(Number(x) * 100) / 100
@@ -39,9 +46,18 @@ export function leerEntrega(c, ahoraMs = Date.now()) {
   if (!TIENDAS[c.tienda]) return falla('ENTRADA_INVALIDA', 'Tienda inválida', 'tienda')
   const pedido = Number(c.pedido)
   if (!Number.isSafeInteger(pedido) || pedido <= 0) return falla('ENTRADA_INVALIDA', 'Falta el número de pedido', 'pedido')
-  if (!FORMAS.includes(c.forma_pago)) return falla('ENTRADA_INVALIDA', 'La forma de pago es efectivo, transferencia o ya_pagado', 'forma_pago')
+  if (!FORMAS.includes(c.forma_pago)) return falla('ENTRADA_INVALIDA', 'La forma de pago es efectivo, transferencia, ya_pagado o partido', 'forma_pago')
   let monto = null
-  if (c.monto != null && c.monto !== '') {
+  let pagos = null
+  if (c.forma_pago === 'partido') {
+    const ps = Array.isArray(c.pagos) ? c.pagos : []
+    const formas = ps.map((p) => p?.forma).sort().join(',')
+    if (ps.length !== 2 || formas !== 'efectivo,transferencia') return falla('ENTRADA_INVALIDA', 'El pago en dos partes es un efectivo y una transferencia', 'pagos')
+    pagos = ps.map((p) => ({ forma: p.forma, monto: Number(p.monto) }))
+    if (pagos.some((p) => !Number.isFinite(p.monto) || !(p.monto > 0))) return falla('ENTRADA_INVALIDA', 'Cada parte lleva su monto, mayor a 0', 'pagos')
+    pagos = pagos.map((p) => ({ ...p, monto: pesos(p.monto) }))
+    monto = pesos(pagos.reduce((a, p) => a + p.monto, 0))
+  } else if (c.monto != null && c.monto !== '') {
     monto = Number(c.monto)
     if (!Number.isFinite(monto) || monto < 0) return falla('ENTRADA_INVALIDA', 'El monto no es un número', 'monto')
   }
@@ -50,7 +66,7 @@ export function leerEntrega(c, ahoraMs = Date.now()) {
   const t = Date.parse(c.fecha)
   if (!Number.isFinite(t)) return falla('ENTRADA_INVALIDA', 'La fecha no es válida', 'fecha')
   if (t > ahoraMs + DIA_MS) return falla('ENTRADA_INVALIDA', 'La fecha es del futuro', 'fecha')
-  return { ok: true, entrega: { id, tienda: c.tienda, pedido, forma_pago: c.forma_pago, monto, entrego, fecha: new Date(t).toISOString() } }
+  return { ok: true, entrega: { id, tienda: c.tienda, pedido, forma_pago: c.forma_pago, monto, ...(pagos ? { pagos } : {}), entrego, fecha: new Date(t).toISOString() } }
 }
 
 /**
@@ -73,8 +89,14 @@ export function planEntrega({ orden, entrega, venta }) {
     return { cobrar: false, resultado: 'no_corresponde', avisos }
   }
   if (pagaTN) return { cobrar: false, resultado: 'no_corresponde', avisos: [...avisos, 'PAGADO_EN_TN'] } // la venta la crea el camino de TN, con el medio de TN
+  // En dos partes, la suma TIENE que ser el pedido: ⛔ se sabe cuál de las dos está mal ⇒ queda pendiente y se dice.
+  if (entrega.forma_pago === 'partido' && Math.abs(pesos(entrega.monto) - pesos(orden.total)) > 1) {
+    return { cobrar: false, resultado: 'pendiente', motivo: `partido_no_suma: ${pesos(entrega.monto)} de ${pesos(orden.total)}`, avisos }
+  }
   // Sin pagar y cobrado al entregar: la venta nace AHORA, con el medio que apretaron.
-  const ordenCobrada = { ...orden, payment_status: 'paid', pagada_en: entrega.fecha, gateway: GATEWAY[entrega.forma_pago], medio: entrega.forma_pago }
+  // En dos partes, la venta nace con el efectivo y `cobrar` le pone las dos partes.
+  const forma = entrega.forma_pago === 'partido' ? 'efectivo' : entrega.forma_pago
+  const ordenCobrada = { ...orden, payment_status: 'paid', pagada_en: entrega.fecha, gateway: GATEWAY[forma], medio: forma }
   return { cobrar: true, ordenCobrada, resultado: 'registrada', avisos }
 }
 
@@ -101,7 +123,21 @@ async function cobrar(conexion, entrega, ordenCobrada) {
   const e = plan.registrar[0]
   if (!e) return { resultado: 'pendiente', motivo: 'sin_venta' } // otra con esa clave ya está: ⛔ se duplica
   e.usuario = `logistica:${entrega.entrego}`
-  e.detalle = { ...e.detalle, tn: { ...e.detalle.tn, cobro_en: 'logistica' }, entrega: { id: entrega.id, forma_pago: entrega.forma_pago, entrego: entrega.entrego, fecha: entrega.fecha, ...(entrega.forma_pago === 'transferencia' ? { por_verificar: true } : {}) } }
+  if (entrega.forma_pago === 'partido') {
+    const cuentas = await q(conexion, 'select id, nombre, medio, activa from cuenta_cobro where marca = $1', [entrega.tienda])
+    const partes = []
+    for (const p of entrega.pagos) {
+      const cuenta = cuentaDeGateway(entrega.tienda, GATEWAY[p.forma], cuentas)
+      if (!cuenta) return { resultado: 'pendiente', motivo: 'cuenta_desconocida' }
+      partes.push({ cuenta: cuenta.id, monto: p.monto, tipo_pago: null })
+    }
+    // Lo que Logística cobró suma el pedido (`planEntrega` lo frena si no): el centavo de redondeo va a la transferencia.
+    const dif = pesos(e.total - partes.reduce((a, p) => a + p.monto, 0))
+    partes[partes.length - 1].monto = pesos(partes[partes.length - 1].monto + dif)
+    e.pagos = partes
+  }
+  const porVerificar = entrega.forma_pago === 'transferencia' || entrega.forma_pago === 'partido'
+  e.detalle = { ...e.detalle, tn: { ...e.detalle.tn, cobro_en: 'logistica' }, entrega: { id: entrega.id, forma_pago: entrega.forma_pago, entrego: entrega.entrego, fecha: entrega.fecha, ...(entrega.pagos ? { pagos: entrega.pagos } : {}), ...(porVerificar ? { por_verificar: true } : {}) } }
   const r = await registrarVenta(conexion, e)
   if (!r.ok) return { resultado: 'pendiente', motivo: `${r.error.codigo}: ${r.error.mensaje}`.slice(0, 300) }
   return { resultado: 'registrada', venta_id: r.venta?.id ?? r.venta_id ?? null }
@@ -124,12 +160,12 @@ export async function procesarEntrega({ conexion, entrega }) {
   const venta = orden ? await ventaDe(conexion, entrega.tienda, orden.tn_id) : null
   const plan = planEntrega({ orden, entrega, venta })
   if (plan.rechazo) return { ok: false, error: plan.rechazo }
-  let cobro = { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: null }
+  let cobro = { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: plan.motivo ?? null }
   if (plan.cobrar) cobro = { motivo: null, venta_id: null, ...(await cobrar(conexion, entrega, plan.ordenCobrada)) }
   const insertada = (await conexion.query(
-    `insert into entrega (empresa_id, id, marca, tn_id, numero, forma_pago, monto, entrego, entregada_en, avisos)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (empresa_id, id) do nothing`,
-    [m.empresa_id, entrega.id, entrega.tienda, orden.tn_id, entrega.pedido, entrega.forma_pago, entrega.monto, entrega.entrego, entrega.fecha, JSON.stringify(plan.avisos)],
+    `insert into entrega (empresa_id, id, marca, tn_id, numero, forma_pago, monto, entrego, entregada_en, avisos, pagos)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (empresa_id, id) do nothing`,
+    [m.empresa_id, entrega.id, entrega.tienda, orden.tn_id, entrega.pedido, entrega.forma_pago, entrega.monto, entrega.entrego, entrega.fecha, JSON.stringify(plan.avisos), entrega.pagos ? JSON.stringify(entrega.pagos) : null],
   )).rowCount
   if (insertada) {
     await conexion.query(
@@ -147,7 +183,7 @@ export async function procesarEntrega({ conexion, entrega }) {
 export async function reintentarEntregas({ conexion, tienda }) {
   const pend = await q(
     conexion,
-    `select e.empresa_id, e.id, e.marca as tienda, e.numero, e.forma_pago, e.monto::float as monto, e.entrego, e.entregada_en
+    `select e.empresa_id, e.id, e.marca as tienda, e.numero, e.forma_pago, e.monto::float as monto, e.pagos, e.entrego, e.entregada_en
        from entrega e join marca m on m.id = e.marca
       where e.marca = $1 and e.forma_pago <> 'ya_pagado'
         and (select resultado from entrega_cobro c where c.empresa_id = e.empresa_id and c.entrega_id = e.id order by creada_en desc limit 1) = 'pendiente'
@@ -157,12 +193,12 @@ export async function reintentarEntregas({ conexion, tienda }) {
   let registradas = 0
   const siguen = []
   for (const p of pend) {
-    const entrega = { id: p.id, tienda: p.tienda, pedido: Number(p.numero), forma_pago: p.forma_pago, monto: p.monto, entrego: p.entrego, fecha: new Date(p.entregada_en).toISOString() }
+    const entrega = { id: p.id, tienda: p.tienda, pedido: Number(p.numero), forma_pago: p.forma_pago, monto: p.monto, ...(p.pagos ? { pagos: p.pagos } : {}), entrego: p.entrego, fecha: new Date(p.entregada_en).toISOString() }
     const orden = await cargarOrden(conexion, tienda, entrega.pedido)
     const venta = orden ? await ventaDe(conexion, tienda, orden.tn_id) : null
     const plan = planEntrega({ orden, entrega, venta })
     if (plan.rechazo) { siguen.push({ id: p.id, motivo: plan.rechazo.codigo }); continue }
-    const cobro = plan.cobrar ? await cobrar(conexion, entrega, plan.ordenCobrada) : { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: null }
+    const cobro = plan.cobrar ? await cobrar(conexion, entrega, plan.ordenCobrada) : { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: plan.motivo ?? null }
     if (cobro.resultado === 'pendiente') { siguen.push({ id: p.id, motivo: cobro.motivo ?? null }); continue }
     await conexion.query(
       `insert into entrega_cobro (empresa_id, entrega_id, venta_id, resultado, motivo) values ($1, $2, $3, $4, $5)`,
