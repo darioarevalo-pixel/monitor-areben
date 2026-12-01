@@ -85,6 +85,7 @@ describe.each(['bdi', 'zattia'])('ETL %s: legacy vs port', (cuenta) => {
         delete copia.diasVivo
         delete copia.ingresoFecha
         delete copia.phase
+        delete copia.codigoProveedor // del ERP (Darío 1-dic): el legacy no lo tiene
         delete copia.ventasMin
         delete copia.ventasMay
         delete copia.minOnline
