@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { completo, cubiertos, limpiarProductos, productosDeAlertas, tituloPorDefecto } from '../lib/conteo-pedidos/core.core.js'
+import { completo, cubiertos, limpiarProductos, pidsEnviados, productosDeAlertas, sinEnviar, tituloPorDefecto } from '../lib/conteo-pedidos/core.core.js'
 
 /**
  * Conteos enviados (Darío 1-dic): un admin elige qué contar; queda hecho cuando todos sus productos tienen un conteo de
@@ -118,5 +118,17 @@ describe('posición en el Conteo de depósito', async () => {
   })
   it('ordena por número y deja sin posición al final', () => {
     expect(['13-1', null, '12-10', '12-3'].sort(ordenarPosicion)).toEqual(['12-3', '12-10', '13-1', null])
+  })
+})
+
+describe('ya enviados (Darío 1-dic)', () => {
+  const ped = (estado: string, pids: string[]) => ({ estado, productos: pids.map((pid) => ({ pid, name: pid })) })
+  it('sólo cuentan los pendientes', () => {
+    expect([...pidsEnviados([ped('pendiente', ['1', '2']), ped('hecho', ['3']), ped('cancelado', ['4'])])]).toEqual(['1', '2'])
+  })
+  it('sinEnviar saca lo que ya está en un conteo pendiente', () => {
+    const prods = [{ pid: '1', name: 'A' }, { pid: '5', name: 'B' }]
+    expect(sinEnviar(prods, [ped('pendiente', ['1'])])).toEqual([{ pid: '5', name: 'B' }])
+    expect(sinEnviar(prods, [])).toEqual(prods)
   })
 })

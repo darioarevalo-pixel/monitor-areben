@@ -12,8 +12,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge, Button, EmptyState, Esqueleto, Notice, SectionCard, Tabs, color, font, space, useToast } from '@/components/ui'
 import { actuarSobreAlerta, leerAlertas, type AccionAlerta, type Alerta } from '@/lib/alertas/cliente'
 import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
-import { enviarConteo } from '@/lib/conteo-pedidos/cliente'
-import { productosDeAlertas } from '@/lib/conteo-pedidos/core.core.js'
+import { enviarConteo, leerConteoPedidos, type ConteoPedido } from '@/lib/conteo-pedidos/cliente'
+import { pidsEnviados, productosDeAlertas, sinEnviar } from '@/lib/conteo-pedidos/core.core.js'
 
 type Pestana = 'abiertas' | 'resueltas' | 'sin_aviso'
 type FiltroMarca = 'todas' | 'zattia' | 'bdi'
@@ -32,11 +32,16 @@ export function Alertas() {
   const [pestana, setPestana] = useState<Pestana>('abiertas')
   const [marca, setMarca] = useState<FiltroMarca>('todas')
   const [trabajando, setTrabajando] = useState<string | null>(null)
+  // Los conteos enviados que siguen pendientes, por marca: lo que ya se mandó no se vuelve a mandar (Darío 1-dic).
+  const [enviados, setEnviados] = useState<Record<'bdi' | 'zattia', ConteoPedido[]>>({ bdi: [], zattia: [] })
 
   const recargar = useCallback(() => leerAlertas()
     .then((a) => { setAlertas(a); setError(null) })
     .catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron leer las alertas.')), [])
-  useEffect(() => { void recargar() }, [recargar])
+  const recargarEnviados = useCallback(() => Promise.all((['bdi', 'zattia'] as const).map((s) => leerConteoPedidos(s).catch(() => [] as ConteoPedido[])))
+    .then(([bdi, zattia]) => setEnviados({ bdi, zattia })), [])
+  useEffect(() => { void recargar(); void recargarEnviados() }, [recargar, recargarEnviados])
+  const yaEnviados = useMemo(() => new Set([...pidsEnviados(enviados.bdi), ...pidsEnviados(enviados.zattia)].map(String)), [enviados])
 
   const deMarca = useMemo(() => (alertas ?? []).filter((a) => marca === 'todas' || a.store === marca), [alertas, marca])
   const por = useMemo(() => ({
@@ -60,11 +65,12 @@ export function Alertas() {
 
   // Enviar a contar los no encontrados (Darío 1-dic): les aparece en el Conteo de depósito de esa marca, con sólo esos productos.
   const enviarAContar = async (store: 'bdi' | 'zattia') => {
-    const productos = productosDeAlertas(alertas ?? [], store) as { pid: string; name: string }[]
+    const productos = sinEnviar(productosDeAlertas(alertas ?? [], store), enviados[store]) as { pid: string; name: string }[]
     if (!productos.length) return
     setTrabajando(`contar:${store}`)
     try {
-      await enviarConteo(store, productos, { titulo: `No encontrados del ${new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}`, origen: 'alertas' })
+      const pedido = await enviarConteo(store, productos, { titulo: `No encontrados del ${new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}`, origen: 'alertas' })
+      setEnviados((e) => ({ ...e, [store]: [...e[store], pedido] }))
       toast.ok(`Enviado: ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'} al Conteo de depósito de ${store === 'bdi' ? 'BDI' : 'Zattia'}.`)
     } catch (e) {
       toast.error((e as Error).message)
@@ -104,12 +110,17 @@ export function Alertas() {
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', marginBottom: space[3] }}>
           {(['zattia', 'bdi'] as const)
             .filter((s) => marca === 'todas' || marca === s)
-            .map((s) => ({ s, n: productosDeAlertas(alertas, s).length }))
-            .filter((x) => x.n > 0)
-            .map(({ s, n }) => (
+            .map((s) => {
+              const todos = productosDeAlertas(alertas, s)
+              return { s, total: todos.length, n: sinEnviar(todos, enviados[s]).length }
+            })
+            .filter((x) => x.total > 0)
+            .map(({ s, total, n }) => n > 0 ? (
               <Button key={s} size="sm" variant="solid" tone="brand" loading={trabajando === `contar:${s}`} onClick={() => void enviarAContar(s)}>
                 Enviar a contar · {s === 'bdi' ? 'BDI' : 'Zattia'} ({n})
               </Button>
+            ) : (
+              <Badge key={s} tone="success">✓ Enviado a contar · {s === 'bdi' ? 'BDI' : 'Zattia'} ({total})</Badge>
             ))}
         </div>
       )}
@@ -117,14 +128,14 @@ export function Alertas() {
         <EmptyState dashed title={pestana === 'abiertas' ? 'No hay alertas abiertas' : pestana === 'resueltas' ? 'Todavía no se resolvió ninguna' : 'Ninguna está sin aviso'} />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
-          {lista.map((a) => <Fila key={a.id} a={a} trabajando={trabajando === a.id} onAccion={(x) => void actuar(a, x)} />)}
+          {lista.map((a) => <Fila key={a.id} a={a} enviado={!!a.datos.pid && yaEnviados.has(String(a.datos.pid))} trabajando={trabajando === a.id} onAccion={(x) => void actuar(a, x)} />)}
         </div>
       )}
     </SectionCard>
   )
 }
 
-function Fila({ a, trabajando, onAccion }: { a: Alerta; trabajando: boolean; onAccion: (x: AccionAlerta) => void }) {
+function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolean; trabajando: boolean; onAccion: (x: AccionAlerta) => void }) {
   const [verHistorial, setVerHistorial] = useState(false)
   const viva = a.estado === 'abierta' || a.estado === 'reabierta'
   const veces = a.datos.veces ?? 1
@@ -133,6 +144,7 @@ function Fila({ a, trabajando, onAccion }: { a: Alerta; trabajando: boolean; onA
       <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
         <Badge tone="danger">No encontrado</Badge>
         {a.estado === 'reabierta' && <Badge tone="warning">Reabierta</Badge>}
+        {viva && enviado && <Badge tone="brand">Enviado a contar</Badge>}
         <b style={{ fontSize: font.md }}>{a.titulo}</b>
         <span style={{ color: color.mut, fontSize: font.sm }}>{a.store === 'bdi' ? 'BDI' : 'Zattia'}{a.linea && a.linea !== a.store ? ` · ${nombreLinea(a.linea)}` : ''}{a.datos.sku ? ` · ${a.datos.sku}` : ''}</span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: space[2] }}>
