@@ -36,4 +36,5 @@ por Bruno el 30-nov) · el contador del menú en `Sidebar.tsx` · tests `alertas
 
 - El mail de las 16 h y la 1ª tanda de la otra sesión (Oculto con stock, Stock distinto, Publicado sin stock):
   `~/Documents/alertas-monitor/mensaje-sesion-alertas-2.md`. Entran como tipos nuevos de esta misma tabla.
-- Un botón para ir a resolver (el ajuste de stock del artículo).
+- ✅ 1-dic: «Enviar a contar · BDI/Zattia (n)» arriba de las abiertas: arma un conteo enviado con esos productos (ver
+  `docs/secciones/conteo-deposito.md`, «Conteos enviados»). Si al contar no hay diferencia, ⛔ hay ajuste: se cierra a mano.

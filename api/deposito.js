@@ -33,8 +33,9 @@ import observaciones from './_observaciones.js';
 import noVa from './_conteo-no-va.js';
 import ubicacionesErp from './_ubicaciones-erp.js';
 import reposicionErp from './_reposicion-erp.js';
+import conteoPedidos from './_conteo-pedidos.js';
 
-const RECURSOS = { conteos, inventario, observaciones, 'no-va': noVa, 'ubicaciones-erp': ubicacionesErp, 'reposicion-erp': reposicionErp };
+const RECURSOS = { conteos, inventario, observaciones, 'no-va': noVa, 'ubicaciones-erp': ubicacionesErp, 'reposicion-erp': reposicionErp, 'conteo-pedidos': conteoPedidos };
 
 /**
  * 🔴 **Esto vivía en `api/_inventario-vivo.js:107` y NO se estaba aplicando.**

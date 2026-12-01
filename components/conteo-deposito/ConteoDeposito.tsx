@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import { esAdmin, puedeSub } from '@/lib/permisos'
 import { leerInventarioVivo } from '@/lib/inventario-vivo/cliente'
@@ -31,6 +31,8 @@ import { guardarConteo, leerHistorial } from '@/lib/conteo-deposito/cliente'
 import type { AjustesErp, CdepProducto, CdepState, ConteoHistorial, Preview } from '@/lib/conteo-deposito/tipos'
 import { useConteoDeposito } from './useConteoDeposito'
 import { Estante } from './Estante'
+import { ConteosEnviados, EnviarConteo } from './ConteosEnviados'
+import { cancelarConteo, enviarConteo, leerConteoPedidos, type ConteoPedido } from '@/lib/conteo-pedidos/cliente'
 import { HeaderAcciones } from '@/components/layout/acciones'
 import { InfoPopover } from '@/components/ui/InfoPopover'
 import { AvisoErp, ChipEstado, HistorialConteos, InstructivoConteo, ResumenConteo, fechaLabel, stockLabel } from '@/components/conteos/comunes'
@@ -99,6 +101,53 @@ export function ConteoDeposito() {
   // El registro del historial falló: se muestra en rojo con «Reintentar» (antes se tragaba).
   const [errorGuardado, setErrorGuardado] = useState<string | null>(null)
   const [hist, setHist] = useState<{ cargando: boolean; conteos: ConteoHistorial[]; error: string | null }>({ cargando: false, conteos: [], error: null })
+
+  // Conteos enviados (Darío 1-dic): lo que un admin eligió contar. «Contar» deja la lista con SOLO esos productos.
+  const admin = esAdmin(perfil)
+  const [pedidos, setPedidos] = useState<ConteoPedido[]>([])
+  const [pedidoActivo, setPedidoActivo] = useState<number | null>(null)
+  const [enviarAbierto, setEnviarAbierto] = useState(false)
+  const recargarPedidos = useCallback(async () => {
+    try {
+      const ps = await leerConteoPedidos(marca)
+      setPedidos(ps)
+      setPedidoActivo((a) => (a != null && ps.some((p) => p.id === a) ? a : null))
+    } catch {
+      /* sin la tabla o sin red: el conteo sigue como siempre */
+    }
+  }, [marca])
+  useEffect(() => {
+    void (async () => {
+      await recargarPedidos()
+    })()
+  }, [recargarPedidos])
+  const pedido = pedidos.find((p) => p.id === pedidoActivo) || null
+  const productosVista = useMemo(() => {
+    if (!pedido) return products
+    const pids = new Set(pedido.productos.map((x) => String(x.pid)))
+    return products.filter((p) => pids.has(String(p.pid)))
+  }, [products, pedido])
+  const onEnviar = async (productos: { pid: string; name: string }[], titulo: string) => {
+    try {
+      await enviarConteo(marca, productos, { titulo })
+      toast.ok('Conteo enviado: ya les aparece en el Conteo de depósito.')
+      await recargarPedidos()
+      return true
+    } catch (e) {
+      toast.error((e as Error).message)
+      return false
+    }
+  }
+  const onDescartarPedido = async (p: ConteoPedido) => {
+    const ok = await confirmar({ titulo: 'Descartar el conteo', tono: 'danger', ok: 'Descartar', mensaje: `«${p.titulo}» deja de aparecer en el depósito. Lo que ya se contó queda en el Historial.` })
+    if (!ok) return
+    try {
+      await cancelarConteo(p.id)
+      await recargarPedidos()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
 
   const prodDe = (pid: string) => products.find((p) => String(p.pid) === String(pid)) || null
 
@@ -248,6 +297,7 @@ export function ConteoDeposito() {
     }
     setErrorGuardado(null)
     await cd.refrescarUltimos()
+    void recargarPedidos()
     const excel = filasExcel(pv)
     const enErp = textoAjustesErp(erp)
     toast.ok(excel.length ? `Conteo guardado.${enErp} Subí el Excel (${excel.length} ${excel.length === 1 ? 'línea' : 'líneas'}) a GN → "Importar y Ajustar".` : pv.rows.length ? `Conteo guardado.${enErp}` : 'Conteo guardado en el historial (sin ajuste)')
@@ -391,6 +441,11 @@ export function ConteoDeposito() {
             <Button variant="outline" onClick={() => void onHistorial()}>
               Historial
             </Button>
+            {admin && products.length > 0 && (
+              <Button variant="outline" onClick={() => setEnviarAbierto(true)}>
+                Enviar a contar
+              </Button>
+            )}
             <Button variant="outline" onClick={() => void onActualizarGN()} loading={cd.cargando}>
               Cargar stock de GN
             </Button>
@@ -459,8 +514,10 @@ export function ConteoDeposito() {
       ) : vista === 'foco' && solViendo ? (
         <Foco prod={solViendo} st={state[solViendo.pid]} orderAsc={orderAsc} onSet={onSet} />
       ) : (
+        <>
+        <ConteosEnviados pedidos={pedidos} lastCount={lastCount} activo={pedidoActivo} admin={admin} onContar={(id) => { setPedidoActivo(id); setSearch(''); setFiltro('todos') }} onDescartar={(p) => void onDescartarPedido(p)} />
         <Lista
-          products={products}
+          products={productosVista}
           state={state}
           lastCount={lastCount}
           stockTime={stockTime}
@@ -472,12 +529,14 @@ export function ConteoDeposito() {
           aplicando={aplicando}
           onOpen={onOpen}
           onAplicar={onAplicar}
-          modoLista={esZattia ? modoLista : 'nombre'}
-          setModoLista={esZattia ? setModoLista : null}
+          modoLista={esZattia && !pedido ? modoLista : 'nombre'}
+          setModoLista={esZattia && !pedido ? setModoLista : null}
           onSetEstante={onSetEstante}
           onTerminarGrupo={onTerminarGrupo}
         />
+        </>
       )}
+      {admin && <EnviarConteo abierto={enviarAbierto} products={products} onCerrar={() => setEnviarAbierto(false)} onEnviar={onEnviar} />}
     </>
   )
 }
