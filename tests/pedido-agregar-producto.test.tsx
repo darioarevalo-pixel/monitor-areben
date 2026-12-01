@@ -151,12 +151,15 @@ describe('«Agregar producto» en la hoja del pedido', () => {
     await act(async () => { boton('+ Agregar').click() })
     await escribir(document.querySelector<HTMLInputElement>('input[aria-label="Buscar el producto"]')!, 'funda')
     await esperar(350)
+    // 🔑 Darío 1-dic: ⛔ se pide más de lo que hay ⇒ 12 con stock 4 queda en 4 y el «+» se apaga.
     await escribir(fila(/stock 4/).querySelector<HTMLInputElement>('input')!, '12')
+    expect(fila(/stock 4/).querySelector<HTMLInputElement>('input')!.value).toBe('4')
+    expect(fila(/stock 4/).querySelector<HTMLButtonElement>('button[aria-label^="Uno más de"]')!.disabled).toBe(true)
     await sumar(/ya está/, 3)
     await confirmarAgregar()
     await act(async () => { boton('Guardar').click() })
     await esperar()
-    expect(cliente.cambiarPedidoPanel).toHaveBeenCalledWith(P, [{ productId: 1, sizeId: 10, cantidad: 5 }, { productId: 3, sizeId: 30, cantidad: 12 }], [])
+    expect(cliente.cambiarPedidoPanel).toHaveBeenCalledWith(P, [{ productId: 1, sizeId: 10, cantidad: 5 }, { productId: 3, sizeId: 30, cantidad: 4 }], [])
   })
   it('packs, ofertas y el descuento por monto como en la tienda; precio a mano sólo para Darío (Darío 18-nov)', async () => {
     act(() => root.unmount())
