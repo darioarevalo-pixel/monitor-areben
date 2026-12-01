@@ -10,7 +10,7 @@
 // Los archivos con `_` no son rutas (Vercel los ignora), por eso el handler real vive en
 // `_tn-ignorados.js` y acá solo se despacha. La auth la valida cada handler.
 //
-//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|repo-armado|reportes|tn-erp|prospectos|sesion&...
+//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|repo-armado|reportes|tn-erp|prospectos|sesion&...
 import ignorados from './_tn-ignorados.js';
 import disenos from './_disenos.js';
 import disenosRondas from './_disenos-rondas.js';
@@ -34,6 +34,7 @@ import envios from './_envios.js';
 import crm from './_crm.js';
 import logistica from './_logistica.js';
 import costos from './_costos.js';
+import proveedorErp from './_proveedor-erp.js';
 import espejo from './_espejo.js';
 import memo from './_memo.js';
 import buzon from './_buzon.js';
@@ -141,6 +142,8 @@ const RECURSOS = {
   // un enriquecimiento opcional: sin permiso contesta 200 con la lista vacía en vez de 403, porque
   // el ETL de las 11 personas que no ven costos tiene que terminar igual.
   costos,
+  // El proveedor de la ficha del ERP, para completar el que la copia de GN trae vacío (Darío 1-dic). Ver `_proveedor-erp.js`.
+  'proveedor-erp': proveedorErp,
   // El espejo de GN (`inventario` y las 3 vistas materializadas), escalón 4 de la Fase S. A
   // diferencia de los otros dos es un PASE —reenvía la consulta de PostgREST tal cual— porque
   // tiene once lectores en el navegador y once consultas con nombre se desincronizan. Los

@@ -11,6 +11,7 @@ import { CUENTAS, GH_REPO, type Cuenta } from './cuentas'
 import { fetchAll, sbFetch } from './supabase/rest'
 import { esVentaTecnica } from './etl/helpers'
 import { traerCostos } from './costos'
+import { completarProveedor, traerProveedoresErp } from './proveedor-erp'
 import type { Marca } from './nav.datos'
 import type {
   FilaColorManual,
@@ -148,6 +149,9 @@ export async function traerDatos({ marca, desde, onProgress, onTiempos }: Opcion
   // por qué sumarle su tiempo a la bajada. `traerCostos` **no lanza** — sin permiso, o si la puerta
   // se cae, vuelve `{}` y cada producto queda `sinCosto`, que es lo que hay que mostrar.
   const costosPromise = traerCostos(marca)
+  // El proveedor de la ficha del ERP, para lo que entró por Ingresos y en la copia de GN viene sin proveedor (Darío 1-dic:
+  // FEI salía con 6 de sus 10 productos). Sólo Zattia: BDI ⛔ trae proveedor. ⛔ Lanza nunca.
+  const proveedoresPromise = esZattia ? traerProveedoresErp(marca) : Promise.resolve({})
 
   const t0 = performance.now()
 
@@ -250,6 +254,7 @@ export async function traerDatos({ marca, desde, onProgress, onTiempos }: Opcion
     const c = costos[String(p.id)]
     p.unit_cost = c === undefined ? null : c
   }
+  if (esZattia) completarProveedor(productos, await proveedoresPromise)
 
   let detalles = await detallesPromise
   if (errDetalles) throw errDetalles

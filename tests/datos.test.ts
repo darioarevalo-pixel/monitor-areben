@@ -201,6 +201,39 @@ describe('traerDatos: mismos queries que fetchFresh', () => {
   })
 })
 
+describe('traerDatos: el proveedor del ERP', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function conProveedores(proveedores: unknown) {
+    return vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url.includes('recurso=proveedor-erp')) {
+        pedidas.push(url)
+        return new Response(JSON.stringify({ ok: true, proveedores }), { status: 200 })
+      }
+      url = comoPostgrest(url, opts)
+      if (url.includes('api.github.com')) return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 })
+      const tabla = url.split('/rest/v1/')[1]?.split('?')[0] ?? ''
+      const filas = tabla === 'productos' ? [{ id: 7, proveedor: 'FEI' }, { id: 9, proveedor: null }, { id: 11, proveedor: null }] : []
+      return new Response(JSON.stringify(filas), { status: 200, headers: { 'Content-Range': '0-0/0' } })
+    })
+  }
+
+  it('Zattia: completa el vacío con el del ERP y no pisa el de GN (Darío 1-dic, FEI)', async () => {
+    pedidas = []
+    vi.stubGlobal('fetch', conProveedores({ '7': 'OTRO', '9': 'FEI' }))
+    const datos = await traerDatos({ marca: 'zattia', desde: DESDE_ADMIN })
+    const de = (id: number) => datos.productos.find((p) => String(p.id) === String(id))?.proveedor ?? null
+    expect([de(7), de(9), de(11)]).toEqual(['FEI', 'FEI', null])
+  })
+
+  it('BDI no lo pide', async () => {
+    pedidas = []
+    vi.stubGlobal('fetch', conProveedores({}))
+    await traerDatos({ marca: 'bdi', desde: DESDE_ADMIN })
+    expect(pedidas.some((u) => u.includes('recurso=proveedor-erp'))).toBe(false)
+  })
+})
+
 describe('desdeVentas: el corte de la ventana', () => {
   /**
    * 🔴 **La ventana cuelga del PERMISO, no del flag de admin** (18-ago-2026). Antes era
