@@ -32,6 +32,9 @@ import type { AjustesErp, CdepProducto, CdepState, ConteoHistorial, Preview } fr
 import { useConteoDeposito } from './useConteoDeposito'
 import { Estante } from './Estante'
 import { ConteosEnviados, EnviarConteo } from './ConteosEnviados'
+import { leerUbicacionesErp } from '@/lib/ubicaciones/erp-cliente'
+import { depositoDeLoc } from '@/lib/erp/conteo-erp.core.js'
+import { ordenarPosicion, posicionesPorProducto } from '@/lib/conteo-deposito/posicion'
 import { cancelarConteo, enviarConteo, leerConteoPedidos, type ConteoPedido } from '@/lib/conteo-pedidos/cliente'
 import { HeaderAcciones } from '@/components/layout/acciones'
 import { InfoPopover } from '@/components/ui/InfoPopover'
@@ -121,12 +124,30 @@ export function ConteoDeposito() {
       await recargarPedidos()
     })()
   }, [recargarPedidos])
+  // La posición de cada producto en este depósito (Darío 1-dic), del ERP. Si ⛔ contesta, la lista sigue sin la columna.
+  const [posiciones, setPosiciones] = useState<Record<string, string[]> | null>(null)
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      try {
+        const u = await leerUbicacionesErp(marca)
+        if (vivo) setPosiciones(posicionesPorProducto(u.filas, depositoDeLoc(marca, 'deposito')))
+      } catch {
+        if (vivo) setPosiciones(null)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [marca])
   const pedido = pedidos.find((p) => p.id === pedidoActivo) || null
+  // Un conteo enviado se recorre en el orden del estante: por posición, y sin posición al final.
   const productosVista = useMemo(() => {
     if (!pedido) return products
     const pids = new Set(pedido.productos.map((x) => String(x.pid)))
-    return products.filter((p) => pids.has(String(p.pid)))
-  }, [products, pedido])
+    const pos = (p: CdepProducto) => posiciones?.[String(p.pid)]?.[0] ?? null
+    return products.filter((p) => pids.has(String(p.pid))).sort((a, b) => ordenarPosicion(pos(a), pos(b)) || a.name.localeCompare(b.name, 'es'))
+  }, [products, pedido, posiciones])
   const onEnviar = async (productos: { pid: string; name: string }[], titulo: string) => {
     try {
       await enviarConteo(marca, productos, { titulo })
@@ -533,6 +554,7 @@ export function ConteoDeposito() {
           setModoLista={esZattia && !pedido ? setModoLista : null}
           onSetEstante={onSetEstante}
           onTerminarGrupo={onTerminarGrupo}
+          posiciones={posiciones}
         />
         </>
       )}
@@ -559,6 +581,7 @@ function Lista({
   setModoLista,
   onSetEstante,
   onTerminarGrupo,
+  posiciones,
 }: {
   products: CdepProducto[]
   state: CdepState
@@ -577,6 +600,8 @@ function Lista({
   setModoLista: ((m: ModoLista) => void) | null
   onSetEstante: (prod: CdepProducto, vid: string, val: string) => void
   onTerminarGrupo: (productos: CdepProducto[], grupo: string) => Promise<string | null>
+  /** pid → posiciones en este depósito (del ERP); null = ⛔ se pudieron leer (sin columna). */
+  posiciones: Record<string, string[]> | null
 }) {
   const [ordenarStock, setOrdenarStock] = useState(false)
   const term = products.filter((p) => estadoDe(state, p.pid) === 'terminado').length
@@ -683,6 +708,7 @@ function Lista({
             <THead>
               <Tr>
                 <Th>Producto</Th>
+                {posiciones && <Th width={110}>Posición</Th>}
                 <Th align="center" width={84}>
                   Variantes
                 </Th>
@@ -705,6 +731,11 @@ function Lista({
                     <Td wrap strong>
                       {p.name}
                     </Td>
+                    {posiciones && (
+                      <Td wrap style={{ color: posiciones[String(p.pid)] ? color.ink : color.mut2, fontSize: font.sm }}>
+                        {posiciones[String(p.pid)]?.join(' · ') || '—'}
+                      </Td>
+                    )}
                     <Td align="center" style={{ color: color.mut2 }}>
                       {p.variants.length}
                     </Td>

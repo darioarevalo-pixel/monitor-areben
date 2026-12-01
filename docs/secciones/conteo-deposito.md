@@ -29,6 +29,9 @@ nombre, ⛔ por estante). Tabla `conteo_pedidos` en la **base de BDI** con `stor
 - 🔑 **Se da por hecho solo**: en cada lectura, si todos sus productos tienen un conteo de DEPÓSITO (`modo` vacío o
   `deposito`) guardado **después** de enviarlo. ⛔ guarda lo contado: eso sigue en `conteos_deposito`, como siempre.
 - Enviar y Descartar: sólo admin. Ver: quien tiene alguna pantalla de conteo de esa marca (`puedeContar`).
+- **Posición** (columna de la lista, Darío 1-dic): la del ERP (`api/_ubicaciones-erp.js`, que ahora abre también con
+  `conteo-deposito`) de ese depósito (`lib/conteo-deposito/posicion.ts`). Un conteo enviado se ordena por posición. Si el ERP
+  ⛔ contesta, la columna ⛔ aparece y el conteo sigue igual.
 - Sin la tabla, la lista ⛔ se rompe: no aparece nada y enviar avisa que falta la migración.
 
 ## Reglas que el código no dice
