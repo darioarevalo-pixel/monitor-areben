@@ -249,6 +249,7 @@ export function computarDatos(entrada: EntradaETL, ctx: ContextoETL): DatosETL {
       name: p.name || 'Producto ' + pid,
       sku: p.sku || null,
       proveedor: p.proveedor || null,
+      codigoProveedor: p.codigo_proveedor || null,
       category: p.category || null,
       retailer_price: rp,
       unit_cost: uc,

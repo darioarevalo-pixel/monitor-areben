@@ -350,7 +350,7 @@ export function ProductosTable() {
             <>
             <FilterBar>
               <Chips opciones={OPCIONES_CANAL} value={canal} onChange={setCanal} />
-              <BuscarInput value={busqueda} onChange={setBusqueda} placeholder="Buscar por nombre, SKU o proveedor…" />
+              <BuscarInput value={busqueda} onChange={setBusqueda} placeholder="Buscar por nombre, SKU, proveedor o código…" />
               <Select value={estado} onChange={(e) => setEstado(e.target.value)} style={{ width: 180 }} aria-label="Estado">
                 <option value="">Todos los estados</option>
                 <option value="nuevo">Nuevo</option>

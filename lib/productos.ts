@@ -82,7 +82,7 @@ export function lifespanDaysByMode(p: Producto, mode: ModoVidaUtil): number | nu
 }
 
 export type FiltrosProductos = {
-  /** Texto de búsqueda: matchea contra nombre, SKU o proveedor (lower, se recorta acá). */
+  /** Texto de búsqueda: matchea contra nombre, SKU, proveedor o código del proveedor (lower, se recorta acá). */
   busqueda: string
   /** Estado (phase.label) o '' = todos. */
   estado: string
@@ -106,8 +106,11 @@ export type FiltrosProductos = {
  */
 export function filtrarProductos(productos: Producto[], f: FiltrosProductos): Producto[] {
   const q = f.busqueda.trim().toLowerCase()
+  // El código del proveedor se escribe con «#» o sin él («#26s-077» / «26s-077») y en la ficha está de las dos formas:
+  // se compara sin «#» (Darío 1-dic, Bruno no encontraba los de Natural Ind).
+  const qCod = q.replace(/#/g, '').trim()
   return productos.filter((p) => {
-    if (!matcheaTexto(q, [p.name, p.sku, p.proveedor])) return false
+    if (!matcheaTexto(q, [p.name, p.sku, p.proveedor]) && !(qCod && matcheaTexto(qCod, [p.codigoProveedor?.replace(/#/g, '')]))) return false
     if (f.estado && p.phase.label !== f.estado) return false
     if (f.proveedor && p.proveedor !== f.proveedor) return false
     if (f.ingresos.size && (!p.ingresoMes || !f.ingresos.has(p.ingresoMes))) return false

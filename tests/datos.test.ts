@@ -204,11 +204,11 @@ describe('traerDatos: mismos queries que fetchFresh', () => {
 describe('traerDatos: el proveedor del ERP', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  function conProveedores(proveedores: unknown) {
+  function conProveedores(proveedores: unknown, codigos: unknown = {}) {
     return vi.fn(async (url: string, opts?: RequestInit) => {
       if (url.includes('recurso=proveedor-erp')) {
         pedidas.push(url)
-        return new Response(JSON.stringify({ ok: true, proveedores }), { status: 200 })
+        return new Response(JSON.stringify({ ok: true, proveedores, codigos }), { status: 200 })
       }
       url = comoPostgrest(url, opts)
       if (url.includes('api.github.com')) return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 })
@@ -224,6 +224,14 @@ describe('traerDatos: el proveedor del ERP', () => {
     const datos = await traerDatos({ marca: 'zattia', desde: DESDE_ADMIN })
     const de = (id: number) => datos.productos.find((p) => String(p.id) === String(id))?.proveedor ?? null
     expect([de(7), de(9), de(11)]).toEqual(['FEI', 'FEI', null])
+  })
+
+  it('Zattia: trae el código del proveedor para el buscador (Darío 1-dic, 26w-210)', async () => {
+    pedidas = []
+    vi.stubGlobal('fetch', conProveedores({}, { '9': '26w-210' }))
+    const datos = await traerDatos({ marca: 'zattia', desde: DESDE_ADMIN })
+    const de = (id: number) => datos.productos.find((p) => String(p.id) === String(id))?.codigo_proveedor ?? null
+    expect([de(7), de(9)]).toEqual([null, '26w-210'])
   })
 
   it('BDI no lo pide', async () => {

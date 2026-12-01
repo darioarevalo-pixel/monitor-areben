@@ -20,6 +20,8 @@ export type FilaProducto = {
   sku: string | null
   /** Solo lo pide Zattia (index.html:2073): en BDI viene undefined. */
   proveedor?: string | null
+  /** El código del proveedor de la ficha del ERP (Zattia), para el buscador (Darío 1-dic). */
+  codigo_proveedor?: string | null
   retailer_price: number | string | null
   unit_cost: number | string | null
   created_at: string | null
@@ -116,6 +118,8 @@ export type Producto = {
   name: string
   sku: string | null
   proveedor: string | null
+  /** El código del proveedor (ej. «26w-210»), del ERP. Sólo Zattia; lo lee el buscador de Productos. */
+  codigoProveedor?: string | null
   category: string | null
   retailer_price: number
   unit_cost: number
