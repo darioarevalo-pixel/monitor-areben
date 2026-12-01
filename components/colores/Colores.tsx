@@ -16,6 +16,7 @@ import {
 } from '@/lib/colores'
 import type { Agotamiento } from '@/lib/etl/tipos'
 import { HeaderAcciones } from '@/components/layout/acciones'
+import { ElegirBuscando } from '@/components/ui/ElegirBuscando'
 import {
   Badge,
   BuscarInput,
@@ -231,14 +232,7 @@ function PanelAgotamiento({ data }: { data: Agotamiento[] }) {
     <>
       <FilterBar>
         <BuscarInput value={search} onChange={setSearch} placeholder="Buscar producto…" />
-        <Select value={prov} onChange={(e) => setProv(e.target.value)} style={{ width: 210 }} aria-label="Proveedor">
-          <option value="">Todos los proveedores</option>
-          {provs.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </Select>
+        <ElegirBuscando opciones={provs} valor={prov} onCambiar={setProv} vacio="Todos los proveedores" placeholder="Buscar proveedor…" ancho={210} ariaLabel="Proveedor" />
         <Select value={estado} onChange={(e) => setEstado(e.target.value as FiltrosAgot['estado'])} style={{ width: 180 }} aria-label="Estado">
           <option value="">Todos</option>
           <option value="agotado">Con agotamiento</option>
