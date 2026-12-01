@@ -976,8 +976,9 @@ async function conAvisoALogistica(r: Promise<RespuestaPedido>): Promise<Respuest
 }
 export const entrarPedidoPanel = (p: { pedidoId: string; clienteId: string; personaId?: string | null }) =>
   pedir<RespuestaPedido>(post({ accion: 'pedido-entrar', marca: 'bdi', ...p }), '', 'No se pudo entrar el pedido.')
-export const cambiarPedidoPanel = (pedidoId: string, lineas: Array<{ productId: number; sizeId: number; cantidad: number; /** A mano (sólo Darío, sólo lo nuevo). */ precio?: number }>, packs: Array<{ productId: number; packs: number }> = []) =>
-  conAvisoALogistica(pedir<RespuestaPedido>(post({ accion: 'pedido-cambiar', marca: 'bdi', pedidoId, lineas, packs }), '', 'No se pudo guardar el cambio.'))
+export const cambiarPedidoPanel = (pedidoId: string, lineas: Array<{ productId: number; sizeId: number; cantidad: number; /** A mano (sólo Darío, sólo lo nuevo). */ precio?: number }>, packs: Array<{ productId: number; packs: number }> = [],
+  /** Con el depósito armando, lo que baja y VUELVE al estante (lo demás es faltante: ajuste negativo). Darío 1-dic. */ vuelven: Array<{ productId: number; sizeId: number; cantidad: number }> = []) =>
+  conAvisoALogistica(pedir<RespuestaPedido>(post({ accion: 'pedido-cambiar', marca: 'bdi', pedidoId, lineas, packs, ...(vuelven.length ? { vuelven } : {}) }), '', 'No se pudo guardar el cambio.'))
 export const mandarAPrepararPanel = (pedidoId: string) =>
   conAvisoALogistica(pedir<RespuestaPedido>(post({ accion: 'pedido-a-preparar', marca: 'bdi', pedidoId }), '', 'No se pudo mandar a preparar.'))
 /** El envío del pedido (Darío 15-nov): lo que paga el cliente en origen (EM) se suma al total. `envio` null o 0 lo saca. */

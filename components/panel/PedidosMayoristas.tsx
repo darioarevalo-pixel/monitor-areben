@@ -27,6 +27,7 @@ import { FacturarParte, FacturarPedido, LETRA, descargarFactura, numeroComproban
 import { codigoPedido } from '@/lib/erp/codigos.core.js'
 import { redondear as redondearTotal } from '@/motor/venta/redondeo.mjs'
 import { cuentaDelPedido } from '@/lib/erp/precio-tienda.core.js'
+import { bajasDelCambio, depositoArmando } from '@/lib/erp/bajas-pedido.core.js'
 import { esAprobador } from '@/lib/reposicion/armado.core.js'
 import { usePerfilOpcional } from '@/components/SesionProvider'
 import { copiarAlPortapapeles } from '@/lib/portapapeles'
@@ -518,6 +519,9 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
   const [anulando, setAnulando] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [vuelta, setVuelta] = useState(0)
+  /** Lo que baja con el depósito armando (Darío 1-dic, M-144): por renglón, ¿no estaba o vuelve al estante? */
+  const [bajas, setBajas] = useState<Baja[] | null>(null)
+  const [destino, setDestino] = useState<Record<string, 'falto' | 'vuelve'>>({})
   const mostrar = (r: FichaPedido) => {
     setFicha(r)
     setCantidades(Object.fromEntries(r.lineas.map((l) => [`${l.product_id}:${l.size_id}`, l.cantidad])))
@@ -622,6 +626,16 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
     }
   }
 
+  /** Guardar el cambio; `vuelven` = lo que baja y vuelve al estante (con el depósito armando, lo demás es faltante). */
+  const guardarCambio = (vuelven: Array<{ productId: number; sizeId: number; cantidad: number }>) => {
+    if (!ficha) return
+    const lineas = [
+      ...ficha.lineas.filter((l) => l.size_id != null && !enPackOriginal.has(String(l.product_id))).map((l) => { const k = `${l.product_id}:${l.size_id}`; return { productId: l.product_id, sizeId: l.size_id as number, cantidad: cantidades[k] ?? l.cantidad, ...(aManoYa[k] != null ? { precio: aManoYa[k] } : {}) } }),
+      ...agregados.map((a) => ({ productId: a.product_id, sizeId: a.size_id, cantidad: cantidades[a.k] ?? 0, ...(a.aMano ? { precio: a.precio } : {}) })).filter((a) => a.cantidad > 0),
+    ]
+    const enPacks = Object.entries({ ...Object.fromEntries([...enPackOriginal].map((id) => [id, 0])), ...packs }).map(([id, n]) => ({ productId: Number(id), packs: n }))
+    void hacer(() => (vuelven.length ? cambiarPedidoPanel(pedidoId, lineas, enPacks, vuelven) : cambiarPedidoPanel(pedidoId, lineas, enPacks)), 'Cambio guardado.')
+  }
   const p = ficha?.pedido
   /** Los productos plegados (Darío 25-nov: arriba los montos); las unidades, con lo cambiado sin guardar. */
   const unidadesAhora = !ficha ? 0 : [...ficha.lineas.filter((l) => !enPackOriginal.has(String(l.product_id))).map((l) => cantidades[`${l.product_id}:${l.size_id}`] ?? l.cantidad),
@@ -634,11 +648,14 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
     <Modal abierto onCerrar={onCerrar} titulo={p ? `Pedido ${codigoPedido(p.numero)}` : 'Pedido'}
       pie={ficha && (<>
         <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
-        {puede && <Button variant="solid" tone="brand" disabled={!cambiado || ocupado}
-              onClick={() => void hacer(() => cambiarPedidoPanel(pedidoId, [
-                ...ficha.lineas.filter((l) => l.size_id != null && !enPackOriginal.has(String(l.product_id))).map((l) => { const k = `${l.product_id}:${l.size_id}`; return { productId: l.product_id, sizeId: l.size_id as number, cantidad: cantidades[k] ?? l.cantidad, ...(aManoYa[k] != null ? { precio: aManoYa[k] } : {}) } }),
-                ...agregados.map((a) => ({ productId: a.product_id, sizeId: a.size_id, cantidad: cantidades[a.k] ?? 0, ...(a.aMano ? { precio: a.precio } : {}) })).filter((a) => a.cantidad > 0),
-              ], Object.entries({ ...Object.fromEntries([...enPackOriginal].map((id) => [id, 0])), ...packs }).map(([id, n]) => ({ productId: Number(id), packs: n }))), 'Cambio guardado.')}>Guardar</Button>}
+        {puede && <Button variant="solid" tone="brand" disabled={!cambiado || ocupado} onClick={() => {
+              const b = depositoArmando(p?.etapa) ? bajasDelCambio({
+                lineas: ficha.lineas, cantidades, enPack: enPackOriginal,
+                packsAntes: Object.fromEntries([...enPackOriginal].map((id) => [id, ficha.tienda?.packs?.[id]?.enPedido ?? 0])), packsAhora: packs,
+                modelosDe: (id) => packInfo[id]?.pack.modelos ?? null, nombreDe: (id) => packInfo[id]?.nombre ?? null,
+              }) : []
+              if (b.length) { setDestino({}); setBajas(b) } else guardarCambio([])
+            }}>Guardar</Button>}
       </>)}>
       {error && <Notice tone="danger">{error}</Notice>}
       {!ficha && !error && <div style={{ fontSize: font.sm, color: color.mut2 }}>Cargando…</div>}
@@ -748,6 +765,33 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
             </div>
           ) : <div style={{ borderTop: `1px solid ${color.line2}`, paddingTop: 6, textAlign: 'right' }}><Button size="sm" variant="ghost" tone="danger" onClick={() => setAnulando(true)}>Anular</Button></div>)}
         </div>
+      )}
+      {bajas && (
+        <Modal abierto titulo="Lo que sacás del pedido" onCerrar={() => setBajas(null)}
+          pie={<>
+            <Button variant="outline" onClick={() => setBajas(null)}>Cancelar</Button>
+            <Button variant="solid" tone="brand" disabled={ocupado || bajas.some((b) => !destino[b.k])} onClick={() => {
+              const vuelven = bajas.filter((b) => destino[b.k] === 'vuelve').map((b) => ({ productId: b.product_id, sizeId: b.size_id, cantidad: b.cantidad }))
+              setBajas(null)
+              guardarCambio(vuelven)
+            }}>Guardar</Button>
+          </>}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
+            <div style={{ fontSize: font.sm, color: color.mut2 }}>El depósito ya lo está armando.</div>
+            {bajas.map((b) => (
+              <div key={b.k} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${color.line2}`, paddingTop: 6 }}>
+                <span style={{ fontSize: font.sm }}>{b.nombre}{b.talle ? ` · ${b.talle}` : ''} · <b>{b.cantidad} u</b></span>
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <Button size="sm" variant={destino[b.k] === 'falto' ? 'solid' : 'outline'} tone="danger" aria-pressed={destino[b.k] === 'falto'}
+                    onClick={() => setDestino((d) => ({ ...d, [b.k]: 'falto' }))}>No estaba</Button>
+                  <Button size="sm" variant={destino[b.k] === 'vuelve' ? 'solid' : 'outline'} tone="success" aria-pressed={destino[b.k] === 'vuelve'}
+                    onClick={() => setDestino((d) => ({ ...d, [b.k]: 'vuelve' }))}>Vuelve al estante</Button>
+                </span>
+              </div>
+            ))}
+            <div style={{ fontSize: font.xs, color: color.mut2 }}>«No estaba» la descuenta del stock. «Vuelve al estante» la devuelve.</div>
+          </div>
+        </Modal>
       )}
       {facturando && p?.cliente_id && (
         <FacturarPedido pedidoId={pedidoId} clienteId={p.cliente_id} total={p.total} envio={p.envio ?? null} preparado={p.etapa === 'preparado' || p.etapa === 'despachado'}
@@ -871,6 +915,7 @@ export function nuevosPrimero<T>(lista: T[], talle: (x: T) => string | null): T[
 
 /** Un pack del pedido: su armado y cuántos tenía al abrir la hoja (ya descontados de la tienda). */
 type InfoPack = { pack: PackTienda; nombre: string; inicial: number }
+type Baja = { k: string; product_id: number; size_id: number; nombre: string; talle: string | null; cantidad: number }
 
 type RenglonHoja = { product_id: number; size_id: number | null; nombre: string | null; talle: string | null; precio: number; tipo?: TipoPrecio; stock: number | null; cantidad: number; nuevo: boolean }
 
