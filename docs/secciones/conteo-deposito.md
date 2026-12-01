@@ -19,6 +19,18 @@ legacy (`index.html:11549-12021`).
 `resumen.modo`; el endpoint también es uno, y por eso `puedeContar` mira `SECCIONES_CONTEO` entera.
 ⇒ **tocar `core.ts` toca cuatro pantallas, y las cuatro ajustan stock.**
 
+## Conteos enviados (Darío 1-dic-2026)
+
+«Quiero mandarle yo el trabajo que tienen que hacer»: un **admin** elige qué contar («Enviar a contar», arriba del conteo:
+todos o algunos productos, con buscador) o lo envía desde **Alertas** (los «No encontrado» vivos de esa marca). Le aparece a
+quien cuenta arriba de la lista como **Conteos pendientes**; «Contar» deja la lista con SOLO esos productos (en Zattia, por
+nombre, ⛔ por estante). Tabla `conteo_pedidos` en la **base de BDI** con `store` (`sql/migrate-conteo-pedidos.sql`), por
+`deposito.js?recurso=conteo-pedidos` (`api/_conteo-pedidos.js`, regla en `lib/conteo-pedidos/core.core.js`).
+- 🔑 **Se da por hecho solo**: en cada lectura, si todos sus productos tienen un conteo de DEPÓSITO (`modo` vacío o
+  `deposito`) guardado **después** de enviarlo. ⛔ guarda lo contado: eso sigue en `conteos_deposito`, como siempre.
+- Enviar y Descartar: sólo admin. Ver: quien tiene alguna pantalla de conteo de esa marca (`puedeContar`).
+- Sin la tabla, la lista ⛔ se rompe: no aparece nada y enviar avisa que falta la migración.
+
 ## Reglas que el código no dice
 
 - 🔴 **El monitor NO escribe stock en Gestión Nube.** Genera un Excel que alguien sube a

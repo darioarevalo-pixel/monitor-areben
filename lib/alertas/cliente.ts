@@ -15,7 +15,7 @@ export type Alerta = {
   store: Marca
   linea: string | null
   titulo: string
-  datos: { vid?: string; sku?: string; name?: string; size?: string; veces?: number; primera?: string; ultima?: string; persona?: string | null }
+  datos: { vid?: string; pid?: string | number; sku?: string; name?: string; size?: string; veces?: number; primera?: string; ultima?: string; persona?: string | null }
   estado: EstadoAlerta
   abierta_en: string
   actualizada_en: string

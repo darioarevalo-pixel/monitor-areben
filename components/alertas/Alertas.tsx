@@ -12,6 +12,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge, Button, EmptyState, Esqueleto, Notice, SectionCard, Tabs, color, font, space, useToast } from '@/components/ui'
 import { actuarSobreAlerta, leerAlertas, type AccionAlerta, type Alerta } from '@/lib/alertas/cliente'
 import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
+import { enviarConteo } from '@/lib/conteo-pedidos/cliente'
+import { productosDeAlertas } from '@/lib/conteo-pedidos/core.core.js'
 
 type Pestana = 'abiertas' | 'resueltas' | 'sin_aviso'
 type FiltroMarca = 'todas' | 'zattia' | 'bdi'
@@ -56,6 +58,21 @@ export function Alertas() {
     }
   }
 
+  // Enviar a contar los no encontrados (Darío 1-dic): les aparece en el Conteo de depósito de esa marca, con sólo esos productos.
+  const enviarAContar = async (store: 'bdi' | 'zattia') => {
+    const productos = productosDeAlertas(alertas ?? [], store) as { pid: string; name: string }[]
+    if (!productos.length) return
+    setTrabajando(`contar:${store}`)
+    try {
+      await enviarConteo(store, productos, { titulo: `No encontrados del ${new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}`, origen: 'alertas' })
+      toast.ok(`Enviado: ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'} al Conteo de depósito de ${store === 'bdi' ? 'BDI' : 'Zattia'}.`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setTrabajando(null)
+    }
+  }
+
   if (error) return <Notice tone="danger">{error}</Notice>
   if (!alertas) return <Esqueleto filas={4} />
 
@@ -83,6 +100,19 @@ export function Alertas() {
           style={{ marginLeft: 'auto' }}
         />
       </div>
+      {pestana === 'abiertas' && (
+        <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', marginBottom: space[3] }}>
+          {(['zattia', 'bdi'] as const)
+            .filter((s) => marca === 'todas' || marca === s)
+            .map((s) => ({ s, n: productosDeAlertas(alertas, s).length }))
+            .filter((x) => x.n > 0)
+            .map(({ s, n }) => (
+              <Button key={s} size="sm" variant="solid" tone="brand" loading={trabajando === `contar:${s}`} onClick={() => void enviarAContar(s)}>
+                Enviar a contar · {s === 'bdi' ? 'BDI' : 'Zattia'} ({n})
+              </Button>
+            ))}
+        </div>
+      )}
       {!lista.length ? (
         <EmptyState dashed title={pestana === 'abiertas' ? 'No hay alertas abiertas' : pestana === 'resueltas' ? 'Todavía no se resolvió ninguna' : 'Ninguna está sin aviso'} />
       ) : (
