@@ -612,7 +612,8 @@ function FilaProducto({
   onToggle: () => void
   onFoto: (imagenes: string[]) => void
 }) {
-  const meta = [p.sku, p.proveedor].filter(Boolean).join(' · ')
+  // Lo cargado por Ingresos viene sin artículo de GN: se muestra el código del proveedor del ERP (Darío 1-dic, Psychic 12/11).
+  const meta = [p.sku || p.codigoProveedor, p.proveedor].filter(Boolean).join(' · ')
   const lsStr = canal === 'mayorista' ? '—' : formatLifespan(vidaUtilConCanal(p, modoVU, canal), p.stock)
   // 🔑 Tienda Nube gana siempre; la de Ingresos sólo tapa el hueco y se rotula, porque es provisoria.
   const fotos = fotosConRespaldo(p, tnIdx ? imagenesDe(p, tnIdx) : [], fotosIngreso)
