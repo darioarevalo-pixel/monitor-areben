@@ -17,6 +17,7 @@ import {
 } from '@/lib/proveedores'
 import { PedidosCard } from './PedidosCard'
 import { chartColor, color } from '@/components/ui'
+import { ElegirBuscando } from '@/components/ui/ElegirBuscando'
 
 /**
  * "🏭 Por proveedor" (key `proveedores`, Zattia) en Next — Tanda A #7.
@@ -140,11 +141,7 @@ export function Proveedores() {
       <div className="card" style={{ marginTop: 4 }}>
         <div style={TITULO_MB10}>Detalle por proveedor</div>
         <div className="toolbar" style={{ marginBottom: 0 }}>
-          <select value={provSel} onChange={(e) => setProv(e.target.value)} style={{ minWidth: 180 }}>
-            {nombres.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
+          <ElegirBuscando opciones={nombres} valor={provSel} onCambiar={setProv} placeholder="Buscar proveedor…" ancho={200} ariaLabel="Proveedor" />
           <label style={{ fontSize: 12, color: color.mut }}>Primera venta desde</label>
           <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} />
           <label style={{ fontSize: 12, color: color.mut }}>hasta</label>

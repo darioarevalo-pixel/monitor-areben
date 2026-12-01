@@ -37,6 +37,7 @@ import {
   type CanalVista,
   type ModoVidaUtil,
 } from '@/lib/productos'
+import { ElegirBuscando } from '@/components/ui/ElegirBuscando'
 import { imagenesDe, type IndiceTn } from '@/lib/tn'
 import { useFotosIngreso, type IndiceIngreso } from '@/components/productos/useFotosIngreso'
 import { fotosConRespaldo } from '@/lib/recepciones/fotos.core.js'
@@ -359,14 +360,7 @@ export function ProductosTable() {
                 <option value="dormido">Dormido</option>
                 <option value="obsoleto">Obsoleto</option>
               </Select>
-              <Select value={proveedor} onChange={(e) => setProveedor(e.target.value)} style={{ width: 190 }} aria-label="Proveedor">
-                <option value="">Todos los proveedores</option>
-                {listaProv.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </Select>
+              <ElegirBuscando opciones={listaProv} valor={proveedor} onCambiar={setProveedor} vacio="Todos los proveedores" placeholder="Buscar proveedor…" ancho={190} ariaLabel="Proveedor" />
               {meses.length > 0 && (
                 <MenuMulti
                   opciones={meses.map(({ mes, cantidad }) => ({ key: mes, label: mesLabel(mes), n: cantidad }))}
