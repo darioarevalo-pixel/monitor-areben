@@ -81,7 +81,7 @@ describe('sacar productos con el depósito armando', () => {
   })
 
   it('todo «No estaba»: guarda sin `vuelven` (faltante, como antes)', async () => {
-    await montar('preparado')
+    await montar('en_preparacion')
     await clic(menos('Ocean Case iPhone 14 Pro'))
     await clic(boton('Guardar'))
     await clic(boton('No estaba'))
@@ -91,6 +91,18 @@ describe('sacar productos con el depósito armando', () => {
       { productId: 1, sizeId: 10, cantidad: 1 },
       { productId: 2, sizeId: 20, cantidad: 1 },
     ], [])
+  })
+
+  it('preparado: ⛔ pregunta y lo que baja vuelve al estante (completo, no pudo faltar)', async () => {
+    await montar('preparado')
+    await clic(menos('Ocean Case iPhone 14 Pro'))
+    await clic(boton('Guardar'))
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(document.body.textContent).not.toContain('Lo que sacás del pedido')
+    expect(cliente.cambiarPedidoPanel).toHaveBeenCalledWith(P, [
+      { productId: 1, sizeId: 10, cantidad: 1 },
+      { productId: 2, sizeId: 20, cantidad: 1 },
+    ], [], [{ productId: 1, sizeId: 10, cantidad: 1 }])
   })
 
   it('antes de que el depósito empiece, ⛔ pregunta', async () => {

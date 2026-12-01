@@ -654,7 +654,9 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
                 packsAntes: Object.fromEntries([...enPackOriginal].map((id) => [id, ficha.tienda?.packs?.[id]?.enPedido ?? 0])), packsAhora: packs,
                 modelosDe: (id) => packInfo[id]?.pack.modelos ?? null, nombreDe: (id) => packInfo[id]?.nombre ?? null,
               }) : []
-              if (b.length) { setDestino({}); setBajas(b) } else guardarCambio([])
+              // Preparado ⇒ ⛔ pudo faltar (lo incompleto sigue «en preparación»): lo que baja vuelve al estante, sin preguntar.
+              const vuelveTodo = b.map((x) => ({ productId: x.product_id, sizeId: x.size_id, cantidad: x.cantidad }))
+              if (b.length && p?.etapa === 'en_preparacion') { setDestino({}); setBajas(b) } else guardarCambio(p?.etapa === 'preparado' ? vuelveTodo : [])
             }}>Guardar</Button>}
       </>)}>
       {error && <Notice tone="danger">{error}</Notice>}

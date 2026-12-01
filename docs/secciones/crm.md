@@ -95,8 +95,9 @@ con saldo / últimos pagos / «Enviar saldo» / «Quién compra», la hoja de ca
     sólo el toque de Darío). Desde la ficha de un LEAD, «Compra por un cliente que ya tengo» hace el mismo enganche (el
     panel mira `crm:tel` antes que los leads ⇒ el chat abre la ficha del cliente; el lead queda como estaba). Ojo: la cuenta se busca por `gn_client_id`; un cliente nacido en el ERP (id ≥ 704.001) ⛔ la encuentra.
   - **Sacar productos con el depósito armando** (Darío 1-dic, M-144): el motor toma lo que baja como FALTANTE (ajuste
-    «Faltante o robo») salvo `vuelven`. Al «Guardar» con etapa `en_preparacion`/`preparado`, la hoja pregunta por renglón
-    «No estaba» / «Vuelve al estante» (`lib/erp/bajas-pedido.core.js`, packs incluidos) y manda `vuelven`. Antes el panel ⛔
+    «Faltante o robo») salvo `vuelven`. Al «Guardar» en `en_preparacion` la hoja pregunta por renglón «No estaba» / «Vuelve
+    al estante» (`lib/erp/bajas-pedido.core.js`, packs incluidos) y manda `vuelven`; en `preparado` ⛔ pregunta: todo va en
+    `vuelven` (lo incompleto sigue «en preparación», así que ahí ⛔ pudo faltar). Antes el panel ⛔
     preguntaba: un cliente que sacaba algo dejaba el stock de menos. Test `pedido-baja-armando`.
   - **Precios de la tienda en la hoja del pedido** (Darío 18-nov): al agregar o cambiar, el precio lo pone la PUERTA
     (`preciosDelCambio` en `api/_erp-pedido.js`) con las reglas de bdi-catalogo (`api/_tienda-precios.js` lee `/api/config`,
