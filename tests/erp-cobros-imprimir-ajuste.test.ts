@@ -95,6 +95,12 @@ describe('ajustar el Local con el PIN de quien lo hace', () => {
     expect(conMotor).not.toHaveBeenCalled()
   })
 
+  it('🔑 el nombre en vez del USUARIO («Camila» ⛔ `camilaquintana`): lo dice', async () => {
+    const autorizarConPin = vi.fn(async () => ({ status: 400, error: 'Esa persona no tiene PIN: lo fija un Admin', codigo: 'SIN_PIN' }))
+    const r = await ajustarLocalErp({ body: { ...body, persona: 'Camila' }, aprobar: true }, { conMotor: vi.fn(), autorizarConPin })
+    expect(r).toMatchObject({ status: 400, codigo: 'SIN_PIN', error: 'No hay PIN para «Camila». Va tu usuario del monitor, el mismo con el que entrás.' })
+  })
+
   it('🔑 con el PIN bueno el ajuste queda a nombre de ESA persona; con la aprobación prendida, pendiente', async () => {
     const autorizarConPin = vi.fn(async () => ({ autoriza: { usuario: 'lucia', motivo: 'pin_encargada' } }))
     const pg = { query: vi.fn() }
@@ -124,5 +130,7 @@ describe('los permisos', () => {
     expect(puedeErp(local as never, 'zattia', 'ajustar-local')).toBe(true)
     expect(puedeErp(local as never, 'zattia', 'ajustar')).toBe(false)
     expect(puedeErp(consulta as never, 'zattia', 'ajustar-local')).toBe(false)
+    // Quien ajusta cualquier ubicación (por su acceso propio) ajusta también el Local, con su PIN.
+    expect(puedeErp({ ...consulta, acceso: { zattia: { erp: true, 'erp.ajustar': true } } } as never, 'zattia', 'ajustar-local')).toBe(true)
   })
 })
