@@ -8,7 +8,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js'
-import { ESTADOS_CANJE_POS, bikinisDelCanje, canjeNoVaAlPos, personaDeCanje } from '../lib/caja/publicidad.core.js'
+import { ESTADOS_CANJE_POS, MARCAS_CANJE_POS, bikinisDelCanje, canjeNoVaAlPos, personaDeCanje } from '../lib/caja/publicidad.core.js'
 import { fechaISO, numeroCanje } from '../lib/canjes/reglas.core.js'
 
 function maestra() {
@@ -29,6 +29,7 @@ async function personas(sb, ids) {
 
 /** Los canjes de la marca que se pueden retirar en el POS, para el buscador: `{ id, numero, persona, bikinis }`. */
 export async function canjesParaElPos(store) {
+  if (!MARCAS_CANJE_POS.includes(store)) return []
   const sb = maestra()
   const { data, error } = await sb.from('canjes').select(COLS).eq('store', store).in('estado', ESTADOS_CANJE_POS).is('entregado_at', null).eq('tope_tipo', 'unidades').order('created_at', { ascending: false }).limit(500)
   if (error) throw new Error(error.message)
