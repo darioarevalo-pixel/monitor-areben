@@ -112,6 +112,15 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   dice «A favor de [persona]». Lo que sobra se ve en la pestaña Caja › «Publicidad con saldo» (`action=publicidad`, `conSaldo`, 120 días),
   sólo para mirar: lo organiza quien acordó el monto. Persona y monto A MANO: lo automático con Canjes es otra tanda (Bruno, 25-nov).
   ⚠️ El mail del ticket (`areben-mailer`) todavía dice «Descuento en la venta». Tests `caja-publicidad`, `caja-pos-falla`, `caja-handler`.
+- 🔑 **LO ACORDADO DE CANJES EN LA PUBLICIDAD (bikinis; Bruno 1/2-dic, para el evento del 4/12)**: «al poner el nombre, que traiga solo lo
+  acordado». Bruno eligió: las invitadas se cargan en **Cupones › Canjes** (canje de la marca, tope por **unidades**) y lo acordado es una
+  **cantidad de bikinis**. En la banda de Publicidad, al escribir el nombre, @ o CJ- salen los canjes de la marca en `enviada|acuerdo|preparando`
+  sin entregar (`action=canjes`, `api/_caja-canje.js`, base MAESTRA). Elegido uno, la pantalla manda sólo `{ canjeId }`: el SERVIDOR pone la
+  persona («Nombre (@ig) · CJ-0123») y lo a favor = lo que valen en ESTE ticket las N bikinis más caras (`aFavorDeCanje`, sobre el importe con
+  promos, una bikini = sus partes con la misma `conjunto.variant_id`). Sin bikini en la venta ⇒ 400. Lo que no se lleva ⛔ queda a favor (sobra 0).
+  Con la venta guardada, el canje queda **entregado** (`entregarCanjeEnPos`: `en_curso`, pasos cerrados, `gn_venta_number` = N° del ERP, sólo si
+  `entregado_at` sigue null; ⛔ mueve stock: lo descontó la venta). Si falla, la venta sigue y la pantalla avisa. `a_mano.publicidad` suma
+  `canje_id`, `bikinis`, `lleva`. 🔴 En el POS ⛔ se dice «canje» (test de términos): «lo acordado».
 - 🎯 **«ERP sin CG; GN igual» (Bruno, 10-nov):** la venta de una línea en el ERP (`entradaDelMotorErp`, `reglas` OBLIGATORIO) anota el pago a
   «Transferencia CG» (Caja Gerencia: 20595 Zattia/Stunned, 20597 BDI, salen de `opciones`/`transferenciaFija`/`titulares`, `cajaGerencia`) como la
   «Transferencia» de Areben (`titulares.areben`); adónde fue la plata lo dice la cuenta REAL (la ruta del medio). `caja_venta.pagos` y lo que va a
