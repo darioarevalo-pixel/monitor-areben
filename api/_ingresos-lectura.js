@@ -13,7 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { cfgDelMonitor } from './_recepciones-base.js'
 import { procesarEvento } from './_recepciones-procesar.js'
-import { aProcesar, aReleer, contadasDe, desdeDe, desdeConEspera, esFrenadaPorForma, faltaParaEntrar, SOLO_TERMINADAS, eventoDeOc, idDeEvento, idDeRelectura, seGuardaSinDuplicar, RELECTURA_DIAS } from '../lib/recepciones/lectura.core.js'
+import { acomodarAGuardadas, aProcesar, aReleer, contadasDe, desdeDe, desdeConEspera, esFrenadaPorForma, faltaParaEntrar, SOLO_TERMINADAS, eventoDeOc, idDeEvento, idDeRelectura, mismaForma, seGuardaSinDuplicar, RELECTURA_DIAS } from '../lib/recepciones/lectura.core.js'
 import { normalizarEvento } from '../lib/recepciones/webhook.core.js'
 import { configPg } from '../lib/pg.core.js'
 import { refrescarStockDeCorte } from './_erp-stock-corte.js'
@@ -127,6 +127,20 @@ async function anotarFrenada(sb, { store, oc, idEvento, payload, motivo }) {
   console.error(`[ingresos-lectura] ${store} ${oc.code}: ${motivo}`)
 }
 
+/**
+ * El evento de una OC con sus renglones acomodados a las posiciones ya guardadas (`acomodarAGuardadas`): un renglón que Ingresos partió por color
+ * ⛔ corre a los demás, y lo que ya sumó en el libro conserva su clave.
+ */
+async function eventoAcomodado(sb, store, oc) {
+  const payload = eventoDeOc(oc)
+  const guardadas = await renglonesGuardados(sb, store, oc.id)
+  if (guardadas.length && !mismaForma(guardadas, payload.data.lineas)) {
+    const acomodadas = acomodarAGuardadas(guardadas, payload.data.lineas)
+    if (acomodadas) payload.data.lineas = acomodadas
+  }
+  return { payload, guardadas, norm: normalizarEvento(payload) }
+}
+
 async function leerMarca({ sb, store, token, seco, hasta }) {
   // Zattia espera la OC terminada (ver `SOLO_TERMINADAS`): lo que espera ⛔ avanza la hora de lectura, así que se mira siempre unos días para atrás.
   const terminadas = SOLO_TERMINADAS.has(store)
@@ -152,9 +166,7 @@ async function leerMarca({ sb, store, token, seco, hasta }) {
       if (falta) { salida.esperando.push({ oc: oc.code, ...falta }); continue }
     }
     const idEvento = idDeEvento(store, oc)
-    const payload = eventoDeOc(oc)
-    const guardadas = await renglonesGuardados(sb, store, oc.id)
-    const norm = normalizarEvento(payload)
+    const { payload, guardadas, norm } = await eventoAcomodado(sb, store, oc)
     if (guardadas.length && norm.ok && !(await seGuarda(store, oc.id, guardadas, norm.lineas))) {
       const motivo = `cambió de forma: ${guardadas.length} renglones guardados, ${norm.lineas.length} en Ingresos o con otro SKU. Se deja como estaba, para no duplicar stock.`
       await anotarFrenada(sb, { store, oc, idEvento, payload, motivo })
@@ -186,9 +198,7 @@ async function leerMarca({ sb, store, token, seco, hasta }) {
     const idEvento = idDeRelectura(store, oc)
     salida.releidas.push({ oc: oc.code, antes: Number(g.unidades_contadas ?? 0), ahora: contadasDe(oc) })
     if (seco) continue
-    const payload = eventoDeOc(oc)
-    const norm = normalizarEvento(payload)
-    const guardadas = await renglonesGuardados(sb, store, oc.id)
+    const { payload, guardadas, norm } = await eventoAcomodado(sb, store, oc)
     if (guardadas.length && norm.ok && !(await seGuarda(store, oc.id, guardadas, norm.lineas))) {
       await anotarFrenada(sb, { store, oc, idEvento, payload, motivo: `cambió de forma: ${guardadas.length} renglones guardados, ${norm.lineas.length} en Ingresos o con otro SKU. Se deja como estaba, para no duplicar stock.` })
       salida.frenadas.push({ oc: oc.code })

@@ -1,7 +1,7 @@
 // La traducción de la API de Ingresos a la forma del aviso, contra el normalizador real: es lo que garantiza que una OC
 // leída se guarde igual que una avisada. Y el handler: autorización, marcas sin token, seco, y que una falla ⛔ avance.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { aProcesar, aReleer, contadasDe, desdeDe, eventoDeOc, idDeEvento, idDeRelectura, LECTURA_DESDE, mismaForma, posicionesQueCambian, seGuardaSinDuplicar, esFrenadaPorForma, RELECTURA_MAX, faltaParaEntrar, desdeConEspera, ESPERA_TERMINADA_DIAS } from '@/lib/recepciones/lectura.core.js'
+import { acomodarAGuardadas, aProcesar, aReleer, contadasDe, desdeDe, eventoDeOc, idDeEvento, idDeRelectura, LECTURA_DESDE, mismaForma, posicionesQueCambian, seGuardaSinDuplicar, esFrenadaPorForma, RELECTURA_MAX, faltaParaEntrar, desdeConEspera, ESPERA_TERMINADA_DIAS } from '@/lib/recepciones/lectura.core.js'
 import { normalizarEvento } from '@/lib/recepciones/webhook.core.js'
 
 const linea = (id: number, o: Record<string, unknown> = {}) => ({
@@ -406,5 +406,30 @@ describe('el handler', () => {
     const r = await llamar()
     expect(r.code).toBe(502)
     expect(procesar).not.toHaveBeenCalled()
+  })
+})
+
+describe('acomodarAGuardadas: lo que ya sumó conserva su posición (OC-3074 / OC-3082, 2-dic)', () => {
+  const r = (sku: string | null) => ({ sku, codigo_barras: null })
+  const skus = (ls: Array<{ sku: string | null } | null> | null) => ls && ls.map((l) => l?.sku ?? null)
+  it('un renglón partido por color ⛔ corre a los demás: cada código vuelve a su lugar, lo nuevo llena los huecos', () => {
+    const g = [r('A'), r(null), r('B'), r('C')]
+    const hoy = [r('A'), r('X-NG'), r('X-CT'), r('B'), r('C'), r('X-CR')]
+    const ac = acomodarAGuardadas(g, hoy)
+    expect(skus(ac)).toEqual(['A', 'X-NG', 'B', 'C', 'X-CT', 'X-CR'])
+    expect(posicionesQueCambian(g, ac!)).toEqual([1])
+    expect(seGuardaSinDuplicar(g, ac!, new Set([0, 2, 3]))).toBe(true)
+  })
+  it('misma forma ⇒ igual que antes', () => {
+    expect(skus(acomodarAGuardadas([r('A'), r('B')], [r('A'), r('B')]))).toEqual(['A', 'B'])
+  })
+  it('un código guardado más allá de lo que hay hoy ⇒ null (freno de siempre)', () => {
+    expect(acomodarAGuardadas([r('A'), r('B'), r('C')], [r('C')])).toBeNull()
+  })
+  it('un código que ya ⛔ está y había sumado sigue frenando (sería stock doble con el código nuevo)', () => {
+    const g = [r('A'), r('S-CT')]
+    const ac = acomodarAGuardadas(g, [r('S-BV'), r('A')])
+    expect(skus(ac)).toEqual(['A', 'S-BV'])
+    expect(seGuardaSinDuplicar(g, ac!, new Set([0, 1]))).toBe(false)
   })
 })
