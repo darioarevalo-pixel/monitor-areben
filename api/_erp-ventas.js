@@ -153,7 +153,7 @@ function notaVigente(notas) {
 const clavesMl = (v) => [v.detalle?.ml?.pack, ...(v.detalle?.ml?.ordenes ?? [])].filter((x) => x != null).map(String)
 
 /** La fila cruda que entiende `armarFila`. */
-function filaCruda(v, a, numeros) {
+export function filaCruda(v, a, numeros) {
   const g = a.deVenta(v)
   const o = a.orden(v)
   const fg = a.facGn(g)
@@ -163,7 +163,7 @@ function filaCruda(v, a, numeros) {
     canal: v.canal, deposito: v.deposito, total: v.total, prueba: v.prueba, usuario: v.vendedor || v.usuario, ocurridaEn: v.ocurrida_en, tnCreadaEn: o?.creada_en ?? null,
     nota: notaVigente(v.notas), entrega: v.entrega ?? null, clienteId: v.cliente_id ?? null, vueltaPendiente: a.vueltas.get(v.id) ?? null,
     cliente: v.cliente, clienteGn: g?.client_name ?? null, gnNumero: g?.number ?? null, gnEstado: v.detalle?.sale_state ?? g?.sale_state ?? null,
-    tnNumero: v.detalle?.tn?.numero ?? o?.numero ?? null, tnEstado: o?.estado ?? null, pedidoEtapa: a.pedido(v), mlEstado: a.ml ? a.ml(v) : null, envioTipo: o?.envio_tipo ?? null,
+    tnNumero: v.detalle?.tn?.numero ?? o?.numero ?? null, tnEstado: o?.estado ?? null, pedidoEtapa: a.pedido(v), mlEstado: a.ml ? a.ml(v) : null, envioTipo: v.detalle?.cobro_erp?.retira_local ? 'pickup' : o?.envio_tipo ?? null, // cobrado en el local sin envío (Bruno 2-dic, #168) ⇒ retira
     pagos: (v.pagos || []).map((p) => ({ medio: p.medio, cuenta: p.cuenta, monto: Number(p.monto) })),
     facturaErp: fe?.numero ?? null, facturaGn: fg?.numero ?? null, tieneCambio: v.tiene_cambio,
     pendiente: v.pendiente ?? null,
@@ -579,7 +579,7 @@ export async function extraDeVenta({ marca, id }, deps = {}) {
     vendedor: v.vendedor ?? null, entrega: v.entrega ?? null, facturar: v.facturar ?? null, clienteId: v.cliente_id ?? null,
     // 🔑 La ENTREGA QUE COBRA (motor sql/039): si Logística cobró al entregar, la venta lo lleva en `detalle.entrega` (quién, cuándo, con qué; la transferencia queda «por verificar»).
     cobroEnEntrega: v.detalle?.entrega ? { entrego: v.detalle.entrega.entrego ?? null, fecha: v.detalle.entrega.fecha ?? null, formaPago: v.detalle.entrega.forma_pago ?? null, porVerificar: v.detalle.entrega.por_verificar === true } : null,
-    tn: o ? { numero: o.numero, estado: o.estado, envioTipo: o.envio_tipo, creadaEn: o.creada_en, actualizadaEn: o.actualizada_en, link: ADMIN[o.tienda] ? `${ADMIN[o.tienda]}/orders/${o.tn_id}` : null } : null,
+    tn: o ? { numero: o.numero, estado: o.estado, envioTipo: v.detalle?.cobro_erp?.retira_local ? 'pickup' : o.envio_tipo, creadaEn: o.creada_en, actualizadaEn: o.actualizada_en, link: ADMIN[o.tienda] ? `${ADMIN[o.tienda]}/orders/${o.tn_id}` : null } : null,
     facturas, cuentas, ...destinos, ...delMotor,
   }
 }

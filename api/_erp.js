@@ -1815,7 +1815,17 @@ export async function pedidosSinPagar({ marca }) {
     leerOrdenes(`${COLS}, cliente_id`).catch(() => leerOrdenes(COLS)),
     leerParaDesarmar(`${COLS}, cliente_id`).catch(() => leerParaDesarmar(COLS)),
   ])
-  const ordenes = [...porCobrar, ...paraDesarmar]
+  // 🔴 Bruno 2-dic (#168 de Stunned): el pedido COBRADO desde Areben Gestión (`cobrar-pedido`) ya tiene su venta, pero en TN sigue
+  // sin pagar ⇒ salía dos veces en Ventas (la venta y el pedido «Sin pagar»). Sale de la lista el que tiene venta ⛔ anulada.
+  const todas = [...porCobrar, ...paraDesarmar]
+  const conVenta = new Set()
+  const refs = todas.map((o) => `${o.tienda}:${o.tn_id}`)
+  for (let i = 0; i < refs.length; i += 200) {
+    const { data, error } = await b.from('venta').select('origen_ref, estado').eq('origen', 'tn').in('origen_ref', refs.slice(i, i + 200))
+    if (error) break // sin poder leerlo, la lista sigue como antes (⛔ esconde pedidos a ciegas)
+    for (const v of data || []) if (v.estado !== 'anulada') conVenta.add(v.origen_ref)
+  }
+  const ordenes = todas.filter((o) => !conVenta.has(`${o.tienda}:${o.tn_id}`))
   const t0 = Date.now(), tiempos = {}
   const marcar = (k) => { tiempos[k] = Date.now() - t0 }
   marcar('ped_ordenes')
