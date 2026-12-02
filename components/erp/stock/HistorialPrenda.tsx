@@ -100,8 +100,9 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
   const deps: string[] = linea ? (DEPOSITOS_DE_LINEA as Record<string, string[]>)[linea] ?? [] : []
   // Dónde puede ajustar: todo con `ajustar`; sólo el Local con `ajustar-local`.
   const depsAjuste = ajusta ? deps : ajustaLocal ? deps.filter((d) => d === 'local') : []
-  // 🎯 Bruno 2-dic: en el Local, SIEMPRE el usuario y el PIN de quien ajusta —también Admin y Depósito— («cada chica pone el suyo»).
-  const conPin = (d: string) => d === 'local'
+  // 🎯 Bruno 2-dic: el PIN es SÓLO para los usuarios del local («solo queria para los usuarios del local»): quien ajusta por
+  // `ajustar-local` y ⛔ tiene `ajustar`. Admin y Depósito ajustan como siempre, sin PIN.
+  const conPin = (d: string) => !ajusta && ajustaLocal && d === 'local'
   const nombreDep = (d: string) => h?.depositos.find((x) => x.deposito === d)?.nombre ?? d
   const hay = (d: string) => Math.max(0, h?.depositos.find((x) => x.deposito === d)?.saldo ?? 0)
 
@@ -269,7 +270,7 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
         {/* El Local: cada chica pone SU usuario y SU PIN (Bruno 2-dic: «claro si, cada chica pone el suyo»). */}
         {conPin(panel.deposito) && <>
           <Field label="Responsable">
-            <Input value={panel.persona} onChange={(e) => setPanel({ ...panel, persona: e.target.value })} placeholder="Tu usuario del monitor" autoComplete="off" style={{ width: 200 }} />
+            <Input value={panel.persona} onChange={(e) => setPanel({ ...panel, persona: e.target.value })} placeholder="Tu nombre" autoComplete="off" style={{ width: 200 }} />
           </Field>
           <Field label="PIN">
             <Input type="password" inputMode="numeric" maxLength={4} value={panel.pin} autoComplete="off" style={{ width: 110, letterSpacing: '0.4em' }}
