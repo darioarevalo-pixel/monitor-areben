@@ -109,3 +109,31 @@ export async function eliminarAjusteErp({ body, usuario }, deps) {
     return { ok: true, numero: r.ajuste.numero, estado: r.ajuste.estado, movimientos: r.movimientos }
   })
 }
+
+/**
+ * AJUSTAR DESDE EL LOCAL (Bruno 2-dic: «que las chicas del local puedan ajustar el stock, eso sería importante»; Tablero 2254,
+ * ítem 730). Permiso `ajustar-local` (⛔ `ajustar`, que además transfiere): SÓLO la ubicación Local y UNA prenda, con el
+ * usuario y el PIN de quien lo hace (Bruno: «cada chica pone el suyo»; ⛔ una lista de personas, «revela mucha info»). El PIN
+ * se prueba ACÁ (`autorizarConPin`); el ajuste queda a nombre de esa persona. Crear + aprobar en el servidor, salvo que la
+ * aprobación de conteos esté prendida (`aprobar`: false): ahí queda pendiente para quien aprueba.
+ *   POST {recurso:'erp', accion:'ajustar-local', linea, deposito:'local', motivo, detalle?, renglones:[1], persona, pin}
+ */
+export async function ajustarLocalErp({ body, aprobar }, deps) {
+  const e = leerCrearAjuste({ ...body, fuente: 'mano' })
+  if (e.error) return { status: 400, error: e.error }
+  if (e.deposito !== 'local') return { status: 400, error: 'Desde el local se ajusta sólo el Local.' }
+  if (e.renglones.length !== 1) return { status: 400, error: 'Un producto por vez.' }
+  const base = baseDe(e.linea)
+  const pin = await deps.autorizarConPin({ marca: base, persona: body?.persona, pin: body?.pin }, { conMotor: deps.conMotor })
+  if (!pin.autoriza) return pin
+  const quien = pin.autoriza.usuario
+  const m = await motor()
+  return deps.conMotor(base, 'Los ajustes', async (pg) => {
+    const c = await m.crearAjuste(pg, { ...e, usuario: quien })
+    if (!c.ok) return errorDe(c)
+    if (!aprobar) return { ok: true, numero: c.ajuste.numero, id: c.ajuste.id, pendiente: true, responsable: quien }
+    const r = await m.aprobarAjuste(pg, { ajuste_id: c.ajuste.id, usuario: quien })
+    if (!r.ok) return { ...errorDe(r), numero: c.ajuste.numero }
+    return { ok: true, numero: r.ajuste.numero, id: c.ajuste.id, pendiente: false, responsable: quien, avisos: conAvisos(r) }
+  })
+}

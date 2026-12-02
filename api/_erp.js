@@ -89,7 +89,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { exigirUsuario, padronParaEncargadas } from './_auth.js'
-import { esAdmin, perfilVistoComo, permisoErpDe, permisosErp, puedeErp } from '../lib/permisos.core.js'
+import { aprobacionesDeMarca, esAdmin, perfilVistoComo, permisoErpDe, permisosErp, puedeErp } from '../lib/permisos.core.js'
 import { reglasDelLibro } from './_erp-chequeo-libro.js'
 import { ETIQUETA_LINEA, baseDeLinea, skuParaLinea } from '../lib/lineas.core.js'
 import { lineaEnErp, lineasEnErp } from '../lib/erp/corte.core.js'
@@ -138,7 +138,7 @@ import { configuracionDeMarcas, interruptoresDeMarcas, ponerInterruptorErp } fro
 import { autorizarConPin, encargadasErp, pinesErp, ponerPinErp, quitarPinErp, verificarPinErp } from './_erp-pin.js'
 import { actividadTokenErp, crearTokenErp, editarTokenErp, probarTokenErp, regenerarTokenErp, revocarTokenErp, tokensErp } from './_erp-tokens.js'
 import { ponerRolesErp, restablecerRolesErp, rolesGuardadosDeMarcas, vistaRoles } from './_erp-permisos-rol.js'
-import { ajustesDeLinea, crearAjusteErp, eliminarAjusteErp, resolverAjusteErp } from './_erp-ajustes.js'
+import { ajustarLocalErp, ajustesDeLinea, crearAjusteErp, eliminarAjusteErp, resolverAjusteErp } from './_erp-ajustes.js'
 import { accionDeTransferencia, documentosDeLinea } from './_erp-transferencia.js'
 import { transferenciaEnErp } from './_repo-documento.js'
 import { ACCIONES as ACCIONES_TRANSFERENCIA } from '../lib/erp/transferencia-doc.core.js'
@@ -147,7 +147,7 @@ import { ACCIONES_DEPOSITO, accionDeDeposito, depositosDeLinea } from './_erp-de
 import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
-import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, listaDeVentas, notaDeVentaErp } from './_erp-ventas.js'
+import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, listaDeVentas, notaDeVentaErp } from './_erp-ventas.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -2011,6 +2011,13 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 
+    if (req.method === 'POST' && body.accion === 'ajustar-local') {
+      // Crear + aprobar, salvo la aprobación de conteos prendida (la misma llave que frena `aprobar-ajuste`).
+      const aprobar = esAdmin(perfil) || !aprobacionesDeMarca(aprobaciones, baseDeLinea(body.linea)).conteo
+      const r = await ajustarLocalErp({ body, aprobar }, { conMotor, autorizarConPin })
+      return res.status(r.status || 200).json(r.status ? { error: r.error, ...(r.codigo ? { codigo: r.codigo, quedan: r.quedan } : {}) } : r)
+    }
+
     if (req.method === 'POST' && body.accion === 'eliminar-ajuste') {
       const r = await eliminarAjusteErp({ body, usuario: perfil.name || perfil.user || null }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
@@ -2377,6 +2384,11 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 
+    if (req.method === 'GET' && req.query.vista === 'cobros-venta') {
+      const r = await cobrosDeVentaErp({ marca: String(req.query.marca || ''), id: String(req.query.id || '') })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+
     if (req.method === 'GET' && req.query.vista === 'venta') {
       const r = await fichaDeVenta({ marca: String(req.query.marca || ''), id: req.query.id, deCaja: req.query.caja === '1' })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
@@ -2455,6 +2467,10 @@ export default async function handler(req, res) {
       }
       const fn = { 'editar-venta': editarVentaErp, 'nota-venta': notaDeVentaErp, 'cobrar-venta': cobrarVentaErp, 'cobrar-cuenta': cobrarCuentaErp, 'anular-pago-cuenta': anularPagoCuentaErp, 'corregir-saldo-inicial': corregirSaldoInicialErp, 'precio-a-cuenta': precioACuentaErp }[body.accion]
       const r = await fn({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || 'admin' })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'cobrar-pedido') {
+      const r = await cobrarPedidoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'cargar-venta') {

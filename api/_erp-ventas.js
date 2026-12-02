@@ -627,3 +627,81 @@ export function textoDeCampo(campo, v) {
   if (campo === 'facturar') return [v.doc, v.condicion_iva].filter(Boolean).join(' · ')
   return String(v)
 }
+
+/** Las cuentas que cobran un pedido desde Areben Gestión: plata que entra (lo mismo que acepta `cobrarPedidoTN` del motor). */
+const MEDIOS_COBRO_PEDIDO = ['efectivo', 'transferencia', 'debito', 'credito', 'otro']
+const pesos2 = (x) => Math.round(Number(x || 0) * 100) / 100
+const PEDIDO_ID = /^tn:(bdi|zattia|stunned):(\d{1,18})$/
+
+/**
+ * El modal «Cobros» de la fila (Bruno 2-dic: el $ abre un modal «que vea si está cobrado o asignar un cobro»).
+ *   - Un PEDIDO de TN sin pagar (`tn:<tienda>:<tn_id>`): lo que el pedido suma (productos · descuento · envío · total), si
+ *     retira en el local, y las cuentas con que se cobra.
+ *   - Una VENTA: los cobros que se le imputaron DESPUÉS (pagos a cuenta, `cuenta_movimiento` con `detalle.imputar`, ⛔ los
+ *     anulados). Los de la venta misma ya vienen en la ficha (`venta_pago`).
+ */
+export async function cobrosDeVentaErp({ marca, id }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  const sb = deps.sb || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
+  const p = PEDIDO_ID.exec(String(id || ''))
+  if (p) {
+    const [, tienda, tnId] = p
+    const [o, c] = await Promise.all([
+      sb.from('tn_orden').select('numero, subtotal, descuento, envio, total, status, payment_status, envio_tipo').eq('tienda', tienda).eq('tn_id', tnId).maybeSingle(),
+      sb.from('cuenta_cobro').select('id, nombre, medio, activa').eq('marca', tienda),
+    ])
+    if (o.error) throw new Error(`tn_orden: ${o.error.message}`)
+    if (c.error) throw new Error(`cuenta_cobro: ${c.error.message}`)
+    if (!o.data) return { status: 404, error: 'Ese pedido no está en Areben Gestión.' }
+    const d = o.data
+    return {
+      pedido: { numero: Number(d.numero), subtotal: pesos2(d.subtotal), descuento: pesos2(d.descuento), envio: pesos2(d.envio), total: pesos2(d.total), retira: d.envio_tipo === 'pickup' },
+      cuentas: (c.data || []).filter((x) => x.activa !== false && MEDIOS_COBRO_PEDIDO.includes(x.medio)).map((x) => ({ id: x.id, nombre: x.nombre, medio: x.medio }))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    }
+  }
+  if (!UUID.test(String(id || ''))) return { status: 400, error: 'Venta inválida' }
+  const pagos = await sb.from('cuenta_movimiento').select('ref, monto, cuenta_cobro_id, usuario, ocurrida_en, detalle')
+    .eq('tipo', 'pago').contains('detalle', { imputar: [{ venta_id: id }] }).order('ocurrida_en')
+  if (pagos.error) throw new Error(`cuenta_movimiento: ${pagos.error.message}`)
+  const filas = pagos.data || []
+  if (!filas.length) return { cobros: [] }
+  const [anul, cuentas] = await Promise.all([
+    sb.from('cuenta_movimiento').select('ref').eq('tipo', 'anulacion').in('ref', filas.map((f) => `${f.ref}:anulacion`)),
+    sb.from('cuenta_cobro').select('id, nombre').in('id', [...new Set(filas.map((f) => f.cuenta_cobro_id).filter(Boolean))]),
+  ])
+  if (anul.error) throw new Error(`cuenta_movimiento: ${anul.error.message}`)
+  if (cuentas.error) throw new Error(`cuenta_cobro: ${cuentas.error.message}`)
+  const anulados = new Set((anul.data || []).map((a) => String(a.ref).replace(/:anulacion$/, '')))
+  const nombre = new Map((cuentas.data || []).map((c) => [c.id, c.nombre]))
+  return {
+    cobros: filas.filter((f) => !anulados.has(f.ref)).map((f) => ({
+      fecha: f.ocurrida_en, cuenta: nombre.get(f.cuenta_cobro_id) ?? null, usuario: f.usuario ?? null,
+      monto: pesos2((f.detalle?.imputar || []).find((x) => x.venta_id === id)?.monto ?? -Number(f.monto)),
+    })),
+  }
+}
+
+/**
+ * COBRAR UN PEDIDO DE TN SIN PAGAR desde el modal (Bruno 2-dic; caso Stunned #168): la venta nace AHORA en la cuenta elegida, por
+ * el total del pedido o, con «Retira en el local · sin envío», sin el envío (motor `cobrarPedidoTN`). Como nace al cobro, el
+ * efectivo entra al cierre de la caja del local (Bruno 2-dic). La clave `ref` (una por ventana abierta) evita duplicar.
+ */
+export async function cobrarPedidoErp({ marca, body, usuario }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  const p = PEDIDO_ID.exec(String(body?.pedido || ''))
+  if (!p) return { status: 400, error: 'Pedido inválido' }
+  if (!UUID.test(String(body?.cuenta || ''))) return { status: 400, error: 'Elegí la cuenta.' }
+  if (!/^[0-9a-f-]{8,}$/i.test(String(body?.ref || ''))) return { status: 400, error: 'No se pudo: volvé a intentar.' }
+  if (!usuario) return { status: 400, error: 'Falta quién cobra.' }
+  const [, tienda, tnId] = p
+  const m = deps.entrega || await import('../motor/tn/entrega.mjs').catch(() => null)
+  if (typeof m?.cobrarPedidoTN !== 'function') return { status: 409, error: ESPERA_AL_MOTOR }
+  const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
+  return correr(async (db) => {
+    const { rows: [o] } = await db.query('select numero from tn_orden where tienda = $1 and tn_id = $2', [tienda, tnId])
+    if (!o) return { status: 404, error: 'Ese pedido no está en Areben Gestión.' }
+    const r = await m.cobrarPedidoTN({ conexion: db, tienda, pedido: Number(o.numero), cuenta: String(body.cuenta), sinEnvio: body.sinEnvio === true, usuario: String(usuario), ref: `erp-pedido:${body.ref}` })
+    return r.ok ? { ok: true, ventaId: r.venta_id, numero: r.numero, total: r.total, yaExistia: r.ya } : errorDe(r.error)
+  })
+}

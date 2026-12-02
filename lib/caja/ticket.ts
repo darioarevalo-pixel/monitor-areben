@@ -360,6 +360,23 @@ export function ticketDeCambio(c: ComprobanteCambio, extra: Pick<DatosTicket, 'n
   }
 }
 
+/** Los logos del ticket (las únicas imágenes): JPEG o PNG según el data URL. */
+const pintarImagen = (pdf: { addImage: (src: string, tipo: string, x: number, y: number, w: number, h: number) => void }, op: OpImagen) => {
+  if (op.k !== 'img') return false
+  const tipo = /^data:image\/jpe?g/i.test(op.src) ? 'JPEG' : 'PNG'
+  pdf.addImage(op.src, tipo, op.x, op.y, op.w, op.h)
+  return true
+}
+
+/**
+ * El MISMO ticket bajado como archivo PDF, ⛔ a la térmica (ERP › Ventas › Imprimir › «PDF», Bruno 2-dic). Medido el 2-dic: la
+ * venta ⛔ tenía PDF propio (sólo la factura, para las facturadas): ⛔ se inventa otro comprobante.
+ */
+export async function bajarTicketPdf(t: DatosTicket, ahoraMs: number, archivo: string) {
+  const rollo = await abrirRollo()
+  rollo.documento<OpImagen>([armarTicket(t, ahoraMs, rollo.medir) as { ops: OpImagen[]; alto: number }], pintarImagen).save(archivo)
+}
+
 /**
  * Arma el PDF y lo manda a la térmica (con `--kiosk-printing`, sin diálogo). `que`: el ticket solo, el
  * ticket + el de cambio (regalo) o sólo el de cambio.
@@ -370,12 +387,7 @@ export function ticketDeCambio(c: ComprobanteCambio, extra: Pick<DatosTicket, 'n
 export async function imprimirTicket(t: DatosTicket, ahoraMs: number, que: 'ticket' | 'regalo' | 'cambio' = 'ticket') {
   const rollo = await abrirRollo()
   const mandar = (pagina: { ops: (OpBase | OpImagen)[]; alto: number }, marco?: string) => imprimirPdf(
-    rollo.documento<OpImagen>([pagina], (pdf, op) => {
-      if (op.k !== 'img') return false
-      const tipo = /^data:image\/jpe?g/i.test(op.src) ? 'JPEG' : 'PNG'
-      pdf.addImage(op.src, tipo, op.x, op.y, op.w, op.h)
-      return true
-    }),
+    rollo.documento<OpImagen>([pagina], pintarImagen),
     marco,
   )
   if (que !== 'cambio') mandar(armarTicket(t, ahoraMs, rollo.medir))

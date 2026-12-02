@@ -1,6 +1,6 @@
 # AREBEN — LO COMÚN: las palabras y la forma de trabajo de todos los sistemas
 
-Versión: 2026-11-25b (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
+Versión: 2026-12-02 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
 Dueño: **Areben Gestión** (el ERP; repo `monitor-areben`). Decidido por Bruno el 23-nov-2026: *«ordenar todo desde ERP para
 el resto de los sistemas, y que sea uniforme la forma de trabajo»*.
 
@@ -166,6 +166,7 @@ publicados en esas pantallas. Escribirlos acá es para que **la sección nueva n
 | «En camino» | «En tránsito» |
 | «Descartado» (ajuste) | «Rechazado» |
 | «A favor» · «Debe» · «Antigüedad» · «Movimientos» | «Con saldo a favor» · «Pendiente» (para plata) · «La más vieja» · «Mayor» |
+| «Pendiente» = lo que falta cobrar de UNA venta (Bruno 2-dic: «falta es pendiente»; modal «Cobros») | «Falta» · «Debe» para una venta. «Debe» sigue siendo lo del CLIENTE en su cuenta corriente |
 | «—» en una celda vacía | «Ninguno» · «Sin historial» · «Sin cargar» |
 | confirmación = una pregunta + el cambio: «¿Guardar el precio Local?» «$ 8.800 → $ 9.680» | «¿Seguro que querés…?» + explicación |
 | éxito corto: «Cobro de $ X registrado.» · «No se deshace.» | la explicación de lo que pasó por detrás |
@@ -536,6 +537,14 @@ cambio van las dos, por separado. (Sin fila: las dos palabras valen, cada una pa
 pantalla el SKU se llama **SKU** y el número de la etiqueta, **Código de barras**. «Código» a secas había quedado
 para los dos (la ficha de stock decía «código» y «Código» uno al lado del otro). Sin fila: «código» sigue valiendo
 para lo que no es del producto (cupón, seguimiento, caja) y para lo que se escanea.
+
+🔑 **`Pendiente` es lo que falta cobrar de UNA venta** (Bruno, 2-dic-2026: «falta es pendiente»; el modal «Cobros» de
+Ventas: Total · Cobrado · Pendiente). Le gana a E.3 para la venta; «Debe» sigue siendo lo que debe un CLIENTE en su cuenta
+corriente. Sin fila: «falta» sigue valiendo en los avisos («Falta el precio de algún producto.»).
+
+🔑 **El ajuste de stock dice `+ Positivo` / `− Negativo`** (Bruno, 2-dic-2026: «suma stock y baja stock no me convence,
+positivo y negativo» · «y dar de baja no, otro término»), y el botón dice el cambio y dónde: «Ajustar −1 en el Local».
+Sin fila: «Entrada / Salida» siguen siendo las columnas de Movimientos, e «Ingresos», la mercadería que entra.
 
 | se dice | ⛔ no se dice | app | dónde | por qué / desde |
 |---|---|---|---|---|

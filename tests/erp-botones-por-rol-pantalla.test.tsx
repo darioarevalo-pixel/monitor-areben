@@ -80,7 +80,7 @@ describe('Ventas: el «⋯» de la fila y la ficha, según el rol', () => {
     await montarVentas()
     await clic(boton(/^Más acciones de la venta #301$/)!)
     expect(todo()).toContain('Ver venta')
-    expect(todo()).toContain('Imprimir ticket')
+    expect(todo()).toContain('Imprimir')
     for (const t of ['Registrar cobro', 'Cambiar producto', 'Anular…', 'Facturar']) expect(todo()).not.toContain(t)
     expect(boton(/^Editar$/)).toBeUndefined()
   })
@@ -98,7 +98,7 @@ describe('Ventas: el «⋯» de la fila y la ficha, según el rol', () => {
     try {
       await montarVentas()
       await clic(boton(/^Más acciones de la venta #301$/)!)
-      expect(todo()).toContain('Imprimir ticket')
+      expect(todo()).toContain('Imprimir')
       expect(boton(/^Facturar$/)).toBeUndefined()
     } finally { FILAS_VENTA = antes }
   })
