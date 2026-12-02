@@ -110,7 +110,8 @@ export function planVentasTN({ tienda, ordenes, indice, cuentas, ya, real = fals
     if (!PAGADA.has(o.payment_status) || !o.pagada_en) continue // sin pagar ⇒ todavía ⛔ es venta
     if (existente) { yaEstan++; continue }
 
-    const cuenta = cuentaDeGateway(tienda, o.gateway, cuentas)
+    // El cobro desde Areben Gestión (`cobrarPedidoTN`) trae la cuenta ELEGIDA; ⛔ se deduce del medio de TN.
+    const cuenta = o.cuenta_cobro_id ? cuentas.find((c) => c.id === o.cuenta_cobro_id && c.activa !== false) ?? null : cuentaDeGateway(tienda, o.gateway, cuentas)
     if (!cuenta) { saltar('cuenta_desconocida', o); continue }
     const lineas = []
     let falta = false
