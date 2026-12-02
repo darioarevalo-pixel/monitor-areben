@@ -13,7 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { cfgDelMonitor } from './_recepciones-base.js'
 import { procesarEvento } from './_recepciones-procesar.js'
-import { aProcesar, aReleer, contadasDe, desdeDe, esFrenadaPorForma, eventoDeOc, idDeEvento, idDeRelectura, seGuardaSinDuplicar, RELECTURA_DIAS } from '../lib/recepciones/lectura.core.js'
+import { aProcesar, aReleer, contadasDe, desdeDe, desdeConEspera, esFrenadaPorForma, faltaParaEntrar, SOLO_TERMINADAS, eventoDeOc, idDeEvento, idDeRelectura, seGuardaSinDuplicar, RELECTURA_DIAS } from '../lib/recepciones/lectura.core.js'
 import { normalizarEvento } from '../lib/recepciones/webhook.core.js'
 import { configPg } from '../lib/pg.core.js'
 import { refrescarStockDeCorte } from './_erp-stock-corte.js'
@@ -52,6 +52,17 @@ async function listar(desde, token) {
     const p = await pedir(`/purchase-orders?updated_since=${encodeURIComponent(desde)}&limit=${POR_PAGINA}&offset=${offset}`, token)
     items.push(...(p.items || []))
     if (offset + POR_PAGINA >= (p.total || 0)) return items
+  }
+}
+
+/** Los productos de Ingresos con el costo confirmado (la misma regla con que se carga el costo, `costoFirme`). Se pide una vez por vuelta y sólo si hace falta. */
+async function costosConfirmados(token) {
+  const { costoFirme } = await import('../motor/costo-ingresos.mjs')
+  const listos = new Set()
+  for (let offset = 0; ; offset += POR_PAGINA) {
+    const p = await pedir(`/product-costs?limit=${POR_PAGINA}&offset=${offset}`, token)
+    for (const c of p.items || []) if (!costoFirme(c).motivo) listos.add(Number(c.product_id))
+    if (offset + POR_PAGINA >= (p.total || 0)) return listos
   }
 }
 
@@ -117,11 +128,15 @@ async function anotarFrenada(sb, { store, oc, idEvento, payload, motivo }) {
 }
 
 async function leerMarca({ sb, store, token, seco, hasta }) {
-  const desde = desdeDe(await ultimoLeido(sb, store))
-  const candidatas = aProcesar(await listar(desde, token))
+  // Zattia espera la OC terminada (ver `SOLO_TERMINADAS`): lo que espera ⛔ avanza la hora de lectura, así que se mira siempre unos días para atrás.
+  const terminadas = SOLO_TERMINADAS.has(store)
+  const leido = desdeDe(await ultimoLeido(sb, store))
+  const desde = terminadas ? desdeConEspera(leido) : leido
+  const candidatas = aProcesar(await listar(desde, token), { soloTerminadas: terminadas })
   const ya = await yaProcesados(sb, candidatas.map((oc) => idDeEvento(store, oc)))
   const pendientes = candidatas.filter((oc) => !ya.has(idDeEvento(store, oc)))
-  const salida = { desde, vistas: candidatas.length, pendientes: pendientes.map((oc) => oc.code), guardadas: [], frenadas: [] }
+  const salida = { desde, vistas: candidatas.length, pendientes: pendientes.map((oc) => oc.code), guardadas: [], frenadas: [], esperando: [] }
+  let costos = null
   // Los códigos a los que esta vuelta les cambió lo contado: su stock ⛔ espera a la madrugada (`_erp-stock-corte.js`).
   const skus = new Set()
   const anotarSkus = (norm) => { if (norm.ok) for (const l of norm.lineas) if (l.sku && l.cantidad_contada > 0) skus.add(l.sku) }
@@ -131,6 +146,11 @@ async function leerMarca({ sb, store, token, seco, hasta }) {
     const oc = await pedir(`/purchase-orders/${resumen.id}`, token)
     // 🔴 Un token de otro negocio guardaría la OC en la marca equivocada.
     if (oc.business?.slug !== store) throw new Error(`el token de ${store} leyó una OC de ${oc.business?.slug}`)
+    if (terminadas) {
+      costos = costos ?? await costosConfirmados(token)
+      const falta = faltaParaEntrar(oc, (p) => costos.has(p))
+      if (falta) { salida.esperando.push({ oc: oc.code, ...falta }); continue }
+    }
     const idEvento = idDeEvento(store, oc)
     const payload = eventoDeOc(oc)
     const guardadas = await renglonesGuardados(sb, store, oc.id)

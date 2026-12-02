@@ -1,7 +1,7 @@
 // La traducción de la API de Ingresos a la forma del aviso, contra el normalizador real: es lo que garantiza que una OC
 // leída se guarde igual que una avisada. Y el handler: autorización, marcas sin token, seco, y que una falla ⛔ avance.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { aProcesar, aReleer, contadasDe, desdeDe, eventoDeOc, idDeEvento, idDeRelectura, LECTURA_DESDE, mismaForma, posicionesQueCambian, seGuardaSinDuplicar, esFrenadaPorForma, RELECTURA_MAX } from '@/lib/recepciones/lectura.core.js'
+import { aProcesar, aReleer, contadasDe, desdeDe, eventoDeOc, idDeEvento, idDeRelectura, LECTURA_DESDE, mismaForma, posicionesQueCambian, seGuardaSinDuplicar, esFrenadaPorForma, RELECTURA_MAX, faltaParaEntrar, desdeConEspera, ESPERA_TERMINADA_DIAS } from '@/lib/recepciones/lectura.core.js'
 import { normalizarEvento } from '@/lib/recepciones/webhook.core.js'
 
 const linea = (id: number, o: Record<string, unknown> = {}) => ({
@@ -129,6 +129,7 @@ const anotar = vi.fn()
 let eventos: { webhook_id: string; estado: string; error?: string }[] = []
 let guardadas: { sku: string; codigo_barras: string }[] = []
 let ocs: Record<string, unknown>[] = []
+let ultimo: string | null = null
 vi.mock('@/api/_recepciones-procesar.js', () => ({ procesarEvento: (x: unknown) => procesar(x) }))
 const refrescar = vi.fn()
 let recientes: { sku: string }[] = []
@@ -138,7 +139,7 @@ vi.mock('@supabase/supabase-js', () => ({
     from: (tabla: string) => {
       const q: Record<string, unknown> = {
         select: () => q, like: () => q, eq: () => q, order: () => q, limit: () => q, gte: () => q,
-        maybeSingle: async () => ({ data: null, error: null }),
+        maybeSingle: async () => ({ data: ultimo ? { enviado_en: ultimo } : null, error: null }),
         in: () => Object.assign(Promise.resolve({ data: eventos, error: null }), { gt: async () => ({ data: recientes, error: null }) }),
         upsert: async (x: unknown) => { anotar(x); return { error: null } },
         then: (ok: (v: unknown) => unknown) => ok({ data: tabla === 'recepcion_oc' ? ocs : tabla === 'recepcion_evento' ? [] : guardadas, error: null }),
@@ -148,7 +149,7 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }))
 
-type Cuerpo = { marcas: Record<string, { error: string; pendientes: string[] }> }
+type Cuerpo = { marcas: Record<string, { error: string; pendientes: string[]; esperando?: unknown[] }> }
 function res() {
   const r = { code: 0, body: null as Cuerpo | null, status(c: number) { r.code = c; return r }, json(b: Cuerpo) { r.body = b; return r } }
   return r
@@ -173,6 +174,36 @@ describe('la relectura: lo que contó menos de lo pedido', () => {
   })
 })
 
+let costos: { items: unknown[]; total: number }
+describe('Zattia entra sólo terminada (Darío, 2-dic: OC-3074 y OC-3082 frenadas con stock a medias)', () => {
+  const todos = () => true
+  it('la parcial ⛔ se lee en Zattia; en BDI sí', () => {
+    const items = [{ id: 1, status: 'partial', updated_at: 'a' }, { id: 2, status: 'confirmed', updated_at: 'b' }]
+    expect(aProcesar(items, { soloTerminadas: true }).map((x: { id: number }) => x.id)).toEqual([2])
+    expect(aProcesar(items).map((x: { id: number }) => x.id)).toEqual([1, 2])
+  })
+  it('terminada, con todo confirmado y con costo: entra', () => {
+    expect(faltaParaEntrar(oc(), todos)).toBeNull()
+  })
+  it('sin terminar ⛔ entra', () => {
+    expect(faltaParaEntrar(oc({ status: 'partial' }), todos)).toEqual({ motivo: 'sin_terminar' })
+  })
+  it('un renglón sin SKU o sin confirmar ⛔ entra (TOP LALI ×16 sin color)', () => {
+    expect(faltaParaEntrar(oc({ lines: [linea(1), linea(2, { sku: null })] }), todos)).toEqual({ motivo: 'productos_sin_confirmar', renglones: 1 })
+    expect(faltaParaEntrar(oc({ lines: [linea(1, { confirmed_at: null }), linea(2)] }), todos)).toEqual({ motivo: 'productos_sin_confirmar', renglones: 1 })
+  })
+  it('un producto sin costo confirmado ⛔ entra, y dice cuál', () => {
+    const o = oc({ lines: [linea(1, { product_id: 7 }), linea(2, { product_id: 8 }), linea(3, { product_id: 8 })] })
+    expect(faltaParaEntrar(o, (p) => p === 7)).toEqual({ motivo: 'costos_sin_confirmar', productos: [8] })
+  })
+  it('mira siempre unos días para atrás, y si la lectura es más vieja la respeta', () => {
+    const ahora = Date.parse('2026-12-02T12:00:00Z')
+    const tope = new Date(ahora - ESPERA_TERMINADA_DIAS * 864e5).toISOString()
+    expect(desdeConEspera('2026-12-02T11:00:00Z', ahora)).toBe(tope)
+    expect(desdeConEspera('2026-10-01T00:00:00Z', ahora)).toBe('2026-10-01T00:00:00Z')
+  })
+})
+
 describe('el handler', () => {
   async function llamar(req = pedido()) {
     const mod = await import('@/api/_ingresos-lectura.js')
@@ -182,17 +213,42 @@ describe('el handler', () => {
   }
   let fetchMock: ReturnType<typeof vi.fn>
   beforeEach(() => {
-    vi.resetModules(); procesar.mockReset(); procesar.mockResolvedValue({ oc: 'x', lineas: 2 }); anotar.mockReset(); eventos = []; guardadas = []; ocs = []
+    vi.resetModules(); procesar.mockReset(); procesar.mockResolvedValue({ oc: 'x', lineas: 2 }); anotar.mockReset(); eventos = []; guardadas = []; ocs = []; ultimo = null
     refrescar.mockReset(); refrescar.mockResolvedValue({ corrio: false, motivo: 'sin_corte' }); recientes = []
     vi.stubEnv('CRON_SECRET', 'c'); vi.stubEnv('SUPABASE_URL', 'https://e.supabase.co'); vi.stubEnv('SUPABASE_SERVICE_KEY', 'k')
     vi.stubEnv('INGRESOS_TOKEN_ZATTIA', 'igk_z'); vi.stubEnv('INGRESOS_TOKEN_BDI', '')
     fetchMock = vi.fn(async (url: string) => (url.includes('/purchase-orders/3050')
       ? resp(oc())
       : resp({ items: [{ id: 3050, code: 'OC-3050', status: 'confirmed', updated_at: '2026-10-29T12:06:07Z' }], total: 1 })))
-    vi.stubGlobal('fetch', fetchMock)
+    // El costo confirmado del producto de las líneas: sin esto, Zattia esperaría (`faltaParaEntrar`). Se pide por fuera de `fetchMock`.
+    vi.stubGlobal('fetch', (url: string, o: unknown) => (String(url).includes('/product-costs') ? resp(costos) : (fetchMock as unknown as (u: string, o: unknown) => unknown)(url, o)))
+    costos = { items: [{ product_id: 1, cost_confirmed_at: '2026-10-29T10:00:00Z', final_cost_ex_vat: '100.00' }], total: 1 }
   })
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
+  it('Zattia: la OC parcial ⛔ se pide; con un costo sin confirmar espera y ⛔ se guarda', async () => {
+    fetchMock.mockImplementation(async (url: string) => (url.includes('/purchase-orders/3050')
+      ? resp(oc())
+      : resp({ items: [{ id: 3050, code: 'OC-3050', status: 'partial', updated_at: '2026-10-29T12:06:07Z' }], total: 1 })))
+    await llamar()
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/purchase-orders/3050'))).toBe(false)
+    expect(procesar).not.toHaveBeenCalled()
+    fetchMock.mockImplementation(async (url: string) => (url.includes('/purchase-orders/3050')
+      ? resp(oc())
+      : resp({ items: [{ id: 3050, code: 'OC-3050', status: 'confirmed', updated_at: '2026-10-29T12:06:07Z' }], total: 1 })))
+    costos = { items: [{ product_id: 1, cost_confirmed_at: null, final_cost_ex_vat: '100.00' }], total: 1 }
+    const r = await llamar()
+    expect(procesar).not.toHaveBeenCalled()
+    expect(anotar).not.toHaveBeenCalled()
+    expect(r.body?.marcas.zattia.esperando).toEqual([{ oc: 'OC-3050', motivo: 'costos_sin_confirmar', productos: [1] }])
+  })
+  it('Zattia: lo que espera se sigue mirando aunque la lectura ya haya avanzado', async () => {
+    ultimo = new Date().toISOString()
+    await llamar()
+    const lista = String(fetchMock.mock.calls[0][0])
+    const desde = Date.parse(decodeURIComponent(lista.split('updated_since=')[1].split('&')[0]))
+    expect(Date.now() - desde).toBeGreaterThan((ESPERA_TERMINADA_DIAS - 1) * 864e5)
+  })
   it('sin el secreto del cron ⛔ lee', async () => {
     expect((await llamar(pedido({ tarea: 'leer' }, 'Bearer otro'))).code).toBe(401)
     expect(fetchMock).not.toHaveBeenCalled()
