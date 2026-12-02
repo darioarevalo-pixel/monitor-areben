@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { cobrarPedidoErp, cobrosDeVentaErp } from '../api/_erp-ventas.js'
-import { ajustarLocalErp } from '../api/_erp-ajustes.js'
+import { ajustarLocalErp, usuarioDePin } from '../api/_erp-ajustes.js'
 import { permisoErpDe, puedeErp } from '../lib/permisos.core.js'
 
 const PEDIDO = 'tn:stunned:1840000168'
@@ -92,13 +92,23 @@ describe('ajustar el Local con el PIN de quien lo hace', () => {
     expect((await ajustarLocalErp({ body: { ...body, renglones: [...motor.renglones, ...motor.renglones] }, aprobar: true }, { conMotor, autorizarConPin })).error).toBe('Un producto por vez.')
     expect(await ajustarLocalErp({ body, aprobar: true }, { conMotor, autorizarConPin })).toMatchObject({ status: 403, codigo: 'PIN_INCORRECTO' })
     expect(autorizarConPin).toHaveBeenCalledWith({ marca: 'zattia', persona: 'Lucia', pin: '1234' }, expect.anything())
-    expect(conMotor).not.toHaveBeenCalled()
+    // Sólo se leyó quién tiene PIN; ⛔ se abrió la escritura de ajustes.
+    expect(conMotor).not.toHaveBeenCalledWith('zattia', 'Los ajustes', expect.anything())
+  })
+
+  it('🔑 «Camila» (Bruno 2-dic: le daba erróneo) → `camilaquintana`, la ÚNICA con PIN que empieza así; dos o ninguno ⇒ lo escrito', async () => {
+    const conMotor = async (_b: string, _q: string, fn: (db: unknown) => unknown) => fn({ query: async () => ({ rows: [{ usuario: 'camilaquintana' }, { usuario: 'josefinabatter' }, { usuario: 'josefinaperez' }, { usuario: 'bruno arevalo' }] }) })
+    expect(await usuarioDePin('zattia', 'Camila', conMotor)).toBe('camilaquintana')
+    expect(await usuarioDePin('zattia', ' Camila Quintana ', conMotor)).toBe('camilaquintana')
+    expect(await usuarioDePin('zattia', 'Bruno Arévalo', conMotor)).toBe('bruno arevalo')
+    expect(await usuarioDePin('zattia', 'Josefina', conMotor)).toBe('Josefina')
+    expect(await usuarioDePin('zattia', 'Lucía', conMotor)).toBe('Lucía')
   })
 
   it('🔑 el nombre en vez del USUARIO («Camila» ⛔ `camilaquintana`): lo dice', async () => {
     const autorizarConPin = vi.fn(async () => ({ status: 400, error: 'Esa persona no tiene PIN: lo fija un Admin', codigo: 'SIN_PIN' }))
     const r = await ajustarLocalErp({ body: { ...body, persona: 'Camila' }, aprobar: true }, { conMotor: vi.fn(), autorizarConPin })
-    expect(r).toMatchObject({ status: 400, codigo: 'SIN_PIN', error: 'No hay PIN para «Camila». Va tu usuario del monitor, el mismo con el que entrás.' })
+    expect(r).toMatchObject({ status: 400, codigo: 'SIN_PIN', error: 'No hay PIN para «Camila». Escribí tu nombre y apellido, o tu usuario del monitor.' })
   })
 
   it('🔑 con el PIN bueno el ajuste queda a nombre de ESA persona; con la aprobación prendida, pendiente', async () => {

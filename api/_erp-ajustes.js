@@ -118,15 +118,34 @@ export async function eliminarAjusteErp({ body, usuario }, deps) {
  * aprobación de conteos esté prendida (`aprobar`: false): ahí queda pendiente para quien aprueba.
  *   POST {recurso:'erp', accion:'ajustar-local', linea, deposito:'local', motivo, detalle?, renglones:[1], persona, pin}
  */
+const plano = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * El usuario del PIN a partir de lo que escribió la chica: el usuario exacto, o el ÚNICO con PIN cuyo usuario empieza con
+ * eso («Camila» → `camilaquintana`). Si hay dos o ninguno, va lo escrito y el PIN dice que ⛔ está (⛔ se adivina).
+ */
+export async function usuarioDePin(base, escrito, conMotor) {
+  const q = plano(escrito)
+  if (!q) return escrito
+  let usuarios = []
+  try { usuarios = (await conMotor(base, 'Los PINs', (db) => db.query('select usuario from erp_pin')))?.rows?.map((r) => r.usuario) ?? [] } catch { return escrito }
+  const exacto = usuarios.find((u) => plano(u) === q)
+  if (exacto) return exacto
+  const empiezan = usuarios.filter((u) => plano(u).startsWith(q))
+  return empiezan.length === 1 ? empiezan[0] : escrito
+}
+
 export async function ajustarLocalErp({ body, aprobar }, deps) {
   const e = leerCrearAjuste({ ...body, fuente: 'mano' })
   if (e.error) return { status: 400, error: e.error }
   if (e.deposito !== 'local') return { status: 400, error: 'Desde el local se ajusta sólo el Local.' }
   if (e.renglones.length !== 1) return { status: 400, error: 'Un producto por vez.' }
   const base = baseDe(e.linea)
-  const pin = await deps.autorizarConPin({ marca: base, persona: body?.persona, pin: body?.pin }, { conMotor: deps.conMotor })
+  // «Camila» ⛔ es el usuario del PIN (`camilaquintana`): se busca entre los que tienen PIN, ⛔ mostrando la lista (Bruno 2-dic).
+  const persona = await usuarioDePin(base, body?.persona, deps.conMotor)
+  const pin = await deps.autorizarConPin({ marca: base, persona, pin: body?.pin }, { conMotor: deps.conMotor })
   // El PIN se guarda con el USUARIO del monitor (`camilaquintana`, ⛔ «Camila»): lo dice, ⛔ «no tiene PIN» a secas (2-dic, Camila).
-  if (!pin.autoriza) return pin.codigo === 'SIN_PIN' ? { ...pin, error: `No hay PIN para «${String(body?.persona ?? '').trim()}». Va tu usuario del monitor, el mismo con el que entrás.` } : pin
+  if (!pin.autoriza) return pin.codigo === 'SIN_PIN' ? { ...pin, error: `No hay PIN para «${String(body?.persona ?? '').trim()}». Escribí tu nombre y apellido, o tu usuario del monitor.` } : pin
   const quien = pin.autoriza.usuario
   const m = await motor()
   return deps.conMotor(base, 'Los ajustes', async (pg) => {

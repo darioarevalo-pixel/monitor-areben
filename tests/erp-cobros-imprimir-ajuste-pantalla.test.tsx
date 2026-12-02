@@ -129,7 +129,7 @@ describe('Ajustar desde el local', () => {
     const cant = document.querySelector('input[type="number"]') as HTMLInputElement
     await tipear(cant, '1')
     // Cuenta de PUESTO (sin mail): el responsable arranca vacío, lo escribe ella.
-    const resp = document.querySelector('input[placeholder="Tu usuario del monitor"]') as HTMLInputElement
+    const resp = document.querySelector('input[placeholder="Tu nombre"]') as HTMLInputElement
     expect(resp.value).toBe('')
     expect((boton(/^Ajustar −1 en el Local$/) as HTMLButtonElement).disabled).toBe(true)
     await tipear(resp, 'Lucia')
@@ -139,21 +139,18 @@ describe('Ajustar desde el local', () => {
     expect(todo()).toContain('A-12 guardado.')
   })
 
-  it('una PERSONA (con mail) arranca con su usuario; en el Local también Depósito y Admin (`ajustar`) piden PIN (Bruno 2-dic)', async () => {
+  it('una PERSONA (con mail) arranca con su usuario; Depósito y Admin (`ajustar`) ⛔ piden PIN (Bruno 2-dic: «solo para los usuarios del local»)', async () => {
     permisos = { ajustar: false, 'ajustar-local': true }
     perfil = { name: 'Lucia', email: 'lucia@x.com', admin: false }
     const { HistorialPrenda } = await import('@/components/erp/stock/HistorialPrenda')
     await montar(<HistorialPrenda marca="zattia" producto="1" talle="10" datos={{ linea: 'zattia', sku: 'Z-REM-M' }} onCerrar={() => {}} />)
     await clic(boton(/^Ajustar$/))
-    expect((document.querySelector('input[placeholder="Tu usuario del monitor"]') as HTMLInputElement).value).toBe('lucia')
+    expect((document.querySelector('input[placeholder="Tu nombre"]') as HTMLInputElement).value).toBe('lucia')
     act(() => root?.unmount()); root = null; host.remove()
     ;(await import('@/lib/erp/usePuedeErp')).olvidarPermisosErp()
     permisos = { ajustar: true, 'ajustar-local': true }
     await montar(<HistorialPrenda marca="zattia" producto="1" talle="10" datos={{ linea: 'zattia', sku: 'Z-REM-M' }} onCerrar={() => {}} />)
     await clic(boton(/^Ajustar$/))
-    expect(document.querySelector('input[type="password"]')).not.toBeNull()
-    // En el Depósito, como siempre: sin PIN.
-    await elegir([...document.querySelectorAll('select')][0] as HTMLSelectElement, 'deposito')
     expect(document.querySelector('input[type="password"]')).toBeNull()
   })
 })
