@@ -13,7 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { cfgDelMonitor } from './_recepciones-base.js'
 import { procesarEvento } from './_recepciones-procesar.js'
-import { acomodarAGuardadas, aProcesar, aReleer, contadasDe, desdeDe, desdeConEspera, esFrenadaPorForma, faltaParaEntrar, SOLO_TERMINADAS, eventoDeOc, idDeEvento, idDeRelectura, mismaForma, seGuardaSinDuplicar, RELECTURA_DIAS } from '../lib/recepciones/lectura.core.js'
+import { acomodarAGuardadas, aProcesar, aReleer, contadasDe, desdeDe, desdeConEspera, esFrenadaPorForma, faltaParaEntrar, SOLO_TERMINADAS, eventoDeOc, idDeEvento, idDeRelectura, mismaForma, SE_SACAN_A_MANO, seGuardaSinDuplicar, RELECTURA_DIAS } from '../lib/recepciones/lectura.core.js'
 import { normalizarEvento } from '../lib/recepciones/webhook.core.js'
 import { configPg } from '../lib/pg.core.js'
 import { refrescarStockDeCorte } from './_erp-stock-corte.js'
@@ -114,7 +114,7 @@ async function posicionesConStock(store, ocId) {
 /** Si la OC ya guardada se puede pisar: misma forma, o lo que cambia ⛔ había sumado en el libro (`seGuardaSinDuplicar`). */
 async function seGuarda(store, ocId, guardadas, lineas) {
   if (seGuardaSinDuplicar(guardadas, lineas, null)) return true
-  return seGuardaSinDuplicar(guardadas, lineas, await posicionesConStock(store, ocId))
+  return seGuardaSinDuplicar(guardadas, lineas, await posicionesConStock(store, ocId), SE_SACAN_A_MANO[`${store}:${Number(ocId)}`])
 }
 
 /** La OC que cambió de forma y pisarla duplicaría ⛔ se guarda (ver `seGuardaSinDuplicar`): queda anotada, y como `ignorado` ⛔ se vuelve a pedir. */

@@ -432,4 +432,10 @@ describe('acomodarAGuardadas: lo que ya sumó conserva su posición (OC-3074 / O
     expect(skus(ac)).toEqual(['A', 'S-BV'])
     expect(seGuardaSinDuplicar(g, ac!, new Set([0, 1]))).toBe(false)
   })
+  it('salvo que esté aceptado a mano (se saca con un ajuste en el ERP); y si el código sigue en Ingresos, frena igual', () => {
+    const g = [r('A'), r('S-CT')]
+    const ac = acomodarAGuardadas(g, [r('S-BV'), r('A')])!
+    expect(seGuardaSinDuplicar(g, ac, new Set([0, 1]), ['S-CT'])).toBe(true)
+    expect(seGuardaSinDuplicar([r('A'), r('B')], [r('B'), r('A')], new Set([0, 1]), ['A'])).toBe(false)
+  })
 })
