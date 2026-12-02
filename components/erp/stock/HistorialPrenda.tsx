@@ -20,8 +20,9 @@ import { Button, Field, Input, Modal, Notice, NumberField, Select, color, font, 
 import { usePantallaAngosta } from '@/lib/movil'
 import { lineaDe } from '@/lib/lineas'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
+import { useSesion } from '@/components/SesionProvider'
 import {
-  aprobarAjuste, armarTransferenciaDoc, crearAjuste, crearTransferenciaDoc, enviarTransferenciaDoc, leerHistorialDePrenda,
+  ajustarDesdeElLocal, aprobarAjuste, armarTransferenciaDoc, crearAjuste, crearTransferenciaDoc, enviarTransferenciaDoc, leerHistorialDePrenda,
   type FilaHistorial, type HistorialDePrenda, type MarcaErp, type TiendaErp,
 } from '@/lib/erp/cliente'
 import { MOTIVOS } from '@/lib/erp/ajuste.core.js'
@@ -55,7 +56,7 @@ const unid = (n: number) => `${n} ${n === 1 ? 'unidad' : 'unidades'}`
 
 type Panel =
   | { tipo: 'transf'; desde: string; hacia: string; cantidad: number | ''; nota: string }
-  | { tipo: 'ajuste'; sentido: 'ingreso' | 'salida'; deposito: string; motivo: string; cantidad: number | ''; porque: string }
+  | { tipo: 'ajuste'; sentido: 'ingreso' | 'salida'; deposito: string; motivo: string; cantidad: number | ''; porque: string; persona: string; pin: string }
 
 /** Lo que ya se sabe del producto (la fila de la lista); sin eso, lo trae el servidor. */
 export type DatosDelProducto = { nombre?: string | null; talleNombre?: string | null; sku?: string | null; barcode?: string | null; linea?: string | null }
@@ -82,7 +83,14 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
     return () => { vivo = false }
   }, [marca, producto, talle, vuelta])
 
-  const ajusta = usePuedeErp(marca)('ajustar')
+  const rol = usePuedeErp(marca)
+  const ajusta = rol('ajustar')
+  // 🎯 Bruno 2-dic: «que las chicas del local puedan ajustar el stock». Con `ajustar-local` (⛔ `ajustar`): sólo el Local.
+  const ajustaLocal = rol('ajustar-local')
+  const { perfil } = useSesion()
+  // Responsable = la persona de la sesión; una cuenta de PUESTO (sin mail: «Local») ⛔ es una persona ⇒ vacío, lo escribe ella.
+  // ⛔ una lista de quién tiene PIN (Bruno 2-dic: «revela mucha info»).
+  const yo = perfil?.email ? String(perfil.name || '').toLowerCase() : ''
   const nombre = datos?.nombre ?? h?.prenda?.nombre ?? 'Producto'
   const variante = datos?.talleNombre ?? h?.prenda?.talleNombre ?? ''
   const codigo = datos?.sku ?? h?.prenda?.sku ?? null
@@ -90,6 +98,10 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
   const linea = datos?.linea ?? (codigo || h ? lineaDe(marca, codigo) : null)
   // Los depósitos donde se transfiere y ajusta (el mayorista está apagado, Darío 18-nov).
   const deps: string[] = linea ? (DEPOSITOS_DE_LINEA as Record<string, string[]>)[linea] ?? [] : []
+  // Dónde puede ajustar: todo con `ajustar`; sólo el Local con `ajustar-local`.
+  const depsAjuste = ajusta ? deps : ajustaLocal ? deps.filter((d) => d === 'local') : []
+  // Con PIN: quien ajusta SÓLO por `ajustar-local` (el local). Depósito y Admin (`ajustar`) siguen como siempre.
+  const conPin = (d: string) => !ajusta && ajustaLocal && d === 'local'
   const nombreDep = (d: string) => h?.depositos.find((x) => x.deposito === d)?.nombre ?? d
   const hay = (d: string) => Math.max(0, h?.depositos.find((x) => x.deposito === d)?.saldo ?? 0)
 
@@ -105,7 +117,7 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
     setPanel({ tipo: 'transf', desde, hacia: deps.find((d) => d !== desde) ?? deps[0], cantidad: '', nota: '' }); setHecho(null); setError(null)
   }
   function abrirAjustar() {
-    setPanel({ tipo: 'ajuste', sentido: 'ingreso', deposito: enVista ?? deps[0], motivo: 'otro', cantidad: '', porque: '' }); setHecho(null); setError(null)
+    setPanel({ tipo: 'ajuste', sentido: 'ingreso', deposito: enVista && depsAjuste.includes(enVista) ? enVista : depsAjuste[0], motivo: 'otro', cantidad: '', porque: '', persona: yo, pin: '' }); setHecho(null); setError(null)
   }
 
   /** Lo que frena el botón principal (se muestra en el botón apagado). */
@@ -114,6 +126,8 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
     : panel.tipo === 'transf' ? (panel.desde === panel.hacia ? 'Elegí ubicaciones distintas' : panel.cantidad > hay(panel.desde) ? `Hay ${hay(panel.desde)} en ${nombreDep(panel.desde)}` : null)
     : panel.sentido === 'salida' && panel.cantidad > hay(panel.deposito) ? `Hay ${hay(panel.deposito)} en ${nombreDep(panel.deposito)}`
     : panel.motivo === 'otro' && panel.porque.trim().length < 3 ? 'Escribí el porqué'
+    : conPin(panel.deposito) && !panel.persona.trim() ? 'Escribí el responsable'
+    : conPin(panel.deposito) && !/^\d{4}$/.test(panel.pin) ? 'Escribí el PIN'
     : null
 
   async function guardar() {
@@ -144,6 +158,13 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
       const motivo = panel.sentido === 'ingreso' ? 'otro' : panel.motivo
       // «Otro» va con signo; Con falla / Canje / Regalo, lo que sale en positivo (como en Ajustes).
       const cantidad = motivo === 'otro' ? (panel.sentido === 'ingreso' ? n : -n) : n
+      // El Local va con el usuario y el PIN de quien ajusta (`ajustar-local`: el servidor prueba el PIN, crea y aprueba).
+      if (conPin(panel.deposito)) {
+        const r = await ajustarDesdeElLocal({ linea: linea as TiendaErp, motivo, detalle: panel.porque.trim(), renglones: [{ producto, talle, sku: codigo, barcode, cantidad }], persona: panel.persona.trim(), pin: panel.pin })
+        setHecho(r.pendiente ? `A-${r.numero} quedó para aprobar.` : `A-${r.numero} guardado.`)
+        setPanel(null); setVuelta((v) => v + 1)
+        return
+      }
       creado = await crearAjuste({ linea: linea as TiendaErp, deposito: panel.deposito, motivo, detalle: panel.porque.trim(), fuente: 'mano', renglones: [{ producto, talle, sku: codigo, barcode, cantidad }] })
       const r = await aprobarAjuste(linea as TiendaErp, creado.id)
       setHecho(`A-${r.numero} guardado.`)
@@ -218,17 +239,18 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
         <Field label="Cantidad"><NumberField value={panel.cantidad} min={1} max={hay(panel.desde) || undefined} onChange={(c) => setPanel({ ...panel, cantidad: c })} /></Field>
         <div style={{ flex: '1 1 160px', minWidth: 160 }}><Field label="Nota"><Input value={panel.nota} onChange={(e) => setPanel({ ...panel, nota: e.target.value })} placeholder="Opcional" /></Field></div>
       </> : <>
-        <Field label="Tipo">
-          <div role="group" aria-label="Ingreso o salida" style={{ display: 'flex', gap: space[1] }}>
+        {/* 🎯 Bruno 2-dic: «Positivo / Negativo» (⛔ Ingreso / Salida, ⛔ «Suma / Baja», ⛔ «Dar de baja»). */}
+        <Field label="Ajuste">
+          <div role="group" aria-label="Ajuste positivo o negativo" style={{ display: 'flex', gap: space[1] }}>
             {(['ingreso', 'salida'] as const).map((t) => (
               <Button key={t} variant={panel.sentido === t ? 'solid' : 'outline'} aria-pressed={panel.sentido === t}
-                onClick={() => setPanel({ ...panel, sentido: t, motivo: 'otro' })}>{t === 'ingreso' ? 'Ingreso' : 'Salida'}</Button>
+                onClick={() => setPanel({ ...panel, sentido: t, motivo: 'otro' })}>{t === 'ingreso' ? '+ Positivo' : '− Negativo'}</Button>
             ))}
           </div>
         </Field>
         <Field label="Ubicación">
           <Select value={panel.deposito} onChange={(e) => setPanel({ ...panel, deposito: e.target.value })}>
-            {deps.map((d) => <option key={d} value={d}>{nombreDep(d)} · {hay(d)}</option>)}
+            {depsAjuste.map((d) => <option key={d} value={d}>{nombreDep(d)} · {hay(d)}</option>)}
           </Select>
         </Field>
         {panel.sentido === 'salida' && (
@@ -244,12 +266,22 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
             <Input value={panel.porque} onChange={(e) => setPanel({ ...panel, porque: e.target.value })} placeholder={panel.motivo === 'otro' ? 'Ej.: apareció en el conteo' : 'Opcional'} />
           </Field>
         </div>
+        {/* El Local: cada chica pone SU usuario y SU PIN (Bruno 2-dic: «claro si, cada chica pone el suyo»). */}
+        {conPin(panel.deposito) && <>
+          <Field label="Responsable">
+            <Input value={panel.persona} onChange={(e) => setPanel({ ...panel, persona: e.target.value })} placeholder="Usuario" autoComplete="off" style={{ width: 180 }} />
+          </Field>
+          <Field label="PIN">
+            <Input type="password" inputMode="numeric" maxLength={4} value={panel.pin} autoComplete="off" style={{ width: 110, letterSpacing: '0.4em' }}
+              onChange={(e) => setPanel({ ...panel, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })} />
+          </Field>
+        </>}
       </>}
       <div style={{ display: 'flex', gap: space[2], marginLeft: 'auto' }}>
         <Button variant="outline" tone="danger" disabled={trabajando} onClick={() => setPanel(null)}>Cancelar</Button>
         <Button variant="solid" tone="brand" disabled={trabajando || !!frena} title={frena ?? undefined} onClick={guardar}>
-          {trabajando ? 'Guardando…' : !panel.cantidad ? (panel.tipo === 'transf' ? 'Transferir' : panel.sentido === 'ingreso' ? 'Ingresar' : 'Sacar')
-            : panel.tipo === 'transf' ? `Transferir ${unid(panel.cantidad)}` : `${panel.sentido === 'ingreso' ? 'Ingresar' : 'Sacar'} ${unid(panel.cantidad)}`}
+          {trabajando ? 'Guardando…' : panel.tipo === 'transf' ? (panel.cantidad ? `Transferir ${unid(panel.cantidad)}` : 'Transferir')
+            : panel.cantidad ? `Ajustar ${panel.sentido === 'ingreso' ? '+' : '−'}${panel.cantidad} en el ${nombreDep(panel.deposito)}` : 'Ajustar'}
         </Button>
       </div>
     </div>
@@ -261,7 +293,7 @@ export function HistorialPrenda({ marca, producto, talle, datos, onCerrar }: {
         <span style={{ marginRight: 'auto', fontSize: font.sm, color: color.mut }}>{h ? `${filas.length} ${filas.length === 1 ? 'movimiento' : 'movimientos'}` : ''}</span>
         <Button variant="outline" onClick={() => window.open('/etiquetas', '_blank', 'noopener')}>Etiquetas ↗</Button>
         {ajusta && deps.length > 1 && <Button variant="solid" tone="brand" disabled={!h} onClick={abrirTransferir}>Transferir</Button>}
-        {ajusta && deps.length > 0 && <Button variant="solid" tone="brand" disabled={!h} onClick={abrirAjustar}>Ajustar</Button>}
+        {depsAjuste.length > 0 && <Button variant="solid" tone="brand" disabled={!h} onClick={abrirAjustar}>Ajustar</Button>}
       </>}>
       {/* Mismo alto siempre: con pocos renglones la ventana se achicaba y saltaba al cambiar de filtro. */}
       <div style={{ minHeight: angosta ? undefined : 'calc(100vh - 250px)' }}>

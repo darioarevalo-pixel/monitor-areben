@@ -22,6 +22,7 @@ export const PERMISOS = Object.freeze({
   'collections:read': { explica: 'Leer lo que falta cobrar de un pedido de Tienda Nube al entregarlo.', datos: 'Estado del cobro, total, lo que falta y por qué medio, y el saldo a favor y la deuda en cuenta corriente del cliente.' },
   'locations:read': { explica: 'Leer la ubicación física de cada variante por depósito.', datos: 'Código de barras, SKU, depósito y ubicación.' },
   'variants:read': { explica: 'Leer el catálogo de variantes, para escanear.', datos: 'Producto, talle o modelo, SKU, código de barras y si está activa.' },
+  'stock:read': { explica: 'Leer el stock de cada variante: disponible, físico, reservado, en bolsas y por depósito.', datos: 'Solo cantidades por variante y depósito, con su SKU y código de barras. Ni precios ni costos.' },
 })
 
 /** Lo que un token ⛔ puede hacer nunca (B.4). Cada línea tiene su control y su prueba en `test/ext-pg.mjs` y `test/ext.test.mjs`. */
@@ -175,6 +176,16 @@ export function varianteExterna(v) {
   return { product_id: Number(v.product_id), size_id: Number(v.size_id), sku: v.sku ?? null, barcode: v.barcode ?? null, name: v.nombre ?? null, size: v.talle ?? null, image_url: v.foto ?? null, active: v.activa === true, updated_at: instante(v.actualizado_en) }
 }
 
+/** Una fila de `listarStock` (`lib/ext/stock.mjs`), en el contrato. Las cantidades van ENTERAS y, si son negativas, tal cual. */
+export function stockExterno(f) {
+  return {
+    product_id: f.product_id, size_id: f.size_id, sku: f.sku, barcode: f.barcode,
+    available: f.disponible, physical: f.fisico, reserved: f.reservado, in_bags: f.en_bolsas,
+    by_warehouse: f.por_deposito.map((d) => ({ warehouse: DEPOSITO_A_WAREHOUSE[d.deposito] ?? 'other', quantity: d.cantidad })),
+    last_movement_at: instante(f.ultimo_movimiento), updated_at: instante(f.actualizado_en),
+  }
+}
+
 /** `GET /me` (B.5). */
 export function meExterno(t) {
   const n = NEGOCIOS[t.negocio]
@@ -284,6 +295,24 @@ export const ESQUEMAS = Object.freeze({
     updated_at: s('string', 'Último cambio de la variante o de su producto.', { format: 'date-time' }),
   }),
   ExtVariantsPage: pagina('Una página de variantes.', 'ExtVariant'),
+  ExtStockWarehouse: cerrado('Lo que hay en un depósito.', {
+    warehouse: s('string', 'El depósito, con los valores de `/locations`. `store` es el local. El depósito es `warehouse` en Zattia y Stunned y `retail_warehouse` en BDI. `event` aparece solo mientras Stunned tenga el Evento activo.', { enum: [...WAREHOUSES, 'other'] }),
+    quantity: s('integer', 'Unidades en el estante de ese depósito, según el libro de stock. Puede ser negativa.'),
+  }),
+  ExtStock: cerrado('El stock de una variante, con los mismos números que ERP › Stock › Productos. Las variantes sin stock salen igual, con ceros.', {
+    product_id: s('integer', 'Producto. Con `size_id` identifica la variante, como en `/variants`.'),
+    size_id: s('integer', 'Talle o modelo.'),
+    sku: n('string', 'SKU. En BDI hay variantes que lo comparten: el filtro `sku` puede traer más de una.'),
+    barcode: n('string', 'Código de barras.'),
+    available: s('integer', '«Disponible», lo que se puede vender: `physical + in_bags − reserved`. Puede ser negativo.'),
+    physical: s('integer', '«Físico»: la suma de `by_warehouse`. Incluye lo reservado (sigue en el estante) y no incluye lo que está en bolsas. Puede ser negativo.'),
+    reserved: s('integer', '«Reservado»: lo que apartan los pedidos de Tienda Nube abiertos que todavía no se armaron, pagados o no. Está dentro de `physical`.'),
+    in_bags: s('integer', '«En bolsas»: pedidos de Tienda Nube cancelados que se habían armado y todavía no se desarmaron. No está en `physical`, pero se puede vender.'),
+    by_warehouse: { type: 'array', description: 'Todos los depósitos activos del negocio, también los que tienen 0.', items: { $ref: '#/components/schemas/ExtStockWarehouse' } },
+    last_movement_at: instanteS('«Último movimiento»: cuándo ocurrió el último movimiento del libro de stock. `null` si nunca tuvo.'),
+    updated_at: instanteS('El último cambio de cualquiera de estos números: un movimiento de stock (cuando se registró) o un pedido de Tienda Nube que nombra la variante (cuando Tienda Nube lo actualizó). Es lo que usa `updated_since`. `null` si nunca tuvo ninguno.'),
+  }),
+  ExtStockPage: pagina('Una página de stock.', 'ExtStock'),
   ExtInternalOrderLine: cerrado('Un renglón que SALE del depósito, para escanear.', {
     product_id: s('integer', 'Producto.'),
     size_id: s('integer', 'Talle o modelo.'),

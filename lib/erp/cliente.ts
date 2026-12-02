@@ -1304,3 +1304,18 @@ export type ReglaDelLibro = { id: string; titulo: string; estado: EstadoReglaLib
 export type ChequeoDelLibro = { marca: MarcaErp; revisadoEn: string; reglas: ReglaDelLibro[]; cuenta: Record<EstadoReglaLibro, number> }
 export const leerChequeoDelLibro = (marca: MarcaErp) =>
   pedir<ChequeoDelLibro>(null, `&vista=reglas-libro&marca=${marca}&nc=${Date.now()}`, 'No se pudieron revisar los movimientos de stock.')
+
+// ── Ventas › el modal «Cobros» de la fila (Bruno 2-dic; `cobrosDeVentaErp` / `cobrarPedidoErp` de `api/_erp-ventas.js`) ──
+export type CobroDeVenta = { fecha: string; cuenta: string | null; monto: number; usuario: string | null }
+export type PedidoACobrar = { numero: number; subtotal: number; descuento: number; envio: number; total: number; retira: boolean }
+export type CobrosDeVenta = { cobros?: CobroDeVenta[]; pedido?: PedidoACobrar; cuentas?: Array<{ id: string; nombre: string; medio: string }> }
+/** Lo que se le cobró DESPUÉS a una venta (pagos imputados) o, para un pedido sin pagar (`tn:<tienda>:<tn_id>`), sus montos y las cuentas. */
+export const leerCobrosDeVenta = (marca: MarcaErp, id: string) =>
+  pedir<CobrosDeVenta>(null, `&vista=cobros-venta&marca=${marca}&id=${encodeURIComponent(id)}&nc=${Date.now()}`, 'No se pudieron leer los cobros.')
+/** Cobrar un pedido de TN sin pagar: la venta nace ahora, en la cuenta elegida; `sinEnvio` = retira en el local. */
+export const cobrarPedidoTn = (marca: MarcaErp, b: { pedido: string; cuenta: string; sinEnvio: boolean; ref: string }) =>
+  pedir<{ ok: true; ventaId: string; numero: number | null; total: number; yaExistia: boolean }>(post({ accion: 'cobrar-pedido', marca, ...b }), '', 'No se pudo cobrar el pedido.')
+
+/** Ajustar el Local con el usuario y el PIN de quien lo hace (Bruno 2-dic; `ajustarLocalErp`). */
+export const ajustarDesdeElLocal = (b: { linea: TiendaErp; motivo: string; detalle: string; renglones: Array<{ producto: string; talle: string; sku: string | null; barcode: string | null; cantidad: number }>; persona: string; pin: string }) =>
+  pedir<{ ok: true; numero: number; id: string; pendiente: boolean; responsable: string }>(post({ accion: 'ajustar-local', deposito: 'local', fuente: 'mano', ...b }), '', 'No se pudo guardar el ajuste.')

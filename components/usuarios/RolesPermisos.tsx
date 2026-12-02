@@ -15,7 +15,7 @@ const TEXTO: Record<string, string> = {
   'editar-venta': 'Editar los datos de una venta', cobrar: 'Cobrar una venta', cambiar: 'Hacer un cambio', anular: 'Anular una venta',
   'corregir-precio': 'Corregir el precio de una venta', 'corregir-medio': 'Corregir el medio de un cobro',
   desarmar: 'Confirmar que volvió la prenda de una anulada', 'facturar-venta': 'Facturar una venta', facturacion: 'Facturación del mes y notas de crédito',
-  proveedores: 'Proveedores', ajustar: 'Cargar ajustes y transferencias de stock', 'aprobar-ajuste': 'Aprobar ajustes de stock', cuentas: 'Ver las cuentas corrientes',
+  proveedores: 'Proveedores', ajustar: 'Cargar ajustes y transferencias de stock', 'aprobar-ajuste': 'Aprobar ajustes de stock', 'ajustar-local': 'Ajustar el stock del Local (con PIN)', cuentas: 'Ver las cuentas corrientes',
 }
 const nombreRol = (r: RolErp) => FUNCIONES.find((f) => f.key === r)?.label ?? r
 const mismos = (a: RolErp[], b: RolErp[]) => a.length === b.length && a.every((x) => b.includes(x))

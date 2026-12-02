@@ -37,6 +37,8 @@ vi.mock('@/lib/erp/cliente', () => ({
   ultimaListaDeVentas: () => null,
   leerFichaDeVenta: async () => ficha,
   leerExtraDeVenta: async () => extra,
+  leerCobrosDeVenta: async () => ({ cobros: [{ fecha: '2026-10-20T15:00:00Z', cuenta: 'Transferencia', monto: 1000, usuario: 'darío' }] }),
+  cobrarPedidoTn: vi.fn(),
   anularVenta: vi.fn(), notaDeCreditoDeVenta: vi.fn(), editarVentaErp: vi.fn(), guardarNotaDeVenta: vi.fn(), cobrarVentaErp: vi.fn(),
 }))
 vi.mock('@/components/SesionProvider', () => ({ useSesion: () => ({ marca: 'bdi', perfil: { name: 'bruno', admin: true } }) }))
@@ -116,13 +118,17 @@ describe('la ficha y las ventanas', () => {
     } finally { delete extra.cobroEnEntrega }
   })
 
-  it('$ desde la FILA abre sólo el cobro; sin el motor lo dice y ⛔ deja registrar', async () => {
+  it('$ desde la FILA abre sólo el modal «Cobros» (Bruno 2-dic): Total · Cobrado · Pendiente y los cobros; sin el motor ⛔ deja cobrar', async () => {
     await montar()
     await clic(boton(/^Registrar cobro \(todavía no disponible\)/, filaDe('#293')))
+    await act(async () => {})
     expect(document.querySelector('aside')).toBeNull()
-    expect(todo()).toContain('Venta #293 · Mayorista Norte · saldo $ 93.200')
+    expect(todo()).toContain('Cobros · Venta #293')
+    expect(todo()).toContain('Pendiente$ 93.200')
+    // Los cobros imputados después, con Fecha · Cuenta · Monto · Responsable.
+    expect(todo()).toContain('Transferencia$ 1.000darío')
     expect(todo()).toContain('Todavía no disponible.')
-    expect((boton(/^Registrar \$ 93\.200/) as HTMLButtonElement).disabled).toBe(true)
+    expect((boton(/^Cobrar \$ 93\.200/) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('con el motor, el cobro se manda imputado a esa venta', async () => {
@@ -132,7 +138,7 @@ describe('la ficha y las ventanas', () => {
     await clic(boton(/^Registrar cobro · saldo/, filaDe('#293')))
     const select = document.querySelector('select:not([aria-label])') as HTMLSelectElement
     await act(async () => { select.value = 'k1'; select.dispatchEvent(new Event('change', { bubbles: true })) })
-    await clic(boton(/^Registrar \$ 93\.200/))
+    await clic(boton(/^Cobrar \$ 93\.200/))
     expect(cliente.cobrarVentaErp).toHaveBeenCalledWith('bdi', expect.objectContaining({ ventaId: 'v2', clienteId: 'c1', monto: 93200, saldo: 93200, cuenta: 'k1' }))
     puede = { editar: false, notas: false, cobrar: false }
   })

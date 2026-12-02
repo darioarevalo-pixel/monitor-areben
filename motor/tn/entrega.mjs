@@ -208,3 +208,70 @@ export async function reintentarEntregas({ conexion, tienda }) {
   }
   return { revisadas: pend.length, registradas, siguen }
 }
+
+/** Las cuentas con las que se cobra un pedido desde Areben Gestión: plata que entra (⛔ saldo, cuenta corriente, contraentrega ni cheque). */
+export const MEDIOS_COBRO_PEDIDO = ['efectivo', 'transferencia', 'debito', 'credito', 'otro']
+
+/**
+ * COBRAR UN PEDIDO SIN PAGAR DESDE AREBEN GESTIÓN (Bruno 2-dic, Ventas › el $ de la fila abre «Cobros»: «que se pueda cobrar
+ * y aplique el cobro en la venta y se seleccione la cuenta»). Caso que lo pidió: Stunned #168, retira en el local y paga en
+ * efectivo sin el envío.
+ *   - La venta nace AHORA (el instante del cobro), con la MISMA regla que el pedido pagado en TN (`planDe`): con esa clave
+ *     ⛔ se duplica si después alguien marca «pagado» en TN, y Logística lo ve pagado (`lib/ext/cobro.mjs`).
+ *   - La CUENTA la elige quien cobra (⛔ se deduce del medio de TN). El MONTO es el del pedido (como la entrega, ⛔ se tipea);
+ *     con `sinEnvio` («Retira en el local · sin envío») es el del pedido MENOS su envío, y el envío sacado queda en `detalle`.
+ *   - Nace en el instante del cobro ⇒ el efectivo entra al cierre de la caja del local (`cobrosERPDelTurno` del monitor;
+ *     Bruno 2-dic: «sí, entra al cierre»).
+ *   - Lo que se rechaza: pedido desconocido, cancelado o devuelto, ya pagado en TN, ya con venta, y una cuenta que no es de la
+ *     marca o no es plata que entra. Reintentar con el MISMO `ref` devuelve la venta que ya nació (⛔ otra).
+ * @param {{ conexion: import('pg').Client, tienda: string, pedido: number, cuenta: string, sinEnvio?: boolean, usuario: string, ref: string, ahora?: Date }} p
+ *   `conexion` SIN transacción abierta: `registrarVenta` maneja la suya.
+ * @returns {Promise<{ ok: true, ya: boolean, venta_id: string, numero: number|null, total: number } | { ok: false, error: object }>}
+ */
+export async function cobrarPedidoTN({ conexion, tienda, pedido, cuenta, sinEnvio = false, usuario, ref, ahora = new Date() }) {
+  if (!TIENDAS[tienda]) return falla('ENTRADA_INVALIDA', 'Tienda inválida', 'tienda')
+  const numero = Number(pedido)
+  if (!Number.isSafeInteger(numero) || numero <= 0) return falla('ENTRADA_INVALIDA', 'Falta el número de pedido', 'pedido')
+  if (typeof cuenta !== 'string' || !cuenta.trim()) return falla('ENTRADA_INVALIDA', 'Falta la cuenta', 'cuenta')
+  const quien = typeof usuario === 'string' ? usuario.trim() : ''
+  if (!quien || quien.length > 100) return falla('ENTRADA_INVALIDA', 'Falta quién cobra', 'usuario')
+  const clave = typeof ref === 'string' ? ref.trim() : ''
+  if (!clave || clave.length > 100) return falla('ENTRADA_INVALIDA', 'Falta la clave del cobro', 'ref')
+
+  const orden = await cargarOrden(conexion, tienda, numero)
+  if (!orden) return falla('PEDIDO_DESCONOCIDO', `El ERP todavía no tiene el pedido #${numero}`)
+  if (orden.status === 'cancelled' || DEVUELTA.has(orden.payment_status)) return falla('PEDIDO_CANCELADO', `El pedido #${numero} está cancelado o devuelto`)
+  const [ya] = await q(conexion, `select id, numero, total::float as total, estado, detalle from venta where origen = 'tn' and origen_ref = $1 and estado <> 'anulada'`, [`${tienda}:${orden.tn_id}`])
+  if (ya) {
+    if (ya.detalle?.cobro_erp?.ref === clave) return { ok: true, ya: true, venta_id: ya.id, numero: ya.numero == null ? null : Number(ya.numero), total: ya.total }
+    return falla('YA_COBRADO', `El pedido #${numero} ya tiene su venta`)
+  }
+  if (PAGADA.has(orden.payment_status)) return falla('PAGADO_EN_TN', `El pedido #${numero} ya está pagado en Tienda Nube`)
+  const [c] = await q(conexion, 'select id, medio, activa from cuenta_cobro where id::text = $1 and marca = $2', [cuenta.trim(), tienda])
+  if (!c || c.activa === false || !MEDIOS_COBRO_PEDIDO.includes(c.medio)) return falla('CUENTA_DESCONOCIDA', 'Esa cuenta no cobra pedidos de esta marca', 'cuenta')
+
+  const cuando = ahora.toISOString()
+  const plan = await planDe(dbDe(conexion), tienda, [{ ...orden, payment_status: 'paid', pagada_en: cuando, cuenta_cobro_id: c.id }])
+  const salto = Object.keys(plan.saltadas).find((k) => plan.saltadas[k].length)
+  if (salto) return falla('NO_SE_PUEDE_REGISTRAR', `El pedido #${numero} no se puede registrar: ${salto}`)
+  const e = plan.registrar[0]
+  if (!e) return falla('YA_COBRADO', `El pedido #${numero} ya tiene su venta`)
+  const envio = pesos(orden.envio || 0)
+  const saca = !!sinEnvio && envio > 0
+  if (saca) {
+    e.total = pesos(e.total - envio)
+    e.pagos = e.pagos.map((p) => ({ ...p, monto: e.total }))
+  }
+  e.usuario = quien
+  e.ocurrida_en = cuando
+  e.detalle = {
+    ...e.detalle,
+    tn: { ...e.detalle.tn, cobro_en: 'erp', ...(saca ? { envio: 0, envio_sacado: envio } : {}) },
+    cobro_erp: { ref: clave, usuario: quien, ...(sinEnvio ? { retira_local: true } : {}) },
+  }
+  const r = await registrarVenta(conexion, e)
+  if (!r.ok) return r
+  const id = r.venta?.id ?? r.venta_id
+  const [v] = await q(conexion, 'select numero from venta where id = $1', [id])
+  return { ok: true, ya: false, venta_id: id, numero: v?.numero == null ? null : Number(v.numero), total: e.total }
+}

@@ -32,9 +32,9 @@ import { ResumenVentas, type Comparacion } from './ResumenVentas'
 import { guardarPrefsDeLista, leerPrefsDeLista } from '@/lib/erp/lista-prefs'
 import { diaArgentino } from '@/lib/envios/portal.core.js'
 import { FichaVenta } from './FichaVenta'
-import { imprimirVentaErp } from '@/lib/erp/ticket-erp'
+import { ModalImprimir } from './ModalImprimir'
 import { NuevaVenta, type VentaGuardada } from './NuevaVenta'
-import { VentanaCobro, VentanaEditar } from './VentanasVenta'
+import { VentanaCobro, VentanaCobroPedido, VentanaEditar } from './VentanasVenta'
 import { useLineaErp } from '@/lib/erp/linea-erp'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { conMesesAnteriores } from '@/lib/erp/meses.core.js'
@@ -44,7 +44,7 @@ const POR_HOJA = 50
 const ANCHO_SELECT: React.CSSProperties = { cursor: 'pointer', width: 'auto', flex: '0 0 auto' }
 
 export type Prefs = { orden: string[]; visibles: string[] }
-type Ventana = { tipo: 'cobro' | 'editar'; fila: FilaVentaLista; desdeFicha: boolean } | null
+type Ventana = { tipo: 'cobro' | 'editar' | 'imprimir'; fila: FilaVentaLista; desdeFicha: boolean } | null
 
 /** El `Select` del kit es de ancho 100% (formularios): en la barra cada desplegable mide lo suyo, ⛔ una fila entera. */
 
@@ -204,9 +204,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const vendedores = useMemo(() => [...new Set((datos?.filas ?? []).map((f) => f.vendio).filter((x) => x && x !== '—' && x !== 'Tienda Nube' && x !== 'Sistema anterior'))].sort(), [datos])
   const nombrePeriodo = periodos.find(([k]) => k === periodo)?.[1] ?? ''
 
-  const irACobranzas = () => window.open('/cobranzas', '_blank', 'noopener')
   const abrirFicha = (fila: FilaVentaLista, accion?: 'anular') => { setVentana(null); setFicha({ fila, accion }) }
-  const abrirVentana = (tipo: 'cobro' | 'editar', fila: FilaVentaLista, desdeFicha: boolean) => setVentana({ tipo, fila, desdeFicha })
+  const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => setVentana({ tipo, fila, desdeFicha })
   const cerrarVentana = () => setVentana(null)
   const despuesDeGuardar = (texto: string) => { setAviso(texto); setVentana(null); setVersion((v) => v + 1); cargar() }
 
@@ -253,11 +252,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     return null
   }
 
-  // El ticket como el del POS; si la impresora o la lectura fallan, el aviso de arriba lo dice (⛔ en silencio).
-  const imprimir = (f: FilaVentaLista) => {
-    if (f.kind === 'pedido') return
-    imprimirVentaErp(marca, f.id, f.tipo === 'cambio' ? 'cambio' : 'venta').catch((e) => setError(`No se pudo imprimir el ticket de la venta ${f.ref}: ${e instanceof Error ? e.message : 'error'}`))
-  }
+  // 🎯 Bruno 2-dic: la impresora abre el modal «Imprimir» (PDF · Ticket · Ticket de regalo); el ticket sigue siendo el del POS.
+  const imprimir = (f: FilaVentaLista) => { if (f.kind !== 'pedido') abrirVentana('imprimir', f, false) }
 
   const acciones = (f: FilaVentaLista) => {
     const a = accionesDeFila(f, puede)
@@ -265,7 +261,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     const menu: AccionMenu[] = f.kind === 'pedido'
       ? [
           { key: 'ficha', label: 'Ver venta', icono: 'abrir', onClick: () => abrirFicha(f) },
-          { key: 'cobrar', label: 'Cobrar ↗', icono: 'pesos', onClick: irACobranzas },
+          ...(cobra ? [{ key: 'cobrar', label: 'Cobrar', icono: 'pesos' as const, onClick: () => abrirVentana('cobro', f, false) }] : []),
           { key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir', onClick: () => f.link && window.open(f.link, '_blank', 'noopener'), disabled: !f.link },
         ]
       : [
@@ -275,16 +271,17 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           // Bruno 23-nov: «que esté en los 3 puntitos como opción facturar… si alguien me pide facturar una venta x». Lo mismo
           // que el ⋯ de la ficha: el flujo de la Caja (A/B, la clienta en el momento) con esa venta elegida.
           ...(rol('facturar-venta') && !f.facturada && !f.anulada && f.tipo === 'venta' ? [{ key: 'fac', label: 'Facturar', icono: 'factura' as const, onClick: () => irACaja('factura', f.id) }] : []),
-          { key: 'imprimir', label: 'Imprimir ticket', icono: 'impresora', onClick: () => imprimir(f) },
+          { key: 'imprimir', label: 'Imprimir', icono: 'impresora', onClick: () => imprimir(f) },
           ...(rol('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: () => irACaja('cambio'), disabled: f.anulada }] : []),
           ...(f.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir' as const, onClick: () => window.open(f.link!, '_blank', 'noopener') }] : []),
           ...(rol('anular') ? [{ key: 'anular', label: 'Anular…', icono: 'anular' as const, tone: 'danger' as const, onClick: () => abrirFicha(f, 'anular'), disabled: f.anulada }] : []),
         ]
     return (
       <>
-        <IconoFila label={a.cobro.label} verde={a.cobro.verde} apagado={!a.cobro.activo} onClick={() => (f.kind === 'pedido' ? irACobranzas() : f.saldo > 0 && cobra ? abrirVentana('cobro', f, false) : abrirFicha(f))}><Icono nombre="pesos" size={16} /></IconoFila>
+        {/* 🎯 Bruno 2-dic: el $ abre el modal «Cobros» (⛔ lleva a la pantalla Cobros): ver si está cobrada y cobrar ahí mismo. */}
+        <IconoFila label={f.kind === 'pedido' && !cobra ? 'Sin permiso para cobrar.' : a.cobro.label} verde={a.cobro.verde} apagado={!a.cobro.activo || (f.kind === 'pedido' && !cobra)} onClick={() => (f.kind !== 'pedido' || cobra) && abrirVentana('cobro', f, false)}><Icono nombre="pesos" size={16} /></IconoFila>
         <IconoFila label={edita ? a.editar.label : 'Sin permiso para editar.'} apagado={!a.editar.activo || !edita} onClick={() => edita && abrirVentana('editar', f, false)}><Icono nombre="lapiz" size={16} /></IconoFila>
-        <IconoFila label={f.kind === 'pedido' ? 'Un pedido sin pagar no tiene ticket' : 'Imprimir ticket'} apagado={f.kind === 'pedido'} onClick={() => imprimir(f)}><Icono nombre="impresora" size={16} /></IconoFila>
+        <IconoFila label={f.kind === 'pedido' ? 'Un pedido sin pagar no tiene ticket' : 'Imprimir'} apagado={f.kind === 'pedido'} onClick={() => imprimir(f)}><Icono nombre="impresora" size={16} /></IconoFila>
         <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${f.ref}`} vertical alinear="izquierda" />
       </>
     )
@@ -372,7 +369,10 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           version={version}
         />
       )}
-      {ventana?.tipo === 'cobro' && <VentanaCobro marca={marca} fila={ventana.fila} puede={puede} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />}
+      {ventana?.tipo === 'cobro' && (ventana.fila.kind === 'pedido'
+        ? <VentanaCobroPedido marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />
+        : <VentanaCobro marca={marca} fila={ventana.fila} puede={puede} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />)}
+      {ventana?.tipo === 'imprimir' && <ModalImprimir marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} />}
       {ventana?.tipo === 'editar' && <VentanaEditar marca={marca} fila={ventana.fila} puede={puede} vendedores={vendedores} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} irACaja={irACaja} abrirCobro={() => setVentana({ ...ventana, tipo: 'cobro' })} anular={() => abrirFicha(ventana.fila, 'anular')} />}
     </div>
   )

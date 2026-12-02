@@ -37,24 +37,25 @@ export function piezasDeFicha(f: FichaDeVenta): { renglones: RenglonTicket[]; pa
   return { renglones, pagos, nombre, saldoUsado }
 }
 
-/** Imprime el ticket de la venta `id` (de la lista del ERP). Tira el error para que la pantalla lo muestre. */
-export async function imprimirVentaErp(marca: MarcaErp, id: string, tipo: 'venta' | 'cambio') {
+/** El ticket de la venta `id` (de la lista del ERP) como dato, IDÉNTICO al del POS. Tira el error para que la pantalla lo muestre. */
+export async function datosDeVentaErp(marca: MarcaErp, id: string, tipo: 'venta' | 'cambio'): Promise<DatosTicket> {
   const [config, t] = await Promise.all([leerConfig(), leerTicketDeVenta(marca, id)])
   const extra = { politica: config.politica_cambio ?? null, logo: config.ticket_logo ?? null, logoStunned: config.ticket_logo_stunned ?? null }
-  if (t.cajaVenta) return imprimirTicket(ticketDeVenta(t.cajaVenta, config, (c) => nombreParaTicket(c, config.reglas ?? null)), Date.now())
+  if (t.cajaVenta) return ticketDeVenta(t.cajaVenta, config, (c) => nombreParaTicket(c, config.reglas ?? null))
   const f = await leerFichaDeVenta(marca, id)
   const { renglones, pagos, nombre, saldoUsado } = piezasDeFicha(f)
   const total = f.venta.total
   if (tipo === 'cambio') {
-    const c = ticketDeCambio({
+    return ticketDeCambio({
       numero: f.venta.numero, origen: origenDelCambio(t.cambioDe, f.original), renglones,
       subtotal: Math.round(renglones.reduce((s, r) => s + r.importe, 0) * 100) / 100, pagos, saldoUsado, total,
       aFavor: total < 0 ? -total : 0, saldo: null,
     }, { ...extra, nombreCuenta: nombre })
-    return imprimirTicket(c, Date.now())
   }
-  const datos: DatosTicket = {
-    ...extra, numero: f.venta.numero, enErp: true, id, renglones, subtotal: f.venta.subtotal, pagos, total, nombreCuenta: nombre, pagaCon: null, cliente: null,
-  }
-  return imprimirTicket(datos, Date.now())
+  return { ...extra, numero: f.venta.numero, enErp: true, id, renglones, subtotal: f.venta.subtotal, pagos, total, nombreCuenta: nombre, pagaCon: null, cliente: null }
+}
+
+/** Imprime el ticket de la venta `id` (de la lista del ERP). Tira el error para que la pantalla lo muestre. */
+export async function imprimirVentaErp(marca: MarcaErp, id: string, tipo: 'venta' | 'cambio') {
+  return imprimirTicket(await datosDeVentaErp(marca, id, tipo), Date.now())
 }
