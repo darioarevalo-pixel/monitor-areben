@@ -221,7 +221,15 @@ const eventoActivo = vi.fn(async () => ({ activo: false }) as { activo: boolean 
 // El PIN de vender sin stock (`lib/caja/pin-venta.core.js`), sin base.
 const faltanEnElLibro = vi.fn(async (..._a: unknown[]) => [] as Fila[] | { error: string })
 const autorizarPinDeVenta = vi.fn(async (..._a: unknown[]) => ({ autoriza: { usuario: 'encargada', motivo: 'pin_encargada' } }) as { autoriza: Fila } | { status: number; error: string })
-vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta }))
+// Las bikinis de Areben Gestión (`conjuntosDeCaja`): sin motor, la lista que pone el test.
+const kits = { conjuntos: [] as Fila[] }
+const conjuntosDeCaja = vi.fn(async () => ({ conjuntos: kits.conjuntos }))
+vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja }))
+// El canje de bikinis (2-dic): Canjes vive en la base maestra; acá, el canje que pone el test y quién lo entregó.
+const canjePos = { canje: null as null | { persona: string; bikinis: number } | { error: string } }
+const canjeParaCobrar = vi.fn(async (..._a: unknown[]) => canjePos.canje)
+const entregarCanjeEnPos = vi.fn(async (_a: Fila) => true)
+vi.mock('../api/_caja-canje.js', () => ({ canjeParaCobrar, entregarCanjeEnPos, canjesParaElPos: async () => [] }))
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => consulta(t) }) }))
 
 function resFalso() {
@@ -309,7 +317,7 @@ const VENTA = { action: 'confirmar', id: ID, items: [{ product_id: 7, size_id: 8
 
 beforeEach(async () => {
   base.ventas = new Map(); base.config = null; base.inventario = []; base.productos = []
-  corte.cortes = {}; corte.falla = false; registrarEnErp.mockClear(); stockDelLibro.mockClear(); faltanEnElLibro.mockClear(); autorizarPinDeVenta.mockClear()
+  corte.cortes = {}; corte.falla = false; kits.conjuntos = []; canjePos.canje = null; registrarEnErp.mockClear(); stockDelLibro.mockClear(); faltanEnElLibro.mockClear(); autorizarPinDeVenta.mockClear()
   base.usos = [{ store: 'zattia', cuenta_id: CUENTA_MP, desde: '2026-10-01T12:00:00.000Z' }]
   base.llaves = [{ store: 'zattia', cuenta_id: CUENTA_MP, nombre: 'BDIACCESORIOS', token: 'APP_USR-llave' }]
   base.mpPagos = []; mp.busquedas = 0
@@ -845,6 +853,41 @@ describe('caja · a dónde va el ticket: por el CORTE de su línea (`erp_corte`)
     expect(sinPersona.code).toBe(400)
     expect(base.ventas.has(ID)).toBe(false)
     expect(gn.posts).toHaveLength(0)
+  })
+
+  // 🔑 El canje de bikinis (Bruno, 1/2-dic): la persona y lo acordado salen del canje, ⛔ de la pantalla; la bikini sale $0.
+  it('🔑 canje de bikinis: lo a favor = la bikini del ticket, la persona sale del canje y el canje queda entregado', async () => {
+    conSesion(CAJERA)
+    base.productos = [STU]
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
+    // Una bikini de dos partes (7/8 corpiño, 7/9 bombacha) a 30.000 en TN.
+    kits.conjuntos = [{ variant_id: 500, nombre: 'BIKINI', precio: 30000, piezas: [{ n: 1, product_id: 7, size_id: 8, cantidad: 1, precio: 18000 }, { n: 2, product_id: 7, size_id: 9, cantidad: 1, precio: 12000 }] }]
+    canjePos.canje = { persona: 'Mica Pérez (@micap) · CJ-0120', bikinis: 1 }
+    const items = [{ product_id: 7, size_id: 8, cantidad: 1, precio: 18000, conjunto: { variant_id: 500, n: 1 } }, { product_id: 7, size_id: 9, cantidad: 1, precio: 12000, conjunto: { variant_id: 500, n: 2 } }]
+    // La pantalla miente la persona y el monto: ⛔ cuentan.
+    const r = await correr(req('POST', {}, { ...VENTA, items, pagos: [], total: 0, pagaCon: null, publicidad: { canjeId: 120, persona: 'otra', aFavor: 999999 } }))
+    expect(r.code).toBe(200)
+    expect(canjeParaCobrar).toHaveBeenCalledWith('zattia', 120)
+    const fila = base.ventas.get(ID) as Fila
+    expect(fila).toMatchObject({ subtotal: 30000, total: 0, pagos: [] })
+    expect(fila.a_mano).toMatchObject({ venta: 0, publicidad: { persona: 'Mica Pérez (@micap) · CJ-0120', a_favor: 30000, usado: 30000, sobra: 0, canje_id: 120, bikinis: 1, lleva: 1 } })
+    expect(entregarCanjeEnPos).toHaveBeenCalledWith(expect.objectContaining({ store: 'zattia', canjeId: 120, lleva: 1, bikinis: 1, numero: 41 }))
+  })
+
+  it('🔴 canje de bikinis: sin bikini en la venta, o con el canje ya entregado, ⛔ se guarda nada', async () => {
+    conSesion(CAJERA)
+    base.productos = [ZAT]
+    kits.conjuntos = []
+    entregarCanjeEnPos.mockClear()
+    canjePos.canje = { persona: 'Mica · CJ-0120', bikinis: 1 }
+    const sinBikini = await correr(req('POST', {}, { ...VENTA, publicidad: { canjeId: 120 } }))
+    expect(sinBikini.code).toBe(400)
+    expect(String((sinBikini.body as Fila).error)).toMatch(/no hay ninguna/)
+    canjePos.canje = { error: 'Lo acordado ya figura entregado en Canjes.' }
+    const entregado = await correr(req('POST', {}, { ...VENTA, publicidad: { canjeId: 120 } }))
+    expect(entregado.code).toBe(400)
+    expect(base.ventas.has(ID)).toBe(false)
+    expect(entregarCanjeEnPos).not.toHaveBeenCalled()
   })
 
   it('🔴 la línea sale del PRODUCTO, ⛔ de la pantalla: el renglón que dice `zattia` con un producto de Stunned va a Areben Gestión', async () => {

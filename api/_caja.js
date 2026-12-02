@@ -123,7 +123,8 @@ import { billetesDe, limpiarConteo, totalDeConteo } from '../lib/caja/conteo.cor
 import { anotarAnuladasDelCierre } from '../lib/caja/anuladas.js'
 import { FALTA_ARQUEO, armarArqueo, billetesDelSobre, faltaColumnaArqueo, leerCodigo, sobreEsperado } from '../lib/caja/arqueo.core.js'
 import { aplicarPromos, normalizarPromos } from '../lib/caja/promos.core.js'
-import { cobroConPublicidad, conSaldo, cubreTodo, descuentoDePublicidad, limpiarPublicidad, resumenDePublicidad } from '../lib/caja/publicidad.core.js'
+import { aFavorDeCanje, cobroConPublicidad, conSaldo, cubreTodo, descuentoDePublicidad, limpiarPublicidad, resumenDePublicidad } from '../lib/caja/publicidad.core.js'
+import { canjeParaCobrar, canjesParaElPos, entregarCanjeEnPos } from './_caja-canje.js'
 /** «Publicidad con saldo»: cuántos días para atrás se miran. */
 const DIAS_PUBLICIDAD = 120
 import { MAX_LOTE, csvDeLote, generarCodigos } from '../lib/caja/gift.core.js'
@@ -775,6 +776,10 @@ export default async function handler(req, res) {
         if (error) throw new Error(error.message)
         return res.status(200).json({ ventas: (data || []).map(sinPayload) })
       }
+      if (accion === 'canjes') {
+        // El canje de bikinis en el POS (Bruno, 2-dic): los canjes de la marca que se pueden retirar, para el buscador de Publicidad.
+        return res.status(200).json({ canjes: await canjesParaElPos(store) })
+      }
       if (accion === 'publicidad') {
         // «Publicidad con saldo» (Bruno, 25-nov): las ventas con publicidad a las que les SOBRÓ algo, para que lo organice quien
         // acordó el monto (`conSaldo`, `lib/caja/publicidad.core.js`). Últimos DIAS_PUBLICIDAD días.
@@ -1371,6 +1376,12 @@ export default async function handler(req, res) {
           // al descuento a mano a la venta y a la promo de compra.
           publicidad = limpiarPublicidad(b.publicidad)
           if (publicidad && b.descuentoVenta != null) throw new Error('Con publicidad no va un descuento a mano a la venta: lo a favor ya es el descuento.')
+          // 🔑 Con un canje (Bruno, 2-dic): la persona y lo acordado salen de Canjes; ⛔ de la pantalla.
+          if (publicidad && publicidad.canjeId) {
+            const k = await canjeParaCobrar(store, publicidad.canjeId)
+            if (k.error) throw new Error(k.error)
+            publicidad = { ...publicidad, persona: k.persona, bikinis: k.bikinis }
+          }
           // 🔑 W5: las promos se aplican ACÁ también, con las de la base y la fecha argentina: la
           // pantalla manda los renglones con el descuento A MANO nada más. Las categorías de TN las
           // manda la pantalla (el servidor ⛔ tiene el catálogo de TN): mentirlas da, a lo sumo, una
@@ -1393,6 +1404,11 @@ export default async function handler(req, res) {
           // ninguna forma de pago ⛔ se cobra (Mercado Pago, Naranja X…: fuera de la Caja).
           if (reglas.medios) for (const p of b.pagos || []) {
             if (!medioDeCuenta(p.cuenta, reglas)) throw new Error(`La cuenta ${p.cuenta} no es una forma de pago de la Caja.`)
+          }
+          if (publicidad && publicidad.canjeId) {
+            const { aFavor, lleva } = aFavorDeCanje(publicidad.bikinis, conPromo.items, filas)
+            if (lleva === 0) throw new Error(`Tiene ${publicidad.bikinis === 1 ? '1 bikini acordada' : `${publicidad.bikinis} bikinis acordadas`} y en la venta no hay ninguna.`)
+            publicidad = { ...publicidad, aFavor, lleva }
           }
           publicidadCubre = !!publicidad && cubreTodo(publicidad, filas)
           // 🔴 Productos de feria trabados (Bruno, 5-oct): sólo efectivo o transferencia, la parte de
@@ -1489,9 +1505,25 @@ export default async function handler(req, res) {
         // A7: el turno se cerró entre que se leyó y se guardó la venta (el trigger lo frena): ⛔ quedó guardada.
         if (ins.error && turnoCerrado(ins.error)) return res.status(409).json({ error: 'La caja se cerró mientras se cobraba: la venta NO se guardó. Abrí la caja y cobrala de nuevo.', sinTurno: true })
         if (ins.error) throw new Error(ins.error.message)
+        // El canje de bikinis (2-dic): con la venta guardada, el canje queda entregado. Si ⛔ se pudo, la venta sigue y se avisa.
+        const entregarCanje = async (numero) => {
+          if (!(publicidad && publicidad.canjeId)) return null
+          try {
+            const ok = await entregarCanjeEnPos({ store, canjeId: publicidad.canjeId, ventaId: id, numero, usuario: perfil.name || null, lleva: publicidad.lleva, bikinis: publicidad.bikinis })
+            return ok ? null : 'En Canjes ya figuraba entregado: revisalo ahí.'
+          } catch (e) {
+            console.error('[caja] canje sin entregar:', e && e.message)
+            return 'La venta se guardó, pero en Canjes no quedó entregado: marcalo ahí.'
+          }
+        }
         // La transferencia todavía ⛔ llegó: la venta espera, y la pantalla pide `cruzar`.
-        if (ins.data.estado === 'esperando_pago') return res.status(200).json({ venta: sinPayload(ins.data) })
-        return res.status(200).json(await enviar(ins.data))
+        if (ins.data.estado === 'esperando_pago') {
+          const avisoCanje = await entregarCanje(null)
+          return res.status(200).json({ venta: sinPayload(ins.data), ...(avisoCanje ? { avisoCanje } : {}) })
+        }
+        const out = await enviar(ins.data)
+        const avisoCanje = await entregarCanje(out && out.venta ? out.venta.erp_numero ?? out.venta.gn_number ?? null : null)
+        return res.status(200).json(avisoCanje ? { ...out, avisoCanje } : out)
       }
 
       if (accion === 'reintentar') {

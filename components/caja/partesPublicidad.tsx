@@ -8,12 +8,59 @@
 
 import { useEffect, useState } from 'react'
 import { Badge, Button, Field, Input, Notice, Plegable, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, weight } from '@/components/ui'
-import { leerPublicidadConSaldo, type VentaConPublicidad } from '@/lib/caja/cliente'
+import { leerCanjesPos, leerPublicidadConSaldo, type CanjePos, type VentaConPublicidad } from '@/lib/caja/cliente'
 import { plata } from '@/lib/caja/ticket'
 
-export type PublicidadUI = { persona: string; aFavor: string }
+/** `canje` (2-dic): el canje de bikinis tomado de Canjes; con él, la persona y lo a favor salen solos. */
+export type PublicidadUI = { persona: string; aFavor: string; canje?: CanjePos | null }
 
-export function BandaPublicidad({ p, onCambio, onSalir, trabajando }: { p: PublicidadUI; onCambio: (p: PublicidadUI) => void; onSalir: () => void; trabajando: boolean }) {
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^@/, '').trim()
+/** Los canjes que coinciden con lo escrito (nombre, @ o CJ-): todas las palabras tienen que estar. */
+function coinciden(canjes: CanjePos[], texto: string) {
+  const palabras = sinTildes(texto).split(/\s+/).filter(Boolean)
+  if (!palabras.length) return []
+  return canjes.filter((k) => {
+    const donde = sinTildes(`${k.nombre} ${k.instagram ?? ''} ${k.numero}`)
+    return palabras.every((w) => donde.includes(w))
+  }).slice(0, 6)
+}
+
+export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva }: { p: PublicidadUI; onCambio: (p: PublicidadUI) => void; onSalir: () => void; trabajando: boolean; /** Con un canje: lo a favor que sale de las bikinis del ticket. */ canjeLleva?: { aFavor: number; lleva: number } | null }) {
+  // El canje de bikinis (Bruno, 2-dic): «al poner el nombre, que traiga solo lo acordado». Los canjes salen de Cupones › Canjes.
+  const [canjes, setCanjes] = useState<CanjePos[] | null>(null)
+  const [errorCanjes, setErrorCanjes] = useState<string | null>(null)
+  useEffect(() => {
+    let vivo = true
+    leerCanjesPos()
+      .then((d) => vivo && setCanjes(d.canjes))
+      .catch((e) => vivo && setErrorCanjes((e as Error).message))
+    return () => {
+      vivo = false
+    }
+  }, [])
+  const k = p.canje ?? null
+  const sugeridos = !k && canjes ? coinciden(canjes, p.persona) : []
+  if (k) {
+    const bk = (n: number) => `${n} ${n === 1 ? 'bikini' : 'bikinis'}`
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: `${space[2]}px ${space[4]}px`, padding: `${space[2]}px ${space[4]}px`, background: color.brandBg, borderBottom: `1px solid ${color.brandBorder}`, color: color.brand }}>
+        <b style={{ fontSize: font.md, fontWeight: weight.bold }}>Publicidad</b>
+        <div style={{ flex: '1 1 260px', minWidth: 0, display: 'grid', gap: 2 }}>
+          <span style={{ fontSize: font.md, fontWeight: weight.bold, color: color.ink }}>{k.persona}</span>
+          <span style={{ fontSize: font.sm, color: color.ink2 }}>
+            {`Acordado: ${bk(k.bikinis)}. `}
+            {canjeLleva == null || canjeLleva.lleva === 0 ? 'Escaneá las bikinis que se lleva: salen sin cargo.' : `Se lleva ${bk(canjeLleva.lleva)} sin cargo (${plata(canjeLleva.aFavor)}); lo demás se cobra.`}
+          </span>
+        </div>
+        <Button variant="outline" onClick={() => onCambio({ persona: '', aFavor: '', canje: null })} disabled={trabajando} style={{ height: 40 }}>
+          Cambiar persona
+        </Button>
+        <Button variant="outline" onClick={onSalir} disabled={trabajando} style={{ height: 40 }}>
+          Salir de publicidad
+        </Button>
+      </div>
+    )
+  }
   return (
     <div style={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: `${space[2]}px ${space[4]}px`, padding: `${space[2]}px ${space[4]}px`, background: color.brandBg, borderBottom: `1px solid ${color.brandBorder}`, color: color.brand }}>
       <b style={{ fontSize: font.md, fontWeight: weight.bold, alignSelf: 'center' }}>Publicidad</b>
@@ -21,6 +68,16 @@ export function BandaPublicidad({ p, onCambio, onSalir, trabajando }: { p: Publi
         <Field label="Persona" hint="Una sesión de fotos, lo acordado con una creadora, un descuento a un influencer: lo que tiene a favor se descuenta del total.">
           <Input value={p.persona} placeholder="Nombre, DNI o @instagram" maxLength={80} disabled={trabajando} onChange={(e) => onCambio({ ...p, persona: e.target.value })} style={{ height: 40 }} />
         </Field>
+        {errorCanjes && <span style={{ fontSize: font.sm, color: color.mut }}>{`No se pudo leer lo acordado de Canjes: ${errorCanjes}`}</span>}
+        {sugeridos.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: space[1], marginTop: space[1] }}>
+            {sugeridos.map((c) => (
+              <Button key={c.id} size="sm" variant="outline" disabled={trabajando} onClick={() => onCambio({ persona: c.persona, aFavor: '', canje: c })}>
+                {`${c.persona} · ${c.bikinis} ${c.bikinis === 1 ? 'bikini' : 'bikinis'}`}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
       <div style={{ width: 160 }}>
         <Field label="Tiene a favor">

@@ -64,3 +64,55 @@ describe('lo que queda', () => {
     expect(r.map((x) => x.id)).toEqual(['14', '10'])
   })
 })
+
+// ── El canje de bikinis en el POS (Bruno, 1/2-dic, para el evento del 4/12) ──
+import { aFavorDeCanje, bikinisDelCanje, bikinisDelTicket, canjeNoVaAlPos, personaDeCanje } from '@/lib/caja/publicidad.core.js'
+
+describe('canje de bikinis en el POS', () => {
+  // Dos bikinis (corpiño + bombacha cada una) y una remera: la bikini A vale 30.000 y la B 40.000.
+  const items = [
+    { conjunto: { variant_id: 10, n: 1 } }, { conjunto: { variant_id: 10, n: 2 } },
+    { conjunto: { variant_id: 20, n: 1 } }, { conjunto: { variant_id: 20, n: 2 } },
+    {},
+  ]
+  const filas = [
+    { cantidad: 1, importe: 18000 }, { cantidad: 1, importe: 12000 },
+    { cantidad: 1, importe: 25000 }, { cantidad: 1, importe: 15000 },
+    { cantidad: 1, importe: 20000 },
+  ]
+  it('cada bikini vale la suma de sus partes, de la más cara a la más barata; la remera ⛔ cuenta', () => {
+    expect(bikinisDelTicket(items, filas)).toEqual([40000, 30000])
+  })
+  it('🔑 lo a favor = las N bikinis más caras; lo demás se cobra', () => {
+    expect(aFavorDeCanje(1, items, filas)).toEqual({ aFavor: 40000, lleva: 1 })
+    expect(aFavorDeCanje(2, items, filas)).toEqual({ aFavor: 70000, lleva: 2 })
+    // Acordó 3 y lleva 2: ⛔ queda plata a favor (es una cantidad de bikinis).
+    expect(aFavorDeCanje(3, items, filas)).toEqual({ aFavor: 70000, lleva: 2 })
+    expect(aFavorDeCanje(1, [{}], [{ cantidad: 1, importe: 20000 }])).toEqual({ aFavor: 0, lleva: 0 })
+  })
+  it('dos unidades de la misma bikini cuentan como dos', () => {
+    const it2 = [{ conjunto: { variant_id: 10, n: 1 } }, { conjunto: { variant_id: 10, n: 2 } }]
+    expect(bikinisDelTicket(it2, [{ cantidad: 2, importe: 36000 }, { cantidad: 2, importe: 24000 }])).toEqual([30000, 30000])
+  })
+  it('la parte sin su par ⛔ es una bikini', () => {
+    expect(bikinisDelTicket([{ conjunto: { variant_id: 10, n: 1 } }, { conjunto: { variant_id: 10, n: 2 } }], [{ cantidad: 2, importe: 36000 }, { cantidad: 1, importe: 12000 }])).toEqual([30000])
+  })
+  it('qué canje se puede retirar en el POS', () => {
+    const c = { store: 'zattia', estado: 'acuerdo', entregado_at: null, tope_tipo: 'unidades', tope_unidades: [{ cantidad: 2, descripcion: 'bikinis' }] }
+    expect(bikinisDelCanje(c)).toBe(2)
+    expect(canjeNoVaAlPos(c, 'zattia')).toBeNull()
+    expect(canjeNoVaAlPos({ ...c, estado: 'enviada' }, 'zattia')).toBeNull()
+    expect(canjeNoVaAlPos(c, 'bdi')).toMatch(/otra marca/)
+    expect(canjeNoVaAlPos({ ...c, entregado_at: '2026-12-04' }, 'zattia')).toMatch(/entregado/)
+    expect(canjeNoVaAlPos({ ...c, estado: 'propuesta' }, 'zattia')).toMatch(/acordado/)
+    expect(canjeNoVaAlPos({ ...c, tope_tipo: 'monto', tope_pvp: 50000 }, 'zattia')).toMatch(/bikinis/)
+  })
+  it('la persona del canje se lee con su @ y el número', () => {
+    expect(personaDeCanje({ nombre: 'Mica', apellido: 'Pérez', instagram: 'micap' }, 'CJ-0120')).toBe('Mica Pérez (@micap) · CJ-0120')
+    expect(personaDeCanje({ instagram: 'micap' }, 'CJ-0120')).toBe('@micap · CJ-0120')
+  })
+  it('con canje, la pantalla manda sólo el id', () => {
+    expect(limpiarPublicidad({ canjeId: 120, persona: 'x', aFavor: 999999 })).toEqual({ persona: '', aFavor: 0, canjeId: 120 })
+    expect(() => limpiarPublicidad({ canjeId: 'x' })).toThrow(/acordado/)
+  })
+})

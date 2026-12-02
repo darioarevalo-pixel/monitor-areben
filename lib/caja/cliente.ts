@@ -65,7 +65,7 @@ export type EstadoVenta = 'borrador' | 'enviando' | 'en_gn' | 'en_erp' | 'error'
 export type Resolucion = { tipo: 'a_mano' | 'descartada'; por: string | null; en: string; nota: string; gn_number?: number }
 /** B5: lo hecho a mano en la venta, en pesos (a la venta, a las prendas, bajando el precio). */
 /** `publicidad` (25-nov): lo a favor de la persona; ⛔ es descuento a mano (`lib/caja/publicidad.core.js`). */
-export type PublicidadGuardada = { persona: string; a_favor: number; usado: number; sobra: number }
+export type PublicidadGuardada = { persona: string; a_favor: number; usado: number; sobra: number; canje_id?: number; bikinis?: number | null; lleva?: number | null }
 export type AMano = { venta: number; prendas: number; precios: number; publicidad?: PublicidadGuardada }
 /** Un renglón como quedó guardado: con lo que necesita el ticket. */
 export type RenglonGuardado = { product_id: number; size_id: number; cantidad: number; precio: number; importe?: number; nombre: string | null; talle: string | null; /** Para el logo de la marca (12-oct); las ventas anteriores ⛔ lo tienen. */ sku?: string | null; promos?: string[]; /** B5: el de la etiqueta, si la cajera lo cambió. */ precio_lista?: number; /** 14-oct: qué contestó la cajera al escanearla de nuevo. */ repetida?: { si: number; no: number; en: string[] } }
@@ -168,6 +168,9 @@ export const elegirVariante = (v: Variante) =>
 export const leerPendientes = () => get<{ ventas: Venta[] }>('action=pendientes', 'No se pudieron leer las ventas pendientes.')
 /** «Publicidad con saldo» (25-nov): las ventas con publicidad a las que les sobró algo a favor, de la más nueva a la más vieja. */
 export type VentaConPublicidad = { id: string; estado: string; subtotal: number; total: number; a_mano: AMano & { publicidad: PublicidadGuardada }; anulada?: boolean | null; gn_number: number | null; erp_numero: number | null; usuario: string | null; creada_en: string }
+/** El canje de bikinis en el POS (2-dic): los canjes de la marca que se pueden retirar, para el buscador de Publicidad. */
+export type CanjePos = { id: number; numero: string; persona: string; nombre: string; instagram: string | null; bikinis: number }
+export const leerCanjesPos = () => get<{ canjes: CanjePos[] }>('action=canjes', 'No se pudieron leer los canjes.')
 export const leerPublicidadConSaldo = () => get<{ ventas: VentaConPublicidad[]; dias: number }>('action=publicidad', 'No se pudo leer la publicidad con saldo.')
 /** B1: las ventas del turno (sin id, el abierto), de la más nueva a la más vieja: para reimprimir. */
 export const leerVentasTurno = (turnoId?: string) =>
@@ -272,8 +275,8 @@ export type PagoConfirmar = { cuenta: number; base?: number }
 /** `reintentable` sólo importa si la venta quedó en `error`. */
 export type Resultado = { venta: Venta; reintentable?: boolean }
 
-export const confirmarVenta = (v: { id: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | null }) =>
-  post<Resultado>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
+export const confirmarVenta = (v: { id: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
+  post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
 
 /** Un pago de MP que puede ser el de la venta. ⛔ Trae datos de quien pagó. */
 export type PagoMP = { id: string; monto: number; cuando: string; origen: 'mp' | 'banco' | 'tarjeta' | 'otro' }

@@ -96,7 +96,7 @@ import {
 import { BandaCambio, ModalCobroCambio, ModalEncargada, ModalVentaOriginal, PedidoCambio, PreguntaBikiniCambio } from '@/components/caja/partesCambio'
 import { BandaFalla, PedidoFalla, RenglonesFalla } from '@/components/caja/partesFalla'
 import { BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
-import { cubreTodo, descuentoDePublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
+import { aFavorDeCanje, cubreTodo, descuentoDePublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
 import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
@@ -168,7 +168,7 @@ const ahora = () => Date.now()
 function leerBorrador(): Borrador {
   try {
     const d = JSON.parse(localStorage.getItem(claveCarrito()) || 'null') as Borrador | null
-    if (d && typeof d.id === 'string' && Array.isArray(d.renglones)) return { id: d.id, renglones: d.renglones, email: d.email || '', descuentoVenta: d.descuentoVenta ?? null, enviado: d.enviado === true, falla: d.falla === true, publicidad: d.publicidad && typeof d.publicidad === 'object' ? { persona: String(d.publicidad.persona ?? ''), aFavor: String(d.publicidad.aFavor ?? '') } : null }
+    if (d && typeof d.id === 'string' && Array.isArray(d.renglones)) return { id: d.id, renglones: d.renglones, email: d.email || '', descuentoVenta: d.descuentoVenta ?? null, enviado: d.enviado === true, falla: d.falla === true, publicidad: d.publicidad && typeof d.publicidad === 'object' ? { persona: String(d.publicidad.persona ?? ''), aFavor: String(d.publicidad.aFavor ?? ''), canje: d.publicidad.canje && typeof d.publicidad.canje === 'object' && Number.isInteger(d.publicidad.canje.id) ? d.publicidad.canje : null } : null }
   } catch {
     /* sin localStorage: el carrito vive en memoria */
   }
@@ -801,7 +801,10 @@ function POS() {
   // 🔑 «Publicidad» (Bruno, 25-nov, `lib/caja/publicidad.core.js`): lo a favor es el descuento a la venta en pesos, cortado en el
   // subtotal; reemplaza al descuento a mano y a la promo de compra. Si cubre todo, el total da $0 y ⛔ hay forma de pago.
   const enPublicidad = bor.publicidad != null
-  const aFavorN = enPublicidad ? aNumero(bor.publicidad?.aFavor ?? '') : null
+  // El canje de bikinis (2-dic): lo a favor = lo que valen en este ticket las N bikinis más caras (la MISMA cuenta que el servidor).
+  const canjePub = enPublicidad ? bor.publicidad?.canje ?? null : null
+  const canjeLleva = canjePub && filas ? aFavorDeCanje(canjePub.bikinis, conPromo.items, filas) : null
+  const aFavorN = canjePub ? (canjeLleva && canjeLleva.lleva > 0 ? canjeLleva.aFavor : null) : enPublicidad ? aNumero(bor.publicidad?.aFavor ?? '') : null
   const publicidadLista = enPublicidad && (bor.publicidad?.persona.trim().length ?? 0) >= 2 && (bor.publicidad?.persona.trim().length ?? 0) <= MAX_PERSONA && aFavorN != null && aFavorN > 0
   const subFilas = filas ? filas.reduce((t, f) => t + f.importe, 0) : null
   const publicidadCubre = publicidadLista && !!filas && cubreTodo({ aFavor: aFavorN as number }, filas)
@@ -1032,7 +1035,7 @@ function POS() {
         pagos: publicidadCubre ? [] : pedidos,
         total: publicidadCubre ? 0 : (c?.total ?? 0),
         descuentoVenta: enPublicidad ? null : descuentoManual,
-        publicidad: enPublicidad && bor.publicidad && aFavorN != null ? { persona: bor.publicidad.persona.trim(), aFavor: aFavorN } : null,
+        publicidad: enPublicidad && bor.publicidad && aFavorN != null ? (canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }) : null,
         email: bor.email.trim() || null,
         pagaCon: enEfectivo > 0 ? pagaConN : null,
         ...(encargada ? { encargada } : {}),
@@ -1042,6 +1045,8 @@ function POS() {
       setBor({ id: nuevoId(), renglones: [], email: '', descuentoVenta: null })
       limpiarCobro()
       setEnCobro(false)
+      // El canje que ⛔ quedó entregado (la venta sí): que se vea.
+      if (r.avisoCanje) setAviso({ tono: 'danger', texto: r.avisoCanje })
       if (r.venta.estado === 'esperando_pago') {
         // ⛔ ticket todavía: sale cuando llega la transferencia. El cobro pasa al paso «Validar
         // transferencia»; «Seguir vendiendo» la deja en el cartel ámbar de arriba.
@@ -1876,7 +1881,7 @@ pendientes
             {ultimaJSX}
             {modalesJSX}
             {enFalla && <BandaFalla onSalir={() => void salirDeFalla()} trabajando={registrandoFalla} />}
-            {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} />}
+            {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} canjeLleva={canjeLleva} />}
             <div>{buscadorJSX}</div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
               <h2 style={{ margin: 0, fontSize: font.lg, fontWeight: weight.bold, color: color.ink }}>{`Pedido · ${prendas === 1 ? '1 producto' : `${prendas} productos`}`}</h2>
@@ -2066,7 +2071,7 @@ pendientes
       {modalesTurnoJSX}
 
       {enFalla && <BandaFalla onSalir={() => void salirDeFalla()} trabajando={registrandoFalla} />}
-      {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} />}
+      {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} canjeLleva={canjeLleva} />}
       {enCambio && (
         <BandaCambio paso={pasoCambio} c={cambio} onBuscar={() => setVerVentaOriginal(true)} onSiguiente={siguienteDelCambio} onVolver={() => setPasoCambio(1)} onSalir={salirDelCambio} />
       )}
@@ -2146,7 +2151,7 @@ pendientes
                 </div>
                 {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>El descuento de la forma de pago se ve al cobrar.</span>}
                 {sinPrecio && <Notice tone="warning">Producto sin precio: escribirlo en el renglón.</Notice>}
-                {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>Falta la persona y cuánto tiene a favor.</span>}
+                {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? 'Escaneá las bikinis acordadas.' : 'Falta la persona y cuánto tiene a favor.'}</span>}
                 {publicidadCubre ? (
                   <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeRegistrarPublicidad} onClick={() => void confirmar()} style={{ height: 52 }}>
                     {enviando ? 'Registrando…' : 'Registrar publicidad'}
