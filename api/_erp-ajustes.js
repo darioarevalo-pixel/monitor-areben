@@ -125,7 +125,8 @@ export async function ajustarLocalErp({ body, aprobar }, deps) {
   if (e.renglones.length !== 1) return { status: 400, error: 'Un producto por vez.' }
   const base = baseDe(e.linea)
   const pin = await deps.autorizarConPin({ marca: base, persona: body?.persona, pin: body?.pin }, { conMotor: deps.conMotor })
-  if (!pin.autoriza) return pin
+  // El PIN se guarda con el USUARIO del monitor (`camilaquintana`, ⛔ «Camila»): lo dice, ⛔ «no tiene PIN» a secas (2-dic, Camila).
+  if (!pin.autoriza) return pin.codigo === 'SIN_PIN' ? { ...pin, error: `No hay PIN para «${String(body?.persona ?? '').trim()}». Va tu usuario del monitor, el mismo con el que entrás.` } : pin
   const quien = pin.autoriza.usuario
   const m = await motor()
   return deps.conMotor(base, 'Los ajustes', async (pg) => {
