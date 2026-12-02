@@ -144,3 +144,13 @@ describe('los permisos', () => {
     expect(puedeErp({ ...consulta, acceso: { zattia: { erp: true, 'erp.ajustar': true } } } as never, 'zattia', 'ajustar-local')).toBe(true)
   })
 })
+
+describe('la venta que nace de cobrar un pedido (Bruno 2-dic, #168 de Stunned)', () => {
+  it('cobrada en el local SIN envío dice «retira» aunque en TN el pedido sea con envío', async () => {
+    const { filaCruda } = await import('../api/_erp-ventas.js')
+    const a = { deVenta: () => null, orden: () => ({ numero: 168, estado: 'listo', envio_tipo: 'ship' }), facGn: () => null, erp: new Map(), vueltas: new Map(), pedido: () => null }
+    const v = { id: 'v', numero: 120, origen: 'tn', marca: 'stunned', total: 74664, pagos: [], facturas: [] }
+    expect(filaCruda({ ...v, detalle: { cobro_erp: { ref: 'x', retira_local: true } } } as never, a as never, new Map()).envioTipo).toBe('pickup')
+    expect(filaCruda({ ...v, detalle: { cobro_erp: { ref: 'x' } } } as never, a as never, new Map()).envioTipo).toBe('ship')
+  })
+})
