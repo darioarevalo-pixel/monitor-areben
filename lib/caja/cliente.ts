@@ -94,8 +94,9 @@ export type Venta = {
   /** Lo que tiene que llegar por transferencia; null si la venta ⛔ espera. */
   espera_monto?: number | null
   mp_pago_id?: string | null
-  /** `varios`: completada sumando cobros; `otra_cuenta`: transfirió a otra cuenta nuestra (Bruno, 12-oct). */
-  mp_cruce?: 'solo' | 'cajera' | 'admin' | 'varios' | 'otra_cuenta' | null
+  /** `varios`: completada sumando cobros; `otra_cuenta`: transfirió a otra cuenta nuestra (Bruno, 12-oct); `pin`: la plata
+   * llegó y el sistema ⛔ la conectó, autorizó la encargada (ítem 769, Bruno 3-dic). */
+  mp_cruce?: 'solo' | 'cajera' | 'admin' | 'varios' | 'otra_cuenta' | 'pin' | null
   /** Lo que llegó menos lo esperado (la tolerancia de $100; negativo = de menos). */
   mp_diferencia?: number | null
   /** `cambio_pago`: se canceló para cobrarla de otra forma (⛔ «no llegó»). */
@@ -111,6 +112,11 @@ export type Venta = {
     titular?: string
     banco?: string
     mail?: { enviado_en?: string; a?: string[]; error?: string }
+    /** Con PIN (`pin`): la encargada que autorizó, el motivo, el nº de operación y el pago de MP que se ató, si había. */
+    autoriza?: string
+    motivo?: string
+    operacion?: string
+    atado?: { id: string; monto: number; cuando: string }
   } | null
 }
 
@@ -302,6 +308,13 @@ export const confirmarVarios = (id: string, pagos: string[]) =>
 /** Transfirió a OTRA cuenta nuestra (Bruno, 12-oct): se confirma ya y sale un mail a Darío y Bruno. */
 export const confirmarOtraCuenta = (id: string, titular: string, banco: string) =>
   post<Resultado & { mail?: { error?: string } }>({ action: 'confirmar-otra-cuenta', id, titular, banco }, 'No se pudo confirmar la transferencia.')
+
+/**
+ * La plata llegó y el sistema ⛔ la conecta (ítem 769, Bruno 3-dic): autoriza la encargada con su PIN y sale el ticket.
+ * `pago`: el de la lista que es de esta clienta (aunque ⛔ sea del monto); sin él, el servidor ata el del monto si hay uno solo.
+ */
+export const confirmarConPin = (id: string, d: { encargada: { persona: string; pin: string }; motivo: string; operacion?: string; pago?: string | null }) =>
+  post<Resultado>({ action: 'confirmar-con-pin', id, encargada: d.encargada, motivo: d.motivo, ...(d.operacion ? { operacion: d.operacion } : {}), ...(d.pago ? { pago: d.pago } : {}) }, 'No se pudo confirmar la venta.')
 
 /** `cambio_pago`: la clienta paga de otra forma y el carrito vuelve al POS (Bruno, 12-oct). */
 export const cancelarVenta = (id: string, motivo?: 'cambio_pago') => post<{ venta: Venta }>({ action: 'cancelar', id, ...(motivo ? { motivo } : {}) }, 'No se pudo cancelar la venta.')

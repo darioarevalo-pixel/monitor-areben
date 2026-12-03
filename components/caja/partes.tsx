@@ -15,12 +15,14 @@ import { codigoArqueo } from '@/lib/caja/arqueo.core.js'
 import { DOMINIOS_MAIL, completarMail, mailOk } from '@/lib/caja/mail'
 import { imprimirCierre, numeroProvisorio, plata, plataConSigno, type DatosCierre, type LogoTicket } from '@/lib/caja/ticket'
 import { titularesDe } from '@/lib/caja/otra-cuenta.core.js'
+import { PinTransferencia } from '@/components/caja/PinTransferencia'
 import { parteDe } from '@/lib/caja/conjuntos.core.js'
 import { TOLERANCIA_TRANSFERENCIA } from '@/lib/pagos-recibidos/core.core.js'
 import { ArmadoDelSobre, CalculadoraBilletes, olvidarConteo } from '@/components/caja/CalculadoraBilletes'
 import { aNumero as aNumeroTxt, textoDiferencia } from '@/lib/caja/textos'
 import {
   cancelarVenta,
+  confirmarConPin,
   confirmarOtraCuenta,
   confirmarVarios,
   cruzarVenta,
@@ -946,6 +948,9 @@ export function EsperaTransferencia({
   // `otra` = el formulario de «transfirió a otra cuenta».
   const [sumando, setSumando] = useState<string[] | null>(null)
   const [otra, setOtra] = useState<{ titular: string | null; banco: string } | null>(null)
+  // Ítem 769 (Bruno, 3-dic): la plata llegó y el sistema ⛔ la conecta ⇒ autoriza la encargada. `pago` = el de la lista que
+  // la cajera marcó como de esta clienta (puede ⛔ ser del monto: transferencia de monto erróneo).
+  const [conPin, setConPin] = useState<{ pago: string | null } | null>(null)
   // El error de una ACCIÓN de la cajera va aparte: la consulta a MP de cada 5 s limpia el suyo y lo borraba.
   const [errorAccion, setErrorAccion] = useState<string | null>(null)
   const [operacion, setOperacion] = useState('')
@@ -1024,6 +1029,7 @@ export function EsperaTransferencia({
   function empezarASumar() {
     verTodos.current = true
     setOtra(null)
+    setConPin(null)
     setSumando([])
     void mirar()
   }
@@ -1084,8 +1090,13 @@ export function EsperaTransferencia({
             </Button>
           )}
           {!otra && titularesDe(reglas).length > 0 && cruce?.estado !== 'sin_cuenta' && (
-            <Button size="sm" variant="outline" disabled={!!trabajando} onClick={() => { setSumando(null); setOtra({ titular: null, banco: '' }) }}>
+            <Button size="sm" variant="outline" disabled={!!trabajando} onClick={() => { setSumando(null); setConPin(null); setOtra({ titular: null, banco: '' }) }}>
               Transfirió a otra cuenta
+            </Button>
+          )}
+          {!conPin && cruce?.estado !== 'sin_cuenta' && (
+            <Button size="sm" variant="outline" disabled={!!trabajando} onClick={() => { setSumando(null); setOtra(null); verTodos.current = true; setConPin({ pago: null }); void mirar() }}>
+              Autoriza la encargada
             </Button>
           )}
           {onCambiarPago && (
@@ -1128,6 +1139,22 @@ export function EsperaTransferencia({
               </Button>
             </div>
           </div>
+        )}
+        {conPin && (
+          <PinTransferencia
+            pago={(() => {
+              const p = conPin.pago ? lista.find((x) => x.id === conPin.pago) : null
+              return p ? { id: p.id, texto: `${plata(p.monto)} a las ${hora(p.cuando)}, operación ····${String(p.id).slice(-4)}` } : null
+            })()}
+            enviando={trabajando === 'pin'}
+            onVolver={() => { verTodos.current = false; setConPin(null) }}
+            onAutorizar={(d) =>
+              terminar('pin', async () => {
+                const r = await confirmarConPin(venta.id, { ...d, pago: conPin.pago })
+                onLlego(r.venta)
+              })
+            }
+          />
         )}
         {sumando && (
           <div style={{ display: 'flex', gap: space[3], alignItems: 'center', flexWrap: 'wrap', fontSize: font.sm }}>
@@ -1175,6 +1202,11 @@ export function EsperaTransferencia({
                   {p.coincide && !sumando && elegibles.has(p.id) && (
                     <Button size="sm" tone="success" loading={trabajando === p.id} disabled={!!trabajando} onClick={() => elegir(p.id)}>
                       Elegir
+                    </Button>
+                  )}
+                  {conPin && !sumando && (
+                    <Button size="sm" variant={conPin.pago === p.id ? 'solid' : 'outline'} disabled={!!trabajando} onClick={() => setConPin({ pago: conPin.pago === p.id ? null : p.id })}>
+                      {conPin.pago === p.id ? 'Es éste ✓' : 'Es éste'}
                     </Button>
                   )}
                   {sumando && (
@@ -1291,6 +1323,7 @@ function marcasDe(v: Venta): string[] {
     v.mp_cruce === 'admin' && `transferencia confirmada a mano (${c?.por ?? 'admin'})`,
     // Bruno, 12-oct: la transferencia que ⛔ llegó justa.
     v.mp_cruce === 'varios' && `${c?.cobros?.length ?? 'varios'} cobros de Mercado Pago`,
+    v.mp_cruce === 'pin' && `transferencia autorizada con PIN (${c?.autoriza ?? 'encargada'}${c?.motivo ? `: ${c.motivo}` : ''})${c?.atado ? '' : ' · sin pago de Mercado Pago'}`,
     v.mp_cruce === 'otra_cuenta' && `transferencia a ${c?.titular ?? 'otra cuenta'}${c?.banco ? ` (${c.banco})` : ''}${c?.mail?.error ? ' · el mail no salió' : ''}`,
     v.mp_diferencia ? `transferencia: ${textoDiferenciaPago(v.mp_diferencia)}` : false,
     v.cancelada_motivo === 'cambio_pago' && 'cambió la forma de pago',

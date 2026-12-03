@@ -303,8 +303,12 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   🔑 **Dónde se detecta** es la cuenta de MP en uso de **Pagos recibidos** (`mp_cuenta_uso`, la MISMA):
   la Caja la muestra («Las transferencias se detectan en») y un admin la cambia (`usar-mp`, que llama
   a `ponerEnUso` de `api/_pagos-recibidos.js`). Cargar una cuenta nueva sigue en Pagos recibidos.
-  Sola, sólo sin duda: UN pago posterior y ninguna otra venta esperando ese monto. Con duda (o un
-  pago de hasta 10 min ANTES de confirmar) elige la cajera. ⛔ Alcanza el comprobante del teléfono.
+  Sola, sólo sin duda: UN pago del monto y ninguna otra venta esperando ese monto. 🔑 **Desde el 3-dic (Bruno:
+  «si, sumalos a la tanda con 5 minutos») entra sola también si llegó hasta 5 min ANTES de guardar la venta**
+  (`VENTANA_SOLA_ANTES_MS`): medido 25-nov→3-dic, en las 27 que eligió la cajera el pago había llegado segundos antes
+  (Zattia ≤ 30 s, BDI ≤ 4,7 min). 🔴 **«que no cubra duplicados»**: todo pago del monto desde 10 min antes
+  (`VENTANA_ANTES_MS`) en adelante cuenta para «hay más de uno» —uno de antes y uno de después ⇒ elige la cajera— y el
+  de 5 a 10 min antes se ofrece, ⛔ entra solo. ⛔ Alcanza el comprobante del teléfono.
   🔑 **Se leen los días desde el de la venta hasta hoy** (tope 3: el de la venta y los últimos; MP se
   lee cada 5 s) — antes sólo el de la venta y un pago después de medianoche ⛔ cruzaba nunca (A4). Y un
   pago ANTERIOR a la venta (la cancelada y vuelta a escanear) se OFRECE para elegir desde la medianoche
@@ -319,7 +323,11 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   30 min antes de la venta, 5, los del monto exacto siempre), **sólo para mirar**: confirma `cruzarTransferencia`.
   «Seguir vendiendo mientras llega» la deja en el cartel ámbar de arriba. ⚠️ La cajera ve montos de otros
   pagos de esa media hora (⛔ el total del día, que sigue siendo de admin).
-- 🔑 **Cuando ⛔ llega justa, tres salidas (Bruno, 12-oct, segunda tanda)** en el mismo modal (y en el cartel ámbar):
+- 🔑 **Cada intento de cruce queda en la venta** (`caja_venta.mp_intentos`, Bruno 3-dic: la #32342 ⛔ se pudo explicar
+  porque Vercel guarda los logs ~1 h): cuántos pagos leyó, los del monto (id, monto, hora, si estaba tomado), las
+  competidoras y el resultado (`intentoDeCruce`/`sumarIntento`, `lib/caja/cruce.core.js`). Lo mismo cada 5 s ⛔ escribe:
+  corre `hasta` una vez por minuto; quedan 40 y el primero siempre. Sin la columna, el cruce anda igual.
+- 🔑 **Cuando ⛔ llega justa, cuatro salidas (Bruno, 12-oct, segunda tanda; la cuarta el 3-dic)** en el mismo modal (y en el cartel ámbar):
   - **«Completar con otro cobro»** (13.300 + 100): la lista pasa a 20 pagos (`todos`) y la cajera **suma**; con la
     suma dentro de ±$100, `confirmar-varios` (`sumarCobros`). 🔴 El candado es **`caja_venta_mp`** (PK
     `mp_pago_id`): un pago sumado ⛔ cruza otra venta; el cruce de un pago lee como tomados los de las dos
@@ -333,6 +341,18 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
     descuentos distintos, tira: el monto cambiaría). Sale un **mail a Darío y Bruno** por Mailer
     (`MAIL_CAJA_A`, si no los dos de @arebensrl.com) para verificar que entró; si ⛔ sale, la venta igual queda
     y `confirmacion.mail.error` lo dice («el mail no salió» en Ventas).
+    🔴 **Tanda del 769 (3-dic)**: si en el MP en uso hay un pago del monto sin tomar (desde 10 min antes), ⛔ fue a otra
+    cuenta ⇒ 409 `yaEntro` («elegila en la lista»). Era la salida que usaba la cajera para imprimir el ticket (#32342 y
+    #32343 quedaron con el pago suelto en el MP de Darío).
+  - **«Autoriza la encargada»** (ítem 769, Bruno 2/3-dic): la plata llegó y el sistema ⛔ la conecta —transferencia
+    mal hecha, monto erróneo, el cruce ⛔ la vio—. Motivo + nº de operación (opcional) + encargada y PIN ⇒
+    `confirmar-con-pin` (la cajera de la caja o un admin). **El MISMO PIN y la MISMA lista** que vender sin stock
+    (`autorizarPinDeVenta`, `leerEncargadas`: quien cobra en la caja de esa marca y tiene PIN). `mp_cruce = 'pin'`,
+    `confirmacion.{autoriza, motivo, operacion, atado}`; la cuenta de GN ⛔ cambia (la de transferencia, la del MP en uso).
+    🔑 **⛔ deja un pago suelto** (`pagoParaAtar`, `core.core.js`): si la cajera tocó «Es éste» en la lista, se ata ése
+    aunque ⛔ sea del monto; si no, el ÚNICO del monto (±$100, desde 10 min antes); con dos ⇒ 409 «elegí cuál» y el PIN ⛔
+    se prueba (cada intento fallido cuenta para el bloqueo). Sin pago ⇒ sale igual, «sin pago de Mercado Pago» en Ventas.
+    Migración: `sql/migrate-caja-transferencia-pin.sql` (las dos bases; sin ella el PIN da 503 y la venta sigue esperando).
   - **«Cambiar forma de pago»** (no le anda internet, paga en efectivo): cancela con `cancelada_motivo =
     'cambio_pago'` y las prendas VUELVEN AL CARRITO con el stock leído de nuevo (el precio cambiado a mano se
     conserva; los descuentos a mano ⛔). Con otra venta en el carrito ⛔ (mezclaría dos clientas).

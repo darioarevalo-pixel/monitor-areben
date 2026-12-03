@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { TOLERANCIA_TRANSFERENCIA, VENTANA_ANTES_MS, VENTANA_SOLA_MS, cruzarTransferencia, limpiarPagos, pagosRecientes, sumarCobros } from '@/lib/pagos-recibidos/core.core.js'
+import { TOLERANCIA_TRANSFERENCIA, VENTANA_ANTES_MS, VENTANA_SOLA_ANTES_MS, VENTANA_SOLA_MS, cruzarTransferencia, limpiarPagos, pagoParaAtar, pagosRecientes, sumarCobros } from '@/lib/pagos-recibidos/core.core.js'
+import { INTENTOS_TOPE, INTENTO_REPETIDO_MS, intentoDeCruce, sumarIntento } from '@/lib/caja/cruce.core.js'
 
 /**
  * Caja F5: la transferencia que se confirma sola. Los pagos pasan por `limpiarPagos` con la forma
@@ -70,13 +71,58 @@ describe('cruzarTransferencia', () => {
     expect(r).toMatchObject({ estado: 'elegir', candidatos: [{ id: '1' }] })
   })
 
-  it('un pago de unos minutos ANTES de confirmar ⛔ entra solo: se ofrece', () => {
-    // 15:55 AR = 14:55 en UTC-4: 5 minutos antes.
-    const pagos = limpios(mp(1, 21700, '2026-10-04T14:55:00.000-04:00'))
+  it('🔑 Bruno 3-dic: un pago ÚNICO de hasta 5 min ANTES de la venta entra SOLO (la #32343: 10 s antes)', () => {
+    const t = (seg: number) => new Date(Date.parse(DESDE) - seg * 1000).toISOString()
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos: [{ id: '1', monto: 21700, cuando: t(10), origen: 'mp' }], reclamados: [], competidoras: 0, antesManual: VENTANA_ANTES_MS }))
+      .toMatchObject({ estado: 'llego', por: 'solo', pago: { id: '1' } })
+    // Justo 5 min antes, todavía sola; la tolerancia también.
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos: [{ id: '1', monto: 21650, cuando: t(VENTANA_SOLA_ANTES_MS / 1000), origen: 'mp' }], reclamados: [], competidoras: 0, antesManual: VENTANA_ANTES_MS }))
+      .toMatchObject({ estado: 'llego', por: 'solo', pago: { diferencia: -50 } })
+    expect(VENTANA_SOLA_ANTES_MS).toBe(5 * 60 * 1000)
+  })
+
+  it('un pago de 5 a 10 min ANTES ⛔ entra solo: se ofrece y la cajera lo puede tomar', () => {
+    // 15:54 AR = 14:54 en UTC-4: 6 minutos antes.
+    const pagos = limpios(mp(1, 21700, '2026-10-04T14:54:00.000-04:00'))
     const r = cruzarTransferencia({ monto: 21700, desde: DESDE, pagos, reclamados: [], competidoras: 0, antesManual: VENTANA_ANTES_MS })
     expect(r).toMatchObject({ estado: 'elegir', candidatos: [{ id: '1' }] })
-    // ...y la cajera lo puede tomar.
+    expect(r.estado === 'elegir' && r.motivo).toMatch(/unos minutos ANTES/)
     expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos, reclamados: [], competidoras: 0, elegido: '1', antesManual: VENTANA_ANTES_MS })).toMatchObject({ estado: 'llego', por: 'cajera' })
+  })
+
+  it('🔴 Bruno 3-dic, «que no cubra duplicados»: uno ANTES y uno DESPUÉS del mismo monto cuentan JUNTOS ⇒ elige la cajera', () => {
+    const pagos = [
+      { id: '1', monto: 21700, cuando: new Date(Date.parse(DESDE) - 20_000).toISOString(), origen: 'mp' },
+      { id: '2', monto: 21700, cuando: new Date(Date.parse(DESDE) + 11_000).toISOString(), origen: 'mp' },
+    ]
+    const r = cruzarTransferencia({ monto: 21700, desde: DESDE, pagos, reclamados: [], competidoras: 0, antesManual: VENTANA_ANTES_MS })
+    expect(r).toMatchObject({ estado: 'elegir' })
+    expect(r.estado === 'elegir' && r.motivo).toMatch(/más de una/)
+    // Aunque el de antes sea de 8 min (fuera de los 5 de «sola», dentro de los 10 que cuentan).
+    const conViejo = [{ ...pagos[0], cuando: new Date(Date.parse(DESDE) - 8 * 60_000).toISOString() }, pagos[1]]
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos: conViejo, reclamados: [], competidoras: 0, antesManual: VENTANA_ANTES_MS }).estado).toBe('elegir')
+  })
+
+  it('🔴 un pago de antes ya tomado por otra venta ⛔ cuenta (ni para tomarlo ni para dudar)', () => {
+    const pagos = [
+      { id: '1', monto: 21700, cuando: new Date(Date.parse(DESDE) - 20_000).toISOString(), origen: 'mp' },
+      { id: '2', monto: 21700, cuando: new Date(Date.parse(DESDE) + 11_000).toISOString(), origen: 'mp' },
+    ]
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos: pagos.slice(0, 1), reclamados: ['1'], competidoras: 0, antesManual: VENTANA_ANTES_MS })).toEqual({ estado: 'esperando' })
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos, reclamados: ['1'], competidoras: 0, antesManual: VENTANA_ANTES_MS })).toMatchObject({ estado: 'llego', por: 'solo', pago: { id: '2' } })
+  })
+
+  it('🔑 el de antes con otra venta esperando el mismo monto ⇒ elige la cajera', () => {
+    const pagos = [{ id: '1', monto: 21700, cuando: new Date(Date.parse(DESDE) - 20_000).toISOString(), origen: 'mp' }]
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos, reclamados: [], competidoras: 1, antesManual: VENTANA_ANTES_MS }).estado).toBe('elegir')
+  })
+
+  it('el exacto gana también contra uno de tolerancia de ANTES', () => {
+    const pagos = [
+      { id: '1', monto: 21650, cuando: new Date(Date.parse(DESDE) - 20_000).toISOString(), origen: 'mp' },
+      { id: '2', monto: 21700, cuando: new Date(Date.parse(DESDE) + 11_000).toISOString(), origen: 'mp' },
+    ]
+    expect(cruzarTransferencia({ monto: 21700, desde: DESDE, pagos, reclamados: [], competidoras: 0, antesManual: VENTANA_ANTES_MS })).toMatchObject({ estado: 'llego', por: 'solo', pago: { id: '2' } })
   })
 
   it('más viejo que la ventana ⛔ se ofrece ni se puede elegir', () => {
@@ -168,5 +214,51 @@ describe('sumarCobros (Bruno, 12-oct: «13.300 + 100»)', () => {
   })
   it('el mismo id dos veces cuenta UNA', () => {
     expect(sumarCobros({ ...base, pagos: [p('a', 6700, 1)], elegidos: ['a', 'a'] }).estado).toBe('invalido')
+  })
+})
+
+describe('pagoParaAtar (tanda del 769, Bruno 3-dic): la salida a mano ⛔ deja suelto un pago que ya entró', () => {
+  const p = (id: string, monto: number, seg: number) => ({ id, monto, cuando: new Date(Date.parse(DESDE) + seg * 1000).toISOString(), origen: 'mp' })
+  const base = { monto: 42700, desde: DESDE, reclamados: [] as string[], antesManual: 24 * 3600_000 }
+  it('🔑 uno solo del monto (la #32343: 10 s antes) ⇒ se ATA', () => {
+    expect(pagoParaAtar({ ...base, pagos: [p('193174990322', 42700, -10), p('9', 5000, 30)] })).toMatchObject({ estado: 'atar', pago: { id: '193174990322', diferencia: 0 } })
+  })
+  it('ninguno del monto ⇒ libre (la transferencia de más que se devolvió ⛔ está en los aprobados)', () => {
+    expect(pagoParaAtar({ ...base, pagos: [p('9', 5000, 30)] })).toEqual({ estado: 'libre' })
+  })
+  it('🔴 dos del monto ⇒ que elija; uno ya tomado ⛔ cuenta', () => {
+    expect(pagoParaAtar({ ...base, pagos: [p('1', 42700, -10), p('2', 42700, 30)] }).estado).toBe('hay')
+    expect(pagoParaAtar({ ...base, pagos: [p('1', 42700, -10), p('2', 42700, 30)], reclamados: ['1'] })).toMatchObject({ estado: 'atar', pago: { id: '2' } })
+  })
+  it('🔑 elegido por la cajera: aunque ⛔ sea del monto (monto erróneo), con su diferencia; ⛔ uno tomado', () => {
+    expect(pagoParaAtar({ ...base, pagos: [p('9', 40000, 30)], elegido: '9' })).toMatchObject({ estado: 'atar', pago: { id: '9', diferencia: -2700 } })
+    expect(pagoParaAtar({ ...base, pagos: [p('9', 40000, 30)], reclamados: ['9'], elegido: '9' }).estado).toBe('invalido')
+  })
+  it('un pago del monto de más de 10 min antes ⛔ se ata solo', () => {
+    expect(pagoParaAtar({ ...base, pagos: [p('1', 42700, -(VENTANA_ANTES_MS / 1000) - 1)] })).toEqual({ estado: 'libre' })
+  })
+})
+
+describe('intentos de cruce (tanda del 769): qué vio cada vuelta, para explicar una como la #32342', () => {
+  const en = (seg: number) => new Date(Date.parse(DESDE) + seg * 1000).toISOString()
+  const pagos = [{ id: '1', monto: 28300, cuando: en(11), origen: 'mp' }, { id: '2', monto: 9000, cuando: en(5), origen: 'banco' }]
+  it('guarda sólo los del monto (id, monto, hora y si estaba tomado), cuántos leyó y el resultado', () => {
+    const i = intentoDeCruce({ en: en(20), monto: 28300, tolerancia: 100, pagos, reclamados: ['1'], competidoras: 0, resultado: { estado: 'esperando' } })
+    expect(i).toEqual({ en: en(20), leidos: 2, delMonto: [{ id: '1', monto: 28300, cuando: en(11), tomado: true }], competidoras: 0, estado: 'esperando' })
+  })
+  it('🔑 lo MISMO cada 5 s ⛔ escribe; pasado el minuto corre `hasta`; algo distinto se suma', () => {
+    const a = intentoDeCruce({ en: en(0), monto: 28300, tolerancia: 100, pagos: [], reclamados: [], competidoras: 0, resultado: { estado: 'esperando' } })
+    const l1 = sumarIntento(null, a)!
+    expect(sumarIntento(l1, { ...a, en: en(5) })).toBeNull()
+    expect(sumarIntento(l1, { ...a, en: en(INTENTO_REPETIDO_MS / 1000) })).toEqual([{ ...a, hasta: en(INTENTO_REPETIDO_MS / 1000), veces: 2 }])
+    const b = intentoDeCruce({ en: en(15), monto: 28300, tolerancia: 100, pagos, reclamados: [], competidoras: 0, resultado: { estado: 'llego', por: 'solo', pago: { id: '1' } } })
+    expect(sumarIntento(l1, b)).toEqual([a, b])
+  })
+  it('con el tope, el PRIMERO se queda (lo que había al guardar la venta)', () => {
+    let l: unknown[] = []
+    for (let k = 0; k < INTENTOS_TOPE + 5; k++) l = sumarIntento(l, { en: en(k), leidos: k, delMonto: [], competidoras: 0, estado: 'esperando' })!
+    expect(l).toHaveLength(INTENTOS_TOPE)
+    expect((l[0] as { leidos: number }).leidos).toBe(0)
+    expect((l[l.length - 1] as { leidos: number }).leidos).toBe(INTENTOS_TOPE + 4)
   })
 })

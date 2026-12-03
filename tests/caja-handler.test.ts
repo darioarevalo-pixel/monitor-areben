@@ -2264,6 +2264,75 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
     expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ titular: 'Areben Comercial', mail: { error: expect.any(String) } })
   })
 
+  it('🔴 tanda del 769 (Bruno, 3-dic): «otra cuenta» con el pago del monto SÍ en MP ⇒ 409, ⛔ lo deja suelto', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    // Un pago del monto que el cruce ofrece para elegir (hay otro igual): la cajera tocó «otra cuenta» igual (#32343).
+    base.mpPagos = [pagoMP(1, 22900, -10_000), pagoMP(2, 22900, 30_000)]
+    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', banco: 'Brubank' }))
+    expect(r.code).toBe(409)
+    expect(r.body).toMatchObject({ yaEntro: true, error: expect.stringMatching(/SÍ entró en Mercado Pago/) })
+    expect(base.ventas.get(ID)!.estado).toBe('esperando_pago')
+    expect(gn.posts).toHaveLength(0)
+  })
+
+  it('🔑 ítem 769: con el PIN de la encargada la venta sale con la cuenta de siempre, `pin`, y ATA el único pago del monto', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    base.mpPagos = [pagoMP(7, 22850, -400_000)] // 6,7 min antes: el cruce ⛔ lo toma solo
+    expect((await correr(req('POST', {}, { action: 'cruzar', id: ID }))).body?.cruce).toMatchObject({ estado: 'elegir' })
+    expect((await correr(req('POST', {}, { action: 'confirmar-con-pin', id: ID, encargada: { persona: 'encargada', pin: '1234' }, motivo: '' }))).code).toBe(400)
+    const r = await correr(req('POST', {}, { action: 'confirmar-con-pin', id: ID, encargada: { persona: 'encargada', pin: '1234' }, motivo: 'El sistema no la vio', operacion: '123' }))
+    expect(r.code).toBe(200)
+    expect(autorizarPinDeVenta).toHaveBeenCalledWith(expect.anything(), 'encargada', '1234')
+    expect(base.ventas.get(ID)).toMatchObject({ estado: 'en_gn', mp_cruce: 'pin', mp_pago_id: '7', mp_diferencia: -50 })
+    expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ por: 'cajera', autoriza: 'encargada', motivo: 'El sistema no la vio', operacion: '123', atado: { id: '7' } })
+    expect((gn.posts[0] as { payments: Fila[] }).payments).toEqual([expect.objectContaining({ amount: 22900, account_id: 13015 })])
+  })
+
+  it('ítem 769: monto erróneo ⇒ ata el pago que eligió la cajera; sin pago en MP ⇒ sale igual, sin atar', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    base.mpPagos = [pagoMP(8, 20000, 30_000)]
+    const r = await correr(req('POST', {}, { action: 'confirmar-con-pin', id: ID, encargada: { persona: 'encargada', pin: '1234' }, motivo: 'Monto erróneo', pago: '8' }))
+    expect(r.code).toBe(200)
+    expect(base.ventas.get(ID)).toMatchObject({ mp_cruce: 'pin', mp_pago_id: '8', mp_diferencia: -2900 })
+    await correr(req('POST', {}, { ...TRANSF, id: ID2 }))
+    base.mpPagos = []
+    expect((await correr(req('POST', {}, { action: 'confirmar-con-pin', id: ID2, encargada: { persona: 'encargada', pin: '1234' }, motivo: 'Transferencia mal hecha' }))).code).toBe(200)
+    expect(base.ventas.get(ID2)).toMatchObject({ mp_cruce: 'pin' })
+    expect(base.ventas.get(ID2)!.mp_pago_id ?? null).toBeNull()
+  })
+
+  it('🔴 ítem 769: PIN incorrecto ⇒ ⛔ sale; dos pagos del monto ⇒ que elija, y el PIN ⛔ se gasta', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    autorizarPinDeVenta.mockResolvedValueOnce({ status: 403, error: 'PIN incorrecto' })
+    const mal = await correr(req('POST', {}, { action: 'confirmar-con-pin', id: ID, encargada: { persona: 'encargada', pin: '0000' }, motivo: 'Otro motivo' }))
+    expect(mal.code).toBe(403)
+    expect(base.ventas.get(ID)!.estado).toBe('esperando_pago')
+    autorizarPinDeVenta.mockClear()
+    base.mpPagos = [pagoMP(1, 22900, -10_000), pagoMP(2, 22900, 30_000)]
+    const dos = await correr(req('POST', {}, { action: 'confirmar-con-pin', id: ID, encargada: { persona: 'encargada', pin: '1234' }, motivo: 'Otro motivo' }))
+    expect(dos.code).toBe(409)
+    expect(autorizarPinDeVenta).not.toHaveBeenCalled()
+    expect(gn.posts).toHaveLength(0)
+  })
+
+  it('🔑 cada intento de cruce queda en la venta (`mp_intentos`), sin repetir lo mismo cada 5 s', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    base.mpPagos = [pagoMP(1, 5000)]
+    await correr(req('POST', {}, { action: 'cruzar', id: ID }))
+    await correr(req('POST', {}, { action: 'cruzar', id: ID }))
+    expect(base.ventas.get(ID)!.mp_intentos).toEqual([expect.objectContaining({ leidos: 1, delMonto: [], estado: 'esperando' })])
+    base.mpPagos = [pagoMP(1, 5000), pagoMP(2, 22900, 11_000)]
+    await correr(req('POST', {}, { action: 'cruzar', id: ID }))
+    const l = base.ventas.get(ID)!.mp_intentos as Fila[]
+    expect(l).toHaveLength(2)
+    expect(l[1]).toMatchObject({ leidos: 2, delMonto: [{ id: '2', monto: 22900 }], estado: 'llego', por: 'solo', pago: '2' })
+  })
+
   it('cambiar forma de pago: cancela con motivo «cambio_pago»', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
