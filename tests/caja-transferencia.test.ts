@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TOLERANCIA_TRANSFERENCIA, VENTANA_ANTES_MS, VENTANA_SOLA_ANTES_MS, VENTANA_SOLA_MS, cruzarTransferencia, limpiarPagos, pagoParaAtar, pagosRecientes, sumarCobros } from '@/lib/pagos-recibidos/core.core.js'
-import { INTENTOS_TOPE, INTENTO_REPETIDO_MS, intentoDeCruce, sumarIntento } from '@/lib/caja/cruce.core.js'
+import { AVISO_SIN_PAGO_MS, INTENTOS_TOPE, INTENTO_REPETIDO_MS, atarPendientes, intentoDeCruce, sumarIntento } from '@/lib/caja/cruce.core.js'
 
 /**
  * Caja F5: la transferencia que se confirma sola. Los pagos pasan por `limpiarPagos` con la forma
@@ -260,5 +260,34 @@ describe('intentos de cruce (tanda del 769): qué vio cada vuelta, para explicar
     expect(l).toHaveLength(INTENTOS_TOPE)
     expect((l[0] as { leidos: number }).leidos).toBe(0)
     expect((l[l.length - 1] as { leidos: number }).leidos).toBe(INTENTOS_TOPE + 4)
+  })
+})
+
+describe('atarPendientes (Bruno, 4-dic: «no pueden esperar»): el pago de la venta cobrada con comprobante se ata después', () => {
+  const T = Date.parse('2026-12-04T17:14:16.000Z')
+  const iso = (ms: number) => new Date(T + ms).toISOString()
+  const venta = (id: string, monto: number, ms = 0, extra: Record<string, unknown> = {}) => ({ id, espera_monto: monto, creada_en: iso(ms), ...extra })
+  const pago = (id: string, monto: number, ms: number) => ({ id, monto, cuando: iso(ms) })
+
+  it('el caso de Jose (#32379): $99.400 que MP mostró tarde ⇒ se ata', () => {
+    expect(atarPendientes({ ventas: [venta('a', 99400)], pagos: [pago('192206523783', 99400, 5_000)], reclamados: [], ahora: T + 15 * 60_000 }))
+      .toEqual({ atar: [{ id: 'a', pago: expect.objectContaining({ id: '192206523783', diferencia: 0 }) }], avisar: [] })
+  })
+
+  it('🔴 un pago ya tomado, uno de otro monto o uno de mucho antes ⛔ se atan', () => {
+    const r = atarPendientes({ ventas: [venta('a', 99400)], pagos: [pago('1', 99400, 5_000), pago('2', 50000, 6_000), pago('3', 99400, -11 * 60_000)], reclamados: ['1'], ahora: T + 60_000 })
+    expect(r).toEqual({ atar: [], avisar: [] })
+  })
+
+  it('dos ventas del mismo monto y dos pagos: cada una el más cercano a su hora, ⛔ el mismo', () => {
+    const r = atarPendientes({ ventas: [venta('b', 30000, 600_000), venta('a', 30000)], pagos: [pago('p2', 30000, 605_000), pago('p1', 30000, 4_000)], reclamados: [], ahora: T + 900_000 })
+    expect(r.atar.map((x) => [x.id, x.pago.id])).toEqual([['a', 'p1'], ['b', 'p2']])
+  })
+
+  it('sin pago: a la hora se avisa, UNA vez', () => {
+    const sin = { pagos: [], reclamados: [] }
+    expect(atarPendientes({ ventas: [venta('a', 1000)], ...sin, ahora: T + AVISO_SIN_PAGO_MS - 1 }).avisar).toEqual([])
+    expect(atarPendientes({ ventas: [venta('a', 1000)], ...sin, ahora: T + AVISO_SIN_PAGO_MS }).avisar).toEqual(['a'])
+    expect(atarPendientes({ ventas: [venta('a', 1000, 0, { confirmacion: { aviso: { en: 'x' } } })], ...sin, ahora: T + 2 * AVISO_SIN_PAGO_MS }).avisar).toEqual([])
   })
 })

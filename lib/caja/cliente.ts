@@ -96,7 +96,7 @@ export type Venta = {
   mp_pago_id?: string | null
   /** `varios`: completada sumando cobros; `otra_cuenta`: transfirió a otra cuenta nuestra (Bruno, 12-oct); `pin`: la plata
    * llegó y el sistema ⛔ la conectó, autorizó la encargada (ítem 769, Bruno 3-dic). */
-  mp_cruce?: 'solo' | 'cajera' | 'admin' | 'varios' | 'otra_cuenta' | 'pin' | null
+  mp_cruce?: 'solo' | 'cajera' | 'admin' | 'varios' | 'otra_cuenta' | 'pin' | 'comprobante' | null
   /** Lo que llegó menos lo esperado (la tolerancia de $100; negativo = de menos). */
   mp_diferencia?: number | null
   /** `cambio_pago`: se canceló para cobrarla de otra forma (⛔ «no llegó»). */
@@ -116,7 +116,9 @@ export type Venta = {
     autoriza?: string
     motivo?: string
     operacion?: string
-    atado?: { id: string; monto: number; cuando: string }
+    atado?: { id: string; monto: number; cuando: string; en?: string }
+    /** Con comprobante (`comprobante`, 4-dic): el mail a Dirección cuando el pago ⛔ apareció en una hora. */
+    aviso?: { en: string; a?: string[]; error?: string }
   } | null
 }
 
@@ -315,6 +317,10 @@ export const confirmarOtraCuenta = (id: string, titular: string, banco: string) 
  */
 export const confirmarConPin = (id: string, d: { encargada: { persona: string; pin: string }; motivo: string; operacion?: string; pago?: string | null }) =>
   post<Resultado>({ action: 'confirmar-con-pin', id, encargada: d.encargada, motivo: d.motivo, ...(d.operacion ? { operacion: d.operacion } : {}), ...(d.pago ? { pago: d.pago } : {}) }, 'No se pudo confirmar la venta.')
+
+/** «Me mostró el comprobante» (Bruno, 4-dic): la venta sale ya y el pago de MP se ata solo cuando aparece. */
+export const confirmarComprobante = (id: string, operacion?: string) =>
+  post<Resultado>({ action: 'confirmar-comprobante', id, ...(operacion ? { operacion } : {}) }, 'No se pudo cobrar la venta.')
 
 /** `cambio_pago`: la clienta paga de otra forma y el carrito vuelve al POS (Bruno, 12-oct). */
 export const cancelarVenta = (id: string, motivo?: 'cambio_pago') => post<{ venta: Venta }>({ action: 'cancelar', id, ...(motivo ? { motivo } : {}) }, 'No se pudo cancelar la venta.')
