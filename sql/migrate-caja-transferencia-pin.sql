@@ -17,7 +17,7 @@
 alter table caja_venta add column if not exists mp_intentos jsonb;
 
 
--- 4-dic (Bruno: «no pueden esperar pq tienen el cliente ahí»): «Me mostró el comprobante» ⇒ `mp_cruce = 'comprobante'`; el
+-- 4-dic (Bruno: «no pueden esperar pq tienen el cliente ahí»): «Comprobante verificado» ⇒ `mp_cruce = 'comprobante'`; el
 -- pago se ata después (`api/_caja-atar.js`). Va en el MISMO check: 7 valores.
 alter table caja_venta drop constraint if exists caja_venta_mp_cruce_check;
 alter table caja_venta add constraint caja_venta_mp_cruce_check

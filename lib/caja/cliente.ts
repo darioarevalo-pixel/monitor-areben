@@ -318,7 +318,7 @@ export const confirmarOtraCuenta = (id: string, titular: string, banco: string) 
 export const confirmarConPin = (id: string, d: { encargada: { persona: string; pin: string }; motivo: string; operacion?: string; pago?: string | null }) =>
   post<Resultado>({ action: 'confirmar-con-pin', id, encargada: d.encargada, motivo: d.motivo, ...(d.operacion ? { operacion: d.operacion } : {}), ...(d.pago ? { pago: d.pago } : {}) }, 'No se pudo confirmar la venta.')
 
-/** «Me mostró el comprobante» (Bruno, 4-dic): la venta sale ya y el pago de MP se ata solo cuando aparece. */
+/** «Comprobante verificado» (Bruno, 4-dic): la venta sale ya y el pago de MP se ata solo cuando aparece. */
 export const confirmarComprobante = (id: string, operacion?: string) =>
   post<Resultado>({ action: 'confirmar-comprobante', id, ...(operacion ? { operacion } : {}) }, 'No se pudo cobrar la venta.')
 

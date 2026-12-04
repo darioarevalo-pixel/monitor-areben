@@ -1083,14 +1083,14 @@ export function EsperaTransferencia({
         <span style={{ fontSize: font.sm }}>
           {cruce?.estado === 'sin_cuenta'
             ? 'La venta se finaliza y sale el ticket cuando confirmás la transferencia.'
-            : 'La venta se finaliza sola cuando la transferencia aparece en Mercado Pago. Mercado Pago a veces tarda unos minutos en mostrarla: si la clienta ya te mostró el comprobante, tocá «Me mostró el comprobante».'}
+            : 'La venta se finaliza sola cuando la transferencia aparece en Mercado Pago. Mercado Pago a veces tarda unos minutos en mostrarla: si viste el comprobante en el teléfono de la clienta, tocá «Comprobante verificado».'}
           {venta.total !== monto && ` El resto (${plata(venta.total - monto)}) se cobra aparte.`}
         </span>
         {/* Bruno, 12-oct: las tres salidas cuando la transferencia ⛔ llega justa. */}
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
           {!comprobante && cruce && cruce.estado !== 'sin_cuenta' && (
             <Button size="sm" tone="success" variant="solid" disabled={!!trabajando} onClick={() => { setSumando(null); setOtra(null); setConPin(null); setComprobante(true) }}>
-              Me mostró el comprobante
+              Comprobante verificado
             </Button>
           )}
           {!sumando && cruce?.estado !== 'sin_cuenta' && (
@@ -1123,7 +1123,7 @@ export function EsperaTransferencia({
               <Input value={operacion} onChange={(e) => setOperacion(e.target.value)} autoComplete="off" style={{ width: 200 }} />
             </Field>
             <span style={{ fontSize: font.xs, color: color.mut }}>
-              La venta sale ya. El pago se ata solo cuando aparece en Mercado Pago; si en una hora no aparece, les llega un mail a Darío y Bruno.
+              La venta sale ya y la transferencia se valida sola cuando aparece en Mercado Pago. Si en una hora no aparece, les llega un mail a Darío y Bruno.
             </span>
             <div style={{ display: 'flex', gap: space[2] }}>
               <Button
@@ -1133,7 +1133,7 @@ export function EsperaTransferencia({
                 loading={trabajando === 'comprobante'}
                 onClick={() => terminar('comprobante', async () => onLlego((await confirmarComprobante(venta.id, operacion.trim())).venta))}
               >
-                Cobrar ya
+                Validar transferencia
               </Button>
               <Button size="sm" variant="outline" onClick={() => setComprobante(false)}>
                 Volver
@@ -1360,7 +1360,7 @@ function marcasDe(v: Venta): string[] {
     // Bruno, 12-oct: la transferencia que ⛔ llegó justa.
     v.mp_cruce === 'varios' && `${c?.cobros?.length ?? 'varios'} cobros de Mercado Pago`,
     v.mp_cruce === 'pin' && `transferencia autorizada con PIN (${c?.autoriza ?? 'encargada'}${c?.motivo ? `: ${c.motivo}` : ''})${c?.atado ? '' : ' · sin pago de Mercado Pago'}`,
-    v.mp_cruce === 'comprobante' && `transferencia con comprobante (${c?.por ?? 'cajera'})${c?.atado ? '' : c?.aviso ? ' · ⚠ el pago no apareció en Mercado Pago' : ' · esperando el pago de Mercado Pago'}`,
+    v.mp_cruce === 'comprobante' && `transferencia con comprobante verificado (${c?.por ?? 'cajera'})${c?.atado ? '' : c?.aviso ? ' · ⚠ el pago no apareció en Mercado Pago' : ' · esperando el pago de Mercado Pago'}`,
     v.mp_cruce === 'otra_cuenta' && `transferencia a ${c?.titular ?? 'otra cuenta'}${c?.banco ? ` (${c.banco})` : ''}${c?.mail?.error ? ' · el mail no salió' : ''}`,
     v.mp_diferencia ? `transferencia: ${textoDiferenciaPago(v.mp_diferencia)}` : false,
     v.cancelada_motivo === 'cambio_pago' && 'cambió la forma de pago',

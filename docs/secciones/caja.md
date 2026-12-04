@@ -328,7 +328,7 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   competidoras y el resultado (`intentoDeCruce`/`sumarIntento`, `lib/caja/cruce.core.js`). Lo mismo cada 5 s ⛔ escribe:
   corre `hasta` una vez por minuto; quedan 40 y el primero siempre. Sin la columna, el cruce anda igual.
 - 🔑 **Cuando ⛔ llega justa, cinco salidas (Bruno, 12-oct, segunda tanda; la cuarta el 3-dic, la quinta el 4-dic)** en el mismo modal (y en el cartel ámbar):
-  - **«Me mostró el comprobante»** (Bruno, 4-dic: «no pueden esperar pq tienen el cliente ahí»). 🔴 **La búsqueda de MP
+  - **«Comprobante verificado»** (Bruno, 4-dic: «no pueden esperar pq tienen el cliente ahí»). 🔴 **La búsqueda de MP
     (`/v1/payments/search`) muestra un pago con MINUTOS de demora**: el de $99.400 de Jose (#32379, 14:14:21) ⛔ aparecía a
     las ~14:25 y sí a las 14:30; a Cami le aparecen en segundos. La cajera mira el comprobante en el teléfono, nº de operación
     opcional ⇒ `confirmar-comprobante`: la venta sale YA con la cuenta de transferencia de siempre, `mp_cruce = 'comprobante'`.

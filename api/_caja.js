@@ -29,7 +29,7 @@
 //   POST ?recurso=caja  { action: 'reintentar-pendientes' } → el POS, cada 3 min: manda las cobradas sin llegar a GN (auditoría E)
 //   POST ?recurso=caja  { action: 'cruzar', id, pago? }    → ¿llegó la transferencia? (F5) — `pago` lo elige la cajera
 //   POST ?recurso=caja  { action: 'cancelar', id }         → una venta que esperaba la transferencia y ⛔ llegó
-//   POST ?recurso=caja  { action: 'confirmar-comprobante', id, operacion? } → la clienta mostró el comprobante: sale ya, el pago se ata después (4-dic)
+//   POST ?recurso=caja  { action: 'confirmar-comprobante', id, operacion? } → «Comprobante verificado»: sale ya, el pago se ata después (4-dic)
 //   POST ?recurso=caja  { action: 'confirmar-con-pin', id, encargada: { persona, pin }, motivo, operacion?, pago? } → la plata llegó y el sistema ⛔ la conecta (ítem 769)
 //   POST ?recurso=caja  { action: 'confirmar-transferencia', id, comprobante } → sólo admin: la transferencia que el cruce ⛔ ve (B3)
 //   POST ?recurso=caja  { action: 'resolver', id, como: 'a_mano' | 'descartar', nota, gn_number? } → la venta que GN RECHAZÓ (B2)

@@ -2333,7 +2333,7 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
     expect(l[1]).toMatchObject({ leidos: 2, delMonto: [{ id: '2', monto: 22900 }], estado: 'llego', por: 'solo', pago: '2' })
   })
 
-  it('🔑 «Me mostró el comprobante» (Bruno, 4-dic): sale YA sin el pago, y el cron lo ATA cuando aparece en MP', async () => {
+  it('🔑 «Comprobante verificado» (Bruno, 4-dic): sale YA sin el pago, y el cron lo ATA cuando aparece en MP', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
     // MP todavía ⛔ lo muestra (la demora del 4-dic): la venta sale igual, con la cuenta de siempre.
@@ -2358,7 +2358,7 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
     expect(base.ventas.get(ID2)!.mp_pago_id ?? null).toBeNull()
   })
 
-  it('«Me mostró el comprobante»: si el pago YA está lo ata en el momento; con dos del monto, que elija', async () => {
+  it('«Comprobante verificado»: si el pago YA está lo ata en el momento; con dos del monto, que elija', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
     base.mpPagos = [pagoMP(1, 22900, -10_000), pagoMP(2, 22900, 30_000)]

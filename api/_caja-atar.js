@@ -1,4 +1,4 @@
-// Ata el pago de Mercado Pago a las ventas cobradas con «Me mostró el comprobante» (Bruno, 4-dic: la búsqueda de MP muestra
+// Ata el pago de Mercado Pago a las ventas cobradas con «Comprobante verificado» (Bruno, 4-dic: la búsqueda de MP muestra
 // un pago con minutos de demora y la cajera ⛔ puede esperar, «tienen el cliente ahí»). Qué pago le toca a cada venta:
 // `atarPendientes` (lib/caja/cruce.core.js). Si en una hora ⛔ apareció, mail a `MAIL_CAJA_A` (una vez por venta).
 //
