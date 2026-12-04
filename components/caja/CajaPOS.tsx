@@ -45,7 +45,7 @@ import { useSesion } from '@/components/SesionProvider'
 import type { Marca } from '@/lib/nav.datos'
 import { useDatosMonitor } from '@/components/fundas/useDatosMonitor'
 import { useTnPromo } from '@/components/productos/useTnImages'
-import { esDeStunned, precioDeCaja } from '@/lib/caja/precio'
+import { esDeStunned, precioDeCaja, precioSinEspejo } from '@/lib/caja/precio'
 import { traerAudit } from '@/lib/tn-audit'
 import type { MarcaErp } from '@/lib/erp/cliente'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
@@ -423,7 +423,8 @@ function POS() {
   const precioDeProducto = useCallback(
     (productId: number) => {
       const p = datos?.allProductos.find((x) => String(x.id) === String(productId))
-      if (!p || !tnIdx) return null
+      if (!p) return precioSinEspejo(productId, config?.stunned_local)
+      if (!tnIdx) return null
       return precioDeCaja(p, { store: storeCaja(), idx: tnIdx, idxStunned: tnIdxStunned, reglas, localStunned: config?.stunned_local ?? null })
     },
     [datos, tnIdx, tnIdxStunned, reglas, config?.stunned_local],
