@@ -24,7 +24,7 @@ import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { useSesion } from '@/components/SesionProvider'
 import { useDatosMonitor } from '@/components/fundas/useDatosMonitor'
 import { useTnPromo } from '@/components/productos/useTnImages'
-import { precioDeCaja, esDeStunned } from '@/lib/caja/precio'
+import { precioDeCaja, precioSinEspejo, esDeStunned } from '@/lib/caja/precio'
 import { buscarProducto, elegirVariante, leerConfig, type Candidato, type Config, type Variante } from '@/lib/caja/cliente'
 import { marcaParaPOS, usarMarcaCaja } from '@/lib/caja/marca'
 import type { MarcaErp } from '@/lib/erp/cliente'
@@ -53,7 +53,8 @@ export function CambioCaja() {
   /** El precio de la prenda con la MISMA regla de la Caja (`precioDeCaja`): Zattia etiqueta o feria; Stunned, su Tienda Nube. */
   const precioCaja = (v: Variante) => {
     const p = datos?.allProductos.find((x) => String(x.id) === String(v.product_id))
-    if (!p || !tnIdx) return null
+    if (!p) return precioSinEspejo(v.product_id, config?.stunned_local)
+    if (!tnIdx) return null
     return precioDeCaja(p, { store, skuVariante: v.sku, idx: tnIdx, idxStunned: tnIdxStunned, reglas: config?.reglas ?? null, localStunned: config?.stunned_local ?? null })
   }
   const precioDe = (v: Variante): number | null => precioCaja(v)?.precio ?? null

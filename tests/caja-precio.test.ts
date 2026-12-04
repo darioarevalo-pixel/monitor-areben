@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { esDeStunned, precioDeCaja } from '@/lib/caja/precio'
+import { esDeStunned, precioDeCaja, precioSinEspejo } from '@/lib/caja/precio'
 import { indexarTn } from '@/lib/tn-match.core.js'
 import type { Reglas } from '@/lib/caja/core.core.js'
 
@@ -66,5 +66,18 @@ describe('Caja · el precio según la línea (16-oct)', () => {
   })
   it('🔴 Stunned ⛔ toma el precio de la campaña: sigue con SU tienda', () => {
     expect(precioDeCaja(sMail, { store: 'zattia', idx: idxZattia, idxStunned, reglas: { preciosDeCampania: { '913512': 1 } } as never }).precio).toBe(22090)
+  })
+})
+
+// 4-dic (Bruno: «en stunned… escaneo y no anda»): el Drop 3 nació HOY en el ERP; el escaneo lo encuentra, pero el espejo
+// `productos` lo trae a la noche ⇒ ⛔ había producto y salía sin precio aunque el local estuviera CARGADO ($44.990).
+describe('precioSinEspejo — la prenda de Stunned que el espejo todavía ⛔ tiene', () => {
+  it('con el local cargado en el ERP, cobra ése', () => {
+    expect(precioSinEspejo(1000000655, { '1000000655': 44990 })?.precio).toBe(44990)
+  })
+  it('sin carga, o sin poder leerla, ⛔ inventa precio', () => {
+    expect(precioSinEspejo(1000000655, {})).toBeNull()
+    expect(precioSinEspejo(1000000655, null)).toBeNull()
+    expect(precioSinEspejo(1000000655, { '1000000655': 0 })).toBeNull()
   })
 })

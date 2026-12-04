@@ -28,6 +28,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   distinto»): la config de la Caja trae `stunned_local` (la lista `local` del motor, SÓLO las filas cargadas,
   `preciosLocalStunned` en `api/_caja-motor.js`) y `precioDeCaja` cobra ESE en el POS, el tótem y `erp › Cambio`.
   Lo que no está cargado sigue a TN. Si ⛔ se puede leer, la Caja cobra lo de TN y lo AVISA (`stunned_local_error`).
+  🔴 **La prenda nacida HOY en el ERP** (Drop 3, 4-dic: «escaneo y no anda») ⛔ está en el espejo `productos` hasta la
+  noche ⇒ sin producto ⛔ había precio. `precioSinEspejo` cobra el local cargado igual (sin foto ni categorías de TN).
   🔴 **Y la prenda de Stunned EN OFERTA en su tienda paga 10 % en efectivo Y en transferencia** (Bruno,
   26-oct: la STND SALE está a ~1,07× el costo y el −15 % del efectivo la dejaba abajo). `PCT_OFERTA_DE_LINEA`
   en `core.core.js`; la pantalla marca `oferta` en el renglón (de `precioDeCaja`, `enOferta` de su TN) y

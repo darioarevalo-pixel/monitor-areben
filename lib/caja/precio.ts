@@ -35,6 +35,16 @@ export const esDeStunned = (store: string, producto: { sku?: string | null }, sk
   store === 'zattia' && (esStunned(producto.sku) || esStunned(skuVariante))
 
 /**
+ * 🔴 La prenda de Stunned que nació HOY en el ERP (Drop 3, 4-dic: «escaneo y no anda»): el escaneo la encuentra (lee el ERP),
+ * pero el espejo `productos` la trae recién a la noche ⇒ sin producto ⛔ había precio, aunque el local estuviera CARGADO.
+ * `localStunned` sólo tiene productos de Stunned, así que estar ahí alcanza: se cobra ése. Sin carga ⇒ null (como antes).
+ */
+export function precioSinEspejo(productId: number | string, localStunned: Record<string, number> | null | undefined): PrecioDeCaja | null {
+  const local = localStunned?.[String(productId)]
+  return local != null && local > 0 ? { precio: local, fueraDeTn: false, foto: null, categorias: [], oferta: false, antes: null } : null
+}
+
+/**
  * El precio, la foto y las categorías de Tienda Nube de una prenda en la Caja. `idx` es el índice de la
  * marca, `idxStunned` el de la tienda de Stunned (null mientras carga, como `idx`).
  */

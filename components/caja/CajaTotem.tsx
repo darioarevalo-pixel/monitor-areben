@@ -32,7 +32,7 @@ import { computarDatos } from '@/lib/etl/computar'
 import type { DatosETL } from '@/lib/etl/tipos'
 import { useTnPromo } from '@/components/productos/useTnImages'
 import { imagenesDe } from '@/lib/tn'
-import { precioDeCaja } from '@/lib/caja/precio'
+import { precioDeCaja, precioSinEspejo } from '@/lib/caja/precio'
 import { hoyIso } from '@/lib/agenda'
 import { buscarNombre, buscarProducto, elegirVariante, leerConfig, stockEnVivo, type Candidato, type Config, type ProductoLista, type Variante } from '@/lib/caja/cliente'
 import { bikiniDeLaParte, coloresDelProducto, combosDeHoy, fotosDeLaBikini, enBlackFriday, escaleraDeHoy, esTarjetaEncargada, fotosDeLaPrenda, indiceDelTotem, opcionesDelLocal, partesDeLaBikini, precioTotem, primeroLosDelLocal, recargaDelTotem, TOTEM_MS, varianteDelCodigo } from '@/lib/caja/totem'
@@ -177,6 +177,8 @@ function Totem() {
   const precioYFoto = useCallback(
     (productId: number) => {
       const p = datos?.allProductos.find((x) => String(x.id) === String(productId))
+      const sinEspejo = p ? null : precioSinEspejo(productId, config?.stunned_local)
+      if (sinEspejo) return { precio: sinEspejo.precio, antes: null, foto: null, fotos: [] as string[], categorias: [] as string[] }
       if (!p || !tnIdx) return { precio: null, antes: null, foto: null, fotos: [] as string[], categorias: [] as string[] }
       // Las categorías de Tienda Nube: las promos por categoría (las mismas que manda el POS).
       // Stunned, sólo su Tienda Nube (`lib/caja/precio.ts`). `reglas: null`: la oferta la pone `precioTotem`.
