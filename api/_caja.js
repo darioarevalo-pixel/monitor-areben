@@ -29,6 +29,8 @@
 //   POST ?recurso=caja  { action: 'reintentar-pendientes' } → el POS, cada 3 min: manda las cobradas sin llegar a GN (auditoría E)
 //   POST ?recurso=caja  { action: 'cruzar', id, pago? }    → ¿llegó la transferencia? (F5) — `pago` lo elige la cajera
 //   POST ?recurso=caja  { action: 'cancelar', id }         → una venta que esperaba la transferencia y ⛔ llegó
+//   POST ?recurso=caja  { action: 'confirmar-comprobante', id, operacion? } → «Comprobante verificado»: sale ya, el pago se ata después (4-dic)
+//   POST ?recurso=caja  { action: 'confirmar-con-pin', id, encargada: { persona, pin }, motivo, operacion?, pago? } → la plata llegó y el sistema ⛔ la conecta (ítem 769)
 //   POST ?recurso=caja  { action: 'confirmar-transferencia', id, comprobante } → sólo admin: la transferencia que el cruce ⛔ ve (B3)
 //   POST ?recurso=caja  { action: 'resolver', id, como: 'a_mano' | 'descartar', nota, gn_number? } → la venta que GN RECHAZÓ (B2)
 //   POST ?recurso=caja  { action: 'abrir-turno', fondo, conteo? }   → abre el turno (uno solo abierto por marca)
@@ -95,7 +97,7 @@ import { filasVivas } from '../lib/gn/inventario-vivo.core.js'
 import { limpiarRepetida } from '../lib/caja/repetida.core.js'
 import { armarVentaGN, cobro, exigirCuentas, exigirFeria, cuentaDeOferta, idsDeFeria, medioDeCuenta, mismaVenta, montoAEsperar, nombreParaTicket, normalizarOferta, normalizarPctCampanias, normalizarPreciosFijos, reglaDeCuenta, renglones } from '../lib/caja/core.core.js'
 import { promosDeCreditoEnMostrador } from '../lib/agenda/promos.core.js'
-import { TOLERANCIA_TRANSFERENCIA, cruzarTransferencia, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
+import { TOLERANCIA_TRANSFERENCIA, cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
 import { aOtraCuenta, mailOtraCuenta, titularDe } from '../lib/caja/otra-cuenta.core.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 import { cuentasDe, pagosDelDia, ponerEnUso, usosDe } from './_pagos-recibidos.js'
@@ -114,7 +116,7 @@ import { exigirConjuntos, marcaDe as marcaDeConjunto } from '../lib/caja/conjunt
 import { anotarEnMotor, autorizarPinDeVenta, avisoDelMotor, conjuntosDeCaja, eventoActivo, faltanEnElLibro, preciosLocalStunned, registrarEnErp, repasarMotor, stockDelProductoLibro, stockDelLibro } from './_caja-motor.js'
 import { pidePinDeVenta } from '../lib/caja/pin-venta.core.js'
 import { errorDelPuesto, faltaColumnaDeposito, puestoDe } from '../lib/caja/puesto.core.js'
-import { ANTES_MANUAL_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce } from '../lib/caja/cruce.core.js'
+import { ANTES_MANUAL_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce, intentoDeCruce, sumarIntento } from '../lib/caja/cruce.core.js'
 import { reglasDeHoy as reglasDeHoyDe } from './_caja-reglas.js'
 import { aplicarFormasDePago, cuentasDeReglas } from '../lib/caja/formas-pago.core.js'
 import { indicePorSku, ordenesSinLeer, pedidosSinArmar } from '../lib/caja/pedidos-web.core.js'
@@ -585,6 +587,24 @@ export default async function handler(req, res) {
     const pagos = porDia.flatMap((x) => x.pagos).filter((p) => !vistos.has(p.id) && vistos.add(p.id))
     const reclamados = [...(unoSolo.data || []), ...((sumados.data) || [])].map((r) => r.mp_pago_id)
     return { pagos, reclamados }
+  }
+
+  /**
+   * Anota en la venta qué vio este intento de cruce (`mp_intentos`, Bruno 3-dic: la #32342 ⛔ se pudo explicar porque
+   * Vercel guarda los logs ~1 h). Es una AYUDA: sin la columna (falta `sql/migrate-caja-transferencia-pin.sql`) o con
+   * cualquier error, ⛔ frena el cruce.
+   */
+  async function anotarIntento(id, intento) {
+    try {
+      const r = await sb.from('caja_venta').select('mp_intentos').eq('id', id).eq('store', store).maybeSingle()
+      if (r.error) { if (r.error.code !== '42703') console.warn('[caja] intentos:', r.error.message); return }
+      const lista = sumarIntento(r.data && r.data.mp_intentos, intento)
+      if (!lista) return
+      const u = await sb.from('caja_venta').update({ mp_intentos: lista }).eq('id', id).eq('store', store)
+      if (u.error) console.warn('[caja] intentos:', u.error.message)
+    } catch (e) {
+      console.warn('[caja] intentos:', e && e.message)
+    }
   }
 
   try {
@@ -1575,11 +1595,17 @@ export default async function handler(req, res) {
           .gte('espera_monto', espera - TOLERANCIA_TRANSFERENCIA).lte('espera_monto', espera + TOLERANCIA_TRANSFERENCIA).neq('id', id)
           .gte('creada_en', new Date(Date.now() - COMPETIDORAS_MS).toISOString())
         if (competidoras.error) throw new Error(competidoras.error.message)
+        // Las cobradas con comprobante (4-dic) también esperan su pago: ⛔ se lo lleva sola una venta nueva del mismo monto.
+        const conComprobante = await sb.from('caja_venta').select('id').eq('store', store).eq('mp_cruce', 'comprobante').is('mp_pago_id', null)
+          .gte('espera_monto', espera - TOLERANCIA_TRANSFERENCIA).lte('espera_monto', espera + TOLERANCIA_TRANSFERENCIA).neq('id', id)
+          .gte('creada_en', new Date(Date.now() - COMPETIDORAS_MS).toISOString())
+        if (conComprobante.error) throw new Error(conComprobante.error.message)
         const d = cruzarTransferencia({
           monto: espera, desde: v.data.creada_en, pagos, antesManual: ANTES_MANUAL_MS,
-          reclamados, competidoras: (competidoras.data || []).length,
+          reclamados, competidoras: (competidoras.data || []).length + (conComprobante.data || []).length,
           elegido: b.pago == null ? null : String(b.pago),
         })
+        await anotarIntento(id, intentoDeCruce({ en: new Date().toISOString(), monto: espera, tolerancia: TOLERANCIA_TRANSFERENCIA, pagos, reclamados, competidoras: (competidoras.data || []).length, resultado: d }))
         if (d.estado !== 'llego') {
           // Paso «Confirmar transferencia» (Bruno, 12-oct): los últimos pagos de la cuenta —de ahí la cajera
           // suma cobros si transfirió de menos (`confirmar-varios`)— y en qué cuenta de MP se están mirando.
@@ -1656,6 +1682,13 @@ export default async function handler(req, res) {
         if (v.error) throw new Error(v.error.message)
         if (!v.data) return res.status(404).json({ error: 'La venta no existe.' })
         if (v.data.estado !== 'esperando_pago') return res.status(409).json({ error: v.data.estado === 'cancelada' ? 'La venta está cancelada.' : 'La venta ya no espera la transferencia.', venta: sinPayload(v.data) })
+        // 🔴 Tanda del 769 (Bruno, 3-dic): #32342 y #32343 se marcaron «otra cuenta» con el pago SÍ en el MP en uso y quedó
+        // suelto. Si hay un pago del monto sin tomar, ⛔ fue a otra cuenta: que lo elija (la cuenta de GN es la del MP).
+        const mpOtra = await pagosParaCruzar(v.data)
+        if (mpOtra) {
+          const ya = pagoParaAtar({ monto: Number(v.data.espera_monto), desde: v.data.creada_en, pagos: mpOtra.pagos, reclamados: mpOtra.reclamados, antesManual: ANTES_MANUAL_MS })
+          if (ya.estado === 'atar' || ya.estado === 'hay') return res.status(409).json({ error: 'Una transferencia de este monto SÍ entró en Mercado Pago: elegila en la lista (mirá la hora). Si de verdad fue a otra cuenta, que autorice la encargada.', yaEntro: true })
+        }
         let cambio
         try {
           cambio = aOtraCuenta({ pagos: v.data.pagos || [], payload: v.data.payload, titular, reglas: reglasOtra })
@@ -1677,6 +1710,78 @@ export default async function handler(req, res) {
         const mail = r.ok ? { enviado_en: new Date().toISOString(), a: r.enviados } : { error: r.configurado ? r.motivo : 'Falta la conexión con Mailer' }
         const conMail = await sb.from('caja_venta').update({ confirmacion: { ...confirmacion, mail } }).eq('id', id).select(COLUMNAS).maybeSingle()
         return res.status(200).json({ ...out, venta: conMail.data || venta, mail })
+      }
+
+      if (accion === 'confirmar-comprobante') {
+        // Bruno, 4-dic: «ellas no pueden esperar pq tienen el cliente ahí». La búsqueda de MP muestra un pago con MINUTOS
+        // de demora (el de $99.400 de Jose, 4-dic) y la cajera terminaba en «otra cuenta». Con el comprobante en el teléfono
+        // de la clienta la venta sale YA, con la cuenta de transferencia de siempre (la del MP en uso), y el pago se ata
+        // solo cuando aparece (`api/_caja-atar.js`); si en 1 h ⛔ apareció, mail a Dirección. `mp_cruce = 'comprobante'`.
+        const id = String(b.id || '')
+        if (!UUID.test(id)) return res.status(400).json({ error: 'id inválido.' })
+        const operacion = String(b.operacion ?? '').trim().slice(0, 60) || null
+        const t = await turnoAbierto()
+        if (!esAdmin(perfil) && !puedeUsarPOS(t, perfil)) return res.status(403).json({ error: 'Lo hace la cuenta que tiene la caja abierta, o un admin.' })
+        const v = await sb.from('caja_venta').select(COLUMNAS_ENVIO).eq('id', id).eq('store', store).maybeSingle()
+        if (v.error) throw new Error(v.error.message)
+        if (!v.data) return res.status(404).json({ error: 'La venta no existe.' })
+        if (v.data.estado !== 'esperando_pago') return res.status(409).json({ error: v.data.estado === 'cancelada' ? 'La venta está cancelada.' : 'La venta ya no espera la transferencia.', venta: sinPayload(v.data) })
+        const mp = await pagosParaCruzar(v.data)
+        if (!mp) return res.status(409).json({ error: 'Esta tienda no tiene la cuenta de Mercado Pago conectada: usá «Transferencia confirmada».' })
+        // Si el pago YA se ve, se ata en el momento (uno solo del monto); con más de uno, que elija: ⛔ se adivina con la clienta ahí.
+        const atar = pagoParaAtar({ monto: Number(v.data.espera_monto), desde: v.data.creada_en, pagos: mp.pagos, reclamados: mp.reclamados, antesManual: ANTES_MANUAL_MS })
+        if (atar.estado === 'hay') return res.status(409).json({ error: 'Ya entró más de una transferencia de este monto: elegí en la lista cuál es la de esta clienta.', yaEntro: true })
+        const ahora = new Date().toISOString()
+        const pago = atar.estado === 'atar' ? atar.pago : null
+        const confirmacion = { por: perfil.name || null, en: ahora, ...(operacion ? { operacion } : {}), ...(pago ? { atado: { id: String(pago.id), monto: Number(pago.monto), cuando: pago.cuando } } : {}) }
+        const tom = await sb.from('caja_venta')
+          .update({ estado: 'borrador', mp_cruce: 'comprobante', confirmacion, actualizada_en: ahora, ...(pago ? { mp_pago_id: String(pago.id), mp_pago_en: pago.cuando, mp_diferencia: pago.diferencia || 0 } : {}) })
+          .eq('id', id).eq('store', store).eq('estado', 'esperando_pago').select(COLUMNAS_ENVIO).maybeSingle()
+        if (tom.error && tom.error.code === '23505') return res.status(409).json({ error: 'Ese pago lo acaba de tomar otra venta. Probá de nuevo.' })
+        if (tom.error && tom.error.code === '23514') return res.status(503).json({ error: 'Falta preparar la base para cobrar con comprobante: avisale a un admin. La venta sigue esperando.' })
+        if (tom.error) throw new Error(tom.error.message)
+        if (!tom.data) return res.status(409).json({ error: 'La venta ya no espera la transferencia.' })
+        return res.status(200).json(await enviar(tom.data))
+      }
+
+      if (accion === 'confirmar-con-pin') {
+        // Ítem 769 de Tablero (Bruno, 2/3-dic): la plata llegó y el sistema ⛔ la conecta —transferencia mal hecha, monto
+        // erróneo, el cruce ⛔ la vio— y sin ticket la cajera usaba «otra cuenta» («es la unica opcion para que imprima el
+        // ticket»). Autoriza la ENCARGADA con su PIN (el mismo de vender sin stock, `autorizarPinDeVenta`) y la venta sale
+        // con la cuenta de transferencia de siempre (la del MP en uso). Si el pago está en MP, se ATA (`pagoParaAtar`): ⛔
+        // queda suelto para la venta siguiente del mismo monto. `mp_cruce = 'pin'`.
+        const id = String(b.id || '')
+        if (!UUID.test(id)) return res.status(400).json({ error: 'id inválido.' })
+        const motivo = String(b.motivo ?? '').trim().slice(0, 200)
+        if (motivo.length < 3) return res.status(400).json({ error: 'Falta el motivo: qué pasó con la transferencia.' })
+        const operacion = String(b.operacion ?? '').trim().slice(0, 60) || null
+        if (!b.encargada || typeof b.encargada !== 'object') return res.status(400).json({ error: 'Elegí a la encargada y escribí su PIN.' })
+        const t = await turnoAbierto()
+        if (!esAdmin(perfil) && !puedeUsarPOS(t, perfil)) return res.status(403).json({ error: 'Lo hace la cuenta que tiene la caja abierta, o un admin.' })
+        const v = await sb.from('caja_venta').select(COLUMNAS_ENVIO).eq('id', id).eq('store', store).maybeSingle()
+        if (v.error) throw new Error(v.error.message)
+        if (!v.data) return res.status(404).json({ error: 'La venta no existe.' })
+        if (v.data.estado !== 'esperando_pago') return res.status(409).json({ error: v.data.estado === 'cancelada' ? 'La venta está cancelada.' : 'La venta ya no espera la transferencia.', venta: sinPayload(v.data) })
+        const mp = await pagosParaCruzar(v.data)
+        const atar = mp
+          ? pagoParaAtar({ monto: Number(v.data.espera_monto), desde: v.data.creada_en, pagos: mp.pagos, reclamados: mp.reclamados, elegido: b.pago == null ? null : String(b.pago), antesManual: ANTES_MANUAL_MS })
+          : { estado: 'libre' }
+        if (atar.estado === 'invalido') return res.status(409).json({ error: atar.motivo })
+        if (atar.estado === 'hay') return res.status(409).json({ error: 'Entró más de una transferencia de este monto: elegí en la lista cuál es la de esta clienta.', yaEntro: true })
+        // El PIN al final: cada intento fallido cuenta para el bloqueo, ⛔ se gasta en una venta que igual ⛔ se podía confirmar.
+        const a = await autorizarPinDeVenta(store, b.encargada.persona, b.encargada.pin)
+        if (!('autoriza' in a)) return res.status(a.status).json({ error: a.error })
+        const ahora = new Date().toISOString()
+        const pago = atar.estado === 'atar' ? atar.pago : null
+        const confirmacion = { por: perfil.name || null, en: ahora, autoriza: a.autoriza.usuario, motivo, ...(operacion ? { operacion } : {}), ...(pago ? { atado: { id: String(pago.id), monto: Number(pago.monto), cuando: pago.cuando } } : {}) }
+        const tom = await sb.from('caja_venta')
+          .update({ estado: 'borrador', mp_cruce: 'pin', confirmacion, actualizada_en: ahora, ...(pago ? { mp_pago_id: String(pago.id), mp_pago_en: pago.cuando, mp_diferencia: pago.diferencia || 0 } : {}) })
+          .eq('id', id).eq('store', store).eq('estado', 'esperando_pago').select(COLUMNAS_ENVIO).maybeSingle()
+        if (tom.error && tom.error.code === '23505') return res.status(409).json({ error: 'Ese pago lo acaba de tomar otra venta. Elegí de nuevo.' })
+        if (tom.error && tom.error.code === '23514') return res.status(503).json({ error: 'Falta preparar la base para aceptar con PIN: avisale a un admin. La venta sigue esperando.' })
+        if (tom.error) throw new Error(tom.error.message)
+        if (!tom.data) return res.status(409).json({ error: 'La venta ya no espera la transferencia.' })
+        return res.status(200).json(await enviar(tom.data))
       }
 
       if (accion === 'resolver') {
@@ -1767,7 +1872,7 @@ export default async function handler(req, res) {
         if (ya.data.estado === 'cancelada') return res.status(200).json({ venta: ya.data })
         return res.status(409).json({ error: 'La transferencia ya llegó: la venta está cobrada y no se cancela desde acá.', venta: ya.data })
       }
-      return res.status(400).json({ error: 'action inválida (confirmar, reintentar, reintentar-pendientes, cruzar, confirmar-varios, confirmar-otra-cuenta, cancelar, resolver, confirmar-transferencia, usar-mp, politica, logo, gift-lote, bajadas, abrir-turno, salida, anular-mov, contar, cerrar-turno, arqueo, recalcular-cierre)' })
+      return res.status(400).json({ error: 'action inválida (confirmar, reintentar, reintentar-pendientes, cruzar, confirmar-varios, confirmar-otra-cuenta, confirmar-comprobante, confirmar-con-pin, cancelar, resolver, confirmar-transferencia, usar-mp, politica, logo, gift-lote, bajadas, abrir-turno, salida, anular-mov, contar, cerrar-turno, arqueo, recalcular-cierre)' })
     }
     return res.status(405).json({ error: 'Método no permitido' })
   } catch (e) {

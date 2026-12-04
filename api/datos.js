@@ -28,6 +28,7 @@ import reportes from './_reportes.js';
 import alertas from './_alertas.js';
 import agenda from './_agenda.js';
 import vigiaErp from './_vigia-erp.js';
+import cajaAtar from './_caja-atar.js';
 import syncTn from './_sync-tn.js';
 import metaRentabilidad from './_meta-rentabilidad.js';
 import envios from './_envios.js';
@@ -258,6 +259,8 @@ const RECURSOS = {
   'repo-armado': repoArmado,
   // El vigía de erp.arebensrl.com, sin sesión: lo llama el cron de vercel.json con CRON_SECRET.
   'vigia-erp': vigiaErp,
+  // Ata a su pago de MP las ventas de la Caja cobradas con comprobante (4-dic). Sin sesión: el cron, con CRON_SECRET.
+  'caja-atar': cajaAtar,
   // Quién soy según el Monitor: la recarga de la página cuando bdi-catalogo no contesta.
   sesion,
 };
