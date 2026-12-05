@@ -35,6 +35,7 @@ import { avisar as avisarSonido, prepararSonido } from '@/lib/sonido'
 import { enPalabras } from '@/lib/exhib/aviso'
 import { DepositoLocal } from './DepositoLocal'
 import { ReporteColgar } from './ReporteColgar'
+import { NoExhibidoVista } from './NoExhibido'
 import { HeaderAcciones } from '@/components/layout/acciones'
 import { InfoPopover } from '@/components/ui/InfoPopover'
 import { AvisoErp, ChipEstado, HistorialConteos, InstructivoConteo, ResumenConteo, fechaLabel, stockLabel } from '@/components/conteos/comunes'
@@ -61,7 +62,7 @@ import {
   useToast,
 } from '@/components/ui'
 
-type Vista = 'lista' | 'foco' | 'preview' | 'historial' | 'deposito' | 'colgar'
+type Vista = 'lista' | 'foco' | 'preview' | 'historial' | 'deposito' | 'colgar' | 'noexhib'
 type Filtro = 'todos' | 'sin_previo' | 'contados' | 'en_progreso' | 'terminado'
 type Feedback = { tipo: 'ok' | 'error' | 'warn'; texto: string; size?: string; count?: number; total?: number }
 
@@ -492,6 +493,11 @@ export function ConteoEstandar() {
             <Button variant="outline" onClick={() => setVista('colgar')}>
               🧥 Para colgar
             </Button>
+            {linea === 'stunned' && (
+              <Button variant="outline" onClick={() => setVista('noexhib')}>
+                👁️ No exhibido
+              </Button>
+            )}
             <Button variant="outline" onClick={() => void onActualizarGN()} loading={ce.cargando}>
               Cargar stock de GN
             </Button>
@@ -531,7 +537,7 @@ export function ConteoEstandar() {
             )}
           </>
         )}
-        {(vista === 'deposito' || vista === 'colgar') && (
+        {(vista === 'deposito' || vista === 'colgar' || vista === 'noexhib') && (
           <Button variant="outline" onClick={() => setVista('lista')}>
             ← Volver a la lista
           </Button>
@@ -561,6 +567,11 @@ export function ConteoEstandar() {
         </Notice>
       ) : vista === 'historial' ? (
         <HistorialConteos hist={hist} titulo={`Historial · ${lineaLabel(linea)}`} unidad="Talle" />
+      ) : vista === 'noexhib' ? (
+        <>
+          <ScanBox scanRef={scanRef} feedback={feedback} onScan={onScan} />
+          <NoExhibidoVista products={products} state={state} linea={linea} stockTime={stockTime ? stockLabel(stockTime) : ''} />
+        </>
       ) : vista === 'colgar' ? (
         <ReporteColgar marca={marca} linea={linea} feed={products} lineaLabel={lineaLabel(linea)} />
       ) : vista === 'deposito' ? (

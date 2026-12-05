@@ -12132,7 +12132,6 @@ function ceRender() {
   const cont = document.getElementById('ce-cont'); if (!cont) return;
   if (ceView === 'preview') return _ceRenderPreview();
   if (ceView === 'historial') return;
-  if (ceView === 'noexhib') return ceNoExhibido();
   if (ceFocusPid) return _ceRenderFoco();
   _ceRenderLista();
 }
@@ -12171,7 +12170,6 @@ function _ceRenderLista() {
   chips.forEach(([f, label, n]) => { const on = ceFiltro === f; html += `<button class="btn-sm" onclick="ceFiltroFn('${f}')" style="background:${on ? '#378ADD' : '#fff'};color:${on ? '#fff' : '#374151'};border:1px solid ${on ? '#378ADD' : '#D1D5DB'};font-weight:${on ? '700' : '500'};">${label} <span style="opacity:.75;">(${n})</span></button>`; });
   html += `</div>`;
   if (_cePuedeAplicar() && term) html += `<div style="margin-bottom:12px;"><button class="btn-sm" onclick="ceAplicar(this)" style="background:#16A34A;color:#fff;font-weight:600;">✔️ Aplicar ajuste (${term} terminado${term > 1 ? 's' : ''} de ${_ceLineaLabel(ceLinea)})</button> <span style="font-size:11.5px;color:#9CA3AF;">Relee el stock vivo del Local y genera el Excel.</span></div>`;
-  if (ceLinea === 'stunned') html += `<div style="margin-bottom:12px;"><button class="btn-sm" onclick="ceNoExhibido()" style="background:#4F46E5;color:#fff;font-weight:600;">👁️ Ver lo no exhibido</button> <span style="font-size:11.5px;color:#9CA3AF;">Talles con stock en el Local que no se escanearon. No cambia el stock.</span></div>`;
   html += `<div id="ce-lista">${_ceListaHtml()}</div>`;
   cont.innerHTML = html;
   const sc = document.getElementById('ce-scan'); if (sc && ceView === 'lista') sc.focus({ preventScroll: true });
@@ -12399,34 +12397,6 @@ async function ceHistorial() {
   cont.innerHTML = html;
 }
 function ceVolverLista() { ceView = 'lista'; ceRender(); }
-// Chequeo de exhibición de Stunned (Darío 5-dic): talles con stock en el Local que ⛔ se escanearon como exhibidos.
-// Solo mira; ⛔ toca el stock ni el estado del conteo. 1 por talle alcanza.
-function ceNoExhibido() {
-  const cont = document.getElementById('ce-cont'); if (!cont) return;
-  ceView = 'noexhib'; ceFocusPid = null;
-  const faltan = [];
-  let conStock = 0;
-  ceProducts.filter(p => p.linea === ceLinea).forEach(p => {
-    const st = ceState[String(p.pid)] || {};
-    const ex = st.exhibido || {};
-    const talles = p.variants.filter(v => (v.esperado || 0) > 0);
-    conStock += talles.length;
-    const sin = talles.filter(v => !(ex[v.vid] > 0));
-    if (sin.length) faltan.push({ name: p.name, sizes: sin.map(v => v.size), entero: sin.length === talles.length });
-  });
-  const nT = faltan.reduce((a, f) => a + f.sizes.length, 0);
-  let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;"><b style="font-size:15px;">👁️ No exhibido · ${_ceLineaLabel(ceLinea)}</b><button class="btn-sm" onclick="ceVolverLista()" style="background:#fff;border:1px solid #D1D5DB;">← Volver a escanear</button></div>`;
-  html += nT
-    ? `<div style="font-size:14px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:8px;padding:10px 12px;margin-bottom:10px;">Faltan exhibir <b>${nT}</b> talle${nT > 1 ? 's' : ''} de <b>${faltan.length}</b> producto${faltan.length > 1 ? 's' : ''} <span style="color:#6B7280;">(de ${conStock} talles con stock en el Local)</span></div>`
-    : `<div style="font-size:14px;background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;border-radius:8px;padding:10px 12px;">✓ Todo exhibido: los ${conStock} talles con stock en el Local están escaneados.</div>`;
-  if (nT) {
-    html += `<div style="border:1px solid #E5E7EB;border-radius:9px;overflow:hidden;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="font-size:11px;color:#9CA3AF;text-align:left;background:#F9FAFB;"><th style="padding:7px 10px;">Producto</th><th style="padding:7px 10px;">Falta</th></tr></thead><tbody>`;
-    faltan.forEach(f => { html += `<tr style="border-top:1px solid #F3F4F6;"><td style="padding:7px 10px;">${esc(f.name)}</td><td style="padding:7px 10px;font-weight:600;color:#B91C1C;">${f.entero ? 'Todos <span style="font-weight:400;color:#6B7280;">(' + esc(f.sizes.join(', ')) + ')</span>' : esc(f.sizes.join(', '))}</td></tr>`; });
-    html += '</tbody></table></div>';
-  }
-  if (ceStockTime) html += `<div style="font-size:11.5px;color:#9CA3AF;margin-top:8px;">Stock del Local traído: ${_ceStockLabel()}.</div>`;
-  cont.innerHTML = html;
-}
 
 // ───────── Productos caducados (depuración) ─────────
 let cadStock = {};   // pid -> {total, stores:{nombre:qty}} (todos los depósitos)
