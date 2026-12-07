@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "cfbd398a4bf07268753b7a8f2ac268ff60177eec",
-  "traido_en": "2026-12-07T13:21:57.915Z",
+  "commit": "a72c45ff60f49f7aa2a9718f03c702831095bb55",
+  "traido_en": "2026-12-07T14:39:11.525Z",
   "archivos": {
     "alerta.mjs": "8c4ea3f813cdd8d8644e9ed0a426d7c6202618971249eca0b41f780e40d904f6",
     "arca/arca.core.js": "a1fb05f868fc29a9bbdfaa413f283e2644bbf8cc1a9275b0fc97933b9ead0d40",
@@ -40,7 +40,7 @@
     "ml/orden.mjs": "14e4ae1b408d09f87caf9bd4a85dedc26f7e3d4183e1ee2be9e8c92ab0fd6b94",
     "ml/stock.mjs": "909e7e0316030c267113776018f8de2f2afc73d394c983d513ad9d7419c0385f",
     "ml/venta.mjs": "685b296b8c798bf3a2346e6fd65a17d9902dcea09e49072592713b8bb706982d",
-    "pedido/venta.mjs": "00e3f0f2c6d8d9e850834cda9b4c88fa8e14cd75f83833dcf3f1d9f89d2ab789",
+    "pedido/venta.mjs": "a3e0a08dce2797bd3b22598c6fc437f5178c641e82ea4f42e45a3aa75894f1d6",
     "stock/ajuste.mjs": "5d19b129fa563bc018a4a5e75cd04f63ca7fa927d2474b11e4a88eeeba9785ab",
     "stock/deposito.mjs": "1e0d9b5cc483f673264d072d8a1c866709347b8cd604b1745a056a86efce8b25",
     "stock/interruptores.mjs": "aa08ed1ff19812949617eddd01af87c08d907434256ea84258368173e715bb58",
@@ -82,7 +82,7 @@
     "venta/proveedor.mjs": "bdbfde6aa0749296f5ddc6723dfb3856ce9596ef75a75fac7b2715479dd6f061",
     "venta/redondeo-db.mjs": "56ef4b54d3159b5f62db3c6743c77c5fabe722a30a7c215f1bbb9b3302582c9e",
     "venta/redondeo.mjs": "5e06ed407a5aa5e5dc32f7bfdaff3d61d48b14f78a79bb0e8a8a448f68a22a13",
-    "venta/registrar.mjs": "2dcff6c9add23731c2920c38080f10befc8a5fa6f06b746a3c07369a54eb8cc5",
+    "venta/registrar.mjs": "4ced68e93788f5c0642b614dd534403ad60794394c436ee49f9486906b1eea1e",
     "venta/reglas-db.mjs": "b8d0bf468b3bd5f8bcb966367139025f7c17f0383201a2fc8e4519af9aa6ef50",
     "venta/reglas.mjs": "c356d1743ce274a52b77c11628e4510510e3661360fcb5f18efcca66f5540ad4"
   }

@@ -441,7 +441,7 @@ export async function anularPedidoDelErp(db, e) {
   if (p.venta_id) {
     const [v] = await q(db, 'select estado from venta where id = $1', [p.venta_id])
     if (v?.estado !== 'anulada') {
-      const r = await anularVenta(db, { venta_id: p.venta_id, motivo: `Pedido ${p.numero}: ${motivo}`, usuario })
+      const r = await anularVenta(db, { venta_id: p.venta_id, motivo: `Pedido ${p.numero}: ${motivo}`, usuario, desde_pedido: true })
       if (!r.ok) return r
     }
   }

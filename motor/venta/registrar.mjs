@@ -475,7 +475,30 @@ export async function registrarCambio(db, e) {
 
 /** §1 anularVenta. @param {import('pg').ClientBase} db @param {{ venta_id: string, motivo: string, usuario: string, devolucion?: any[] }} e */
 export async function anularVenta(db, e) {
-  return enTransaccion(db, () => anularDentro(db, e))
+  return enTransaccion(db, async () => {
+    const r = await anularDentro(db, e)
+    if (r?.ok && !e?.desde_pedido) await anularSuPedido(db, r.venta, e)
+    return r
+  })
+}
+
+/**
+ * La venta anulada era la de un pedido mayorista ⇒ el pedido también queda anulado (Darío 7-dic, M-150 de Lara Tardivo: anuló la
+ * venta en el ERP y el panel lo mostraba «Pagado», porque la venta anulada ya ⛔ debe nada). Sólo en la anulación suelta:
+ * `reemplazarVenta` usa `anularDentro` (el pedido sigue con la venta nueva) y `anularPedidoDelErp` pasa `desde_pedido` (anota él,
+ * con su motivo). Sin la 064 (bases viejas) ⛔ hace nada.
+ */
+async function anularSuPedido(db, venta, e) {
+  const [t] = await q(db, `select to_regclass('pedido_mayorista') is not null as hay, to_regclass('pedido_mayorista_cambio') is not null as log`)
+  if (!t?.hay) return
+  const filas = await q(db, `update pedido_mayorista set anulado_en = now() where venta_id = $1 and anulado_en is null
+    returning id, empresa_id, total, unidades, lineas`, [venta.id])
+  if (!t.log) return
+  for (const p of filas) {
+    await q(db, `insert into pedido_mayorista_cambio (empresa_id, pedido_id, motivo, antes, despues, usuario) values ($1, $2, 'anulado', $3::jsonb, $4::jsonb, $5)`,
+      [p.empresa_id, p.id, JSON.stringify({ total: Number(p.total), unidades: Number(p.unidades), lineas: p.lineas }),
+        JSON.stringify({ motivo: `Venta ${venta.numero} anulada: ${String(e?.motivo ?? '').trim()}` }), String(e?.usuario ?? '').trim() || 'erp'])
+  }
 }
 
 /** ¿La base tiene la 028 (devolución, vuelta de la prenda)? Sin ella se anula como antes: todo vuelve al instante. */
