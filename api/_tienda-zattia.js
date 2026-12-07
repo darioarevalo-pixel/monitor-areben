@@ -4,9 +4,11 @@
 //   GET ?recurso=tienda-zattia
 //     → { exclusivoOnline: ['<id de producto de TN>', …], masVendidosBikinis: ['<id>', …], hecho: ISO }
 //
-// · exclusivoOnline (Bruno 7-dic, Tablero 2504): el cartel «Exclusivo online» va en los productos con stock en el
-//   DEPÓSITO y NINGUNO en el LOCAL (producto entero: si un talle está en el local, ⛔ va). TN suma depósito + local ⇒ la
-//   tienda sola ⛔ lo sabe; sale del libro de stock (`stock_movimiento`), al instante.
+// · exclusivoOnline (Bruno 7-dic, Tablero 2504): el cartel «Exclusivo online» va en los productos MARCADOS «Exclusivo
+//   online» en Reposición (lo que se decidió que no se exhibe: se queda en el depósito y, si se vende, Reposición lleva sólo
+//   lo vendido) Y que ya están en el depósito: stock en el DEPÓSITO y NINGUNO en el LOCAL (producto entero). Bruno:
+//   «cartel cuando se muevan». La marca vive en la config de Reposición (bdi-catalogo, `?solo=online`); el stock, en el
+//   libro (`stock_movimiento`), al instante. ⛔ Alcanza con estar en el depósito: ahí también están los de otra temporada.
 // · masVendidosBikinis (Bruno 7-dic, Tablero 2500): el orden de /bikinis/ = lo más vendido de los últimos 28 días, online
 //   + local, SIN SALE (precio ≥25% abajo de la lista ⇒ ⛔ cuenta; el 10-15% de un evento SÍ). Una bikini es un kit de
 //   piezas (`tn_kit_pieza`) ⇒ se cuentan sus piezas vendidas ÷ cuántas piezas tiene. TN ⛔ deja cargar un orden por API
@@ -15,6 +17,15 @@
 // 🔑 Devuelve SÓLO ids de producto de TN, que la tienda ya muestra: ⛔ cantidades, ⛔ precios, ⛔ ventas.
 // Caché de la CDN 5 min: la tienda pide esto en cada página; la base la ve una vez cada 5 min.
 import { conMotor as conMotorReal } from './_motor-pg.js'
+
+const REPO_ONLINE = 'https://bdi-catalogo.vercel.app/api/reposicion?store=zattia&solo=online'
+/** Los pids marcados «Exclusivo online» en Reposición. Falla ⇒ tira (503, ⛔ una lista vacía que apaga el cartel). */
+async function leerMarcadosReal() {
+  const r = await fetch(REPO_ONLINE, { signal: AbortSignal.timeout(5000) })
+  const d = r.ok ? await r.json() : null
+  if (!d || !Array.isArray(d.online)) throw new Error(`Reposición contestó ${r.status}`)
+  return d.online.map(String)
+}
 
 const ORIGENES = ['https://zattia.com.ar', 'https://www.zattia.com.ar']
 const SALE = 0.25 // ≥25% abajo de la lista es sale (la regla de demanda, 28-nov)
@@ -29,7 +40,7 @@ select v.tn_product_id::text as id
 from tn_vinculo x
 join tn_variante v on v.tienda = x.tienda and v.variant_id = x.variant_id
 left join s on s.product_id = x.product_id and s.size_id = x.size_id
-where x.tienda = 'zattia'
+where x.tienda = 'zattia' and x.product_id::text = any($1::text[])
 group by 1
 having sum(greatest(coalesce(s.dep, 0), 0)) > 0 and sum(greatest(coalesce(s.loc, 0), 0)) = 0
 order by 1`
@@ -53,16 +64,19 @@ where l.p > 0 and pr.retailer_price > 0 and l.p > (1 - $1::numeric) * pr.retaile
 group by 1
 order by 2 desc, 1`
 
-export default async function handler(req, res, deps = { conMotor: conMotorReal }) {
+export default async function handler(req, res, deps = { conMotor: conMotorReal, leerMarcados: leerMarcadosReal }) {
   const origen = String(req.headers?.origin || '')
   if (ORIGENES.includes(origen)) res.setHeader('Access-Control-Allow-Origin', origen)
   res.setHeader('Vary', 'Origin')
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido.' })
 
-  const r = await deps.conMotor('zattia', 'La tienda de Zattia', async (pg) => {
-    const [ex, bk] = await Promise.all([pg.query(SQL_EXCLUSIVO), pg.query(SQL_BIKINIS, [SALE])])
+  const r = await (async () => {
+    const marcados = await deps.leerMarcados()
+    return deps.conMotor('zattia', 'La tienda de Zattia', async (pg) => {
+    const [ex, bk] = await Promise.all([pg.query(SQL_EXCLUSIVO, [marcados]), pg.query(SQL_BIKINIS, [SALE])])
     return { exclusivoOnline: ex.rows.map((f) => String(f.id)), masVendidosBikinis: bk.rows.map((f) => String(f.id)) }
-  }).catch((e) => {
+    })
+  })().catch((e) => {
     console.error('[tienda-zattia]', e && e.message)
     return { status: 503, error: 'Todavía no disponible.' }
   })
