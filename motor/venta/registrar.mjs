@@ -489,7 +489,9 @@ export async function anularVenta(db, e) {
  * con su motivo). Sin la 064 (bases viejas) ⛔ hace nada.
  */
 async function anularSuPedido(db, venta, e) {
-  const [t] = await q(db, `select to_regclass('pedido_mayorista') is not null as hay, to_regclass('pedido_mayorista_cambio') is not null as log`)
+  // 🔴 La TABLA sola ⛔ alcanza: Zattia tiene `pedido_mayorista` SIN `venta_id` (la 064 es de BDI) ⇒ 500 en toda anulación de Zattia (7-dic).
+  const [t] = await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema()
+      and table_name = 'pedido_mayorista' and column_name = 'venta_id') as hay, to_regclass('pedido_mayorista_cambio') is not null as log`)
   if (!t?.hay) return
   const filas = await q(db, `update pedido_mayorista set anulado_en = now() where venta_id = $1 and anulado_en is null
     returning id, empresa_id, total, unidades, lineas`, [venta.id])
