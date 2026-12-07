@@ -263,10 +263,10 @@ export function aLaListaDeLaCaja(lineas, renglones) {
  * @param {any} e la entrada del contrato (§1 registrarCambio) @param {Conf} conf
  * @param {{ venta: any, lineas: any[] }} original @param {{ ahora?: Date }} [op]
  */
-export function armarCambio(e, conf, original, { ahora = new Date(), yaDevueltas = new Map() } = {}) {
+export function armarCambio(e, conf, original, { ahora = new Date(), yaDevueltas = new Map(), origenes = new Map() } = {}) {
   const mal = validarCabecera(e)
   if (mal) return mal
-  if (esCambioSuelto(e)) return armarCambioSuelto(e, conf, { ahora, yaDevueltas })
+  if (esCambioSuelto(e)) return armarCambioSuelto(e, conf, { ahora, yaDevueltas, origenes })
   if (!original || !original.venta) return fallo('NO_ENCONTRADA', 'No está la venta que se cambia', 'venta_original_id')
   const o = original.venta
   if (o.estado === 'anulada') return fallo('ANULADA', `La venta ${o.numero} está anulada`, 'venta_original_id')
@@ -329,7 +329,48 @@ function cerrarCambio(e, conf, venta, lineas) {
  */
 export function esCambioSuelto(e) {
   return !!e && !e.venta_original_id && Array.isArray(e.devueltas) && e.devueltas.length > 0 &&
-    e.devueltas.every((d) => d && typeof d === 'object' && d.linea_id == null && d.product_id != null)
+    e.devueltas.every((d) => d && typeof d === 'object' && d.linea_id == null && (d.product_id != null || d.linea_origen_id != null))
+}
+
+/**
+ * 🔑 Un cambio con prendas de VARIAS ventas del ERP (Bruno 7-dic, «el punto intermedio»): cada devuelta viene con
+ * `linea_origen_id` (la línea de SU venta) y el cambio ⛔ se cuelga de una sola venta (`venta_original_id` null, como el
+ * suelto). De la línea salen la prenda y el precio que se PAGÓ (⛔ lo escribe la cajera) y contra ella se cuenta lo ya
+ * cambiado (`cambiado`, por `linea_origen_id`: el mismo conteo del cambio de una venta). `origenes`: `venta_id → { venta,
+ * lineas }` como `leerParaCambiar`. Devuelve las devueltas con la prenda puesta, o el error.
+ */
+function devueltasDeVentas(e, origenes) {
+  const porLinea = new Map()
+  for (const o of origenes.values()) for (const l of o.lineas) porLinea.set(l.id, { l, o })
+  const pedidas = new Map()
+  const usadas = new Map()
+  const devueltas = []
+  for (const [i, d] of e.devueltas.entries()) {
+    if (d.linea_origen_id == null) { devueltas.push(d); continue }
+    const x = porLinea.get(d.linea_origen_id)
+    if (!x || x.l.cantidad <= 0) return { error: fallo('ENTRADA_INVALIDA', 'Esa prenda no es de una venta de Areben Gestión', `devueltas[${i}].linea_origen_id`) }
+    const v = x.o.venta
+    if (v.estado === 'anulada') return { error: fallo('ANULADA', `La venta ${v.numero} está anulada`, `devueltas[${i}].linea_origen_id`) }
+    if (v.marca !== e.marca) return { error: fallo('OTRA_MARCA', 'Todavía no se puede hacer un cambio entre marcas', `devueltas[${i}].linea_origen_id`) }
+    if (v.prueba !== e.prueba) return { error: fallo('ENTRADA_INVALIDA', 'Una venta de prueba se cambia con un cambio de prueba (y al revés)', 'prueba') }
+    const cant = num(d.cantidad)
+    if (!(Number.isInteger(cant) && cant > 0)) return { error: fallo('ENTRADA_INVALIDA', 'La cantidad tiene que ser un entero mayor que 0', `devueltas[${i}].cantidad`) }
+    const ya = (pedidas.get(x.l.id) || 0) + cant
+    if (ya + (num(x.l.cambiado) || 0) > x.l.cantidad) return { error: fallo('DEVUELVE_DE_MAS', `De la venta ${v.numero} se vendieron ${x.l.cantidad} y ya se cambiaron ${num(x.l.cambiado) || 0}`, `devueltas[${i}].cantidad`) }
+    pedidas.set(x.l.id, ya)
+    usadas.set(v.id, x.o)
+    // Al precio que se PAGÓ, como el cambio de una venta: el importe de la línea por unidad.
+    devueltas.push({
+      product_id: x.l.product_id, size_id: x.l.size_id, sku: x.l.sku ?? null, barcode: x.l.barcode ?? null, cantidad: cant,
+      precio: pesos(x.l.importe / x.l.cantidad), linea_origen_id: x.l.id, costo_unitario: x.l.costo_unitario ?? null, costo_fuente: x.l.costo_fuente ?? null,
+    })
+  }
+  // 🩱 Cada bikini se mira contra SU venta (la regla del cambio de una venta).
+  for (const o of usadas.values()) {
+    const incompleto = conjuntoIncompleto(o.venta, o.lineas, pedidas, e.nuevas || [])
+    if (incompleto) return { error: fallo('CONJUNTO_INCOMPLETO', incompleto, 'devueltas') }
+  }
+  return { devueltas, ventas: [...usadas.values()].map((o) => ({ id: o.venta.id, numero: o.venta.numero ?? null })) }
 }
 
 /**
@@ -338,12 +379,14 @@ export function esCambioSuelto(e) {
  * contando lo ya cambiado (`yaDevueltas`, clave `producto:talle`). Sin ella es «sin ticket» ⇒ PIN (`registrar.mjs`).
  * 🔑 La marca del detalle es `cambio_de`, ⛔ `gn_sale_id`: con ese nombre `mueveStock` lo tomaría por una venta de GN.
  */
-function armarCambioSuelto(e, conf, { ahora, yaDevueltas }) {
+function armarCambioSuelto(e, conf, { ahora, yaDevueltas, origenes = new Map() }) {
   const canal = e.canal ?? 'local'
   const lugar = validarLugar({ marca: e.marca, deposito: e.deposito }, conf)
   if (lugar) return lugar
   if (!(conf.canales ?? CANALES).includes(canal)) return fallo('CANAL_DESCONOCIDO', `Canal desconocido: ${canal}`, 'canal')
-  const devueltas = e.devueltas.map((d) => ({ ...d, importe: pesos(num(d.precio) * num(d.cantidad)) }))
+  const deVentas = devueltasDeVentas(e, origenes)
+  if (deVentas.error) return deVentas.error
+  const devueltas = deVentas.devueltas.map((d) => ({ ...d, importe: pesos(num(d.precio) * num(d.cantidad)) }))
   const malas = validarLineas(devueltas, 'devueltas') || (e.nuevas && e.nuevas.length ? validarLineas(e.nuevas, 'nuevas') : null)
   if (malas) return malas
   const g = e.original_gn ?? null
@@ -351,6 +394,7 @@ function armarCambioSuelto(e, conf, { ahora, yaDevueltas }) {
     if (!(g && g.sale_id != null && String(g.sale_id).trim() && Array.isArray(g.lineas))) return fallo('ENTRADA_INVALIDA', 'La venta de GN viene incompleta', 'original_gn')
     const pedidas = new Map()
     for (const [i, d] of devueltas.entries()) {
+      if (d.linea_origen_id != null) continue // la de una venta del ERP ya se controló contra SU línea
       const k = `${num(d.product_id)}:${num(d.size_id)}`
       const compradas = g.lineas.filter((l) => `${num(l.product_id)}:${num(l.size_id)}` === k).reduce((s, l) => s + num(l.cantidad), 0)
       if (!compradas) return fallo('ENTRADA_INVALIDA', 'Esa prenda no es de la venta', `devueltas[${i}].product_id`)
@@ -359,14 +403,20 @@ function armarCambioSuelto(e, conf, { ahora, yaDevueltas }) {
       if (pedidas.get(k) + ya > compradas) return fallo('DEVUELVE_DE_MAS', `Se vendieron ${compradas} y ya se cambiaron ${ya}`, `devueltas[${i}].cantidad`)
     }
   }
-  const cambio_de = g ? { gn_venta: String(g.sale_id).trim(), numero: g.numero ?? null, fecha: g.fecha ?? null } : { sin_ticket: true }
+  const sueltas = devueltas.some((d) => d.linea_origen_id == null)
+  const cambio_de = {
+    ...(g ? { gn_venta: String(g.sale_id).trim(), numero: g.numero ?? null, fecha: g.fecha ?? null } : sueltas ? { sin_ticket: true } : {}),
+    ...(deVentas.ventas.length ? { ventas: deVentas.ventas } : {}),
+  }
   const venta = {
     id: randomUUID(), empresa_id: conf.marcas[e.marca].empresa_id, marca: e.marca, tipo: 'cambio', estado: 'confirmada',
     origen: e.origen, origen_ref: e.origen_ref.trim(), canal, deposito: e.deposito,
     cliente_id: e.cliente_id ?? null, venta_original_id: null, subtotal: 0, total: 0, prueba: e.prueba,
     usuario: e.usuario.trim(), ocurrida_en: new Date(e.ocurrida_en ?? ahora).toISOString(), detalle: { ...(e.detalle ?? {}), cambio_de },
   }
-  const lineas = devueltas.map((d, i) => filaDeLinea(venta.id, d, i + 1, -1))
+  const lineas = devueltas.map((d, i) => filaDeLinea(venta.id, d, i + 1, -1, d.linea_origen_id != null
+    ? { linea_origen_id: d.linea_origen_id, costo_unitario: d.costo_unitario ?? null, costo_fuente: d.costo_fuente ?? null }
+    : {}))
   return cerrarCambio(e, conf, venta, lineas)
 }
 

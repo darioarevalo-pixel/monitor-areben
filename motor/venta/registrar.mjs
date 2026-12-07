@@ -318,7 +318,11 @@ async function leerParaCambiar(db, ventaId) {
       where d.linea_origen_id = l.id and c.estado = 'confirmada'), 0)::int as cambiado
     from venta_linea l where l.venta_id = $1 order by l.n`, [ventaId])
   const num = (l) => ({ ...l, product_id: Number(l.product_id), size_id: Number(l.size_id), importe: Number(l.importe), costo_unitario: l.costo_unitario == null ? null : Number(l.costo_unitario) })
-  const [c] = await q(db, `select exists (select 1 from venta where venta_original_id = $1 and estado = 'confirmada') as hay`, [ventaId])
+  // Un cambio de VARIAS ventas ⛔ se cuelga de ninguna: apunta a la línea (`linea_origen_id`). Sólo los de tipo `cambio`: la
+  // corrección de productos (sql/088) también apunta a la línea, pero desde la MISMA venta.
+  const [c] = await q(db, `select (exists (select 1 from venta where venta_original_id = $1 and estado = 'confirmada')
+      or exists (select 1 from venta_linea d join venta c on c.id = d.venta_id join venta_linea l on l.id = d.linea_origen_id
+        where l.venta_id = $1 and c.id <> $1 and c.tipo = 'cambio' and c.estado = 'confirmada')) as hay`, [ventaId])
   return { venta: { ...venta, numero: Number(venta.numero) }, lineas: lineas.map(num), tieneCambio: c.hay }
 }
 
@@ -342,6 +346,27 @@ async function devueltasDeGN(db, marca, saleId, prueba) {
   return new Map(filas.map((f) => [`${Number(f.product_id)}:${Number(f.size_id)}`, Number(f.n)]))
 }
 
+/** Las ventas de las devueltas que traen `linea_origen_id` (cambio de varias ventas): `venta_id → { venta, lineas }`. */
+async function leerOrigenes(db, devueltas) {
+  const ids = [...new Set((devueltas || []).map((d) => d?.linea_origen_id).filter((x) => x != null).map(String))]
+  if (!ids.length) return new Map()
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  if (!ids.every((x) => UUID.test(x))) return new Map() // la línea que ⛔ es un id: el armado la rechaza (no está)
+  const ventas = await q(db, `select distinct venta_id from venta_linea where id = any($1::uuid[]) order by venta_id`, [ids])
+  const m = new Map()
+  for (const { venta_id } of ventas) {
+    const leida = await leerParaCambiar(db, venta_id)
+    if (leida) m.set(venta_id, { ...leida, lineas: aLaListaDeLaCaja(leida.lineas, await renglonesDeLaCaja(db, leida.venta)) })
+  }
+  return m
+}
+
+/** ¿Alguna de esas ventas tiene factura? (el cambio de varias ventas avisa igual que el de una). */
+async function algunaFacturada(db, ventaIds) {
+  for (const id of ventaIds) if (await tieneFactura(db, id)) return true
+  return false
+}
+
 /** ¿Tiene factura? (paso 6: `venta_factura`). Para avisar que falta la NC. */
 async function tieneFactura(db, ventaId) {
   const [r] = await q(db, `select exists (select 1 from venta_factura where venta_id = $1 and tipo = 'factura') as hay`, [ventaId])
@@ -363,7 +388,10 @@ export async function registrarCambio(db, e) {
     const marca = original ? original.venta.marca : suelto && typeof e.marca === 'string' ? e.marca : null
     const conf = marca ? await leerConf(db, marca) : { marcas: {}, cuentas: [] }
     const yaDevueltas = suelto && e.original_gn?.sale_id != null ? await devueltasDeGN(db, marca, String(e.original_gn.sale_id).trim(), e.prueba) : new Map()
-    const armada = armarCambio(e, conf, original, { yaDevueltas })
+    // Varias ventas en un cambio (Bruno 7-dic): cada devuelta trae la línea de SU venta; cada venta se lee (y se bloquea) como
+    // la del cambio de una venta, con lo ya cambiado y la lista de la Caja.
+    const origenes = suelto ? await leerOrigenes(db, e.devueltas) : new Map()
+    const armada = armarCambio(e, conf, original, { yaDevueltas, origenes })
     if (!armada.ok) return armada
     // 14-nov (Bruno): lo que queda a favor se puede DESESTIMAR (la clienta deja los $200): ⛔ se guarda saldo ni se pide la
     // clienta, pero SIEMPRE con el PIN de la encargada (con la llave o sin ella) y queda en `detalle.saldo_desestimado`.
@@ -381,7 +409,8 @@ export async function registrarCambio(db, e) {
     // 14-oct: la prenda que vuelve sin venta la autoriza la encargada), con la llave de la devolución prendida o no.
     if (suelto && leida.devolucion?.forma === 'plata') return falla('ENTRADA_INVALIDA', 'Sin la venta del ERP, lo que queda a favor va como saldo', 'devolucion')
     let autorizaSinTicket = null
-    if (suelto && !e.original_gn) {
+    // Lo que vuelve de una venta del ERP tiene ticket: el PIN es sólo para lo que vuelve SIN venta.
+    if (suelto && !e.original_gn && e.devueltas.some((d) => d.linea_origen_id == null)) {
       if (!(e.autoriza?.motivo === 'pin_encargada' && typeof e.autoriza.usuario === 'string' && e.autoriza.usuario.trim())) {
         return falla('FALTA_PIN', 'Un cambio sin ticket necesita el PIN de la encargada', 'autoriza')
       }
@@ -439,7 +468,7 @@ export async function registrarCambio(db, e) {
       movimientos: armada.movimientos.length, a_favor: enPlata || desestima ? 0 : armada.a_favor, avisos, devolucion: resumenDevolucion(dev),
       ...(desestima ? { desestimado: armada.a_favor } : {}),
       saldo: venta.cliente_id ? await saldoDe(db, venta.cliente_id, venta.marca, venta.prueba) : null,
-      nc_pendiente: original ? await tieneFactura(db, original.venta.id) : false,
+      nc_pendiente: original ? await tieneFactura(db, original.venta.id) : await algunaFacturada(db, [...origenes.keys()]),
     }
   })
 }

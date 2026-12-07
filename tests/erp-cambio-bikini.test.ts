@@ -43,6 +43,8 @@ vi.mock('pg', () => ({
         if (/select prueba, marca from venta where id/.test(sql)) return { rows: [{ prueba: false, marca: 'zattia' }] }
         if (/select detalle from venta where id/.test(sql)) return { rows: [{ detalle: DETALLE }] }
         if (/select id, product_id, size_id from venta_linea/.test(sql)) return { rows: LINEAS }
+        // Las bikinis, venta por venta (desde el cambio de varias ventas, 7-dic): cada línea devuelta con su venta y el detalle.
+        if (/select l\.id, l\.venta_id, l\.product_id, l\.size_id, v\.detalle from venta_linea l join venta v/.test(sql)) return { rows: LINEAS.map((l) => ({ ...l, venta_id: 'v1', detalle: DETALLE })) }
         if (/select id, (product_id, size_id, )?cantidad, importe from venta_linea/.test(sql)) return { rows: LINEAS }
         return { rows: [] }
       }
