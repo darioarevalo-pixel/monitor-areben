@@ -52,7 +52,7 @@ export type Origen =
   | OrigenErp
   | { tipo: 'varias'; ventas: OrigenErp[] }
   | { tipo: 'suelto' }
-export type OrigenErp = { tipo: 'erp'; ventaId: string; numero: number; cliente: string | null; prueba: boolean; gnSaleId: string | null; marca: string }
+export type OrigenErp = { tipo: 'erp'; ventaId: string; numero: number; cliente: string | null; prueba: boolean; gnSaleId: string | null; marca: string; /** Ya tiene su propia factura: se cambia sola (Bruno 7-dic). */ facturada?: boolean }
 /** ¿Lo que se devuelve sale de líneas de ventas del ERP (una o varias)? */
 export const porLineas = (o: Origen | null | undefined): o is OrigenErp | Extract<Origen, { tipo: 'varias' }> => o?.tipo === 'erp' || o?.tipo === 'varias'
 /** «#32100» o «#32100 · #32115»: el número con que se muestra el origen (vacío sin venta). */
@@ -69,6 +69,9 @@ export function unirVentas(actual: VentaOriginal, nueva: VentaOriginal): VentaOr
   if (ventas.some((v) => v.ventaId === n.ventaId)) return actual
   if (ventas.some((v) => v.marca !== n.marca)) throw new Error(`La venta #${n.numero} es de otra marca: un cambio es de una sola marca.`)
   if (n.prueba || ventas.some((v) => v.prueba)) throw new Error('Una venta de prueba se cambia sola, no junto con otras.')
+  // 🔑 Bruno 7-dic: la venta con su propia factura se cambia SOLA (su cambio lleva la NC contra esa factura); el resto va al lote del mes.
+  const facturada = n.facturada ? n : ventas.find((v) => v.facturada)
+  if (facturada) throw new Error(`La venta #${facturada.numero} tiene factura: se cambia sola.`)
   const conNumero = (v: VentaOriginal, numero: number, desde: number) => v.vendidas.map((l) => ({ ...l, ventaNumero: numero, ...(l.bikini ? { bikini: { ...l.bikini, indice: l.bikini.indice + desde } } : {}) }))
   const previas = actual.conjuntos ?? []
   return {
@@ -108,7 +111,7 @@ export function ventaDeFicha(f: FichaDeVenta): VentaOriginal & { total: number }
     return i >= 0 ? { indice: i, nombre: conjuntos[i].nombre } : null
   }
   return {
-    origen: { tipo: 'erp', ventaId: f.venta.id, numero: f.venta.numero, cliente: f.cliente?.nombre ?? null, prueba: f.venta.prueba, gnSaleId: f.venta.gnSaleId, marca: f.venta.marca },
+    origen: { tipo: 'erp', ventaId: f.venta.id, numero: f.venta.numero, cliente: f.cliente?.nombre ?? null, prueba: f.venta.prueba, gnSaleId: f.venta.gnSaleId, marca: f.venta.marca, facturada: (f.facturas ?? []).some((x) => x.tipo === 'factura') },
     vendidas: f.lineas.filter((l) => l.cantidad > 0 && !l.devuelta).map((l) => { const importe = l.importeCambio ?? l.importe; return { clave: l.id, productId: Number(l.producto), sizeId: Number(l.talle), sku: l.sku, nombre: l.nombre ?? `Producto ${l.producto}`, talle: l.talleNombre ?? l.talle, cantidad: l.cantidad, precio: Math.round((importe / l.cantidad) * 100) / 100, cambiado: l.cambiado, lineaId: l.id, importe, bikini: bikiniDe(Number(l.producto), Number(l.talle)) } }),
     conjuntos,
     total: f.venta.total,

@@ -32,6 +32,7 @@ vi.mock('pg', () => ({
         const conVenta = (l: Fila & { venta_id: string }) => ({ ...l, ...ventas[l.venta_id] })
         if (/from venta_linea l join venta v [\s\S]* where l\.id = any/.test(sql)) return { rows: lineas.filter((l) => ids.includes(l.id)).map(conVenta) }
         if (/from venta_linea where venta_id = any/.test(sql)) return { rows: lineas.filter((l) => ids.includes(l.venta_id)) }
+        if (/from venta_factura f join venta v/.test(sql)) return { rows: ids.filter((v) => ventas[v]?.facturada).map((v) => ({ numero: ventas[v].numero })) }
         return { rows: [] }
       }
     },
@@ -99,6 +100,12 @@ describe('el cambio con productos de varias ventas, en el servidor', () => {
     expect(registrarCambio).not.toHaveBeenCalled()
   })
 
+  it('⛔ una venta con su propia factura (Bruno 7-dic: se cambia sola, con su NC)', async () => {
+    ventas[VB] = { ...ventas[VB], facturada: true, numero: 32115 }
+    expect(await cambio([{ lineaId: LA, cantidad: 1 }, { lineaId: LB, cantidad: 1 }])).toMatchObject({ status: 409, error: 'La venta #32115 tiene factura: se cambia sola.' })
+    expect(registrarCambio).not.toHaveBeenCalled()
+  })
+
   it('⛔ el precio de la pantalla: la devuelta viaja sin él', async () => {
     await cambio([{ lineaId: LA, cantidad: 1, precio: 1 } as never], [{ product_id: 9, size_id: 10, cantidad: 1, precio: 12990 }])
     expect(registrarCambio.mock.calls[0][1].devueltas[0]).toEqual({ linea_origen_id: LA, cantidad: 1 })
@@ -126,6 +133,10 @@ describe('unirVentas (la pantalla: «Agregar otra venta»)', () => {
   it('⛔ otra marca, ⛔ prueba, ⛔ con Gestión Nube o sin venta', () => {
     expect(() => unirVentas(ventaErp(VA, 1), ventaErp(VC, 2, 'stunned'))).toThrow(/una sola marca/)
     expect(() => unirVentas(ventaErp(VA, 1), ventaErp(VP, 2, 'zattia', true))).toThrow(/prueba se cambia sola/)
+    // la que tiene factura, sea la nueva o la que ya estaba
+    const conFactura = (v: VentaOriginal): VentaOriginal => ({ ...v, origen: { ...(v.origen as Extract<VentaOriginal['origen'], { tipo: 'erp' }>), facturada: true } })
+    expect(() => unirVentas(ventaErp(VA, 1), conFactura(ventaErp(VB, 2)))).toThrow('La venta #2 tiene factura: se cambia sola.')
+    expect(() => unirVentas(conFactura(ventaErp(VA, 1)), ventaErp(VB, 2))).toThrow('La venta #1 tiene factura: se cambia sola.')
     expect(() => unirVentas({ origen: { tipo: 'suelto' }, vendidas: [] }, ventaErp(VA, 1))).toThrow(/otra venta o sin venta/)
     expect(() => unirVentas(ventaErp(VA, 1), { origen: { tipo: 'gn', id: '9', numero: 9, fecha: null, cliente: null, prueba: false }, vendidas: [] })).toThrow(/otra venta o sin venta/)
   })

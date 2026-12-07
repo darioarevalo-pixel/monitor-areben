@@ -94,7 +94,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   origen `varias`). Cada producto va con la línea de SU venta (`linea_origen_id`): el motor pone lo PAGADO, cuenta lo ya cambiado por
   línea y las bikinis contra su venta; el cambio ⛔ se cuelga de ninguna (`venta_original_id` null, `detalle.cambio_de.ventas`), ⛔ PIN,
   ⛔ migración. Una marca, ⛔ de prueba, ⛔ con Gestión Nube ni sin venta. Lo que queda a favor va como SALDO (como el suelto). La ficha
-  de cada venta lo cuenta por la línea. 🔴 «Facturar el cambio» pide la venta original ⇒ ⛔ factura uno de varias ventas. Tests:
+  de cada venta lo cuenta por la línea. 🔑 **La venta con su PROPIA factura ⛔ se suma** (Bruno 7-dic: «se cambia sola», su cambio lleva la NC
+  contra esa factura; pantalla `unirVentas` y servidor); el cambio de varias se factura en el LOTE del mes (cobro del cambio + saldo que deja). Tests:
   `erp-cambio-varias` y `test/venta-pg.mjs` § 7c del motor.
   🔑 **El cambio es a precio de LISTA, a los dos lados** (Bruno, 28-oct): de una venta de GN, `listaEnGN` (`unit_price`, ⛔ lo
   pagado con el descuento del efectivo); de una del ERP, el importe de la línea (el descuento de la forma de pago va en los pagos).
