@@ -21,7 +21,8 @@ import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { useSesion } from '@/components/SesionProvider'
 import { marcaParaPOS, usarMarcaCaja } from '@/lib/caja/marca'
 import { descargarFactura, numeroComprobante, type FacturaEmitida } from '@/lib/arca/factura-pdf'
-import { buscarClientas, buscarVentas, facturarCambio, facturarVenta, leerCorteDeLinea, leerFichaDeVenta, type CambioFacturado, type Clienta, type FichaDeVenta, type MarcaErp, type PedidoFactura, type VentaPropia } from '@/lib/erp/cliente'
+import { bajarFacturaTicket, imprimirFacturaTicket, vaEnTicket } from '@/lib/arca/factura-ticket'
+import { buscarClientas, leerPadronCaja, buscarVentas, facturarCambio, facturarVenta, leerCorteDeLinea, leerFichaDeVenta, type CambioFacturado, type Clienta, type FichaDeVenta, type MarcaErp, type PedidoFactura, type VentaPropia } from '@/lib/erp/cliente'
 import { NOMBRE_MARCA } from '@/lib/erp/venta.core.js'
 import { seOfreceParaFacturar } from '@/lib/erp/factura.core.js'
 
@@ -60,6 +61,8 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
   const [buscaClienta, setBuscaClienta] = useState('')
   const [clientas, setClientas] = useState<Clienta[]>([])
   const [deFicha, setDeFicha] = useState<string | null>(null)
+  /** El padrón de ARCA para un CUIT sin ficha: consultando, completado o lo que dijo ARCA. */
+  const [arca, setArca] = useState<null | 'consultando' | 'ok' | { error: string }>(null)
   const [hecha, setHecha] = useState<{ factura: FacturaEmitida; yaEstaba: boolean } | null>(null)
   const [planCambio, setPlanCambio] = useState<Extract<CambioFacturado, { simulado: true }> | null>(null)
   const [cambioHecho, setCambioHecho] = useState<{ nc: FacturaEmitida | null; factura: FacturaEmitida | null; yaEstaban: boolean } | null>(null)
@@ -78,7 +81,7 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
     }
   }
 
-  const limpiarA = () => { setCondicion(''); setRazonSocial(''); setDomicilio(''); setBuscaClienta(''); setClientas([]); setDeFicha(null) }
+  const limpiarA = () => { setCondicion(''); setRazonSocial(''); setDomicilio(''); setBuscaClienta(''); setClientas([]); setDeFicha(null); setArca(null) }
   const limpiar = () => { setFicha(null); setClase('B'); setDoc(''); setNombre(''); limpiarA(); setHecha(null); setPlanCambio(null); setCambioHecho(null) }
 
   /** Completa la A con la ficha elegida (lo que la ficha ⛔ tiene queda como estaba). */
@@ -98,7 +101,13 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
     if (clase !== 'A' || t.length < 2) return
     let vivo = true
     const id = setTimeout(() => {
-      buscarClientas(store, t).then((r) => { if (vivo) setClientas(r.clientas) }).catch((e) => { if (vivo) setError(e instanceof Error ? e.message : 'No se pudo buscar la clienta.') })
+      buscarClientas(store, t).then((r) => {
+        if (!vivo) return
+        setClientas(r.clientas)
+        // Un CUIT completo sin ficha: va al campo CUIT y se consulta ARCA (antes ⛔ pasaba nada, Bruno 7-dic).
+        const cuit = t.replace(/\D/g, '')
+        if (cuit.length === 11 && /^[\d.\s-]+$/.test(t) && !r.clientas.length) { setDoc(cuit); setDeFicha(null); setBuscaClienta('') }
+      }).catch((e) => { if (vivo) setError(e instanceof Error ? e.message : 'No se pudo buscar la clienta.') })
     }, 300)
     return () => { vivo = false; clearTimeout(id) }
   }, [buscaClienta, clase, store])
@@ -108,12 +117,28 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
   useEffect(() => {
     if (cuitA.length !== 11 || deFicha === cuitA) return
     let vivo = true
-    buscarClientas(store, cuitA).then(({ clientas: [c] }) => {
-      if (!vivo || !c || c.doc !== cuitA) return
-      setRazonSocial((x) => x || c.razonSocial || c.nombre)
-      setDomicilio((x) => x || c.domicilio || '')
-      setCondicion((x) => x || c.condicion || '')
-      setDeFicha(c.doc)
+    buscarClientas(store, cuitA).then(async ({ clientas: [c] }) => {
+      if (!vivo) return
+      if (c && c.doc === cuitA) {
+        setRazonSocial((x) => x || c.razonSocial || c.nombre)
+        setDomicilio((x) => x || c.domicilio || '')
+        setCondicion((x) => x || c.condicion || '')
+        setDeFicha(c.doc)
+        return
+      }
+      // Sin ficha: el padrón de ARCA (Bruno 7-dic). Completa lo vacío; la cajera lo puede corregir antes de facturar.
+      setArca('consultando')
+      try {
+        const p = await leerPadronCaja(store, cuitA)
+        if (!vivo) return
+        setRazonSocial((x) => x || p.razonSocial || '')
+        setDomicilio((x) => x || p.domicilio || '')
+        setCondicion((x) => x || p.condicion || '')
+        setDeFicha(cuitA)
+        setArca(p.condicion ? 'ok' : { error: 'En ARCA no es responsable inscripto ni monotributista: Factura B.' })
+      } catch (e) {
+        if (vivo) setArca({ error: e instanceof Error ? e.message : 'No se pudo: volvé a intentar.' })
+      }
     }).catch(() => {})
     return () => { vivo = false }
   }, [cuitA, deFicha, store])
@@ -225,10 +250,16 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
     if (!ficha) return
     const r = await facturarVenta(store, { ventaId: ficha.venta.id, clase: 'B', reimprimir: true })
     setHecha({ factura: r.factura, yaEstaba: true })
-    await descargarFactura(r.factura)
+    await sacar(r.factura)
   }, 'No se pudo hacer el PDF.')
 
-  const bajar = (f: FacturaEmitida) => correr(() => descargarFactura(f), 'No se pudo hacer el PDF.')
+  /**
+   * La A sale en TICKET (Bruno 7-dic: «fc a en formato ticket»): en la Caja va a la térmica; en Areben Gestión, el mismo
+   * papel de 80 mm como PDF. La B sigue en A4.
+   */
+  const sacar = (f: FacturaEmitida) => (!vaEnTicket(f) ? descargarFactura(f) : desdeCaja ? imprimirFacturaTicket(f) : bajarFacturaTicket(f))
+  const rotulo = (f: FacturaEmitida, pdf = 'Descargar PDF') => (vaEnTicket(f) && desdeCaja ? (f.tipo === 3 ? 'Imprimir nota de crédito' : 'Imprimir factura') : pdf)
+  const bajar = (f: FacturaEmitida) => correr(() => sacar(f), 'No se pudo hacer el PDF.')
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
@@ -249,7 +280,7 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
         <Notice tone="success" onClose={() => setHecha(null)}>
           {hecha.yaEstaba ? 'La venta ya tenía esta factura' : 'Factura autorizada'}: {numeroComprobante(hecha.factura)} · CAE {hecha.factura.cae}
           {hecha.factura.ambiente !== 'produccion' && ' (de prueba, sin validez fiscal)'}.{' '}
-          <Button variant="outline" disabled={trabajando} onClick={() => void bajar(hecha.factura)}>Descargar PDF</Button>
+          <Button variant="outline" disabled={trabajando} onClick={() => void bajar(hecha.factura)}>{rotulo(hecha.factura)}</Button>
         </Notice>
       )}
 
@@ -258,8 +289,8 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
           {cambioHecho.yaEstaban ? 'El cambio ya estaba facturado' : 'Cambio facturado'}:{' '}
           {[cambioHecho.nc && `nota de crédito ${numeroComprobante(cambioHecho.nc)}`, cambioHecho.factura && `factura ${numeroComprobante(cambioHecho.factura)}`].filter(Boolean).join(' y ')}
           {(cambioHecho.nc ?? cambioHecho.factura)?.ambiente !== 'produccion' && ' (de prueba, sin validez fiscal)'}.{' '}
-          {cambioHecho.nc && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(cambioHecho.nc!)}>Descargar la nota de crédito</Button>}{' '}
-          {cambioHecho.factura && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(cambioHecho.factura!)}>Descargar PDF</Button>}
+          {cambioHecho.nc && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(cambioHecho.nc!)}>{rotulo(cambioHecho.nc, 'Descargar la nota de crédito')}</Button>}{' '}
+          {cambioHecho.factura && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(cambioHecho.factura!)}>{rotulo(cambioHecho.factura)}</Button>}
         </Notice>
       )}
 
@@ -353,12 +384,19 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
               </Field>
             )}
             <Field label={clase === 'A' ? 'CUIT' : 'DNI o CUIT'} style={{ flex: '1 1 180px' }}>
-              <Input value={doc} onChange={(e) => { setDoc(e.target.value); setDeFicha(null) }} inputMode="numeric" placeholder={clase === 'A' ? '30-12345678-9' : 'Opcional'} />
+              <Input value={doc} onChange={(e) => { setDoc(e.target.value); setDeFicha(null); if (arca === 'ok') { setRazonSocial(''); setDomicilio(''); setCondicion('') } setArca(null) }} inputMode="numeric" placeholder={clase === 'A' ? '30-12345678-9' : 'Opcional'} />
             </Field>
             {clase === 'B' && (
               <Field label="Nombre y apellido" hint="Con el DNI o CUIT, la clienta queda guardada y la venta a su nombre." style={{ flex: '2 1 220px' }}>
                 <Input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={120} disabled={!docLimpio} placeholder={docLimpio ? 'Opcional' : 'Primero el DNI o CUIT'} />
               </Field>
+            )}
+            {clase === 'A' && arca && (
+              <div style={{ flex: '1 1 100%' }}>
+                {arca === 'consultando' ? <Notice tone="info">Leyendo…</Notice>
+                  : arca === 'ok' ? <Notice tone="neutral">Datos de ARCA</Notice>
+                  : <Notice tone="warning">{arca.error}</Notice>}
+              </div>
             )}
             {clase === 'A' && (
               <Field label="Razón social" style={{ flex: '2 1 220px' }}>

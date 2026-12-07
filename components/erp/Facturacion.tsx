@@ -21,6 +21,7 @@ import { filasDeFacturacion, ordenarFilas, ventasConNC } from '@/lib/erp/factura
 import { normal } from '@/lib/erp/stock-lista.core.js'
 import { proponerLote } from '@/motor/arca/mes.core.js'
 import { descargarFactura, numeroComprobante, type FacturaEmitida } from '@/lib/arca/factura-pdf'
+import { bajarFacturaTicket, vaEnTicket } from '@/lib/arca/factura-ticket'
 import { EMISOR, faltanDelEmisor } from '@/motor/arca/emisor.core.js'
 import { esDeVentaPropia } from '@/lib/erp/factura.core.js'
 
@@ -241,7 +242,8 @@ export function Facturacion() {
 
   async function bajar(f: FacturaEmitida) {
     try {
-      await descargarFactura(f)
+      // La A, en formato ticket (Bruno 7-dic); la B, en A4.
+      await (vaEnTicket(f) ? bajarFacturaTicket(f) : descargarFactura(f))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo hacer el PDF.')
     }

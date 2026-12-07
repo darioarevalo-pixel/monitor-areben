@@ -100,7 +100,7 @@ import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { armarHistorial } from '../lib/erp/historial-prenda.core.js'
 import { SIN_ARCA, arcaConectado, baseFacturacion, clienteArcaDelEntorno, repoFacturas } from './_facturacion.js'
-import { CBTE, COND_IVA, DOC, ambienteDeEntorno, ptoVtaDe } from '../motor/arca/arca.core.js'
+import { CBTE, COND_IVA, DOC, ambienteDeEntorno, cuitValido, ptoVtaDe } from '../motor/arca/arca.core.js'
 import { techoDelMes } from '../motor/arca/techo.core.js'
 import { claveVenta, resumenDelMes, ventasParaFacturar } from '../motor/arca/mes.core.js'
 import { SQL_CUENTAS_SIN_PLATA, SQL_FICHAS_ERP, SQL_PAGOS_A_CUENTA_ERP, cobrosDeVentasErp } from '../lib/erp/facturacion-erp.core.js'
@@ -1371,6 +1371,31 @@ export async function clientasDeLaCaja({ marca, q, linea = '' }, deps = {}) {
 }
 
 /**
+ * El PADRÓN de ARCA para la factura de la Caja (Bruno 7-dic: «la búsqueda por CUIT no funciona» = un CUIT que nunca se cargó
+ * ⛔ traía nada; tiene que traer razón social, domicilio y condición de IVA, como GN). Es el MISMO padrón del panel
+ * (`padronDelPanel`, habilitado 31-oct) sin el candado de la cuenta del panel: lo pide el permiso `facturar-venta`. Sólo LEE:
+ * ⛔ guarda la ficha (la guarda la factura, con lo que la cajera confirme).
+ * @param {{ cuit?: string }} p @param {{ arca?: any }} deps
+ */
+export async function padronDeLaCaja({ cuit = '' }, deps = {}) {
+  const c = String(cuit).replace(/\D/g, '')
+  if (!cuitValido(c)) return { status: 400, error: 'Ese CUIT no es válido: revisá los números.' }
+  const { ambiente, error: errorAmbiente } = ambienteSeguro()
+  if (!ambiente && !deps.arca) return { status: 409, error: errorAmbiente }
+  const arca = arcaDe(deps, deps.arca ? null : baseFacturacion())
+  if (!arca) return { status: 409, error: SIN_ARCA }
+  try {
+    const p = await arca.persona(c)
+    return { cuit: c, razonSocial: p.razonSocial, condicion: opcionDeCondicion(p.condicionIva), domicilio: p.domicilioTexto, avisos: p.avisos || [] }
+  } catch (e) {
+    const m = String(e?.message || e)
+    if (/^Padrón de ARCA: /.test(m)) return { status: 502, error: m.replace(/^Padrón de ARCA: /, 'ARCA dice: ') }
+    console.error('[erp] padrón de la Caja:', m)
+    return { status: 502, error: 'No se pudo: volvé a intentar.' }
+  }
+}
+
+/**
  * Ata la factura (o la NC) a la venta en el motor: `vincularFactura` (`venta_factura` es INMUTABLE desde 009 ⇒ ⛔ insert
  * directo). Repetirla devuelve la misma fila. Si el motor ⛔ la ata (la venta se anuló entre medio, otro tipo…), el
  * comprobante YA tiene CAE: ⛔ se tira; se dice a pantalla y al log, y queda para atar a mano.
@@ -2404,6 +2429,10 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 
+    if (req.method === 'GET' && req.query.vista === 'padron-caja') {
+      const r = await padronDeLaCaja({ cuit: String(req.query.cuit || '') })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
     if (req.method === 'GET' && req.query.vista === 'clientas') {
       const r = await clientasDeLaCaja({ marca: String(req.query.marca || ''), q: req.query.q, linea: req.query.linea ? String(req.query.linea) : '' })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)

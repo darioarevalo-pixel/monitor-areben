@@ -58,23 +58,23 @@ export function renglonesDe(f: Pick<FacturaEmitida, 'renglones' | 'total' | 'ven
   return [{ descripcion: `Prendas de vestir y accesorios — venta ${f.venta_numero || f.venta_id}`, cantidad: 1, unitario: f.total, importe: f.total }]
 }
 
-const LETRA: Record<number, { letra: string; nombre: string }> = {
+export const LETRA: Record<number, { letra: string; nombre: string }> = {
   [CBTE.FACTURA_A]: { letra: 'A', nombre: 'FACTURA' },
   [CBTE.NC_A]: { letra: 'A', nombre: 'NOTA DE CRÉDITO' },
   [CBTE.FACTURA_B]: { letra: 'B', nombre: 'FACTURA' },
   [CBTE.NC_B]: { letra: 'B', nombre: 'NOTA DE CRÉDITO' },
 }
-const COND_IVA_TXT: Record<number, string> = {
+export const COND_IVA_TXT: Record<number, string> = {
   [COND_IVA.RESPONSABLE_INSCRIPTO]: 'IVA Responsable Inscripto',
   [COND_IVA.EXENTO]: 'IVA Sujeto Exento',
   [COND_IVA.CONSUMIDOR_FINAL]: 'Consumidor Final',
   [COND_IVA.MONOTRIBUTO]: 'Responsable Monotributo',
 }
-const DOC_TXT: Record<number, string> = { [DOC.CUIT]: 'CUIT', [DOC.DNI]: 'DNI' }
+export const DOC_TXT: Record<number, string> = { [DOC.CUIT]: 'CUIT', [DOC.DNI]: 'DNI' }
 
-const pesos = (n: number) => `$ ${Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const fechaAR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
-const cuitTxt = (c: number | string) => { const s = String(c); return `${s.slice(0, 2)}-${s.slice(2, 10)}-${s.slice(10)}` }
+export const pesos = (n: number) => `$ ${Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+export const fechaAR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+export const cuitTxt = (c: number | string) => { const s = String(c); return `${s.slice(0, 2)}-${s.slice(2, 10)}-${s.slice(10)}` }
 
 /** «00003-00000012»: así se nombra un comprobante. */
 export const numeroComprobante = (f: Pick<FacturaEmitida, 'pto_vta' | 'numero'>) =>

@@ -326,6 +326,11 @@ export type Clienta = { doc: string | null; nombre: string; razonSocial: string 
 export const buscarClientas = (marca: MarcaErp, q: string, linea?: 'zattia' | 'stunned') =>
   pedir<{ clientas: Clienta[] }>(null, `&vista=clientas&marca=${marca}&q=${encodeURIComponent(q)}${linea ? `&linea=${linea}` : ''}`, 'No se pudo buscar la clienta.')
 
+/** El padrón de ARCA para un CUIT SIN ficha (Bruno 7-dic): razón social, condición y domicilio. Sólo lee. */
+export type PadronDeCaja = { cuit: string; razonSocial: string | null; condicion: 'ri' | 'monotributo' | null; domicilio: string | null; avisos: string[] }
+export const leerPadronCaja = (marca: MarcaErp, cuit: string) =>
+  pedir<PadronDeCaja>(null, `&vista=padron-caja&marca=${marca}&cuit=${encodeURIComponent(cuit.replace(/\D/g, ''))}`, 'No se pudo: volvé a intentar.')
+
 /** El saldo a favor de una clienta en el libro de la venta que se cambia (`prueba` de esa venta). */
 export const leerSaldo = (marca: MarcaErp, doc: string, prueba = true, linea?: string) =>
   pedir<{ cliente: { nombre: string } | null; saldo: number }>(null, `&vista=saldo&marca=${marca}&doc=${encodeURIComponent(doc)}&prueba=${prueba ? 1 : 0}${linea ? `&linea=${linea}` : ''}&nc=${Date.now()}`, 'No se pudo leer el saldo.')
