@@ -22,6 +22,7 @@
 // seguido —es texto que tipeó una clienta— y un punto cacheado sobrevive a la corrección, así que el
 // precio quedaría atado a la dirección vieja sin que se note.
 import { alinear } from '../lib/envios/direccion.core.js';
+import { urlDeGoogle, direccionDeGoogle } from '../lib/envios/google.core.js';
 
 const URL_GEOREF = 'https://apis.datos.gob.ar/georef/api/direcciones';
 
@@ -53,7 +54,41 @@ async function pedir(direcciones) {
       ultimo = e;
     }
   }
-  throw new Error(`No se pudo consultar el geocoder: ${ultimo instanceof Error ? ultimo.message : ultimo}`);
+  const motivo = ultimo instanceof Error ? ultimo.message : String(ultimo);
+  // 🔑 **El respaldo entra SÓLO acá: cuando Georef no contestó como servicio** (lo decidió Bruno el
+  // 7-dic-2026, con Georef en 521 desde las 10:33). Si Georef contesta «no la encontré», manda eso.
+  const clave = process.env.GOOGLE_GEOCODING_KEY;
+  if (!clave) throw new Error(`No se pudo consultar el geocoder: ${motivo}`);
+  try {
+    return await pedirAGoogle(direcciones, clave);
+  } catch (e) {
+    throw new Error(`No se pudo consultar el geocoder: ${motivo}; y el respaldo (Google) tampoco: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+/** Cuántas consultas a Google van a la vez: no tiene lote, es una por dirección. */
+const GOOGLE_A_LA_VEZ = 8;
+
+/**
+ * **El respaldo: Google, una consulta por dirección, devuelto en la forma de Georef.**
+ *
+ * La desconfianza vive en `direccionDeGoogle` (provincia, localidad, altura y esquina se exigen
+ * mirando la respuesta, porque Google sólo sesga). Acá sólo se reparte y se alinea: una que falla
+ * como servicio (clave, cupo) tira todo — no puede pasar por «no la encontré».
+ */
+async function pedirAGoogle(direcciones, clave) {
+  const salida = new Array(direcciones.length).fill(null);
+  let siguiente = 0;
+  async function trabajador() {
+    while (siguiente < direcciones.length) {
+      const i = siguiente++;
+      const r = await fetch(urlDeGoogle(direcciones[i], clave), { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`Google contestó ${r.status}`);
+      salida[i] = direccionDeGoogle(direcciones[i], await r.json());
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(GOOGLE_A_LA_VEZ, direcciones.length) }, trabajador));
+  return salida;
 }
 
 /**
