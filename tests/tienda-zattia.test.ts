@@ -3,7 +3,8 @@ import handler, { SQL_BIKINIS, SQL_EXCLUSIVO } from '../api/_tienda-zattia.js'
 
 type Res = { code: number; body: Record<string, unknown>; headers: Record<string, string> }
 
-async function llamar(origin: string, method = 'GET', conMotor?: (m: string, q: string, fn: (pg: unknown) => Promise<unknown>) => Promise<unknown>): Promise<Res> {
+let pedidoConMarcados: unknown = null
+async function llamar(origin: string, method = 'GET', conMotor?: (m: string, q: string, fn: (pg: unknown) => Promise<unknown>) => Promise<unknown>, marcados: () => Promise<string[]> = async () => ['7', '8']): Promise<Res> {
   const out: Res = { code: 0, body: {}, headers: {} }
   const res = {
     setHeader: (k: string, v: string) => { out.headers[k] = v },
@@ -11,8 +12,8 @@ async function llamar(origin: string, method = 'GET', conMotor?: (m: string, q: 
     json: (b: Record<string, unknown>) => { out.body = b; return res },
   }
   const motor = conMotor ?? (async (_m: string, _q: string, fn: (pg: unknown) => Promise<unknown>) =>
-    fn({ query: async (sql: string) => ({ rows: sql === SQL_EXCLUSIVO ? [{ id: 111 }] : [{ id: '9', u: '5' }, { id: '8', u: '1' }] }) }))
-  await handler({ method, headers: { origin }, query: {} }, res, { conMotor: motor as never })
+    fn({ query: async (sql: string, p?: unknown[]) => { if (sql === SQL_EXCLUSIVO) pedidoConMarcados = p?.[0]; return ({ rows: sql === SQL_EXCLUSIVO ? [{ id: 111 }] : [{ id: '9', u: '5' }, { id: '8', u: '1' }] }) } }))
+  await handler({ method, headers: { origin }, query: {} }, res, { conMotor: motor as never, leerMarcados: marcados })
   return out
 }
 
@@ -23,6 +24,17 @@ describe('tienda-zattia (lo que la tienda online le pide al ERP)', () => {
     expect(r.body.exclusivoOnline).toEqual(['111'])
     expect(r.body.masVendidosBikinis).toEqual(['9', '8'])
     expect(Object.keys(r.body).sort()).toEqual(['exclusivoOnline', 'hecho', 'masVendidosBikinis'])
+  })
+
+  it('el cartel pide la marca de Reposición: la consulta recibe los marcados', async () => {
+    await llamar('https://zattia.com.ar')
+    expect(pedidoConMarcados).toEqual(['7', '8'])
+    expect(SQL_EXCLUSIVO).toMatch(/any\(\$1::text\[\]\)/)
+  })
+
+  it('si Reposición no contesta: 503, ⛔ cartel apagado en todos', async () => {
+    const r = await llamar('https://zattia.com.ar', 'GET', undefined, async () => { throw new Error('caída') })
+    expect(r.code).toBe(503)
   })
 
   it('CORS sólo para la tienda de Zattia, y con caché de CDN', async () => {
