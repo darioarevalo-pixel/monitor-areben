@@ -69,6 +69,7 @@ import sesion from './_sesion.js';
 import caja from './_caja.js';
 import repoArmado from './_repo-armado.js';
 import tnErp from './_tn-erp.js';
+import tiendaZattia from './_tienda-zattia.js';
 import prospectos from './_prospectos.js';
 import { soloMismoOrigen } from './_auth.js';
 
@@ -190,6 +191,9 @@ const RECURSOS = {
   // Las URLs de privacidad de la app de TN «Areben ERP» (sin sesión: las llama Tienda Nube). En el Partner
   // Portal van como `/api/datos?recurso=tn-erp&accion=store-redact` (y `customers-redact`, `customers-data-request`).
   'tn-erp': tnErp,
+  // Lo que la tienda online de Zattia le pide al ERP (cartel «Exclusivo online» y orden de /bikinis/). Sin sesión: lo pide
+  // el navegador de la clienta. ⛔ Devuelve sólo ids de producto de TN (ver el archivo).
+  'tienda-zattia': tiendaZattia,
   // PRM y Recorridas: la relación con el proveedor y el viaje a comprarle. Es UN recurso para DOS
   // secciones (`prm` lee la ficha, `recorridas` escribe lo de la calle) porque es el mismo dato;
   // el permiso se separa adentro, acción por acción.
