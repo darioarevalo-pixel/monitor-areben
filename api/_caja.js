@@ -1478,6 +1478,8 @@ export default async function handler(req, res) {
           precios: centavosJs(conNombre.reduce((s, f) => s + (f.precio_lista ? Math.max(0, f.precio_lista - f.precio) * f.cantidad : 0), 0)),
           // Publicidad (25-nov): ⛔ es descuento a mano (el turno ⛔ lo suma así); la persona, lo que tenía, lo que usó y lo que sobra.
           ...(publicidad ? { publicidad: resumenDePublicidad(publicidad, c.aVenta) } : {}),
+          // La nota de la venta (Bruno 7-dic): la escribe la cajera; al entrar al ERP queda como nota de la venta.
+          ...(aTexto(b.nota, 300) ? { nota: aTexto(b.nota, 300) } : {}),
         }
         // 🔑 Un ticket es de UNA marca (Bruno, 26-oct), y va al ERP si su línea ya cortó (`erp_corte`: Stunned 28-oct, BDI
         // 15/16-nov, Zattia 23-nov), ⛔ por una llave. La línea sale del PRODUCTO, ⛔ de la pantalla. Sin saber los cortes ⇒ 503.

@@ -283,7 +283,7 @@ export type PagoConfirmar = { cuenta: number; base?: number }
 /** `reintentable` sólo importa si la venta quedó en `error`. */
 export type Resultado = { venta: Venta; reintentable?: boolean }
 
-export const confirmarVenta = (v: { id: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
+export const confirmarVenta = (v: { id: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
 
 /** Un pago de MP que puede ser el de la venta. ⛔ Trae datos de quien pagó. */

@@ -142,7 +142,7 @@ import {
  */
 /** `falla`: el pedido está en el estado «Falla» (Bruno, 25-nov): viaja con el carrito para que, al recargar, ⛔ vuelva como una venta. */
 /** `publicidad`: el estado «Publicidad» (Bruno, 25-nov), con la persona y lo que tiene a favor tal como lo escribió la cajera. */
-type Borrador = { id: string; renglones: Renglon[]; email: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null }
+type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null }
 
 /** V4: el borrador es de la marca de la pestaña (`storeCaja`). */
 const claveCarrito = () => `caja:borrador:${storeCaja()}`
@@ -1038,6 +1038,7 @@ function POS() {
         descuentoVenta: enPublicidad ? null : descuentoManual,
         publicidad: enPublicidad && bor.publicidad && aFavorN != null ? (canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }) : null,
         email: bor.email.trim() || null,
+        nota: bor.nota?.trim() || null,
         pagaCon: enEfectivo > 0 ? pagaConN : null,
         ...(encargada ? { encargada } : {}),
       })
@@ -1452,6 +1453,9 @@ pendientes
                   <div style={{ background: color.bg, borderRadius: radius.md, padding: `${space[2]}px ${space[3]}px`, color: color.ink2, fontSize: font.sm, overflowWrap: 'anywhere' }}>
                     Cliente: {bor.email.trim() || 'Consumidor final'}
                   </div>
+                  <Field label="Nota (opcional)">
+                    <Input value={bor.nota ?? ''} onChange={(e) => setBor((b) => ({ ...b, nota: e.target.value }))} maxLength={300} autoComplete="off" />
+                  </Field>
                   {!emailOk && (
                     <Field label="El mail está incompleto: corregilo o cobrá sin mail">
                       <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} sinMail />

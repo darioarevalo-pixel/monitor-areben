@@ -33,6 +33,25 @@ async function conMotor(store, fn) {
   }
 }
 
+/**
+ * La nota que la cajera escribió en la venta (Bruno 7-dic: «Notas en la venta») ⇒ nota de la venta en el ERP (`agregarNota`, la
+ * misma de la ficha), con quién la escribió y «Caja» de detalle. Va DESPUÉS de registrar: si falla, la venta ya entró ⇒ se avisa
+ * en el log y ⛔ frena a la cajera.
+ */
+export async function notaDeLaCaja(db, ventaId, venta, deps = {}) {
+  const texto = venta && venta.a_mano && typeof venta.a_mano.nota === 'string' ? venta.a_mano.nota.trim() : '';
+  if (!texto || !ventaId) return null;
+  try {
+    const { agregarNota } = deps.ficha || (await import('../motor/venta/ficha.mjs'));
+    const r = await agregarNota(db, { venta_id: String(ventaId), texto, origen: 'usuario', detalle: 'Caja', usuario: venta.usuario || 'Caja' });
+    if (!r.ok) console.warn('[caja] nota de la venta:', r.error && r.error.mensaje);
+    return r;
+  } catch (e) {
+    console.warn('[caja] nota de la venta:', e && e.message);
+    return null;
+  }
+}
+
 async function anotarCada(db, registrarVenta, ventas) {
   const r = { anotadas: 0, yaEstaban: 0, fallidas: [] }
   for (const v of ventas) {
@@ -134,6 +153,7 @@ export async function registrarEnErp(store, venta, { reglas }) {
   }
   const r = await conMotor(store, async (db, registrarVenta) => {
     const out = await registrarVenta(db, entradaDelMotorErp(venta, { marca, reglas }));
+    if (out.ok && !out.ya_existia) await notaDeLaCaja(db, out.venta?.id, venta);
     return out.ok ? { ok: true, numero: Number(out.venta?.numero) || null } : { ok: false, error: `${out.error.codigo}: ${out.error.mensaje}`, reintentable: out.error.codigo !== 'CONFLICTO_IDEMPOTENCIA' };
   });
   if (r.sinConexion) return { ok: false, error: 'Areben Gestión no está conectado (falta DATABASE_URL en Vercel).', reintentable: true };
