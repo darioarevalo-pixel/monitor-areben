@@ -6,12 +6,12 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Badge, Button, Card, Field, Input, Modal, Notice, NumberField, PasoCantidad, Select, color, font, radius, space, weight } from '@/components/ui'
+import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, NumberField, PasoCantidad, Select, color, font, radius, space, weight } from '@/components/ui'
 import { NOMBRE_MEDIO } from '@/lib/caja/core.core.js'
 import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
-import { StockDelLocal } from '@/components/caja/partes'
+import { ESTILO_MEDIO, SiNo, StockDelLocal, VariosPagos } from '@/components/caja/partes'
 import { MEDIOS_CAMBIO, buscarVentasDelCambio, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
 
 const tabular = { fontVariantNumeric: 'tabular-nums' as const }
@@ -376,6 +376,9 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
  * El cobro del cambio: la clienta (DNI y nombre si queda saldo o se usa el que tiene), el saldo, la forma de pago de la diferencia
  * y confirmar. Si la diferencia es por transferencia, se espera el pago como en la Caja.
  */
+/** Los nombres de las promos del día que tomó lo que se lleva (una vez cada una). */
+const promosDe = (filas: Array<{ promos?: string[] }>) => [...new Set(filas.flatMap((f) => f.promos ?? []))]
+
 export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => void }) {
   const { diferencia, aFavor, saldoUsado, resto, cobrado, reglas } = c
   const espera = c.espera
@@ -398,13 +401,48 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
             </>
             : diferencia < 0 ? <>Queda a favor de la clienta: <b>{plata(aFavor)}</b></> : 'Sin diferencia'}
         </div>
+        {/* 🔑 Lo que se lleva se vende como una venta (con las promos del día) y lo devuelto lo paga (Bruno 7-dic). */}
+        {diferencia > 0 && (
+          <div style={{ display: 'grid', gap: space[1], fontSize: font.sm, background: color.bg, borderRadius: radius.md, padding: space[3] }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}><span>Se lleva</span><b style={tabular}>{plata(c.seLleva)}</b></div>
+            {promosDe(c.filas).length > 0 && <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>{promosDe(c.filas).map((n) => <Badge key={n} tone="success">{n}</Badge>)}</div>}
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}><span>Devuelve</span><b style={tabular}>−{plata(c.vuelve)}</b></div>
+          </div>
+        )}
         {diferencia > 0 && resto > 0 && (
-          <Field label={saldoUsado > 0 ? 'Forma de pago del resto' : 'Forma de pago'}>
-            <Select value={c.medio} onChange={(e) => c.setMedio(e.target.value as typeof c.medio)} disabled={!!espera}>
-              <option value="">Elegir…</option>
-              {MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m]).map((m) => <option key={m} value={m}>{NOMBRE_MEDIO[m]}</option>)}
-            </Select>
-          </Field>
+          <div style={{ display: 'grid', gap: space[2] }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2] }}>
+              <b style={{ fontSize: font.md, color: color.ink }}>{saldoUsado > 0 ? 'Forma de pago del resto' : 'Forma de pago'}</b>
+              <Button variant={c.varios ? 'soft' : 'outline'} tone={c.varios ? 'brand' : 'neutral'} size="sm" aria-pressed={c.varios} disabled={!!espera}
+                onClick={() => { c.setVarios(!c.varios); c.setPagos(c.varios ? [{ medio: null, base: '' }] : [{ medio: c.pagos[0]?.medio ?? null, base: '' }, { medio: null, base: '' }]) }}>
+                Varios pagos
+              </Button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: space[2] }}>
+              {MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m]).map((m) => {
+                const activa = !c.varios && c.medio === m
+                const apagada = c.varios || !!espera
+                const estilo = ESTILO_MEDIO[m]
+                return (
+                  <button key={m} type="button" aria-pressed={activa} disabled={apagada} onClick={() => c.setMedio(m)} className="caja-tarjeta"
+                    style={{ height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: space[3], borderRadius: radius.lg,
+                      border: `2px solid ${activa ? color.success : color.line}`, background: activa ? color.successBg : apagada ? color.bg : color.surface,
+                      cursor: apagada ? 'not-allowed' : 'pointer', opacity: apagada ? 0.5 : 1 }}>
+                    <span style={{ display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: radius.md, background: estilo.fondo, color: estilo.tinta, flexShrink: 0 }}>
+                      <Icono nombre={estilo.icono} size={20} />
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{NOMBRE_MEDIO[m]}</span>
+                    <span style={{ fontSize: font.lg, fontWeight: weight.bold, color: color.ink, ...tabular }}>{c.totalPorMedio[m] != null ? plata(c.totalPorMedio[m] as number) : '—'}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {c.varios && (
+              <VariosPagos pagos={c.pagos} setPagos={(p) => c.setPagos(p.map((x) => ({ medio: x.medio, base: x.base })))} montos={c.cobrado.pagos.filter((p) => p.cuenta !== 'saldo').map((p) => p.monto)}
+                subtotal={resto} aBase={(m, monto) => c.aBase(m, monto)} medios={MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m])} />
+            )}
+            {c.preguntaCuotas && <SiNo pregunta="¿En 6 cuotas?" valor={c.seisCuotas} onCambio={c.setSeisCuotas} />}
+          </div>
         )}
         <DesestimarSaldo c={c} />
         {((aFavor > 0 && !c.desestimaSaldo) || diferencia > 0) && (

@@ -108,7 +108,7 @@ import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, color, font, radius, shadow, space, weight } from '@/components/ui'
 import { useConfirmar } from '@/components/ui/Confirm'
 import { ModalVarianteContext } from '@/components/ui/Modal'
-import {
+import { ESTILO_MEDIO,
   CampoMail,
   CampoRebaja,
   EsperaTransferencia,
@@ -147,16 +147,6 @@ type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota d
 /** V4: el borrador es de la marca de la pestaña (`storeCaja`). */
 const claveCarrito = () => `caja:borrador:${storeCaja()}`
 
-/**
- * El color y el ícono de cada forma de pago en el cobro, como las tarjetas del POS de GN (prototipo del
- * 6-oct): Débito celeste y Crédito rosa (`app/tokens.css`), para que las dos tarjetas ⛔ se confundan.
- */
-const ESTILO_MEDIO: Record<Medio, { icono: 'efectivo' | 'transferencia' | 'tarjeta'; fondo: string; tinta: string }> = {
-  efectivo: { icono: 'efectivo', fondo: color.successBg, tinta: color.successInk },
-  transferencia: { icono: 'transferencia', fondo: color.brandBg, tinta: color.brand },
-  debito: { icono: 'tarjeta', fondo: 'var(--mo-info-bg)', tinta: 'var(--mo-info)' },
-  credito: { icono: 'tarjeta', fondo: 'var(--mo-pink-bg)', tinta: 'var(--mo-pink)' },
-}
 const nuevoId = () => crypto.randomUUID()
 /** Un número al texto que lee `aNumero`: el punto es de miles, la coma es decimal. */
 const aTexto = (n: number) => String(n).replace('.', ',')
@@ -452,6 +442,9 @@ function POS() {
     // «Última» también en lo que se lleva del cambio (Bruno 30-nov: «no aparece lo de ultima unidad como en la venta normal»).
     stockDe: async (v) => { const r = await elegirVariante(v); return 'candidatos' in r ? null : r.stock },
     alQuedarUltima: () => avisar('ojo', 'Última'),
+    // El cobro del cambio, como el de una venta (Bruno 7-dic): las promos por categoría y la promo bancaria de hoy.
+    categoriasDe: (id) => precioDeProducto(id)?.categorias ?? [],
+    promoCreditoHoy: promoCredito.length > 0,
   })
   const [enCambio, setEnCambio] = useState(false)
   const [pasoCambio, setPasoCambio] = useState<1 | 2>(1)

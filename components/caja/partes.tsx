@@ -79,6 +79,18 @@ export type Renglon = { variante: Variante; stock: Stock; cantidad: number; prec
 /** `oferta`: el pago es del reparto de la OFERTA (varios pagos con productos en oferta, 13-oct); van primero. */
 export type PagoUI = { medio: Medio | null; base: string; oferta?: boolean }
 
+/**
+ * El color y el ícono de cada forma de pago en el cobro, como las tarjetas del POS de GN (prototipo del
+ * 6-oct). Lo usan el cobro de la venta y el del cambio (Bruno 7-dic: «similar al de una venta normal»): Débito celeste y Crédito rosa (`app/tokens.css`), para que las dos tarjetas ⛔ se confundan.
+ */
+export const ESTILO_MEDIO: Record<Medio, { icono: 'efectivo' | 'transferencia' | 'tarjeta'; fondo: string; tinta: string }> = {
+  efectivo: { icono: 'efectivo', fondo: color.successBg, tinta: color.successInk },
+  transferencia: { icono: 'transferencia', fondo: color.brandBg, tinta: color.brand },
+  debito: { icono: 'tarjeta', fondo: 'var(--mo-info-bg)', tinta: 'var(--mo-info)' },
+  credito: { icono: 'tarjeta', fondo: 'var(--mo-pink-bg)', tinta: 'var(--mo-pink)' },
+}
+
+
 /** Las cuatro formas de pago que ve la cajera, en el orden del mostrador. */
 export const MEDIOS: Medio[] = ['efectivo', 'transferencia', 'debito', 'credito']
 export const claveDe = (v: Variante) => `${v.product_id}_${v.size_id}`

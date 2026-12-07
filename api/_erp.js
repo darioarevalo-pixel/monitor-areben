@@ -96,6 +96,7 @@ import { lineaEnErp, lineasEnErp } from '../lib/erp/corte.core.js'
 import { lineaDelRenglon, marcaDelCambio } from '../lib/caja/corte-caja.core.js'
 import { cortesDe } from './_erp-corte.js'
 import { SQL_CTE_LINEA_GN, lineasDeVenta } from '../lib/erp/linea-gn.core.js'
+import { fechaLocal } from '../lib/caja/gn.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { armarHistorial } from '../lib/erp/historial-prenda.core.js'
@@ -117,7 +118,7 @@ import { aLaListaDeLaCaja } from '../motor/venta/armar.mjs'
 import { esEntregadoSinCobrarTN } from '../motor/venta/pago-tn.mjs'
 import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, sinCostos } from '../lib/erp/precio.core.js'
 import { configPg } from '../lib/pg.core.js'
-import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
+import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
@@ -994,6 +995,16 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
   }
   const { url, key } = cfgDeMarca(marca)
   const sb = createClient(url, key)
+  // 🔑 El cambio es un COBRO (Bruno 7-dic): lo que se lleva se vende como una venta normal, con las promos del día de la Caja
+  // (`nuevasDelCambio`, el MISMO núcleo que la pantalla); lo devuelto lo paga a su lista. Con las reglas de HOY.
+  let reglas
+  try {
+    reglas = await reglasDeHoy(sb, marca, await reglasGuardadas(sb, marca, cajaDe))
+    const { nuevas } = nuevasDelCambio({ items: c.items, reglas, hoy: fechaLocal(new Date()) })
+    c.nuevas = nuevas.map((f, i) => ({ ...c.nuevas[i], ...f }))
+  } catch (e) {
+    return { status: 400, error: e.message }
+  }
   return conMotor(marca, 'El cambio', async (db, { registrarCambio }) => {
     // La venta que se cambia manda la MARCA y el `prueba` del cambio (el motor ⛔ cambia una de prueba con uno real ni
     // al revés, ni entre marcas). Stunned vive en la base de Zattia con marca `stunned`: mandar la de la Caja daba OTRA_MARCA.
@@ -1076,7 +1087,6 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     /** @type {{ pagos: any[], total: number, espera: number }} */
     let cobrado
     try {
-      const reglas = await reglasDeHoy(sb, marca, await reglasGuardadas(sb, marca, cajaDe))
       cobrado = cobroDelCambio({ diferencia, pagos: c.pagos, reglas, nuevas: c.nuevas, saldo: c.saldo })
     } catch (e) {
       return { status: 400, error: e.message }

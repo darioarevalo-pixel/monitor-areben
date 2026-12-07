@@ -14,17 +14,21 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { cuentaDeMedio, renglones } from '@/lib/caja/core.core.js'
+import { baseParaMonto, cuentaDeMedio, renglones } from '@/lib/caja/core.core.js'
+import { aNumero } from '@/lib/caja/textos'
+import { hoyIso } from '@/lib/fechas/dia'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import type { Config, Stock, Variante } from '@/lib/caja/cliente'
 import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type VentaGnCambio } from '@/lib/erp/cliente'
-import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto } from '@/lib/erp/venta.core.js'
+import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, nuevasDelCambio } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
 import { ETIQUETA_LINEA, esStunned as skuEsStunned, type Linea } from '@/lib/lineas'
 
 export type MedioCambio = 'efectivo' | 'transferencia' | 'debito' | 'credito'
 export const MEDIOS_CAMBIO: MedioCambio[] = ['efectivo', 'transferencia', 'debito', 'credito']
+/** Un pago de la diferencia, como los de «Varios pagos» de la venta: la forma de pago y lo que paga con ella (el último, el resto). */
+export type PagoCambio = { medio: MedioCambio | null; base: string }
 const CADA_MS = 5000
 
 /** Una línea de la venta original: lo que vendió, lo que pagó por unidad y cuántas ya se cambiaron. */
@@ -128,7 +132,14 @@ type Entrada = {
   stockDe?: (v: Variante) => Promise<Stock | null>
   /** Del POS: lo que se lleva deja el local en 0 ⇒ suena «Última», como en la venta (Bruno 30-nov). Para la bikini, que entra desde la pregunta. */
   alQuedarUltima?: () => void
+  /** Las categorías de la prenda (las promos por categoría, como en la venta). Sin esto, sólo las promos sin categoría. */
+  categoriasDe?: (productId: number) => string[]
+  /** Hay promo bancaria de crédito HOY (la Agenda, como en la venta): el crédito va con su descuento. */
+  promoCreditoHoy?: boolean
 }
+
+/** La forma de pago del único pago (ya se miró que está). */
+const p0 = (pagos: PagoCambio[]) => pagos[0].medio as MedioCambio
 
 /** ¿Lo que se lleva deja el local sin esa prenda? La misma cuenta que el renglón de la venta (`quedan <= 0`). */
 export const esUltima = (stock: Stock | undefined, cantidad: number) => !!stock && stock.local - cantidad <= 0
@@ -136,7 +147,7 @@ export const esUltima = (stock: Stock | undefined, cantidad: number) => !!stock 
 /** Cómo se nombra una línea en un aviso. */
 const nombreDe = (l: string) => ETIQUETA_LINEA[l as Linea] ?? l
 
-export function useCambio({ store, config, precioDe, esStunned, enOferta, stockDe, alQuedarUltima }: Entrada) {
+export function useCambio({ store, config, precioDe, esStunned, enOferta, stockDe, alQuedarUltima, categoriasDe, promoCreditoHoy = false }: Entrada) {
   /** Las líneas de esta Caja que ya venden por el ERP (su corte): las únicas que cambian sin venta del ERP. Sin config, ninguna. */
   const erpLineas = useMemo(() => config?.erp_lineas ?? [], [config])
   /** La marca de una prenda en esta Caja (la de Zattia trae a Stunned de la mano). */
@@ -144,7 +155,13 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const [venta, setVenta] = useState<VentaOriginal | null>(null)
   const [devueltas, setDevueltas] = useState<Devuelta[]>([])
   const [nuevas, setNuevas] = useState<Nueva[]>([])
-  const [medio, setMedio] = useState<MedioCambio | ''>('')
+  // 🔑 El cobro de la diferencia, como el de una VENTA (Bruno 7-dic): una forma de pago o «Varios pagos», y la pregunta de las 6 cuotas.
+  const [pagos, setPagos] = useState<PagoCambio[]>([{ medio: null, base: '' }])
+  const [varios, setVarios] = useState(false)
+  const [seisCuotas, setSeisCuotas] = useState<boolean | null>(null)
+  /** Con UNA forma de pago: cuál (lo de siempre). */
+  const medio: MedioCambio | '' = (!varios && pagos[0]?.medio) || ''
+  const setMedio = (m: MedioCambio | '') => { setVarios(false); setPagos([{ medio: m || null, base: '' }]); setSeisCuotas(null) }
   const [clienta, setClienta] = useState({ doc: '', nombre: '', whatsapp: '' })
   const [espera, setEspera] = useState<Espera | null>(null)
   const [comprobante, setComprobante] = useState('')
@@ -411,10 +428,12 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   // ── Lo que se lleva, con el importe de la Caja (`renglones`); sin precio todavía no se puede cobrar ──
   const sinPrecio = nuevas.some((n) => !(Number(n.precio) > 0))
   const sinPrecioDevuelta = tipo === 'suelto' && devueltas.some((d) => !(Number(d.precio) > 0))
-  const items = nuevas.map((n) => ({ product_id: n.variante.product_id, size_id: n.variante.size_id, cantidad: n.cantidad, precio: Number(n.precio), sku: n.variante.sku, ...(n.conjunto ? { conjunto: n.conjunto } : {}), ...(esStunned(n.variante) ? { linea: 'stunned', ...(enOferta?.(n.variante) ? { oferta: true } : {}) } : {}) }))
-  let filas: Array<{ product_id: number; importe: number }> = []
+  const items = nuevas.map((n) => ({ product_id: n.variante.product_id, size_id: n.variante.size_id, cantidad: n.cantidad, precio: Number(n.precio), sku: n.variante.sku, ...(categoriasDe ? { categorias: categoriasDe(n.variante.product_id) } : {}), ...(n.conjunto ? { conjunto: n.conjunto } : {}), ...(esStunned(n.variante) ? { linea: 'stunned', ...(enOferta?.(n.variante) ? { oferta: true } : {}) } : {}) }))
+  // 🔑 Lo que se lleva se VENDE como una venta normal (Bruno 7-dic): con las promos del día (`nuevasDelCambio`, el mismo núcleo que el
+  // servidor). Lo devuelto es una forma de cobro a su lista.
+  let filas: Array<{ product_id: number; importe: number; promos?: string[] }> = []
   try {
-    filas = sinPrecio || !items.length ? [] : renglones(items)
+    filas = sinPrecio || !items.length ? [] : config?.reglas ? nuevasDelCambio({ items, reglas: config.reglas, hoy: hoyIso() }).nuevas : renglones(items)
   } catch {
     filas = []
   }
@@ -450,17 +469,48 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const resto = Math.round((diferencia - saldoUsado) * 100) / 100
   let cuenta: number | null = null
   let errorCobro: string | null = null
+  // Las respuestas del crédito, como en la venta: la promo bancaria de HOY (Agenda) y las 6 cuotas.
+  const respuestas = { promoCreditoHoy, esDelBanco: true, seisCuotas: seisCuotas === true }
+  const cuentaDe = (m: MedioCambio) => cuentaDeMedio(m, { reglas: reglas as NonNullable<typeof reglas>, total: resto, ...respuestas }) as number
+  const preguntaCuotas = !!reglas?.medios && resto > Number(reglas.medios.credito?.minSeisCuotas ?? Infinity) && pagos.some((p) => p.medio === 'credito')
+  /** «Varios pagos»: lo que paga con una forma de pago ⇒ su parte de la diferencia (la vuelta de `cobro()`, como en la venta). */
+  const filasDif = resto > 0 ? filasDeLaDiferencia(resto, filas) : []
+  const aBase = (m: MedioCambio, monto: number): number | null => {
+    if (!reglas?.medios || !filasDif.length) return null
+    try {
+      return baseParaMonto({ filas: filasDif as Parameters<typeof baseParaMonto>[0]['filas'], reglas, descuentoVenta: null, cuenta: cuentaDe(m), monto })
+    } catch {
+      return null
+    }
+  }
+  let pedidos: Array<{ cuenta: number; base?: number }> = []
   try {
-    cuenta = medio && reglas && resto > 0 ? cuentaDeMedio(medio, { reglas, total: diferencia, promoCreditoHoy: false, esDelBanco: false, seisCuotas: false }) : null
+    if (reglas && resto > 0 && pagos.every((p) => p.medio)) {
+      pedidos = varios
+        ? pagos.map((p, i) => (i === pagos.length - 1 ? { cuenta: cuentaDe(p.medio as MedioCambio) } : { cuenta: cuentaDe(p.medio as MedioCambio), base: aBase(p.medio as MedioCambio, aNumero(p.base) ?? 0) ?? 0 }))
+        : [{ cuenta: cuentaDe(p0(pagos)) }]
+    }
+    cuenta = pedidos[0]?.cuenta ?? null
   } catch (e) {
     errorCobro = e instanceof Error ? e.message : 'Esa forma de pago no se puede usar.'
   }
   // 🔑 El descuento de la forma de pago, con el MISMO cálculo que el servidor (`cobroDelCambio` = `cobro()` de la Caja).
-  let cobrado: { pagos: Array<{ cuenta: number; monto: number }>; total: number; espera: number } = { pagos: [], total: 0, espera: 0 }
+  let cobrado: { pagos: Array<{ cuenta: number | string; monto: number }>; total: number; espera: number } = { pagos: [], total: 0, espera: 0 }
   try {
-    if (reglas && diferencia > 0 && (cuenta || !(resto > 0))) cobrado = cobroDelCambio({ diferencia, pagos: cuenta ? [{ cuenta }] : [], reglas, nuevas: filas, saldo: saldoUsado })
+    if (reglas && diferencia > 0 && (pedidos.length || !(resto > 0))) cobrado = cobroDelCambio({ diferencia, pagos: pedidos, reglas, nuevas: filas, saldo: saldoUsado })
   } catch (e) {
     errorCobro = e instanceof Error ? e.message : 'No se pudo calcular el cobro.'
+  }
+  /** Lo que pagaría con cada forma de pago, pagando todo con ella: lo que dicen las tarjetas (como en la venta). */
+  const totalPorMedio: Partial<Record<MedioCambio, number>> = {}
+  if (reglas?.medios && diferencia > 0) {
+    for (const m of MEDIOS_CAMBIO) {
+      try {
+        totalPorMedio[m] = cobroDelCambio({ diferencia, pagos: resto > 0 ? [{ cuenta: cuentaDe(m) }] : [], reglas, nuevas: filas, saldo: saldoUsado }).total
+      } catch {
+        /* sin regla: la tarjeta dice — */
+      }
+    }
   }
   const aFavor = diferencia < 0 ? -diferencia : 0
   // Saldo a favor (Bruno, 14-oct): se guarda a nombre de la clienta ⇒ DNI y nombre obligatorios.
@@ -480,7 +530,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       nuevas.map((n) => ({ product_id: n.variante.product_id, size_id: n.variante.size_id, cantidad: n.cantidad })),
     )
     : null
-  const listo = !!venta && devueltas.length > 0 && !problemaBikini && !sinPrecio && !sinPrecioDevuelta && !errorCobro && (diferencia <= 0 || cobrado.total > 0) && !faltaClienta && !faltaPin
+  const listo = !!venta && devueltas.length > 0 && !problemaBikini && !sinPrecio && !sinPrecioDevuelta && !errorCobro && (diferencia <= 0 || cobrado.total > 0) && !(preguntaCuotas && seisCuotas == null) && !faltaClienta && !faltaPin
   /** El modo de la venta que se cambia: de prueba o real (el motor ⛔ mezcla uno con otro). El suelto es de una línea que ya cortó ⇒ real. */
   const deEnsayo = origen == null || origen.tipo === 'suelto' ? false : origen.prueba
 
@@ -530,7 +580,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!venta) return
     const comun = {
       id, items,
-      pagos: resto > 0 && cuenta ? [{ cuenta }] : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado,
+      pagos: resto > 0 ? pedidos : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado,
       cliente: pideClienta ? { doc: clienta.doc, nombre: clienta.nombre, whatsapp: clienta.whatsapp || null } : null,
       ...(desestimaSaldo ? { desestimar: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...extra,
@@ -561,7 +611,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   })
 
   return {
-    venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
+    venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
     saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, hecho, setHecho, error, setError, trabajando, correr,
     empezarDeNuevo, elegirVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,

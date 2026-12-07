@@ -100,7 +100,7 @@ describe('el cambio (erp › Caja)', () => {
     expect(leerCambiar({ id, ventaId: venta, devueltas: [{ lineaId: L1, cantidad: 1 }], pagos: [{ cuenta: 'x' }] }).error).toBe('Pago inválido')
     const ok = leerCambiar({ id, ventaId: venta, devueltas: [{ lineaId: L1, cantidad: 1 }], items: [{ product_id: 5, size_id: 6, cantidad: 1, precio: 20000, sku: 'Z-1' }], pagos: [{ cuenta: 12921, monto: 5000 }], total: 4300 })
     expect(ok).toEqual({
-      id, modo: 'erp', ventaId: venta, gnVentaId: null, pin: null, desestimar: false, devueltas: [{ linea_id: L1, cantidad: 1 }], nuevas: [{ product_id: 5, size_id: 6, cantidad: 1, precio: 20000, descuento: 0, rebaja: 0, importe: 20000, sku: 'Z-1' }],
+      id, modo: 'erp', ventaId: venta, gnVentaId: null, pin: null, desestimar: false, items: [{ product_id: 5, size_id: 6, cantidad: 1, precio: 20000, sku: 'Z-1' }], devueltas: [{ linea_id: L1, cantidad: 1 }], nuevas: [{ product_id: 5, size_id: 6, cantidad: 1, precio: 20000, descuento: 0, rebaja: 0, importe: 20000, sku: 'Z-1' }],
       pagos: [{ cuenta: 12921 }], total: 4300, desde: null, pago: null, comprobante: null, cliente: null, saldo: 0,
     })
     // Cambio SUELTO (Bruno, 27-oct): la venta de GN viaja por número y la prenda por producto y talle; el precio ⛔ (lo pone el servidor).
