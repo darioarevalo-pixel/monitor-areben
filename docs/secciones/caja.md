@@ -89,6 +89,13 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   desde el 15/16-nov una prenda comprada en GN antes del corte (30 días de política). `venta-gn-cambio` deja sólo los productos de
   las líneas cortadas de esa base, cada uno con su `linea`; el «ya cambiado» se cuenta por esas líneas y sólo lo real. Mezclado ⇒ 400.
   La pantalla pide con `erp_lineas` (y el PIN, el saldo y la venta de GN, con la base de la Caja). Tests: `erp-cambio-corte`. Las piezas de pantalla: `partesCambio.tsx`. Tests: `caja-cambio-suelto`, `caja-pos-cambios`.
+  🔑 **Un cambio con productos de VARIAS ventas del ERP** (Bruno 7-dic, «el punto intermedio»): con algo ya devuelto de una venta del
+  ERP, «Agregar otra venta» (POS: el botón de la banda; ERP › Caja › Cambio: al lado de «Volver a las ventas») SUMA otra (`unirVentas`,
+  origen `varias`). Cada producto va con la línea de SU venta (`linea_origen_id`): el motor pone lo PAGADO, cuenta lo ya cambiado por
+  línea y las bikinis contra su venta; el cambio ⛔ se cuelga de ninguna (`venta_original_id` null, `detalle.cambio_de.ventas`), ⛔ PIN,
+  ⛔ migración. Una marca, ⛔ de prueba, ⛔ con Gestión Nube ni sin venta. Lo que queda a favor va como SALDO (como el suelto). La ficha
+  de cada venta lo cuenta por la línea. 🔴 «Facturar el cambio» pide la venta original ⇒ ⛔ factura uno de varias ventas. Tests:
+  `erp-cambio-varias` y `test/venta-pg.mjs` § 7c del motor.
   🔑 **El cambio es a precio de LISTA, a los dos lados** (Bruno, 28-oct): de una venta de GN, `listaEnGN` (`unit_price`, ⛔ lo
   pagado con el descuento del efectivo); de una del ERP, el importe de la línea (el descuento de la forma de pago va en los pagos).
   🔑 **Al registrarse sale el COMPROBANTE con el MOLDE DEL TICKET DE VENTA** (Bruno, 28-oct): `useCambio` lo arma

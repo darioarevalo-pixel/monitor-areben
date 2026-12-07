@@ -9,6 +9,8 @@
  *  - `erp`: una venta del ERP (la ficha); el motor ata el cambio a ella.
  *  - `gn`: una venta de Gestión Nube (la ven del espejo); el servidor pone lo que se pagó por unidad y frena devolver de más.
  *  - `suelto`: sin ticket. Lo que se pagó lo escribe la cajera y la encargada autoriza con su PIN.
+ *  - `varias`: VARIAS ventas del ERP en un cambio (Bruno 7-dic, «el punto intermedio»): cada producto se elige desde SU venta y el
+ *    cambio ⛔ se cuelga de ninguna; el motor pone lo que se pagó y controla lo ya cambiado línea por línea. Misma marca, ⛔ de prueba.
  * Los dos últimos son de la línea que ya vende por el ERP (`config.erp_lineas`, por su corte: Stunned 28-oct, BDI 15/16-nov,
  * Zattia 23-nov), ⛔ «sólo Stunned»: el servidor decide igual con la línea del PRODUCTO (`marcaDelCambio`). Un cambio es de UNA marca.
  */
@@ -23,6 +25,7 @@ import type { Config, Stock, Variante } from '@/lib/caja/cliente'
 import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type VentaGnCambio } from '@/lib/erp/cliente'
 import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, nuevasDelCambio } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
+import { deVentas } from '@/lib/erp/ticket-erp'
 import { ETIQUETA_LINEA, esStunned as skuEsStunned, type Linea } from '@/lib/lineas'
 
 export type MedioCambio = 'efectivo' | 'transferencia' | 'debito' | 'credito'
@@ -41,13 +44,41 @@ export type Vendida = {
   linea?: string
   /** 🩱 La bikini de la que es parte (venta del ERP): sus partes van juntas en el cambio. */
   bikini?: { indice: number; nombre: string | null } | null
+  /** Con varias ventas en el cambio: el número de SU venta (para agruparlas en pantalla). */
+  ventaNumero?: number
 }
 export type Origen =
   | { tipo: 'gn'; id: string; numero: string | number; fecha: string | null; cliente: string | null; prueba: boolean }
-  | { tipo: 'erp'; ventaId: string; numero: number; cliente: string | null; prueba: boolean; gnSaleId: string | null; marca: string }
+  | OrigenErp
+  | { tipo: 'varias'; ventas: OrigenErp[] }
   | { tipo: 'suelto' }
+export type OrigenErp = { tipo: 'erp'; ventaId: string; numero: number; cliente: string | null; prueba: boolean; gnSaleId: string | null; marca: string }
+/** ¿Lo que se devuelve sale de líneas de ventas del ERP (una o varias)? */
+export const porLineas = (o: Origen | null | undefined): o is OrigenErp | Extract<Origen, { tipo: 'varias' }> => o?.tipo === 'erp' || o?.tipo === 'varias'
+/** «#32100» o «#32100 · #32115»: el número con que se muestra el origen (vacío sin venta). */
+export const numeroDeOrigen = (o: Origen): string => (o.tipo === 'suelto' ? '' : o.tipo === 'varias' ? o.ventas.map((v) => `#${v.numero}`).join(' · ') : `#${o.numero}`)
+
+/**
+ * Sumar otra venta del ERP al cambio (Bruno 7-dic): una sola marca y ⛔ de prueba (el motor ⛔ mezcla una de prueba con otras).
+ * Las líneas se juntan (cada una con el número de su venta) y las bikinis también, cada una con SU índice.
+ */
+export function unirVentas(actual: VentaOriginal, nueva: VentaOriginal): VentaOriginal {
+  if (!porLineas(actual.origen) || nueva.origen.tipo !== 'erp') throw new Error('Ya hay productos devueltos de otra venta o sin venta: sacalos antes de elegir esta venta.')
+  const ventas = actual.origen.tipo === 'varias' ? actual.origen.ventas : [actual.origen]
+  const n = nueva.origen
+  if (ventas.some((v) => v.ventaId === n.ventaId)) return actual
+  if (ventas.some((v) => v.marca !== n.marca)) throw new Error(`La venta #${n.numero} es de otra marca: un cambio es de una sola marca.`)
+  if (n.prueba || ventas.some((v) => v.prueba)) throw new Error('Una venta de prueba se cambia sola, no junto con otras.')
+  const conNumero = (v: VentaOriginal, numero: number, desde: number) => v.vendidas.map((l) => ({ ...l, ventaNumero: numero, ...(l.bikini ? { bikini: { ...l.bikini, indice: l.bikini.indice + desde } } : {}) }))
+  const previas = actual.conjuntos ?? []
+  return {
+    origen: { tipo: 'varias', ventas: [...ventas, n] },
+    vendidas: [...(actual.origen.tipo === 'erp' ? conNumero(actual, actual.origen.numero, 0) : actual.vendidas), ...conNumero(nueva, n.numero, previas.length)],
+    conjuntos: [...previas, ...(nueva.conjuntos ?? [])],
+  }
+}
 export type VentaOriginal = { origen: Origen; vendidas: Vendida[]; /** 🩱 Las bikinis de la venta (sólo la del ERP). */ conjuntos?: ConjuntoDeVenta[] }
-export type Devuelta = { clave: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string }
+export type Devuelta = { clave: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string; /** Con varias ventas: la de este producto. */ ventaNumero?: number }
 /** `conjunto`: la parte de una bikini que se lleva entera; `parte`: la parte que sale SOLA en otro talle. En las dos, el precio es el de la bikini. */
 export type Nueva = { variante: Variante; cantidad: number; precio: number | ''; conjunto?: { variant_id: number; n: number; nombre: string } | null; parte?: boolean; /** El stock del local al escanearla, para el «ÚLTIMA» del renglón (como en la venta, Bruno 30-nov). Sin él, el renglón ⛔ dice nada. */ stock?: Stock }
 /** 🩱 Lo que la pantalla pregunta de una bikini: qué cambia de la que devuelve, o con qué otra parte se lleva una. */
@@ -186,9 +217,9 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const tipo = origen?.tipo ?? null
   const vendidas = useMemo(() => venta?.vendidas ?? [], [venta])
   /** 🩱 Las partes que vuelven sueltas (de una bikini a medias): las que pueden salir en otro talle. Regla de `conjuntos.core.js`. */
-  const sueltas = useMemo(() => piezasSueltas(venta?.origen.tipo === 'erp' ? venta.conjuntos ?? [] : null, devueltas.map((d) => ({ product_id: d.productId, size_id: d.sizeId, cantidad: d.cantidad })), config?.conjuntos), [venta, devueltas, config])
+  const sueltas = useMemo(() => piezasSueltas(porLineas(venta?.origen) ? venta?.conjuntos ?? [] : null, devueltas.map((d) => ({ product_id: d.productId, size_id: d.sizeId, cantidad: d.cantidad })), config?.conjuntos), [venta, devueltas, config])
   /** La marca del cambio: la de la venta del ERP o, suelto, la de lo que devuelve (el saldo de la clienta es de esa marca). */
-  const lineaDelCambio: string | null = origen?.tipo === 'erp' ? origen.marca : devueltas.find((d) => d.linea)?.linea ?? null
+  const lineaDelCambio: string | null = origen?.tipo === 'erp' ? origen.marca : origen?.tipo === 'varias' ? origen.ventas[0].marca : devueltas.find((d) => d.linea)?.linea ?? null
 
   async function correr(fn: () => Promise<void>, fallo: string) {
     setTrabajando(true)
@@ -246,7 +277,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
    * Cuando lo devuelto deja una bikini a medias y todavía no se contestó, se pregunta cuál de las dos es.
    */
   function preguntarBikini(v: VentaOriginal | null, lista: Devuelta[], ya: Record<number, 'completa' | 'talle'> = decididas) {
-    if (!v || v.origen.tipo !== 'erp' || !v.conjuntos?.length) return
+    if (!v || !porLineas(v.origen) || !v.conjuntos?.length) return
     for (const [i, c] of v.conjuntos.entries()) {
       if (ya[i]) continue
       const vuelve = c.piezas.map((pz) => lista.filter((d) => d.productId === pz.product_id && d.sizeId === pz.size_id).reduce((s, d) => s + d.cantidad, 0) / (pz.cantidad || 1))
@@ -274,7 +305,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       const actual = lista.find((d) => d.clave === l.clave)
       lista = actual
         ? lista.map((d) => (d.clave === l.clave ? { ...d, cantidad: d.cantidad + falta } : d))
-        : [...lista, { clave: l.clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle, cantidad: falta, precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}) }]
+        : [...lista, { clave: l.clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle, cantidad: falta, precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}) }]
     }
     validar(venta, lista)
     const ya = { ...decididas, [p.indice]: 'completa' as const }
@@ -297,20 +328,31 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   /** Elegir una venta y llevar a la devolución las cantidades marcadas (1 por defecto en la pantalla que la elige). */
   function devolverDeVenta(nueva: VentaOriginal, cantidades: Record<string, number>) {
     const mismaVenta = venta && venta.origen.tipo === nueva.origen.tipo && JSON.stringify(venta.origen) === JSON.stringify(nueva.origen)
-    if (devueltas.length && !mismaVenta) throw new Error('Ya hay productos devueltos de otra venta o sin venta: sacalos antes de elegir esta venta.')
-    const sumadas = nueva.vendidas
+    // 🔑 Otra venta del ERP con productos ya devueltos de una del ERP: se SUMA al cambio (Bruno 7-dic). Con Gestión Nube o sin
+    // venta, como antes: de a una.
+    const queda = !devueltas.length || mismaVenta || !venta ? nueva : unirVentas(venta, nueva)
+    const sumadas = queda.vendidas
       .filter((l) => (cantidades[l.clave] || 0) > 0)
       .map((l): Devuelta => ({
         clave: l.clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle,
         cantidad: (devueltas.find((d) => d.clave === l.clave)?.cantidad ?? 0) + cantidades[l.clave],
-        precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}),
+        precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}),
       }))
     if (!sumadas.length) throw new Error('Marcá cuántas unidades devuelve.')
     const lista = [...devueltas.filter((d) => !sumadas.some((s) => s.clave === d.clave)), ...sumadas]
-    validar(nueva, lista)
-    setVenta(nueva)
+      .map((d) => { const l = queda.vendidas.find((x) => x.clave === d.clave); return l?.ventaNumero ? { ...d, ventaNumero: l.ventaNumero } : d })
+    validar(queda, lista)
+    setVenta(queda)
     setDevueltas(lista)
-    preguntarBikini(nueva, lista)
+    preguntarBikini(queda, lista)
+  }
+
+  /** La pantalla del ERP: «Agregar otra venta» suma la venta elegida al cambio sin sacar lo ya devuelto. */
+  function sumarVenta(nueva: VentaOriginal) {
+    if (!venta || !devueltas.length) return elegirVenta(nueva)
+    const queda = unirVentas(venta, nueva)
+    setDevueltas((xs) => xs.map((d) => { const l = queda.vendidas.find((x) => x.clave === d.clave); return l?.ventaNumero ? { ...d, ventaNumero: l.ventaNumero } : d }))
+    setVenta(queda)
   }
 
   /** Una prenda escaneada o tocada en el paso 1: de la venta elegida, o suelta (sin venta). */
@@ -339,7 +381,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!devueltas.some((d) => d.clave === clave) && n > 0) {
       const l = vendidas.find((x) => x.clave === clave)
       if (!l) return
-      lista.push({ clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle, cantidad: n, precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}) })
+      lista.push({ clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle, cantidad: n, precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}) })
     }
     validar(venta, lista)
     setDevueltas(lista)
@@ -353,7 +395,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   /** Devuelve qué pasó, para el sonido del POS: entró y deja el local en 0 (`ultima`), entró (`ok`) o se abrió la pregunta de la bikini. */
   function sumarNueva(v: Variante, stock?: Stock): 'ultima' | 'ok' | 'pregunta' {
     // Un cambio es de UNA marca (Bruno, 26-oct): en el cambio suelto, lo que se lleva es de la marca de lo que devuelve.
-    if (tipo && tipo !== 'erp' && lineaDelCambio && lineaDe(v) !== lineaDelCambio) throw new Error(`Lo que se lleva tiene que ser de ${nombreDe(lineaDelCambio)}: un cambio es de una sola marca.`)
+    if (tipo && !porLineas(origen) && lineaDelCambio && lineaDe(v) !== lineaDelCambio) throw new Error(`Lo que se lleva tiene que ser de ${nombreDe(lineaDelCambio)}: un cambio es de una sola marca.`)
     // 🩱 La parte de una bikini: sola, SÓLO la misma parte en otro talle de la que vuelve sola (a lo que vale en la bikini); si no, se
     // elige con qué otra parte se lleva la bikini entera (como en la venta).
     const opciones = conjuntosConPieza(config?.conjuntos, v.product_id, v.size_id)
@@ -442,7 +484,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   /** Lo que vuelve, en pesos (a lo que se pagó, no al precio de hoy). */
   const vuelve = (() => {
     if (!venta) return 0
-    if (venta.origen.tipo === 'erp') {
+    if (porLineas(venta.origen)) {
       return Math.round(devueltas.reduce((s, d) => {
         const l = vendidas.find((x) => x.clave === d.clave)
         return s + (l && l.importe != null ? (l.importe / l.cantidad) * d.cantidad : 0)
@@ -453,7 +495,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const llevaFilas = filas.length === items.length
   const diferencia = (() => {
     if (!venta || !devueltas.length || !llevaFilas || sinPrecioDevuelta) return 0
-    if (venta.origen.tipo === 'erp') {
+    if (porLineas(venta.origen)) {
       return diferenciaDeCambio({
         lineas: vendidas.map((l) => ({ id: l.lineaId, cantidad: l.cantidad, importe: l.importe ?? 0 })),
         devueltas: devueltas.map((d) => ({ lineaId: d.lineaId, cantidad: d.cantidad })),
@@ -522,7 +564,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
    * 🩱 La regla del MOTOR (`conjuntoIncompleto`, la del 409 CONJUNTO_INCOMPLETO) corrida antes del cobro, con lo que hay en pantalla:
    * una parte sola vuelve sólo si sale la misma parte en otro talle. Sólo con la venta del ERP (sabe qué renglones van juntos).
    */
-  const problemaBikini: string | null = venta?.origen.tipo === 'erp' && venta.conjuntos?.length && devueltas.length
+  const problemaBikini: string | null = venta && porLineas(venta.origen) && venta.conjuntos?.length && devueltas.length
     ? conjuntoIncompleto(
       { detalle: { conjuntos: venta.conjuntos } },
       vendidas.map((l) => ({ id: l.clave, product_id: l.productId, size_id: l.sizeId })),
@@ -532,7 +574,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     : null
   const listo = !!venta && devueltas.length > 0 && !problemaBikini && !sinPrecio && !sinPrecioDevuelta && !errorCobro && (diferencia <= 0 || cobrado.total > 0) && !(preguntaCuotas && seisCuotas == null) && !faltaClienta && !faltaPin
   /** El modo de la venta que se cambia: de prueba o real (el motor ⛔ mezcla uno con otro). El suelto es de una línea que ya cortó ⇒ real. */
-  const deEnsayo = origen == null || origen.tipo === 'suelto' ? false : origen.prueba
+  const deEnsayo = origen == null || origen.tipo === 'suelto' || origen.tipo === 'varias' ? false : origen.prueba
 
   const buscarSaldo = () => correr(async () => {
     const r = await leerSaldo(store, docLimpio, deEnsayo, lineaDelCambio ?? undefined)
@@ -556,12 +598,12 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   function comprobanteDe(r: { venta: { numero: number }; total: number; aFavor: number; saldo: number | null }): ComprobanteCambio {
     const o = venta?.origen
     const porUnidad = (d: Devuelta) => {
-      const l = o?.tipo === 'erp' ? vendidas.find((x) => x.clave === d.clave) : null
+      const l = porLineas(o) ? vendidas.find((x) => x.clave === d.clave) : null
       return Math.round((l && l.importe != null ? l.importe / l.cantidad : Number(d.precio || 0)) * 100) / 100
     }
     return {
       numero: r.venta.numero,
-      origen: !o || o.tipo === 'suelto' ? 'Sin ticket' : o.tipo === 'erp' ? `Venta #${o.numero}` : `Venta #${o.numero} de Gestión Nube`,
+      origen: !o || o.tipo === 'suelto' ? 'Sin ticket' : o.tipo === 'varias' ? deVentas(o.ventas.map((v) => v.numero)) : o.tipo === 'erp' ? `Venta #${o.numero}` : `Venta #${o.numero} de Gestión Nube`,
       renglones: [
         ...devueltas.map((d) => ({ nombre: d.nombre, talle: d.talle, cantidad: -d.cantidad, precio: porUnidad(d), importe: -Math.round(porUnidad(d) * d.cantidad * 100) / 100, stunned: skuEsStunned(d.sku) })),
         ...nuevas.map((n, i) => ({ nombre: n.variante.product_name, talle: n.variante.size_name, cantidad: n.cantidad, precio: Number(n.precio), importe: filas[i]?.importe ?? Number(n.precio) * n.cantidad, stunned: esStunned(n.variante) })),
@@ -586,8 +628,11 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       ...extra,
     }
     const suelta = devueltas.map((d) => ({ productId: d.productId, sizeId: d.sizeId, cantidad: d.cantidad, sku: d.sku, ...(venta.origen.tipo === 'suelto' ? { precio: Number(d.precio) } : {}) }))
+    const porLinea = devueltas.map((d) => ({ lineaId: d.lineaId as string, cantidad: d.cantidad }))
     const r = await cambiarVenta(store, venta.origen.tipo === 'erp'
-      ? { ...comun, ventaId: venta.origen.ventaId, devueltas: devueltas.map((d) => ({ lineaId: d.lineaId as string, cantidad: d.cantidad })) }
+      ? { ...comun, ventaId: venta.origen.ventaId, devueltas: porLinea }
+      : venta.origen.tipo === 'varias'
+        ? { ...comun, varias: true, devueltas: porLinea }
       : venta.origen.tipo === 'gn'
         ? { ...comun, gnVentaId: venta.origen.id, devueltas: suelta }
         : { ...comun, sinTicket: true, pin: encargada.pin, pinPersona: encargada.persona.trim(), devueltas: suelta })
@@ -613,7 +658,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   return {
     venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
     saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, hecho, setHecho, error, setError, trabajando, correr,
-    empezarDeNuevo, elegirVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
+    empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,
     preguntaBikini, setPreguntaBikini, devolverBikiniCompleta, devolverSoloLaParte, llevarBikini, problemaBikini, decididas,

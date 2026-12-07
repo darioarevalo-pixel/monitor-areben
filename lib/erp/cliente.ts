@@ -288,7 +288,7 @@ export const buscarVentas = (marca: MarcaErp, f: { q: string; desde: string; has
 export const leerFichaDeVenta = (marca: MarcaErp, id: string, { deCaja = false }: { deCaja?: boolean } = {}) =>
   pedir<FichaDeVenta>(null, `&vista=venta&marca=${marca}&id=${id}${deCaja ? '&caja=1' : ''}&nc=${Date.now()}`, 'No se pudo leer la venta.')
 /** Para REIMPRIMIR desde ERP › Ventas (29-oct): la fila de la Caja si la venta es de ahí, y de qué venta salió un cambio. */
-export type TicketDeVentaErp = { cajaVenta: import('@/lib/caja/cliente').Venta | null; cambioDe: { sin_ticket?: boolean; numero?: string | number; gn_venta?: string | number; venta_id?: string } | null }
+export type TicketDeVentaErp = { cajaVenta: import('@/lib/caja/cliente').Venta | null; cambioDe: { sin_ticket?: boolean; numero?: string | number; gn_venta?: string | number; venta_id?: string; /** Varias ventas del ERP en un cambio. */ ventas?: Array<{ id: string; numero: number | null }> } | null }
 export const leerTicketDeVenta = (marca: MarcaErp, id: string) =>
   pedir<TicketDeVentaErp>(null, `&vista=ticket&marca=${marca}&id=${id}&nc=${Date.now()}`, 'No se pudo leer el ticket de la venta.')
 
@@ -369,6 +369,8 @@ export const cambiarVenta = (marca: MarcaErp, c: {
   ventaId?: string
   /** El cambio SUELTO: una venta de Gestión Nube (el servidor pone el precio pagado) o, con `sinTicket`, ninguna (precio de la cajera + PIN). */
   gnVentaId?: string; sinTicket?: boolean; pin?: string; pinPersona?: string
+  /** Varias ventas del ERP en un cambio (Bruno 7-dic): cada devuelta con la `lineaId` de SU venta, ⛔ `ventaId`. */
+  varias?: boolean
   /** Bruno (14-nov): lo que queda a favor ⛔ se guarda (la clienta lo deja). Va con `pin` y `pinPersona` de la encargada. */
   desestimar?: boolean
   devueltas: Array<{ lineaId: string; cantidad: number } | DevueltaSuelta>; items: PrendaNueva[]

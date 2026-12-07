@@ -18,8 +18,16 @@ const NO_ES_PLATA = ['cuenta', 'saldo']
 /** De qué venta sale un cambio, como lo escribe el POS (`useCambio.comprobanteDe`). */
 export function origenDelCambio(c: TicketDeVentaErp['cambioDe'], original: FichaDeVenta['original']): string {
   if (original) return `Venta #${original.numero}`
+  // Varias ventas en un cambio (Bruno 7-dic): «Ventas #32100 · #32115», como lo escribe el POS.
+  if (c?.ventas?.length) return deVentas(c.ventas.map((v) => v.numero))
   if (!c || c.sin_ticket) return 'Sin ticket'
   return c.gn_venta ? `Venta #${c.numero} del sistema anterior` : `Venta #${c.numero}`
+}
+
+/** «Venta #N» o «Ventas #A · #B»: de qué ventas del ERP sale un cambio. */
+export function deVentas(numeros: Array<string | number | null>): string {
+  const ns = numeros.filter((n) => n != null)
+  return `${ns.length === 1 ? 'Venta' : 'Ventas'} ${ns.map((n) => `#${n}`).join(' · ')}`
 }
 
 /**

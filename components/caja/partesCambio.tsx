@@ -12,7 +12,7 @@ import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { ESTILO_MEDIO, SiNo, StockDelLocal, VariosPagos } from '@/components/caja/partes'
-import { MEDIOS_CAMBIO, buscarVentasDelCambio, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
+import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
 
 const tabular = { fontVariantNumeric: 'tabular-nums' as const }
 
@@ -32,7 +32,8 @@ export function BandaCambio({ paso, c, onBuscar, onSiguiente, onVolver, onSalir 
       <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
         {paso === 1 ? (
           <>
-            <Button variant="outline" onClick={onBuscar}>Buscar la venta</Button>
+            {/* Con productos ya devueltos de una venta de Areben Gestión, la próxima se SUMA al cambio (Bruno 7-dic). */}
+            <Button variant="outline" onClick={onBuscar}>{porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Buscar la venta'}</Button>
             <Button variant="solid" tone="brand" onClick={onSiguiente} disabled={!c.devueltas.length || c.trabajando}>Siguiente →</Button>
           </>
         ) : (
@@ -101,7 +102,7 @@ export function ModalVentaOriginal({ store, c, onCerrar }: { store: MarcaErp; c:
   }
 
   return (
-    <Modal abierto onCerrar={onCerrar} titulo="Venta original del cambio" ancho="xl" cerrarConFondo={false}
+    <Modal abierto onCerrar={onCerrar} titulo={porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Venta original del cambio'} ancho="xl" cerrarConFondo={false}
       pie={mirando ? (
         <>
           <Button variant="outline" onClick={() => { setMirando(null); setAviso(null) }}>← Elegir otra venta</Button>
@@ -137,9 +138,9 @@ export function ModalVentaOriginal({ store, c, onCerrar }: { store: MarcaErp; c:
         {mirando && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
-              <b style={{ fontSize: font.lg }}>Venta #{mirando.origen.tipo === 'suelto' ? '' : mirando.origen.numero}</b>
+              <b style={{ fontSize: font.lg }}>Venta {numeroDeOrigen(mirando.origen)}</b>
               <Badge tone="neutral">{rotuloDe(mirando.origen)}</Badge>
-              <span style={{ color: color.mut }}>{mirando.origen.tipo !== 'suelto' && mirando.origen.cliente ? mirando.origen.cliente : 'Consumidor final'}</span>
+              <span style={{ color: color.mut }}>{(mirando.origen.tipo === 'erp' || mirando.origen.tipo === 'gn') && mirando.origen.cliente ? mirando.origen.cliente : 'Consumidor final'}</span>
               <span style={{ marginLeft: 'auto', ...tabular }}><b>{plata(mirando.total)}</b></span>
             </div>
             <span style={{ color: color.mut, fontSize: font.sm }}>Se toma lo que pagó por cada producto. Al registrar el cambio sale su comprobante (no es factura).</span>
@@ -301,15 +302,17 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
     <Card style={{ padding: 0, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
       <div style={{ padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
         <h2 style={{ margin: 0, fontSize: font.lg, fontWeight: weight.bold, color: color.ink }}>Cambio</h2>
-        {c.origen && c.origen.tipo !== 'suelto' && <Badge tone="neutral">{rotuloDe(c.origen)} #{c.origen.numero}</Badge>}
+        {c.origen && c.origen.tipo !== 'suelto' && <Badge tone="neutral">{rotuloDe(c.origen)} {numeroDeOrigen(c.origen)}</Badge>}
         {sinVenta && <Badge tone="warning">Sin venta</Badge>}
       </div>
       <div className="pos-renglones" style={{ padding: `0 ${space[4]}px ${space[3]}px` }}>
         <div style={{ margin: `${space[3]}px 0 ${space[1]}px`, fontWeight: weight.heavy, fontSize: font.sm, letterSpacing: '.05em', color: color.danger }}>DEVUELVE</div>
         {!c.devueltas.length
           ? <div style={{ color: color.mut, fontSize: font.base, padding: `${space[2]}px 0` }}>Todavía no hay nada devuelto.</div>
-          : c.devueltas.map((d) => (
+          : [...c.devueltas].sort((a, b) => (a.ventaNumero ?? 0) - (b.ventaNumero ?? 0)).map((d, i, xs) => (
             <div key={d.clave} style={{ display: 'grid', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
+              {/* Varias ventas en un cambio: cada producto bajo SU venta (maqueta 7-dic). */}
+              {c.tipo === 'varias' && d.ventaNumero != null && d.ventaNumero !== xs[i - 1]?.ventaNumero && <div style={{ color: color.mut, fontSize: font.sm, fontWeight: weight.semibold }}>Venta #{d.ventaNumero}</div>}
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
                 <span style={{ fontWeight: weight.semibold, minWidth: 0 }}>{d.nombre} · {d.talle} {bikiniDe(d.clave) && <Badge tone="brand">{bikiniDe(d.clave)}</Badge>}</span>
                 <span style={{ color: color.danger, ...tabular }}>− {plata(Number(d.precio || 0) * d.cantidad)}</span>

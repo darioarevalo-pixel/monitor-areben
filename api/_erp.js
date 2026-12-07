@@ -784,10 +784,25 @@ export async function fichaDeVenta({ marca, id, deCaja = false }) {
     devolucionDeVenta(sb, f),
   ])
   for (const [t, r] of [['venta', cambios], ['venta', original]]) if (r.error) throw new Error(`${t}: ${r.error.message}`)
-  // Lo que ya volvió en cambios confirmados: cuánto se puede devolver todavía de cada línea.
+  // 🔑 Un cambio de VARIAS ventas (Bruno 7-dic) ⛔ se cuelga de ninguna: apunta a la LÍNEA (`linea_origen_id`). Se suman a los
+  // cambios de esta venta los que devolvieron alguna de sus líneas (sólo de tipo cambio: la corrección de productos apunta desde
+  // la MISMA venta).
+  const idsLineas = (f.lineas || []).map((l) => l.id).filter(Boolean)
+  const apuntan = idsLineas.length ? await sb.from('venta_linea').select('venta_id').in('linea_origen_id', idsLineas).lt('cantidad', 0).neq('venta_id', id) : { data: [] }
+  if (apuntan.error) throw new Error(`venta_linea: ${apuntan.error.message}`)
+  const ya = new Set((cambios.data || []).map((c) => c.id))
+  const otros = [...new Set((apuntan.data || []).map((x) => x.venta_id))].filter((x) => !ya.has(x))
+  if (otros.length) {
+    const r = await sb.from('venta').select(columnas).in('id', otros).eq('tipo', 'cambio')
+    if (r.error) throw new Error(`venta: ${r.error.message}`)
+    cambios.data = [...(cambios.data || []), ...(r.data || [])].sort((a, b) => String(a.ocurrida_en).localeCompare(String(b.ocurrida_en)))
+  }
+  // Lo que ya volvió en cambios confirmados: cuánto se puede devolver todavía de cada línea (sólo las líneas de ESTA venta).
   const vivos = (cambios.data || []).filter((c) => c.estado === 'confirmada').map((c) => c.id)
   const devueltas = vivos.length ? await sb.from('venta_linea').select('linea_origen_id, cantidad').in('venta_id', vivos).lt('cantidad', 0) : { data: [] }
   if (devueltas.error) throw new Error(`venta_linea: ${devueltas.error.message}`)
+  const deEsta = new Set(idsLineas)
+  if (devueltas.data) devueltas.data = devueltas.data.filter((x) => deEsta.has(x.linea_origen_id))
   // Los TOTALES de sus comprobantes (base de facturación): si las NC ya acreditan la factura entera, ⛔ se ofrece otra.
   const ids = (f.facturas || []).map((x) => x.factura_id).filter(Boolean)
   const montos = new Map()
@@ -1026,6 +1041,28 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
         .map((l) => ({ id: l.id, product_id: l.product_id, size_id: l.size_id, cantidad: Number(l.cantidad), importe: Number(l.importe) }))
       const lineas = aLaListaDeLaCaja(leidas, await renglonesDeLaCaja(sb, orig))
       diferencia = diferenciaDeCambio({ lineas, devueltas: c.devueltas.map((d) => ({ lineaId: d.linea_id, cantidad: d.cantidad })), nuevas: c.nuevas })
+    } else if (c.modo === 'varias') {
+      // Varias ventas del ERP en un cambio (Bruno 7-dic): todas de UNA marca y reales; cada devuelta va con la línea de SU venta
+      // (`linea_origen_id`) y el motor pone el precio pagado y controla lo ya cambiado línea por línea.
+      const ids = [...new Set(c.devueltas.map((d) => d.linea_id))]
+      const deLineas = (await db.query(`select l.id, l.venta_id, v.marca, v.prueba, v.estado, v.origen, v.gn_sale_id from venta_linea l join venta v on v.id = l.venta_id
+        where l.id = any($1::uuid[])`, [ids])).rows
+      if (deLineas.length !== ids.length) return { status: 400, error: 'Ese producto no es de una venta de Areben Gestión.' }
+      if (new Set(deLineas.map((l) => l.marca)).size > 1) return { status: 400, error: 'Un cambio es de una sola marca: las ventas tienen que ser de la misma marca.' }
+      if (deLineas.some((l) => l.prueba === true)) return { status: 409, error: 'Una venta de prueba se cambia sola, no junto con otras.' }
+      marcaVenta = deLineas[0].marca
+      prueba = false
+      devueltas = c.devueltas.map((d) => ({ linea_origen_id: d.linea_id, cantidad: d.cantidad }))
+      // La diferencia con la MISMA cuenta que el motor: cada venta con su lista de la Caja (`aLaListaDeLaCaja`), como la de una venta.
+      const ventaIds = [...new Set(deLineas.map((l) => l.venta_id))]
+      const todas = (await db.query('select id, venta_id, product_id, size_id, cantidad, importe from venta_linea where venta_id = any($1::uuid[])', [ventaIds])).rows
+      const lineas = []
+      for (const vid of ventaIds) {
+        const v = deLineas.find((l) => l.venta_id === vid)
+        const leidas = todas.filter((l) => l.venta_id === vid).map((l) => ({ id: l.id, product_id: l.product_id, size_id: l.size_id, cantidad: Number(l.cantidad), importe: Number(l.importe) }))
+        lineas.push(...aLaListaDeLaCaja(leidas, await renglonesDeLaCaja(sb, { origen: v.origen, gn_sale_id: v.gn_sale_id })))
+      }
+      diferencia = diferenciaDeCambio({ lineas, devueltas: c.devueltas.map((d) => ({ lineaId: d.linea_id, cantidad: d.cantidad })), nuevas: c.nuevas })
     } else {
       const cortes = await cortesDe(db)
       // La línea de lo que se lleva, del producto y del SKU de la variante en el espejo (⛔ el que manda la pantalla).
@@ -1065,15 +1102,21 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     if (kits.conjuntos) {
       let delOriginal = null
       let vuelven = devueltas
-      if (c.modo === 'erp') {
-        const [v] = (await db.query('select detalle from venta where id = $1', [c.ventaId])).rows
+      let sueltas = null
+      if (c.modo === 'erp' || c.modo === 'varias') {
+        // Cada venta con SUS bikinis: las partes sueltas se suman venta por venta (en una de una venta, es una sola).
         const { conjuntosDe } = await import('../motor/venta/conjuntos.mjs')
-        delOriginal = conjuntosDe(v)
-        const porLinea = new Map((await db.query('select id, product_id, size_id from venta_linea where venta_id = $1', [c.ventaId])).rows.map((l) => [l.id, l]))
-        vuelven = c.devueltas.map((d) => ({ product_id: Number(porLinea.get(d.linea_id)?.product_id), size_id: Number(porLinea.get(d.linea_id)?.size_id), cantidad: d.cantidad }))
+        const lineasDev = (await db.query('select l.id, l.venta_id, l.product_id, l.size_id, v.detalle from venta_linea l join venta v on v.id = l.venta_id where l.id = any($1::uuid[])', [c.devueltas.map((d) => d.linea_id)])).rows
+        const porLinea = new Map(lineasDev.map((l) => [l.id, l]))
+        sueltas = []
+        for (const vid of [...new Set(lineasDev.map((l) => l.venta_id))]) {
+          delOriginal = conjuntosDe(lineasDev.find((l) => l.venta_id === vid))
+          vuelven = c.devueltas.filter((d) => porLinea.get(d.linea_id)?.venta_id === vid).map((d) => ({ product_id: Number(porLinea.get(d.linea_id)?.product_id), size_id: Number(porLinea.get(d.linea_id)?.size_id), cantidad: d.cantidad }))
+          sueltas.push(...piezasSueltas(delOriginal, vuelven, kits.conjuntos))
+        }
       }
       try {
-        exigirConjuntos(c.nuevas, kits.conjuntos, { sueltas: piezasSueltas(delOriginal, vuelven, kits.conjuntos) })
+        exigirConjuntos(c.nuevas, kits.conjuntos, { sueltas: sueltas ?? piezasSueltas(delOriginal, vuelven, kits.conjuntos) })
       } catch (e) {
         return { status: 400, error: e.message }
       }

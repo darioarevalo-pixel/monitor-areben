@@ -29,7 +29,7 @@ import { buscarProducto, elegirVariante, leerConfig, type Candidato, type Config
 import { marcaParaPOS, usarMarcaCaja } from '@/lib/caja/marca'
 import type { MarcaErp } from '@/lib/erp/cliente'
 import { NOMBRE_MARCA } from '@/lib/erp/venta.core.js'
-import { MEDIOS_CAMBIO, buscarVentasDelCambio, useCambio, type FilaVenta } from '@/components/caja/useCambio'
+import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, useCambio, type FilaVenta } from '@/components/caja/useCambio'
 import { DesestimarSaldo, PreguntaBikiniCambio } from '@/components/caja/partesCambio'
 
 /** Cómo se lee la forma de pago en pantalla, como en Cobros. */
@@ -68,6 +68,8 @@ export function CambioCaja() {
   const [codigoDev, setCodigoDev] = useState('')
   const [codigoNueva, setCodigoNueva] = useState('')
   const [candidatos, setCandidatos] = useState<Candidato[] | null>(null)
+  /** «Agregar otra venta» (Bruno 7-dic): la búsqueda suma la venta elegida al cambio, ⛔ lo empieza de nuevo. */
+  const [agregando, setAgregando] = useState(false)
 
   useEffect(() => {
     let vivo = true
@@ -77,7 +79,7 @@ export function CambioCaja() {
   }, [store])
 
   const buscar = () => c.correr(async () => {
-    c.empezarDeNuevo()
+    if (!agregando) c.empezarDeNuevo()
     c.setHecho(null)
     const r = await buscarVentasDelCambio(store, q, { gn: conCorte, lineas: tienda === 'bdi' ? undefined : [tienda] })
     setVentas(r.filas)
@@ -85,11 +87,17 @@ export function CambioCaja() {
   }, 'No se pudo buscar.')
 
   const abrir = (f: FilaVenta) => c.correr(async () => {
+    if (agregando) {
+      c.sumarVenta(await f.abrir())
+      setAgregando(false)
+      setVentas(null)
+      return
+    }
     c.empezarDeNuevo()
     c.elegirVenta(await f.abrir())
   }, 'No se pudo leer la venta.')
 
-  const volver = () => c.empezarDeNuevo()
+  const volver = () => { setAgregando(false); c.empezarDeNuevo() }
 
   const devolver = (fn: () => void) => { try { fn(); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se puede devolver ese producto.') } }
 
@@ -147,8 +155,8 @@ export function CambioCaja() {
         </Notice>
       )}
 
-      {ventas && !venta && (
-        <SectionCard title="Ventas">
+      {ventas && (!venta || agregando) && (
+        <SectionCard title={agregando ? 'Agregar otra venta' : 'Ventas'}>
           {aviso && <Notice tone="warning">{aviso}</Notice>}
           {!ventas.length ? <EmptyState title="No hay ventas para cambiar con esa búsqueda." /> : (
             <TableWrap>
@@ -172,9 +180,12 @@ export function CambioCaja() {
 
       {venta && (
         <>
-          <SectionCard title={origen && origen.tipo !== 'suelto' ? `Devuelve · venta #${origen.numero}` : 'Devuelve · sin venta'} subtitle={tipo === 'suelto' ? 'Escaneá lo que devuelve y escribí lo que pagó la clienta por cada uno.' : 'Al precio que se pagó, no al de hoy.'}>
+          <SectionCard title={origen && origen.tipo !== 'suelto' ? `Devuelve · ${origen.tipo === 'varias' ? 'ventas' : 'venta'} ${numeroDeOrigen(origen)}` : 'Devuelve · sin venta'} subtitle={tipo === 'suelto' ? 'Escaneá lo que devuelve y escribí lo que pagó la clienta por cada uno.' : 'Al precio que se pagó, no al de hoy.'}>
             <div style={{ display: 'flex', gap: space[2], marginBottom: space[3], flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <Button variant="outline" onClick={volver}>{tipo === 'suelto' ? 'Salir del cambio sin venta' : 'Volver a las ventas'}</Button>
+              {porLineas(origen) && devueltas.length > 0 && !(origen.tipo === 'erp' && origen.prueba) && (
+                <Button variant="outline" disabled={c.trabajando} onClick={() => { setAgregando(true); setVentas(null); setQ('') }}>Agregar otra venta</Button>
+              )}
               <form onSubmit={(e) => { e.preventDefault(); if (codigoDev.trim()) void escanearDevuelta() }} style={{ display: 'flex', gap: space[2], alignItems: 'flex-end' }}>
                 <Field label="Escanear lo que devuelve"><Input value={codigoDev} onChange={(e) => setCodigoDev(e.target.value)} placeholder="Código" /></Field>
               </form>
@@ -207,7 +218,7 @@ export function CambioCaja() {
                       const actual = devueltas.find((d) => d.clave === l.clave)?.cantidad ?? 0
                       return (
                         <Tr key={l.clave}>
-                          <Td>{l.nombre}{l.bikini && <> <Badge tone="brand">{l.bikini.nombre ?? 'Bikini'}</Badge></>}{l.cambiado > 0 && <> <Badge tone="neutral">{l.cambiado} ya cambiada{l.cambiado > 1 ? 's' : ''}</Badge></>}</Td>
+                          <Td>{l.ventaNumero != null && <><Badge tone="neutral">#{l.ventaNumero}</Badge> </>}{l.nombre}{l.bikini && <> <Badge tone="brand">{l.bikini.nombre ?? 'Bikini'}</Badge></>}{l.cambiado > 0 && <> <Badge tone="neutral">{l.cambiado} ya cambiada{l.cambiado > 1 ? 's' : ''}</Badge></>}</Td>
                           <Td>{l.talle}</Td>
                           <Td style={{ textAlign: 'right' }}>{l.cantidad}</Td>
                           <Td style={{ textAlign: 'right' }}><MoneyText value={l.precio} /></Td>
