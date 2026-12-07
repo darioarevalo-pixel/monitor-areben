@@ -34,6 +34,7 @@ import { aplicarCats } from '@/lib/reposicion/core'
 import { CAMPO_LINEA, cfgVentas, decidirTodo, hoyAR, listaLlevar, type CfgVentas, type FilaVentas, type LineaZ, type MarcaModo, type Modo } from '@/lib/reposicion/porVentas'
 import { esStunned, ETIQUETA_LINEA } from '@/lib/lineas'
 import { apagarProductos, prenderProductos } from '@/lib/reposicion/sinReponer'
+import { DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, ponerEnPreparacion, type FilaPreparacion } from '@/lib/reposicion/enPreparacion'
 import { filasDevolucionBdi } from '@/lib/reposicion/devolucionBdi'
 import { reposicionPDFFilas } from '@/lib/reposicion/pdf'
 import type { Producto } from '@/lib/etl/tipos'
@@ -142,6 +143,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     [tnIdx, prodById],
   )
   const llevar = useMemo(() => listaLlevar(filas), [filas])
+  // BDI: los diseños nuevos que se están etiquetando (Darío, 6-dic-2026). El nombre, del producto si está.
+  const enPrep = useMemo(() => (bdi ? listaPreparacion(cfg, hoy, (pid) => prodById[pid]?.name) : []), [bdi, cfg, hoy, prodById])
   // BDI: la devolución no sale de lo que sobra sino de la lista que decidió Darío (4-nov-2026).
   const filasDevolver = useMemo(() => (bdi ? filasDevolucionBdi(filas) : filas), [bdi, filas])
   const exhibidos = useMemo(() => filas.filter((f) => f.d.modo.modo === 'exhibido'), [filas])
@@ -505,6 +508,9 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             </Button>
             {botonArmado('llevar', llevar.length > 0)}
           </div>
+          {enPrep.length > 0 && (
+            <EnPreparacionCartel filas={enPrep} puede={puedeMarcar} listo={(pid) => rep.guardarCfg(listoParaLocal(cfg, [pid]))} />
+          )}
           <EstadoArmado armado={armados.llevar} onResolver={(a, h) => void onResolver(a, h)} />
           {prendasLeidas === null && (
             <div style={{ marginBottom: space[3] }}>
@@ -593,10 +599,40 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
           puede={puedeMarcar}
           shareStatus={rep.shareStatus}
           guardarCfg={rep.guardarCfg}
+          enPreparacion={(p) => rep.guardarCfg(ponerEnPreparacion(cfg, [p], hoy))}
           onClose={() => setOpcionesOpen(false)}
         />
       )}
     </>
+  )
+}
+
+/**
+ * «En preparación» (BDI, Darío 6-dic-2026): diseños nuevos que se están etiquetando y ⛔ van al local todavía. Lorena lo
+ * ve sin botones; Darío y Bruno tocan «Listo para local» y la reposición lo pide en el momento.
+ */
+function EnPreparacionCartel({ filas, puede, listo }: { filas: FilaPreparacion[]; puede: boolean; listo: (pid: string) => void }) {
+  const n = filas.length
+  return (
+    <div style={{ marginBottom: space[3], border: `1px solid ${color.warningBorder}`, background: color.warningBg, borderRadius: 8, padding: '10px 12px' }}>
+      <div style={{ fontSize: font.md, color: color.warningInk, fontWeight: 600 }}>
+        🏷️ {n} {n === 1 ? 'producto nuevo' : 'productos nuevos'} en preparación
+      </div>
+      <div style={{ fontSize: font.sm, color: color.ink2, margin: '2px 0 8px' }}>
+        Todavía no van al local.{puede ? '' : ' Si alguno ya está listo, avisale a Darío.'}
+      </div>
+      {filas.map((f) => (
+        <div key={f.pid} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: font.sm, padding: '4px 0', borderTop: `1px solid ${color.warningBorder}` }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nombre}</span>
+          <span style={{ color: f.dias >= DIAS_AVISO ? color.dangerInk : color.mut2, whiteSpace: 'nowrap' }}>desde {fechaCorta(f.desde)}</span>
+          {puede && (
+            <Button size="sm" variant="outline" onClick={() => listo(f.pid)}>
+              Listo para local
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
 

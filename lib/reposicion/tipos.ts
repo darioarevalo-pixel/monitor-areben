@@ -36,7 +36,15 @@ export type RepoCfg = {
    * se elige en Configurar. ⚠️ Tiene que viajar en `leerRepoConfig`, igual que `ventas`.
    */
   campaniaEtiqueta?: string | null
+  /**
+   * BDI: productos nuevos que todavía se están etiquetando (Darío, 6-dic-2026). ⛔ van al local hasta que Darío o Bruno
+   * tocan «Listo para local»; lo demás sigue igual. pid → desde cuándo (día AR) y el nombre para el cartel y el parte.
+   * ⚠️ Tiene que viajar en `leerRepoConfig`, igual que `ventas`. Ver `enPreparacion.ts`.
+   */
+  enPreparacion?: Record<string, EnPreparacion>
 }
+
+export type EnPreparacion = { desde: string; nombre?: string }
 
 export function repoCfgDefault(): RepoCfg {
   return { mins: {}, apagados: [], defaultMin: 4, reservaDeposito: 1, reservaTodos: true, topes: {}, catsOff: [], prioridadRetiro: 'deposito' }

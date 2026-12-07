@@ -26,6 +26,7 @@ import { armarUniverso, criticos, curvaRota, paradoEnDeposito, partirPorLinea, r
 import { fotoDe, indiceDeFotos } from '../lib/parte/fotos.core.js'
 import { abiertosPorTitulo, abiertosPorCasilla } from '../lib/parte/pendientes.core.js'
 import { armarParte } from '../lib/parte/mail.core.js'
+import { preparacionVencida } from '../lib/parte/preparacion.core.js'
 import { skuParaLinea } from '../lib/lineas.core.js'
 import { mandarMail } from './lib/mail.mjs'
 
@@ -258,6 +259,21 @@ async function pendientes() {
     } catch (e) {
       anotar('PENDIENTES de Maketa', e.message)
       out.push({ proyecto: 'Maketa', estado: 'error', motivo: `no se pudo leer PENDIENTES.md (${e.message})` })
+    }
+  }
+  // BDI: diseños nuevos «En preparación» hace 3 días o más (Darío, 6-dic-2026). Sin ninguno, el renglón ⛔ aparece.
+  const llave = process.env.STOCK_CRON_KEY
+  if (!llave) {
+    out.push({ proyecto: 'En preparación (BDI)', estado: 'no-configurado', motivo: 'sin configurar: falta el secret STOCK_CRON_KEY.' })
+  } else {
+    try {
+      const r = await fetch('https://bdi-catalogo.vercel.app/api/reposicion?store=bdi&solo=preparacion', { headers: { 'x-stock-cron-key': llave } })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const items = preparacionVencida((await r.json()).enPreparacion, HOY)
+      if (items.length) out.push({ proyecto: 'En preparación (BDI)', estado: 'ok', items })
+    } catch (e) {
+      anotar('productos en preparación', e.message)
+      out.push({ proyecto: 'En preparación (BDI)', estado: 'error', motivo: `no se pudo leer la reposición (${e.message})` })
     }
   }
   return out

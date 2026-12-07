@@ -116,6 +116,20 @@ Configurar; los defaults son `CFG_VENTAS_BDI`.
 - Los «topes por producto» viejos ⛔ no se aplican; los **no reponer** sí, y junto con las categorías
   a ignorar (las lee Conteo) se editan en `OpcionesBdi.tsx`.
 
+## En preparación (BDI, Darío 6-dic-2026)
+
+Los diseños nuevos que llegan y todavía se están etiquetando ⛔ van al local. `cfg.enPreparacion` (pid → `{ desde, nombre }`),
+`lib/reposicion/enPreparacion.ts`, `tests/reposicion-en-preparacion.test.ts`.
+
+- Frena sólo el «llevar», como los apagados (`porVentas.decidir`); online y mayorista siguen igual.
+- Arriba de «Reposición» de BDI, el cartel con cada diseño y «desde <fecha>» (en rojo a los 3 días). Lorena lo ve sin
+  botones; Darío y Bruno, con **«Listo para local»**: entra en el momento. Sin ninguno, el cartel ⛔ aparece.
+- Se pone a mano en Configurar → «Productos que no se reponen» → buscar → **En preparación** (lo saca de «Sin reponer»).
+  Automático para los ingresos BDI: después, si anda bien.
+- ⛔ No es «Sin reponer»: eso es lo que se deja de vender y se olvidaba prender.
+- El parte de la mañana avisa en «Sin terminar» lo que lleva 3 días o más (`lib/parte/preparacion.core.js`). Lo lee de
+  bdi-catalogo con la llave del reloj (`STOCK_CRON_KEY`), que ahí abre sólo ese GET.
+
 ## El correo de los lunes (BDI, 12-oct-2026)
 
 Lo que la reposición descubre y no puede resolver, porque son decisiones de Darío: «la reposición se

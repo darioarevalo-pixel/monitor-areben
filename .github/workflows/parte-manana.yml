@@ -96,6 +96,7 @@ jobs:
           MAIL_PARTE_A: ${{ vars.MAIL_PARTE_A }}
           # Lectura del PENDIENTES.md de areben-marketing (privado). Sin él, el bloque lo dice.
           PENDIENTES_TOKEN: ${{ secrets.PENDIENTES_TOKEN }}
+          STOCK_CRON_KEY: ${{ secrets.STOCK_CRON_KEY }}
           ENTRADA_SIMULACRO: ${{ inputs.simulacro }}
           # El HTML del mail queda como artefacto de la corrida: es la forma de MIRARLO con los datos
           # de Zattia, que sólo se leen desde acá (`gh run download <id> -n parte-html`).

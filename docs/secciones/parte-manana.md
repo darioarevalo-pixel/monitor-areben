@@ -46,7 +46,7 @@ en la Feria.
 4. **Subir hoy del depósito.** Lo que se vendió en el local esta semana, tiene 0 en el local y tiene stock en el depósito.
 5. **Recompra por proveedor.** Lo más vendido de 14 días, con el stock de hoy y los días que le quedan.
 6. **Pauta.** Los hallazgos abiertos de Meta, con el mismo `armarMail` que usaba el mail de las 07:50, que este parte **reemplaza**.
-7. **Sin terminar.** Se leen los títulos `▶️` de los `PENDIENTES.md` y las casillas `- [ ]` de areben-produccion.
+7. **Sin terminar.** Se leen los títulos `▶️` de los `PENDIENTES.md` y las casillas `- [ ]` de areben-produccion. Ahí también van los diseños de BDI «En preparación» hace 3 días o más (Darío 6-dic-2026, ver la ficha de Reposición).
 
 ## Dónde vive
 

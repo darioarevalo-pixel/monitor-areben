@@ -36,6 +36,7 @@
  *   sobre los días que lleva vivo y no sobre toda la ventana.
  */
 
+import { enPreparacion } from './enPreparacion'
 import { ubicCmp } from './core'
 import { tipoBdi as tipoBdiJs } from './tipo-bdi.core.js'
 import type { RepoCfg, RepoItem } from './tipos'
@@ -391,7 +392,8 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   // pisaban a las ventas (las bikinis en 4 aunque vendieran 6 por semana). Siguen guardados porque
   // BDI los usa. Para un número a mano en Zattia está «cantidad fija». Los apagados sí se respetan.
 
-  const apagado = cfg.apagados.map(String).includes(String(it.pid))
+  // «En preparación» (BDI, 6-dic-2026): se está etiquetando, ⛔ va al local. Frena sólo el «llevar», como los apagados.
+  const apagado = cfg.apagados.map(String).includes(String(it.pid)) || enPreparacion(cfg, it.pid)
   // Lo que se puede sacar del depósito sin tocar la reserva para la venta online ni lo de los pedidos sin armar (BDI).
   const disponible = Math.max(0, it.deposito - guardar)
   // Cuánto frenaron los pedidos: lo que se habría llevado con la reserva fija sola.

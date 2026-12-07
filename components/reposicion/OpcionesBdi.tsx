@@ -12,13 +12,15 @@ import { catsDisponibles } from '@/lib/reposicion/core'
 import type { RepoCfg, RepoItem } from '@/lib/reposicion/tipos'
 import { Button, Modal, color } from '@/components/ui'
 
-export function OpcionesBdi({ abierto, inv, cfg, puede, shareStatus, guardarCfg, onClose }: {
+export function OpcionesBdi({ abierto, inv, cfg, puede, shareStatus, guardarCfg, enPreparacion, onClose }: {
   abierto: boolean
   inv: RepoItem[]
   cfg: RepoCfg
   puede: boolean
   shareStatus: { txt: string; color: string }
   guardarCfg: (c: RepoCfg) => void
+  /** Pone el producto «En preparación» (Darío, 6-dic-2026): reposiciones de diseños viejos que hay que etiquetar. */
+  enPreparacion: (p: { pid: string; nombre: string }) => void
   onClose: () => void
 }) {
   const [buscar, setBuscar] = useState('')
@@ -46,7 +48,8 @@ export function OpcionesBdi({ abierto, inv, cfg, puede, shareStatus, guardarCfg,
   }, [inv])
   const q = buscar.toLowerCase().trim()
   const apagados = productos.filter((p) => cfg.apagados.includes(p.pid))
-  const encontrados = q.length >= 2 ? productos.filter((p) => !cfg.apagados.includes(p.pid) && p.name.toLowerCase().includes(q)).slice(0, 30) : []
+  const prep = cfg.enPreparacion ?? {}
+  const encontrados = q.length >= 2 ? productos.filter((p) => !cfg.apagados.includes(p.pid) && !prep[p.pid] && p.name.toLowerCase().includes(q)).slice(0, 30) : []
 
   const fila = (p: { pid: string; name: string; local: number; dep: number }, off: boolean) => (
     <div key={p.pid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12, padding: '4px 8px', border: `1px solid ${color.bg2}`, borderRadius: 6, marginBottom: 4 }}>
@@ -54,9 +57,16 @@ export function OpcionesBdi({ abierto, inv, cfg, puede, shareStatus, guardarCfg,
         {p.name} <span style={{ color: color.mut2 }}>· Local {p.local} · Depósito {p.dep}</span>
       </span>
       {puede && (
-        <Button size="sm" variant="ghost" onClick={() => toggleApagar(p.pid)}>
-          {off ? 'Volver a reponer' : 'No reponer'}
-        </Button>
+        <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+          {!off && (
+            <Button size="sm" variant="ghost" onClick={() => enPreparacion({ pid: p.pid, nombre: p.name })} title="Se está etiquetando: no va al local hasta «Listo para local»">
+              En preparación
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => toggleApagar(p.pid)}>
+            {off ? 'Volver a reponer' : 'No reponer'}
+          </Button>
+        </span>
       )}
     </div>
   )
