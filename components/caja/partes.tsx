@@ -2111,6 +2111,7 @@ export function CerrarTurnoModal({ turno, billetes, onCerrar, onCerrado }: { tur
               {!!r.efectivo.deEspera && <> + esperando transferencia {plata(r.efectivo.deEspera)}</>}
               {r.cobrosGN !== null && !r.soloErp && <> + cobrado en Gestión Nube {plata(r.efectivo.cobradoGN)}</>}
               {!!r.efectivo.cobradoERP && <> + pedidos web (Areben Gestión) {plata(r.efectivo.cobradoERP)}</>}
+              {!!r.efectivo.cobradoCambios && <> + cambios en efectivo {plata(r.efectivo.cobradoCambios)}</>}
               {!!r.efectivo.aportes && <> + ingresos {plata(r.efectivo.aportes)}</>}
               {!!r.efectivo.salidas && <> − salidas {plata(r.efectivo.salidas)}</>}
             </span>
@@ -2221,13 +2222,14 @@ export function CobrosGN({ r }: { r: ResumenTurno }) {
   const erp = r.cobrosERP ?? []
   const avisos = [
     r.cobrosGN === null && <Notice key="gn" tone="warning">Cobros de Gestión Nube: sin leer. No suman al esperado.</Notice>,
-    r.cobrosERP === null && <Notice key="erp" tone="warning">Pedidos web (Areben Gestión): sin leer. No suman al esperado.</Notice>,
+    r.cobrosERP === null && <Notice key="erp" tone="warning">Pedidos web y cambios (Areben Gestión): sin leer. No suman al esperado.</Notice>,
   ].filter(Boolean)
   const gn = r.cobrosGN ?? []
   const grupos = [
     { titulo: 'Ventas en efectivo en el POS de Gestión Nube', lista: gn.filter((c) => c.pos) },
     { titulo: 'Cobros en efectivo de pedidos web (en Gestión Nube)', lista: gn.filter((c) => !c.pos) },
-    { titulo: 'Pedidos web cobrados en efectivo (en Areben Gestión)', lista: erp },
+    { titulo: 'Pedidos web cobrados en efectivo (en Areben Gestión)', lista: erp.filter((c) => !c.cambio) },
+    { titulo: 'Cambios cobrados en efectivo', lista: erp.filter((c) => c.cambio) },
   ].filter((g) => g.lista.length)
   if (!avisos.length && !grupos.length) return null
   return (
@@ -2398,6 +2400,7 @@ export function ResumenTurnoDatos({
             <span>+ Efectivo cobrado {plata(r.efectivo.cobrado)}</span>
             {r.efectivo.cobradoGN > 0 && <span>+ Cobrado en Gestión Nube {plata(r.efectivo.cobradoGN)}</span>}
             {!!r.efectivo.cobradoERP && <span>+ Pedidos web cobrados en efectivo (Areben Gestión) {plata(r.efectivo.cobradoERP)}</span>}
+            {!!r.efectivo.cobradoCambios && <span>+ Cambios cobrados en efectivo {plata(r.efectivo.cobradoCambios)}</span>}
             {!!r.efectivo.deEspera && <span>+ Efectivo de ventas que esperan la transferencia {plata(r.efectivo.deEspera)}</span>}
             {!!r.efectivo.aportes && <span>+ Ingresos {plata(r.efectivo.aportes)}</span>}
             <span>− Salidas {plata(r.efectivo.salidas)}</span>

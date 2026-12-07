@@ -33,7 +33,7 @@ describe('resumenTurno', () => {
       movs: [{ tipo: 'salida', monto: 5000 }, { tipo: 'salida', monto: 1200.5 }],
       reglas: REGLAS, nombres: {}, cobrosGN: [], cobrosERP: [], anuladasGN: [],
     })
-    expect(r.efectivo).toEqual({ fondo: 51900, cobrado: 48400, deEspera: 0, cobradoGN: 0, cobradoERP: 0, aportes: 0, salidas: 6200.5, esperado: 94099.5 })
+    expect(r.efectivo).toEqual({ fondo: 51900, cobrado: 48400, deEspera: 0, cobradoGN: 0, cobradoERP: 0, cobradoCambios: 0, aportes: 0, salidas: 6200.5, esperado: 94099.5 })
     expect(r.total).toBe(78300)
     expect(r.ventas).toBe(4)
     // Primero las de efectivo, después por monto.
@@ -254,7 +254,7 @@ describe('resumenTurno con los cobros de GN', () => {
       turno: TURNO, ventas: [v('en_gn', [{ cuenta: 12921, monto: 21700 }])], movs: [{ tipo: 'salida', monto: 5000 }],
       reglas: REGLAS, nombres: {}, cobrosGN: [cobro(38241, '2026-10-03T16:52:40Z'), cobro(1000.5, '2026-10-03T13:00:00Z')], cobrosERP: [], anuladasGN: [],
     })
-    expect(r.efectivo).toEqual({ fondo: 51900, cobrado: 21700, deEspera: 0, cobradoGN: 39241.5, cobradoERP: 0, aportes: 0, salidas: 5000, esperado: 107841.5 })
+    expect(r.efectivo).toEqual({ fondo: 51900, cobrado: 21700, deEspera: 0, cobradoGN: 39241.5, cobradoERP: 0, cobradoCambios: 0, aportes: 0, salidas: 5000, esperado: 107841.5 })
     expect(r.porCuenta.map((c) => c.monto)).toEqual([21700]) // ⛔ se mezclan con las ventas de la Caja
     expect(r.total).toBe(21700)
     expect(r.cobrosGN!.map((c) => c.monto)).toEqual([1000.5, 38241])
@@ -298,6 +298,31 @@ describe('los pedidos web de Stunned cobrados en efectivo en Areben Gestión (29
   })
   it('es obligatorio: sin el dato ⛔ se calcula un esperado corto', () => {
     expect(() => resumenTurno({ turno: TURNO, ventas: [], movs: [], reglas: REGLAS, nombres: {}, cobrosGN: [], anuladasGN: [] } as never)).toThrow(/cobros de Areben Gestión/)
+  })
+})
+
+describe('🔴 los CAMBIOS cobrados en efectivo suman al esperado (Bruno 7-dic: «problemas en el cierre de caja»)', () => {
+  // Medido 7-dic en Zattia: el 28-nov, los cambios #32165 ($20.100) y #32171 ($9.700) en efectivo ⛔ sumaban ⇒ el cierre dio
+  // un SOBRANTE de $29.800, exactamente esos dos. Un cambio vive sólo en el ERP (`tipo: 'cambio'`, `origen: 'caja'`).
+  const T = { desde: '2026-11-28T12:00:00.000Z', hasta: '2026-11-28T21:00:00.000Z' }
+  const cambio = (numero: number, monto: string, x: Record<string, unknown> = {}) => ({
+    numero, estado: 'confirmada', origen: 'caja', tipo: 'cambio', prueba: false, ocurrida_en: '2026-11-28T15:00:00Z', detalle: {},
+    venta_pago: [{ monto, cuenta: { medio: 'efectivo' } }], ...x,
+  })
+  it('entran con `cambio: true` y suman aparte de los pedidos web', () => {
+    const c = cobrosDeERP({ ventas: [cambio(32165, '20100.00'), cambio(32171, '9700.00')], ...T })
+    expect(c.map((x) => [x.venta, x.monto, x.cambio])).toEqual([[32165, 20100, true], [32171, 9700, true]])
+    const r = resumenTurno({ turno: TURNO, ventas: [], movs: [], reglas: REGLAS, nombres: {}, cobrosGN: [], cobrosERP: c, anuladasGN: [] })
+    expect(r.efectivo.cobradoCambios).toBe(29800)
+    expect(r.efectivo.cobradoERP).toBe(0)
+    expect(r.efectivo.esperado).toBe(51900 + 29800)
+  })
+  it('⛔ entra: la venta normal de la Caja (suma por caja_venta), el cambio con tarjeta, el de prueba ni el anulado', () => {
+    const fuera = [
+      cambio(1, '5000', { tipo: 'venta' }), cambio(2, '5000', { venta_pago: [{ monto: '5000', cuenta: { medio: 'debito' } }] }),
+      cambio(3, '5000', { prueba: true }), cambio(4, '5000', { estado: 'anulada' }),
+    ]
+    expect(cobrosDeERP({ ventas: fuera, ...T })).toEqual([])
   })
 })
 

@@ -445,8 +445,9 @@ export default async function handler(req, res) {
     if (!lineas.length) return []
     const hasta = turno.cerrado_en || new Date().toISOString()
     const { data, error } = await sb.from('venta')
-      .select('id, numero, estado, origen, prueba, ocurrida_en, detalle')
-      .in('marca', lineas).eq('origen', 'tn').eq('estado', 'confirmada').eq('prueba', false)
+      .select('id, numero, estado, origen, tipo, prueba, ocurrida_en, detalle')
+      // Los pedidos de TN y los CAMBIOS de la Caja (7-dic: su efectivo está en el cajón y ⛔ tienen `caja_venta`).
+      .in('marca', lineas).or('origen.eq.tn,and(origen.eq.caja,tipo.eq.cambio)').eq('estado', 'confirmada').eq('prueba', false)
       .gte('ocurrida_en', turno.abierto_en).lt('ocurrida_en', hasta).limit(500)
     if (error) return null
     if (!(data || []).length) return []

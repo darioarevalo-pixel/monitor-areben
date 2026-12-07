@@ -188,9 +188,16 @@ function consulta(tabla: string) {
   q.lte = (c: string, v: string | number) => { filtros.push((f) => f[c] != null && comparar(f[c], v) <= 0); return q }
   q.lt = (c: string, v: string) => { filtros.push((f) => String(f[c]) < v); return q }
   // `.or('revision.is.null,revision.eq.rechazado')`: sólo lo que usa el handler (is.null / eq.<valor>).
+  // También `and(a.eq.x,b.eq.y)` adentro (los cambios del cierre, 7-dic): se parte por las comas de AFUERA de los paréntesis.
   q.or = (expr: string) => {
-    const partes = expr.split(',').map((x) => x.split('.'))
-    filtros.push((f) => partes.some(([c, op, v]) => (op === 'is' && v === 'null' ? f[c] == null : op === 'eq' ? String(f[c]) === v : false)))
+    const partir = (t: string) => { const out: string[] = []; let n = 0, ini = 0; for (let i = 0; i < t.length; i++) { if (t[i] === '(') n++; else if (t[i] === ')') n--; else if (t[i] === ',' && n === 0) { out.push(t.slice(ini, i)); ini = i + 1 } } out.push(t.slice(ini)); return out }
+    const cumple = (f: Fila, x: string): boolean => {
+      if (x.startsWith('and(')) return partir(x.slice(4, -1)).every((y) => cumple(f, y))
+      const [c, op, v] = x.split('.')
+      return op === 'is' && v === 'null' ? f[c] == null : op === 'eq' ? String(f[c]) === v : false
+    }
+    const partes = partir(expr)
+    filtros.push((f) => partes.some((x) => cumple(f, x)))
     return q
   }
   q.order = () => q
@@ -1399,7 +1406,7 @@ describe('caja · turno propio (v2, W3)', () => {
     expect((await correr(req('POST', {}, { action: 'salida', monto: 5000, motivo: 'Retiro para gerencia' }))).code).toBe(200)
     const t = await correr(req('GET', { action: 'turno' }))
     const turno = t.body?.turno as { resumen: { efectivo: Fila } }
-    expect(turno.resumen.efectivo).toEqual({ fondo: 50000, cobrado: 21700, deEspera: 0, cobradoGN: 0, cobradoERP: 0, aportes: 0, salidas: 5000, esperado: 66700 })
+    expect(turno.resumen.efectivo).toEqual({ fondo: 50000, cobrado: 21700, deEspera: 0, cobradoGN: 0, cobradoERP: 0, cobradoCambios: 0, aportes: 0, salidas: 5000, esperado: 66700 })
     expect(JSON.stringify(t.body)).not.toMatch(/balance|114084283/)
 
     expect((await correr(req('POST', {}, { action: 'cerrar-turno', id: TURNO_ID }))).code).toBe(400)
@@ -1430,7 +1437,7 @@ describe('caja · turno propio (v2, W3)', () => {
     ], meta: { has_more_pages: false } } }
     const t = await correr(req('GET', { action: 'turno' }))
     const turno = t.body?.turno as { resumen: { efectivo: Fila; cobrosGN: Fila[] } }
-    expect(turno.resumen.efectivo).toEqual({ fondo: 50000, cobrado: 0, deEspera: 0, cobradoGN: 76482, cobradoERP: 0, aportes: 0, salidas: 0, esperado: 126482 })
+    expect(turno.resumen.efectivo).toEqual({ fondo: 50000, cobrado: 0, deEspera: 0, cobradoGN: 76482, cobradoERP: 0, cobradoCambios: 0, aportes: 0, salidas: 0, esperado: 126482 })
     expect(turno.resumen.cobrosGN.map((c) => [c.venta, c.pos])).toEqual([[29981, false], [29990, true]])
     // Se pide por cada cuenta de efectivo, con los cobros, 45 días de ventas para atrás (19-oct: con 10 se escapó un pedido de 11).
     const pedidas = gn.gets.filter((u) => u.includes('/ventas?'))
@@ -1459,6 +1466,22 @@ describe('caja · turno propio (v2, W3)', () => {
       const c = await correr(req('POST', {}, { action: 'cerrar-turno', id: TURNO_ID, contado: 93795 }))
       expect(c.code).toBe(200)
       expect(base.turnos[0]).toMatchObject({ esperado: 93795, contado: 93795 })
+    } finally { base.erpVentas = []; base.erpPagos = []; base.erpCuentas = [] }
+  })
+
+  it('🔴 el CAMBIO cobrado en efectivo (vive sólo en Areben Gestión) suma al esperado; la venta de la Caja ⛔ (ya suma por caja_venta) — 7-dic', async () => {
+    conSesion(CAJERA)
+    corte.cortes = { zattia: '2026-10-01T00:00:00Z' }
+    const v = (numero: number, x: Fila = {}) => ({ id: `v${numero}`, numero, marca: 'zattia', origen: 'caja', tipo: 'cambio', estado: 'confirmada', prueba: false,
+      ocurrida_en: '2026-10-04T15:10:00.000Z', detalle: {}, ...x })
+    base.erpVentas = [v(32165), v(32171), v(40, { tipo: 'venta' })]
+    base.erpCuentas = [{ id: 'c-ef', medio: 'efectivo' }]
+    base.erpPagos = [{ venta_id: 'v32165', monto: '20100', cuenta_cobro_id: 'c-ef' }, { venta_id: 'v32171', monto: '9700', cuenta_cobro_id: 'c-ef' }, { venta_id: 'v40', monto: '5000', cuenta_cobro_id: 'c-ef' }]
+    try {
+      const t = await correr(req('GET', { action: 'turno' }))
+      const r = (t.body?.turno as { resumen: { efectivo: Fila; cobrosERP: Fila[] } }).resumen
+      expect(r.efectivo).toMatchObject({ cobradoCambios: 29800, cobradoERP: 0, esperado: 79800 })
+      expect(r.cobrosERP.map((c) => [c.venta, c.cambio])).toEqual([[32165, true], [32171, true]])
     } finally { base.erpVentas = []; base.erpPagos = []; base.erpCuentas = [] }
   })
 

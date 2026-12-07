@@ -42,7 +42,7 @@ describe('lo que se lleva, vendido con las promos del día', () => {
 
 describe('la diferencia se cobra como una venta', () => {
   it('varios pagos: una parte en efectivo y el resto con otra forma de pago, cada una con su descuento', () => {
-    const r = cobroDelCambio({ diferencia: 9000, pagos: [{ cuenta: 12921, base: 4000 }, { cuenta: 20196 }], reglas: REGLAS_INICIALES, nuevas: [{ product_id: 1, importe: 19000 }] })
+    const r = cobroDelCambio({ diferencia: 9000, pagos: [{ cuenta: 12921, base: 4000 }, { cuenta: 20196 }], reglas: REGLAS_INICIALES, nuevas: [{ product_id: 1, importe: 19000 }] as never }) as { pagos: Array<{ cuenta: number; base: number; porcentaje: number }> }
     expect(r.pagos.map((p) => p.cuenta)).toEqual([12921, 20196])
     expect(r.pagos.reduce((s, p) => s + p.base, 0)).toBe(9000)
     expect(r.pagos[0].porcentaje).toBe(15)
