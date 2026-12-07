@@ -3,7 +3,7 @@ import handler, { SQL_BIKINIS, SQL_EXCLUSIVO } from '../api/_tienda-zattia.js'
 
 type Res = { code: number; body: Record<string, unknown>; headers: Record<string, string> }
 
-async function llamar(origin: string, method = 'GET', conMotor?: unknown): Promise<Res> {
+async function llamar(origin: string, method = 'GET', conMotor?: (m: string, q: string, fn: (pg: unknown) => Promise<unknown>) => Promise<unknown>): Promise<Res> {
   const out: Res = { code: 0, body: {}, headers: {} }
   const res = {
     setHeader: (k: string, v: string) => { out.headers[k] = v },
@@ -12,7 +12,7 @@ async function llamar(origin: string, method = 'GET', conMotor?: unknown): Promi
   }
   const motor = conMotor ?? (async (_m: string, _q: string, fn: (pg: unknown) => Promise<unknown>) =>
     fn({ query: async (sql: string) => ({ rows: sql === SQL_EXCLUSIVO ? [{ id: 111 }] : [{ id: '9', u: '5' }, { id: '8', u: '1' }] }) }))
-  await handler({ method, headers: { origin }, query: {} }, res, { conMotor: motor })
+  await handler({ method, headers: { origin }, query: {} }, res, { conMotor: motor as never })
   return out
 }
 
