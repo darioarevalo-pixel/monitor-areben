@@ -31,7 +31,7 @@ import { InfoPopover } from '@/components/ui/InfoPopover'
 import { indexarTn, matchTn } from '@/lib/tn'
 import { construirInv } from '@/lib/reposicion/inventario'
 import { aplicarCats } from '@/lib/reposicion/core'
-import { CAMPO_LINEA, cfgVentas, decidirTodo, hoyAR, listaLlevar, type CfgVentas, type FilaVentas, type LineaZ, type MarcaModo, type Modo } from '@/lib/reposicion/porVentas'
+import { CAMPO_LINEA, cfgVentas, decidirTodo, hoyAR, listaLlevar, tallesDe, type CfgVentas, type FilaVentas, type LineaZ, type MarcaModo, type Modo } from '@/lib/reposicion/porVentas'
 import { esStunned, ETIQUETA_LINEA } from '@/lib/lineas'
 import { apagarProductos, prenderProductos } from '@/lib/reposicion/sinReponer'
 import { DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, ponerEnPreparacion, type FilaPreparacion } from '@/lib/reposicion/enPreparacion'
@@ -796,6 +796,8 @@ function TablaVentas({ secciones, cantidad, paraPedido, titulo, editar, noEncont
   )
 }
 
+const INPUT_CANTIDAD: React.CSSProperties = { width: 56, padding: '3px 6px', border: `1px solid ${color.line2}`, borderRadius: 6, textAlign: 'center' }
+
 const MODOS: { v: Modo; label: string }[] = [
   { v: 'ventas', label: 'Según ventas' },
   { v: 'exhibido', label: 'Todo exhibido' },
@@ -848,6 +850,7 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
     pids.forEach((pid) => (next[pid] = { modo: 'online' }))
     guardar({ ...cv, modosProd: next })
   }
+  const categoriasLibres = useMemo(() => [...new Set(filas.map((f) => f.it.cat).filter((c) => c && !cv.modosCat[c]))].sort((a, b) => a.localeCompare(b, 'es')), [filas, cv.modosCat])
   const encontrados = buscar.trim().length >= 2 ? productos.filter(([, n]) => n.toLowerCase().includes(buscar.toLowerCase())).slice(0, 20) : []
 
   const setParam = (k: keyof Pick<CfgVentas, 'minimo' | 'minimoBajo' | 'umbralSemana' | 'coberturaDias' | 'ventanaDias' | 'loteMin' | 'topeDevolucion' | 'diasNuevo' | 'minimoModelo' | 'umbralModelo' | 'ventaDisenoMin' | 'reservaDeposito' | 'cajaTemplado' | 'diasPedidoTemplado' | 'umbralCaja' | 'minimoTemplado' | 'umbralAccesorio' | 'diasAccesorio'>, v: string) => {
@@ -864,6 +867,7 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
 
   const filaModo = (tipo: 'modosCat' | 'modosProd', clave: string, nombre: string) => {
     const m = cv[tipo][clave]
+    const talles = tallesDe(filas, tipo, clave)
     return (
       <div key={clave} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, padding: '5px 8px', border: `1px solid ${color.bg2}`, borderRadius: 6, marginBottom: 4 }}>
         <span style={{ flex: '1 1 180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nombre}</span>
@@ -881,9 +885,25 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
             <option key={o.v} value={o.v}>{o.label}</option>
           ))}
         </Select>
-        {m?.modo === 'fija' && (
-          <input type="number" min={0} defaultValue={m.n ?? cv.minimo} disabled={!puede} onChange={(e) => setModo(tipo, clave, { ...m, n: Math.max(0, parseInt(e.target.value, 10) || 0) })} aria-label="Cantidad" style={{ width: 56, padding: '3px 6px', border: `1px solid ${color.line2}`, borderRadius: 6, textAlign: 'center' }} />
+        {m?.modo === 'fija' && talles.length === 0 && (
+          <input type="number" min={0} defaultValue={m.n ?? cv.minimo} disabled={!puede} onChange={(e) => setModo(tipo, clave, { ...m, n: Math.max(0, parseInt(e.target.value, 10) || 0) })} aria-label="Cantidad" style={INPUT_CANTIDAD} />
         )}
+        {/* Con talles de letra, una cantidad por talle (Darío, 7-dic-2026: bikinis S 4 · M 4 · L 2). */}
+        {m?.modo === 'fija' &&
+          talles.map((t) => (
+            <label key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: color.mut }}>
+              {t}
+              <input
+                type="number"
+                min={0}
+                defaultValue={m.porTalle?.[t] ?? m.n ?? cv.minimo}
+                disabled={!puede}
+                onChange={(e) => setModo(tipo, clave, { ...m, porTalle: { ...(m.porTalle || {}), [t]: Math.max(0, parseInt(e.target.value, 10) || 0) } })}
+                aria-label={`Cantidad talle ${t}`}
+                style={INPUT_CANTIDAD}
+              />
+            </label>
+          ))}
         {m && (
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: color.mut }}>
             hasta
@@ -965,9 +985,19 @@ function ConfigZattia({ abierto, onClose, titulo, filas, cfgVentas: cv, puede, s
         </>
       )}
 
-      {/* «Por categoría» se sacó el 11-oct-2026 (Darío): nada la usaba —las excepciones van por
-          producto— y las categorías de Tienda Nube mezclan «BEST SELLERS» y «(sin categoría)». El
-          cálculo todavía la entiende (`modosCat`), por si vuelve. */}
+      {/* «Por categoría» se sacó el 11-oct-2026 (nada la usaba) y vuelve el 7-dic-2026 (Darío) para las bikinis
+          (cantidad fija por talle): sólo las categorías con regla y un selector para sumar una. */}
+      {!bdi && <div style={{ fontSize: 13, fontWeight: 700, margin: '6px 0' }}>Excepciones por categoría</div>}
+      {!bdi && Object.keys(cv.modosCat).map((cat) => filaModo('modosCat', cat, cat))}
+      {!bdi && puede && categoriasLibres.length > 0 && (
+        <Select value="" onChange={(e) => e.target.value && setModo('modosCat', e.target.value, { modo: 'fija', n: cv.minimo })} aria-label="Agregar categoría" style={{ margin: '4px 0 14px', maxWidth: 360 }}>
+          <option value="">Agregar categoría…</option>
+          {categoriasLibres.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </Select>
+      )}
+
       <div style={{ fontSize: 13, fontWeight: 700, margin: '6px 0' }}>Excepciones por producto</div>
       {!bdi && <div style={{ fontSize: 11.5, color: color.mut2, marginBottom: 8 }}>OUTLET y ACCESORIO ya van como «Todo exhibido».</div>}
       {Object.keys(cv.modosProd)

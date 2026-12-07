@@ -48,7 +48,13 @@ import type { RepoCfg, RepoItem } from './tipos'
 export type Modo = 'ventas' | 'exhibido' | 'fija' | 'online'
 
 /** Una marca puesta a mano (por categoría o por producto). `hasta` vencido = no existe. */
-export type MarcaModo = { modo: Modo; n?: number; hasta?: string; motivo?: string }
+export type MarcaModo = { modo: Modo; n?: number; hasta?: string; motivo?: string; /** «Cantidad fija» por talle (Darío, 7-dic-2026: bikinis S 4 · M 4 · L 2). El talle que no está usa `n`. */ porTalle?: Record<string, number> }
+
+/** El talle de una variante para «Cantidad fija» por talle: «S», «M», «L»… o, si no es uno de esos, el talle entero. */
+export function claveTalle(size: string): string {
+  const m = String(size || '').toUpperCase().match(/\b(XXXL|XXL|XXS|XL|XS|S|M|L)\b/)
+  return m ? m[1] : String(size || '').trim().toUpperCase()
+}
 
 export type CfgVentas = {
   /** Piso por variante en el local (exhibida + reserva) para lo que vende `umbralSemana` o más. */
@@ -241,16 +247,16 @@ export const VIENE_EN_CAJA = /9D.*PREMIUM/i
 
 const vigente = (m: MarcaModo | undefined, hoy: string): m is MarcaModo => !!m && (!m.hasta || m.hasta >= hoy)
 
-export type ModoResuelto = { modo: Modo; n?: number; origen: 'producto' | 'nombre' | 'categoría' | 'normal'; motivo: string }
+export type ModoResuelto = { modo: Modo; n?: number; porTalle?: Record<string, number>; origen: 'producto' | 'nombre' | 'categoría' | 'normal'; motivo: string }
 
 /** Qué regla manda para esta variante: producto > nombre > categoría > según ventas. Las reglas por nombre son de Zattia. */
 export function modoDe(it: Pick<RepoItem, 'pid' | 'name' | 'cat'>, cv: CfgVentas, hoy: string, porNombre = true): ModoResuelto {
   const p = cv.modosProd[String(it.pid)]
-  if (vigente(p, hoy)) return { modo: p.modo, n: p.n, origen: 'producto', motivo: p.motivo || 'marcado a mano' }
+  if (vigente(p, hoy)) return { modo: p.modo, n: p.n, porTalle: p.porTalle, origen: 'producto', motivo: p.motivo || 'marcado a mano' }
   const regla = (porNombre ? REGLAS_NOMBRE : REGLAS_NOMBRE_BDI).find((r) => r.re.test(it.name || ''))
   if (regla) return { modo: 'exhibido', origen: 'nombre', motivo: regla.motivo }
   const c = cv.modosCat[it.cat]
-  if (vigente(c, hoy)) return { modo: c.modo, n: c.n, origen: 'categoría', motivo: c.motivo || it.cat }
+  if (vigente(c, hoy)) return { modo: c.modo, n: c.n, porTalle: c.porTalle, origen: 'categoría', motivo: c.motivo || it.cat }
   return { modo: 'ventas', origen: 'normal', motivo: 'según ventas' }
 }
 
@@ -330,7 +336,8 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   let objetivo: number
   let porque: string
   if (modo.modo === 'fija') {
-    objetivo = Math.max(0, modo.n ?? cv.minimo)
+    const delTalle = modo.porTalle?.[claveTalle(it.size)]
+    objetivo = Math.max(0, delTalle ?? modo.n ?? cv.minimo)
     porque = 'Cantidad fija'
   } else {
     // Si «vende» o «vende poco» se decide con la ventana larga: una sola venta en la semana no
@@ -480,6 +487,16 @@ export function listaDevolver(filas: FilaVentas[], tope: number | null): { filas
 }
 
 const ORDEN_TALLE = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL']
+
+/** Los talles (S, M, L…) de una categoría o de un producto, de chico a grande, para «Cantidad fija» por talle. Vacío si no son talles de letra. */
+export function tallesDe(filas: FilaVentas[], tipo: 'modosCat' | 'modosProd', clave: string): string[] {
+  const set = new Set<string>()
+  for (const f of filas) if ((tipo === 'modosCat' ? f.it.cat : String(f.it.pid)) === clave) set.add(claveTalle(f.it.size))
+  const talles = [...set]
+  if (talles.length < 2 || talles.some((t) => !ORDEN_TALLE.includes(t))) return []
+  return talles.sort((a, b) => ORDEN_TALLE.indexOf(a) - ORDEN_TALLE.indexOf(b))
+}
+
 function talleRank(size: string): number {
   const m = String(size || '').toUpperCase().match(/\b(XXXL|XXL|XXS|XL|XS|S|M|L)\b/)
   return m ? ORDEN_TALLE.indexOf(m[1]) : 99
