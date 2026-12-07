@@ -17,7 +17,7 @@ import { enviarMedicion, marca } from '@/lib/medir'
 import { Badge, Button, CopyButton, Field, Input, Modal, Notice } from '@/components/ui'
 import { color, font, radius, space } from '@/components/ui/tokens'
 import {
-  anotarWhatsappPanel, anularPedidoPanel, ponerEnvioPedidoPanel, buscarClientesPanel, buscarProductosPedido, cambiarPedidoPanel, clienteNuevoPanel, entrarPedidoPanel, leerPedidoPanel, leerPedidosPanel, leerPedidosSinCliente, leerPreparadosSinPagar, mandarAPrepararPanel,
+  anotarWhatsappPanel, anularPedidoPanel, ponerEnvioPedidoPanel, buscarClientesPanel, buscarProductosPedido, cambiarPedidoPanel, clienteNuevoPanel, entrarPedidoPanel, leerPedidoPanel, leerPedidosPanel, leerPedidosSinCliente, leerPreparadosSinPagar, mandarAPrepararPanel, PEDIDOS_CAMBIARON,
   type ClienteDelPanel, type EtapaPedido, type PedidoDelCliente, type PedidoSinCliente, type PreparadoSinPagar, type ProductoParaPedido, type FichaPedido, type PagoPedido, type PedidosPanel, type PackTienda, type TipoPrecio,
 } from '@/lib/erp/cliente'
 import { HojaCargarPago, mensajeDeLaCuenta, useCuentaPrendida, type CuentaConCliente } from './CuentaCorriente'
@@ -79,6 +79,11 @@ export function usePedidosPanel(clienteId: string | null, tel: string | null): {
     return () => { vivo = false }
   }, [prendido, clienteId, tel, vuelta])
   const releer = useCallback(() => setVuelta((v) => v + 1), [])
+  // Igual que la cuenta: un pago confirmado en Pagos le baja lo que falta al pedido ⇒ se relee (Darío 7-dic).
+  useEffect(() => {
+    window.addEventListener(PEDIDOS_CAMBIARON, releer)
+    return () => window.removeEventListener(PEDIDOS_CAMBIARON, releer)
+  }, [releer])
   return { pedidos, releer, listos: !prendido || (!!clienteId && para === clienteId) }
 }
 

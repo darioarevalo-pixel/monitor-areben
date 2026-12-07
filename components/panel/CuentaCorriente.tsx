@@ -24,7 +24,7 @@ import { CampoCuentaReal } from '@/components/erp/ventas/CampoCuentaReal'
 import { pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
 import { cuentaRealDeLaForma, cuentasRealesDeLaForma, formasDelPanel, nombreCortoReal } from '@/lib/erp/pago-panel.core.js'
 import { useChequeDelCobro } from '@/components/erp/ventas/CamposCheque'
-import { anotarWhatsappPanel, cobrarCuentaErp, leerBcraPanel, leerCuentaPanel, leerCuentasCorrientes, sacarWhatsappPanel, type BcraDelPanel, type CuentaDelMotor, type CuentaPanel } from '@/lib/erp/cliente'
+import { anotarWhatsappPanel, cobrarCuentaErp, leerBcraPanel, leerCuentaPanel, leerCuentasCorrientes, PEDIDOS_CAMBIARON, sacarWhatsappPanel, type BcraDelPanel, type CuentaDelMotor, type CuentaPanel } from '@/lib/erp/cliente'
 import { mensajeDeSaldo } from '@/lib/erp/cuenta-panel.core.js'
 import { VentanaCredito } from '@/components/erp/clientes/FichaCuenta'
 import { ResumenBcra } from './Bcra'
@@ -81,6 +81,12 @@ export function useCuentaPanel(gnId: number | null, tel: string | null): { cuent
     return () => { vivo = false }
   }, [prendido, gnId, tel, vuelta])
   const releer = useCallback(() => setVuelta((v) => v + 1), [])
+  // Darío 7-dic: confirmar un pago en la solapa Pagos (u otra escritura al ERP fuera de la ficha) ⛔ bajaba el saldo de la
+  // ficha hasta cambiar de cliente. Toda escritura al ERP avisa con `PEDIDOS_CAMBIARON` ⇒ se relee.
+  useEffect(() => {
+    window.addEventListener(PEDIDOS_CAMBIARON, releer)
+    return () => window.removeEventListener(PEDIDOS_CAMBIARON, releer)
+  }, [releer])
   return { cuenta, releer }
 }
 
