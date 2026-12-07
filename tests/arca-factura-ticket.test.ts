@@ -60,3 +60,21 @@ describe('Factura A en ticket', () => {
     for (let i = 1; i <= 80; i++) expect(t).toContain(`Prenda ${i}`)
   })
 })
+
+describe('el logo de la marca, como el ticket común (Bruno 7-dic)', () => {
+  const LOGO = { src: 'data:logo', ancho: 400, alto: 200 }
+  it('con logo, arriba va la imagen y ⛔ el nombre', () => {
+    const [p] = armarFacturaTicket(A, EMISOR, 'data:qr', medir, LOGO)
+    const img = p.ops.find((o) => o.k === 'img' && (o as { src: string }).src === 'data:logo') as { y: number; w: number; h: number }
+    expect(img).toBeTruthy()
+    expect(img.w).toBeLessThanOrEqual(44)
+    expect(img.h).toBeLessThanOrEqual(22)
+    expect(textos(A)).toContain('ZATTIA - STUNNED')
+    const t = p.ops.filter((o) => o.k === 'txt').map((o) => (o as { txt: string }).txt)
+    expect(t).not.toContain('ZATTIA - STUNNED')
+  })
+  it('sin logo, el nombre; una factura de Stunned dice Stunned', () => {
+    expect(textos({ ...A, linea: 'stunned' })).toContain('STUNNED')
+    expect(textos({ ...A, linea: 'stunned' })).not.toContain('ZATTIA')
+  })
+})

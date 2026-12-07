@@ -17,6 +17,8 @@ import { DOC } from '@/motor/arca/arca.core.js'
 import { ALTO_MAX, COLA, M, MIN, W, abrirRollo, type Medidor, type OpBase, type Pagina } from '@/lib/rollo80'
 import { compartirODescargarPDF } from '@/lib/pdf'
 import { imprimirPdf } from '@/lib/etiquetas/pdf'
+import { apiFetch } from '@/lib/api-fetch'
+import type { LogoTicket } from '@/lib/caja/ticket'
 import {
   COND_IVA_TXT, DOC_TXT, LETRA, cuitTxt, fechaAR, nombreArchivo, numeroComprobante, pesos, renglonesDe, type FacturaEmitida,
 } from './factura-pdf'
@@ -30,7 +32,7 @@ export const vaEnTicket = (f: Pick<FacturaEmitida, 'tipo'>) => LETRA[f.tipo]?.le
 const LADO_QR = 30
 
 /** Dónde va cada cosa. Tira si falta un dato del emisor o la factura no tiene CAE (como la de A4). */
-export function armarFacturaTicket(f: FacturaEmitida, emisor: Emisor, qrDataUrl: string, partir: Medidor): Pagina<OpQR>[] {
+export function armarFacturaTicket(f: FacturaEmitida, emisor: Emisor, qrDataUrl: string, partir: Medidor, logo: LogoTicket | null = null): Pagina<OpQR>[] {
   const faltan = faltanDelEmisor(emisor, f.marca)
   if (faltan.length) throw new Error(`Faltan datos del emisor para imprimir la factura: ${faltan.join(', ')}`)
   if (f.estado !== 'autorizada' || !f.cae) throw new Error('Sólo se imprime una factura autorizada (con CAE)')
@@ -55,8 +57,14 @@ export function armarFacturaTicket(f: FacturaEmitida, emisor: Emisor, qrDataUrl:
 
   if (f.ambiente !== 'produccion') { escribir('SIN VALIDEZ FISCAL', 14, true, 'centro'); escribir('Modo de prueba de ARCA', 8, false, 'centro'); y += 1 }
 
-  // ── Emisor ──
-  escribir(marca.nombre.toUpperCase(), 14, true, 'centro')
+  // ── Emisor: el LOGO de la marca, como el ticket común (Bruno 7-dic); sin logo, el nombre ──
+  if (logo && logo.ancho > 0 && logo.alto > 0) {
+    const w = Math.min(44, (22 * logo.ancho) / logo.alto), h = (w * logo.alto) / logo.ancho
+    ops.push({ k: 'img', src: logo.src, x: (W - w) / 2, y, w, h })
+    y += h + 2
+  } else {
+    escribir((f.linea === 'stunned' ? 'Stunned' : marca.nombre).toUpperCase(), 14, true, 'centro')
+  }
   y += 0.5
   escribir(String(emisor.razonSocial), 9, true, 'centro')
   escribir(`CUIT ${cuitTxt(emisor.cuit)} · IIBB ${emisor.ingresosBrutos}`, 8, false, 'centro')
@@ -139,10 +147,25 @@ export function partirEnHojas(ops: (OpBase | OpQR)[], fin: number): Pagina<OpQR>
   return hojas
 }
 
+/**
+ * El logo del ticket de la marca de la factura: el MISMO que sube un admin en la Caja (`caja_config.ticket_logo`); el de Stunned,
+ * para una factura de la línea Stunned. Si ⛔ se puede leer (sin logo, sin la Caja), null ⇒ va el nombre, como el ticket común.
+ */
+export async function logoDeFactura(f: Pick<FacturaEmitida, 'marca' | 'linea'>): Promise<LogoTicket | null> {
+  try {
+    const r = await apiFetch(`/api/datos?recurso=caja&store=${f.marca}&action=config&nc=${Date.now()}`)
+    if (!r.ok) return null
+    const c = (await r.json()) as { ticket_logo?: LogoTicket | null; ticket_logo_stunned?: LogoTicket | null }
+    return (f.linea === 'stunned' ? c.ticket_logo_stunned : c.ticket_logo) ?? null
+  } catch {
+    return null
+  }
+}
+
 async function pdfTicket(f: FacturaEmitida, emisor: Emisor) {
-  const [rollo, QR] = await Promise.all([abrirRollo(), import('qrcode')])
+  const [rollo, QR, logo] = await Promise.all([abrirRollo(), import('qrcode'), logoDeFactura(f)])
   const qr = await QR.toDataURL(urlQR(datosQR(f)), { errorCorrectionLevel: 'M', margin: 0, width: 400 })
-  return rollo.documento<OpQR>(armarFacturaTicket(f, emisor, qr, rollo.medir), (pdf, op) => {
+  return rollo.documento<OpQR>(armarFacturaTicket(f, emisor, qr, rollo.medir, logo), (pdf, op) => {
     if (op.k !== 'img') return false
     pdf.addImage(op.src, 'PNG', op.x, op.y, op.w, op.h)
     return true
