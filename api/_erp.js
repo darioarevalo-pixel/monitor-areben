@@ -1050,6 +1050,10 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       if (deLineas.length !== ids.length) return { status: 400, error: 'Ese producto no es de una venta de Areben Gestión.' }
       if (new Set(deLineas.map((l) => l.marca)).size > 1) return { status: 400, error: 'Un cambio es de una sola marca: las ventas tienen que ser de la misma marca.' }
       if (deLineas.some((l) => l.prueba === true)) return { status: 409, error: 'Una venta de prueba se cambia sola, no junto con otras.' }
+      // 🔑 Bruno 7-dic: la venta con su propia factura se cambia SOLA (su cambio lleva la NC contra esa factura); el resto, al lote.
+      const ventasDev = [...new Set(deLineas.map((l) => l.venta_id))]
+      const [fac] = (await db.query(`select v.numero from venta_factura f join venta v on v.id = f.venta_id where f.tipo = 'factura' and f.venta_id = any($1::uuid[]) limit 1`, [ventasDev])).rows
+      if (fac) return { status: 409, error: `La venta #${fac.numero} tiene factura: se cambia sola.` }
       marcaVenta = deLineas[0].marca
       prueba = false
       devueltas = c.devueltas.map((d) => ({ linea_origen_id: d.linea_id, cantidad: d.cantidad }))
