@@ -28,7 +28,8 @@ import { codigoPedido } from '@/lib/erp/codigos.core.js'
 import { redondear as redondearTotal } from '@/motor/venta/redondeo.mjs'
 import { cuentaDelPedido } from '@/lib/erp/precio-tienda.core.js'
 import { bajasDelCambio, depositoArmando } from '@/lib/erp/bajas-pedido.core.js'
-import { esAprobador } from '@/lib/reposicion/armado.core.js'
+import { puedeAnularPedido } from '@/lib/crm/anular-pedido.core.js'
+import { leerSesion } from '@/lib/sesion'
 import { usePerfilOpcional } from '@/components/SesionProvider'
 import { copiarAlPortapapeles } from '@/lib/portapapeles'
 import { Bloque, BotonChat, BotonLink, BotonPaso, Cuando, Paso, Renglon } from './pasos-pedido'
@@ -646,9 +647,9 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
   const unidadesAhora = !ficha ? 0 : [...ficha.lineas.filter((l) => !enPackOriginal.has(String(l.product_id))).map((l) => cantidades[`${l.product_id}:${l.size_id}`] ?? l.cantidad),
     ...agregados.map((x) => cantidades[x.k] ?? 0)].reduce((x, n) => x + n, 0) + Object.entries(packs).reduce((x, [id, n]) => x + n * (packInfo[id]?.pack.fundas ?? 0), 0)
   const puede = !!ficha?.escribir && !!p?.editable
-  /** Anular: sólo Darío y Bruno, al final de la hoja y con motivo (Darío 15-nov). El servidor frena igual. */
+  /** Anular: Darío y Bruno (y el usuario «CRM», que es de Darío), al final de la hoja y con motivo. El servidor frena igual. */
   const perfil = usePerfilOpcional()
-  const puedeAnular = puede && esAprobador(perfil)
+  const puedeAnular = puede && puedeAnularPedido(perfil, leerSesion()?.user)
   return (
     <Modal abierto onCerrar={onCerrar} titulo={p ? `Pedido ${codigoPedido(p.numero)}` : 'Pedido'}
       pie={ficha && (<>

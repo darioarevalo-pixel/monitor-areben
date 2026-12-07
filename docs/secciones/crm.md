@@ -125,8 +125,9 @@ con saldo / últimos pagos / «Enviar saldo» / «Quién compra», la hoja de ca
     la cuenta (sólo si debe), notas, última compra y «Más del cliente» plegado (Quién compra se abre solo con número sin anotar).
     Sin la temperatura («Sin marcar»): sale de la ficha, de los filtros de la Agenda y de la columna «Cómo viene» del CRM
     (el dato queda: los 🧊 Fríos del CRM lo siguen leyendo). `tests/panel-ficha-lo-que-sigue.test.ts`.
-  - 🔴 **Anular un pedido = sólo Darío y Bruno**, con motivo, chico al final de la hoja (Darío 15-nov). El servidor lo frena con
-    `esAprobador` (`lib/reposicion/armado.core.js`, admin + nombre) → 403; la pantalla esconde el botón al resto.
+  - 🔴 **Anular un pedido = sólo Darío y Bruno** (+ el usuario «CRM», que usa SÓLO Darío, 7-dic), con motivo, chico al final de la
+    hoja (Darío 15-nov). El servidor lo frena con `puedeAnularPedido` (`lib/crm/anular-pedido.core.js`: `esAprobador` o login
+    `CRM`) → 403; la pantalla esconde el botón al resto.
 - **Situación crediticia** (Bruno 31-oct, «sumalo»): en la tarjeta de cuenta, «Ver situación en el BCRA» consulta la
   Central de Deudores PÚBLICA del BCRA (sin clave, gratis; `lib/erp/bcra.core.js` + `situacionBcra`/`bcraDelPanel` de
   `api/_erp-clientes.js`, vista `bcra-panel`, permiso `cuentas`, misma llave del panel). Situación por banco, deuda, 12 meses

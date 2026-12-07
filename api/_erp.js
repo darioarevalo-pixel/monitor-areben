@@ -153,7 +153,7 @@ import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransfe
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
 import { conFacturacion, enviarFacturaPanel, facturaLibrePanel, facturarPedidoPanel, facturasDeClientePanel, padronDelPanel, partePedidoPanel } from './_erp-factura-mayorista.js'
-import { esAprobador } from '../lib/reposicion/armado.core.js'
+import { puedeAnularPedido } from '../lib/crm/anular-pedido.core.js'
 import { ACCIONES_PEDIDO, accionDePedido, estadoDePedidosDelPanel, pedidoDelPanel, pedidosAbiertosDelPanel, pedidosDelPanel, pedidosSinClienteDelPanel, preparadosSinPagarDelPanel, productosParaElPanel } from './_erp-pedido.js'
 import { resultadoDelMes } from './_erp-inicio.js'
 import { ventasPorProducto } from './_erp-por-producto.js'
@@ -2377,7 +2377,7 @@ export default async function handler(req, res) {
       }
     }
     if (req.method === 'POST' && ACCIONES_PEDIDO.includes(body.accion)) {
-      const r = await accionDePedido({ accion: body.accion, body, usuario: perfil.user || perfil.email || perfil.name || null, quien: [perfil.user, perfil.email] }, { conMotor, puedeAnular: esAprobador(perfil), precioManual: true })
+      const r = await accionDePedido({ accion: body.accion, body, usuario: perfil.user || perfil.email || perfil.name || null, quien: [perfil.user, perfil.email] }, { conMotor, puedeAnular: puedeAnularPedido(perfil, perfil.user), precioManual: true })
       if (!r.status && r.ficha) r.ficha = await conFacturacion(r.ficha)
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
