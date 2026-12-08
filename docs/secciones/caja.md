@@ -525,6 +525,17 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   la escalera viva. 🔴 **Lo que entra en el `alcance` ⛔ habilita nunca**: en TN los 4 templados viven
   TAMBIÉN en FUNDAS (dos, despublicados, ⛔ están en los excluidos). El templado de oferta o con
   descuento a mano ⛔ la lleva. Oráculo y mutantes: `tests/caja-promos-llevando.test.ts`.
+- 🎁 **Promo «Regalo por compra mayor a» (Bruno 8-dic: la tote bag desde $139.990, hasta el 31-dic)**: tipo `regalo` con `minimo` y
+  `alcance` SÓLO por productos (los que puede elegir). Si las prendas que ⛔ son del regalo suman `minimo` o más **a precio de LISTA**
+  (Bruno: «antes de las promos»; ⛔ el descuento a mano; la oferta cuenta a su precio), UNA unidad del alcance que esté en el pedido sale al
+  100 % (`rebaja` en pesos = su precio, `regalo: true`, el nombre de la promo en `promos`). El regalo ⛔ suma para el monto y ⛔ entra en
+  otra promo (se resuelve ANTES). `aplicarPromos(...).regalos` dice `gana`/`falta`/`enTicket`: con `gana && !enTicket`, «Continuar al
+  cobro» abre **«Se ganó un regalo · ¿Cuál le gusta?»** (`components/caja/ModalRegalo.tsx`; diseño https://claude.ai/artifact/K9A6AHBtzT9eNyoGXu8PoC):
+  la foto de TN, el stock del LOCAL ahora (`stockEnVivo`), las sin stock apagadas; «Agregar al ticket» la suma como una prenda más (descuenta
+  stock sola) y «No lo quiere» ⛔ lo vuelve a abrir en esa venta (`bor.regaloNo`). El servidor lo rearma con el MISMO núcleo: una tote
+  gratis sin llegar ⇒ 409. ⛔ es descuento a mano (`a_mano` en 0). Si devuelve y baja del monto: **lo decide la cajera** (Bruno 8-dic),
+  el cambio ⛔ la toca. Tests `caja-promos-regalo`, `caja-modal-regalo`, `caja-handler` (🎁). 🔴 **Cargar una promo `regalo` con un deploy
+  que ⛔ la conoce rompe el cobro** (el núcleo viejo la evalúa como NxM sin números): primero se publica, después se carga.
 - ⚠️ La que espera la transferencia ⛔ suma hasta que llega; si llega después del cierre queda en ese
   turno pero ⛔ en su foto. Las cobradas que ⛔ llegaron a GN SÍ suman (la clienta pagó).
   🔴 **Salvo su parte en EFECTIVO (auditoría A2, 11-oct)**: el billete ya está en el cajón ⇒ suma al

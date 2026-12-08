@@ -27,7 +27,7 @@ export type ProductoFeria = { id: number; nombre: string }
 export type ModoOferta = 'final' | 'descuento' | 'recargo' | 'no'
 export type Oferta = { efectivo: ModoOferta; transferencia: ModoOferta; debito: ModoOferta; credito: ModoOferta; recargo: number }
 /** Una promo del local (W5). La regla vive en `lib/caja/promos.core.js`; ésta es la forma que guarda. */
-export type TipoPromo = 'nxm' | 'segunda_unidad' | 'pct' | 'monto_minimo' | 'cantidad' | 'llevando' | 'llevando_precio'
+export type TipoPromo = 'nxm' | 'segunda_unidad' | 'pct' | 'monto_minimo' | 'cantidad' | 'llevando' | 'llevando_precio' | 'regalo'
 /** `excluidos`: los productos que se RESTAN de todo el local o de las categorías (10-nov). */
 export type AlcancePromo = { tipo: 'todo'; excluidos?: ProductoFeria[] } | { tipo: 'categorias'; categorias: string[]; excluidos?: ProductoFeria[] } | { tipo: 'productos'; productos: ProductoFeria[] }
 /** Un escalón de la promo por cantidad: desde `desde` unidades, `pct` % a todas. */
