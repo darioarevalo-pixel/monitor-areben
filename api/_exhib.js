@@ -491,7 +491,7 @@ export default async function handler(req, res) {
             impreso_en: ahora,
             impreso_por: perfil.name || null,
             exhibidos: limpiarMarcas(previa?.exhibidos, lista.pendientes),
-            retirados: limpiarMarcas(previa?.retirados, lista.duplicadas),
+            retirados: limpiarMarcas(previa?.retirados, [...lista.duplicadas, ...(lista.alDeposito || [])]),
           }
         } else {
           if (!previa || !previa.lista) return res.status(400).json({ error: 'Primero hay que imprimir el ticket.' })
@@ -503,7 +503,7 @@ export default async function handler(req, res) {
           conf = {
             ...previa,
             exhibidos: juntar(previa.exhibidos, limpiarMarcas(b.exhibidos, previa.lista.pendientes)),
-            retirados: juntar(previa.retirados, limpiarMarcas(b.retirados, previa.lista.duplicadas)),
+            retirados: juntar(previa.retirados, limpiarMarcas(b.retirados, [...previa.lista.duplicadas, ...(previa.lista.alDeposito || [])])),
           }
           if (b.terminar) {
             conf.terminado_en = ahora

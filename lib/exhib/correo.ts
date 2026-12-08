@@ -45,6 +45,7 @@ export function paraElCorreo(
   mapa: Pick<Partial<MapaLocal>, 'unaVariante' | 'tipos'> | null,
   nuevos: Map<string, string>,
   nuevosDesde: { desde: string; hayAnterior: boolean } | null,
+  soloOnline: Set<string> = new Set(),
 ): ParaElCorreo {
   const lugares = new Map<string, number>()
   let leidas = 0
@@ -59,7 +60,7 @@ export function paraElCorreo(
     lugares.set(e.lugar, (lugares.get(e.lugar) ?? 0) + vecesDe(e))
   }
   return {
-    ...reporteDelChequeo(escaneos, items, mapa, nuevos),
+    ...reporteDelChequeo(escaneos, items, mapa, nuevos, soloOnline),
     escaneos: leidas,
     noLeyo,
     porLugar: [...lugares].map(([lugar, n]) => ({ lugar, escaneos: n })),

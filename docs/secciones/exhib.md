@@ -83,6 +83,14 @@ prenda con stock está colgada, y de paso controlar el cartelito de papel contra
 > 🔴 Afirma sobre **todo lo regular del local**: si un día se camina un solo perchero, pide el resto —
 > por eso dice «pasaron por el lector X de Y» arriba del botón de imprimir.
 
+> ✅ **Solo online: va al depósito (8-dic-2026, Darío)** — en Zattia, todo lo APAGADO en Reposición
+> (`cfg.apagados`, `lib/exhib/soloOnline.ts`) se vende solo online. Con stock en el Local ⛔ es
+> pendiente, duplicada ni feria: sale en «Solo online: va al depósito» (`reporte.alDeposito`, esté
+> en oferta o no, escaneado o no), en el ticket («Retirado / No encontrado», `× n` = llevar todas) y
+> en `ConfirmarTicket` (marca en `retirados`, lista `alDeposito`; voz «…, al depósito»). En el
+> recorrido, escanear uno colgado suena normal + «al depósito». El correo de la confirmación suma
+> lo que faltó llevar. ⛔ Falta en el correo del chequeo (`limpiarReporte` no lo lleva).
+
 > ✅ **Exhibir y retirar con el lector (17-oct-2026, Darío)** — *«un proceso es la búsqueda y otra cosa
 > es el escaneo confirmatorio de exhibición, y debería pasar lo mismo con los productos que retira»*.
 > **Reemplaza a la foto del ticket tildado** (el 14-oct ⛔ se subió ninguna, y una tilde ⛔ prueba qué

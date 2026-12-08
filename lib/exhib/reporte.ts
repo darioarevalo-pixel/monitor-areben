@@ -95,8 +95,24 @@ export type TipoSinEscanear = { tipo: string; variantes: number }
 /** Desde cuántas variantes con stock un tipo entero sin escanear se avisa: con menos, es ruido. */
 export const MIN_TIPO_SIN_ESCANEAR = 5
 
+/**
+ * Un renglón de «Solo online: va al depósito» (Darío, 8-dic-2026): producto APAGADO en Reposición de
+ * Zattia (= se vende solo online) con stock en el Local. ⛔ Se cuelga: se retira y va al depósito.
+ * Entra esté en oferta o no, y se haya escaneado o no (puede estar en el depósito del local).
+ */
+export type AlDeposito = {
+  clave: string
+  sku: string
+  productId: string
+  nombre: string
+  variante: string
+  /** Unidades en el Local según el sistema: van todas. */
+  enLocal: number
+}
+
 export type ReporteChequeo = {
   pendientes: Pendiente[]
+  alDeposito: AlDeposito[]
   tiposSinEscanear: TipoSinEscanear[]
   duplicadas: Duplicada[]
   feria: FeriaEnRegulares[]
@@ -154,12 +170,14 @@ export function nuevosDesde(dia: string, recorridos: { dia: string; escaneos: nu
  * @param items el inventario del Local (con o sin stock: acá se filtra).
  * @param mapa el Mapa del local guardado, por `unaVariante` y los tipos que ⛔ se cuelgan. Sin mapa, ninguno.
  * @param nuevos `productId` → día de alta, sólo de los dados de alta desde el chequeo anterior (`nuevosDesde`).
+ * @param soloOnline los `productId` apagados en Reposición de Zattia: ⛔ se piden colgar, van al depósito.
  */
 export function reporteDelChequeo(
   escaneos: EscaneoLibre[],
   items: ExhibItem[],
   mapa: Pick<Partial<MapaLocal>, 'unaVariante' | 'tipos'> | null,
   nuevos: Map<string, string> = new Map(),
+  soloOnline: Set<string> = new Set(),
 ): ReporteChequeo {
   const vistas = unidadesVistas(escaneos)
   const modelosVistos = new Set(escaneos.filter((e) => pasoPorElLector(e) && e.encontrado && e.product_id).map((e) => String(e.product_id)))
@@ -172,7 +190,13 @@ export function reporteDelChequeo(
   let total = 0
   let vistasRegulares = 0
   let porUnaVariante = 0
+  const alDeposito: AlDeposito[] = []
   for (const it of items) {
+    // 🔑 Solo online primero: casi todo está en oferta, y ⛔ es regular ni feria, es para retirar.
+    if (it.qty > 0 && soloOnline.has(String(it.productId)) && seChequea('zattia', it)) {
+      alDeposito.push({ clave: exhibId(it), sku: it.sku, productId: it.productId, nombre: it.name, variante: it.size, enLocal: it.qty })
+      continue
+    }
     if (!(it.qty > 0) || !esRegular(it) || noCuelga.has(tipoDePrenda(it.name))) continue
     total++
     const tipo = porTipo.get(tipoDePrenda(it.name)) ?? { n: 0, vistas: 0 }
@@ -210,7 +234,7 @@ export function reporteDelChequeo(
   // (Darío, 12-oct-2026). Igual cuenta como exhibido: `vistas` sale de todos los escaneos.
   for (const c of colgadasDeMas(escaneos.filter((e) => !esFrontal(e.lugar)))) {
     const e = primera.get(c.variante_id)
-    if (!e || !esRegular({ sku: e.sku || '', precio: e.precio, promo: e.promo })) continue
+    if (!e || soloOnline.has(String(e.product_id)) || !esRegular({ sku: e.sku || '', precio: e.precio, promo: e.promo })) continue
     duplicadas.push({ clave: c.variante_id, sku: e.sku || '', nombre: c.nombre, variante: c.size, veces: c.unidades, lugares: [...c.lugares].sort(), otrasEnMedio: c.otrasEnMedio })
   }
 
@@ -219,7 +243,7 @@ export function reporteDelChequeo(
   const feria: FeriaEnRegulares[] = []
   for (const [id, e] of primera) {
     const it = { sku: e.sku || '', precio: e.precio, promo: e.promo }
-    if (!seChequea('zattia', it) || !precioDeGondola(it).enOferta) continue
+    if (soloOnline.has(String(e.product_id)) || !seChequea('zattia', it) || !precioDeGondola(it).enOferta) continue
     const lugares = [...new Set(escaneos.filter((x) => x.variante_id === id && pasoPorElLector(x) && x.lugar).map((x) => x.lugar))].sort()
     feria.push({ clave: id, sku: e.sku || '', nombre: e.product_name || '—', variante: e.size || '', veces: vistas.get(id) || 1, lugares })
   }
@@ -231,6 +255,7 @@ export function reporteDelChequeo(
 
   return {
     pendientes: [...pendientes.values()].sort(porSku),
+    alDeposito: alDeposito.sort(porSku),
     tiposSinEscanear,
     duplicadas: duplicadas.sort(porSku),
     feria: feria.sort(porSku),

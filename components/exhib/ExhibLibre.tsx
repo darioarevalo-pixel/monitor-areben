@@ -8,6 +8,7 @@ import { descargarXlsx } from '@/lib/excel'
 import { candidatosPorCodigo, coincidencias, precioDeGondola } from '@/lib/exhib/core'
 import { leerRecorrido, leerRecorridos, mandarCorreo } from '@/lib/exhib/cliente'
 import { altasDesde, paraElCorreo } from '@/lib/exhib/correo'
+import { useSoloOnline } from '@/lib/exhib/soloOnline'
 import { nuevosDesde } from '@/lib/exhib/reporte'
 import { agruparPorLugar, ANCHOS_EXPORT, balanceHecho, catsVisibles, compararConHistorial, filasExport, hallazgoDe, RAFAGA_MS, resumenRecorrido, separarEscaneoDelLugar, type Cobertura, type EscaneoLibre, type RecorridoLibre } from '@/lib/exhib/libre'
 import { colgarEnLugar, paraColgar, resumenColgar, type Colgar } from '@/lib/exhib/colgar'
@@ -108,6 +109,8 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
    * usarlo siempre»): la empleada ⛔ elige; el sin mapa queda para quien edita el mapa.
    */
   const [conMapa, setConMapa] = useState(marca === 'zattia')
+  /** Lo apagado en Reposición de Zattia = solo online: al escanearlo, la voz dice «al depósito» (8-dic-2026). */
+  const soloOnline = useSoloOnline(marca)
   /** Los escaneos del recorrido «+ mapa» recién cerrado, congelados para el relevamiento. */
   const [cierreRelev, setCierreRelev] = useState<EscaneoLibre[] | null>(null)
   /**
@@ -235,7 +238,10 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
     const it = 'it' in r ? r.it : null
     const nombre = it ? nombrePropio(it.name) : 'e' in r && r.e.product_name ? nombrePropio(r.e.product_name) : ''
     const a = avisoDe({ ...r, nombre })
-    avisar(a.aviso, a.voz)
+    // 🔑 Solo online colgado: se escanea igual, pero la voz avisa que esa prenda va al depósito.
+    const pid = it ? String(it.productId) : 'e' in r && r.e.product_id ? String(r.e.product_id) : ''
+    const alDeposito = a.aviso === 'ok' && pid && soloOnline.has(pid)
+    avisar(a.aviso, alDeposito ? `${a.voz}, al depósito` : a.voz)
     return r
   }
 
@@ -291,7 +297,7 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
       const hoy = diaDe(new Date().toISOString())
       const nd = nuevosDesde(hoy, (previos ?? []).filter((r) => r.estado === 'cerrado').map((r) => ({ dia: diaDe(r.creado_en), escaneos: r.escaneos ?? 0 })))
       void altasDesde(marca, nd.desde)
-        .then((nuevos) => mandarCorreo(marca, id, paraElCorreo(caminados, items, mapaLocal, nuevos, nd)))
+        .then((nuevos) => mandarCorreo(marca, id, paraElCorreo(caminados, items, mapaLocal, nuevos, nd, soloOnline)))
         .catch((e: Error) => console.warn('[exhib] el correo del chequeo no salió:', e.message))
     }
     cargarPrevios()

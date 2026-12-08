@@ -5,7 +5,7 @@ import { Button, Notice, color, font, space, useConfirmar, useToast, weight } fr
 import { coincidencias } from '@/lib/exhib/core'
 import { nombrePropio } from '@/lib/exhib/aviso'
 import { guardarConfirmacion } from '@/lib/exhib/cliente'
-import { anotar, juntarMarcas, resolverEscaneo, resumenConfirmacion, type Confirmacion, type RenglonTicket } from '@/lib/exhib/confirmacion'
+import { anotar, juntarMarcas, paraRetirar, resolverEscaneo, resumenConfirmacion, type Confirmacion, type RenglonTicket } from '@/lib/exhib/confirmacion'
 import type { Cobertura, RecorridoLibre } from '@/lib/exhib/libre'
 import type { ExhibItem } from '@/lib/exhib/tipos'
 import { avisar, prepararSonido } from '@/lib/sonido'
@@ -68,7 +68,7 @@ export function ConfirmarTicket({ marca, recorrido, buscables, onCobertura }: { 
     return {
       ...delServidor,
       exhibidos: enLista(juntarMarcas(delServidor.exhibidos, propias.exhibidos), delServidor.lista.pendientes),
-      retirados: enLista(juntarMarcas(delServidor.retirados, propias.retirados), delServidor.lista.duplicadas),
+      retirados: enLista(juntarMarcas(delServidor.retirados, propias.retirados), paraRetirar(delServidor.lista)),
     }
   }, [delServidor, propias])
 
@@ -126,8 +126,8 @@ export function ConfirmarTicket({ marca, recorrido, buscables, onCobertura }: { 
       setPropias(m)
       guardarLocal(recorrido.id, m)
       void subir(m)
-      avisar('ok', nombrePropio(it.name))
-      setFb({ tipo: r.que, texto: `${r.que === 'exhibido' ? 'Exhibido' : 'Retirado'}: ${it.name}${it.size && it.size !== 'Variante Única' ? ` ${it.size}` : ''}` })
+      avisar('ok', r.alDeposito ? `${nombrePropio(it.name)}, al depósito` : nombrePropio(it.name))
+      setFb({ tipo: r.que, texto: `${r.que === 'exhibido' ? 'Exhibido' : r.alDeposito ? 'Al depósito' : 'Retirado'}: ${it.name}${it.size && it.size !== 'Variante Única' ? ` ${it.size}` : ''}` })
     } else if (r.que === 'ya') {
       avisar('suma', 'ya está')
       setFb({ tipo: 'ya', texto: `Ya estaba ${r.lista === 'exhibidos' ? 'exhibido' : 'retirado'}: ${it.name}` })
@@ -139,13 +139,13 @@ export function ConfirmarTicket({ marca, recorrido, buscables, onCobertura }: { 
 
   async function terminar() {
     if (!conf) return
-    const faltan = res.sinExhibir.length + res.sinRetirar.length
+    const faltan = res.sinExhibir.length + res.sinRetirar.length + res.sinLlevar.length
     if (faltan) {
       const ok = await confirmar({
         titulo: '¿Terminar?',
         tono: 'warning',
         ok: 'Terminar',
-        mensaje: `Quedan ${res.sinExhibir.length} sin exhibir y ${res.sinRetirar.length} sin retirar. Van así en el correo.`,
+        mensaje: `Quedan ${res.sinExhibir.length} sin exhibir y ${res.sinRetirar.length + res.sinLlevar.length} sin retirar. Van así en el correo.`,
       })
       if (!ok) return
     }
@@ -172,6 +172,7 @@ export function ConfirmarTicket({ marca, recorrido, buscables, onCobertura }: { 
       <div style={{ fontWeight: weight.bold, fontSize: font.md, color: color.ink }}>Exhibir y retirar con el lector</div>
       <div style={{ fontSize: font.sm, color: color.mut, marginTop: 2 }}>
         Exhibidos <b style={{ color: color.ink }}>{res.exhibidos} de {res.pendientes}</b> · Retirados <b style={{ color: color.ink }}>{res.retirados} de {res.duplicadas}</b>
+        {res.alDeposito > 0 && <> · Al depósito <b style={{ color: color.ink }}>{res.retiradasAlDeposito} de {res.alDeposito}</b></>}
         {conf.terminado_en && <> · terminado {hora(conf.terminado_en)}</>}
         {sinSubir && <b style={{ color: color.warning }}> · sin subir (falta señal)</b>}
       </div>
@@ -190,7 +191,7 @@ export function ConfirmarTicket({ marca, recorrido, buscables, onCobertura }: { 
               setTimeout(() => scanRef.current?.focus(), 150)
             }}
           >
-            {conf.terminado_en ? 'Seguir escaneando' : res.exhibidos + res.retirados ? 'Retomar' : 'Empezar'}
+            {conf.terminado_en ? 'Seguir escaneando' : res.exhibidos + res.retirados + res.retiradasAlDeposito ? 'Retomar' : 'Empezar'}
           </Button>
         </div>
       ) : (
@@ -226,6 +227,7 @@ export function ConfirmarTicket({ marca, recorrido, buscables, onCobertura }: { 
       {/* Lo que queda, plegado: se mira cuando se quiere, ⛔ se rearma a la vista con cada lectura. */}
       <Falta titulo="Falta exhibir" lista={res.sinExhibir} />
       <Falta titulo="Falta retirar" lista={res.sinRetirar} />
+      <Falta titulo="Falta llevar al depósito" lista={res.sinLlevar} />
     </div>
   )
 }

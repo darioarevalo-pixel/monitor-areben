@@ -6,6 +6,8 @@
  * - **Pendiente de exhibición**: «Exhibido» o «No encontrado».
  * - **Variantes duplicadas**: «Retirado» o «Exhibición frontal» (los frontales repiten a propósito y
  *   la app ⛔ los conoce: lo marca quien está parada delante del perchero).
+ * - **Solo online: va al depósito** (8-dic-2026): «Retirado» o «No encontrado». Se llevan TODAS
+ *   las del local (`× n`), estén colgadas o en el depósito del local.
  * Al final, en negrita, el aviso de los frontales.
  *
  * ⛔ Sin stock ni ventas: al papel va sólo lo que se hace (misma regla que la Reposición).
@@ -14,7 +16,7 @@
 import { abrirRollo, ALTO_MAX, COLA, M, MIN, W, type Medidor, type OpBase, type Pagina } from '../rollo80'
 import { imprimirPdf } from '../etiquetas/pdf'
 import { selloDeImpresion } from '../envios/recibo'
-import type { Duplicada, Pendiente } from './reporte'
+import type { AlDeposito, Duplicada, Pendiente } from './reporte'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pdf = any
@@ -50,7 +52,7 @@ function varianteDe(v: string): string {
 }
 
 /** Dónde va cada cosa y cuánto mide el papel, sin jsPDF (testeable). */
-export function armarTicket(pendientes: Pendiente[], duplicadas: Duplicada[], ahoraMs: number, partir: Medidor): Pagina<OpCasilla | OpColumna | OpProducto>[] {
+export function armarTicket(pendientes: Pendiente[], duplicadas: Duplicada[], ahoraMs: number, partir: Medidor, alDeposito: AlDeposito[] = []): Pagina<OpCasilla | OpColumna | OpProducto>[] {
   const paginas: { ops: Op[]; alto: number }[] = []
   let ops: Op[] = []
   let y = M
@@ -134,7 +136,7 @@ export function armarTicket(pendientes: Pendiente[], duplicadas: Duplicada[], ah
   escribir(selloDeImpresion(ahoraMs), 9, false, 90)
   encabezadoParte()
   y += 0.5
-  escribir(`${pendientes.length} pendientes · ${duplicadas.length} duplicadas`, 10, true)
+  escribir(`${pendientes.length} pendientes · ${duplicadas.length} duplicadas${alDeposito.length ? ` · ${alDeposito.length} al depósito` : ''}`, 10, true)
   regla()
 
   // El título de una lista ⛔ queda solo al pie de una parte: va con su primer renglón.
@@ -150,6 +152,17 @@ export function armarTicket(pendientes: Pendiente[], duplicadas: Duplicada[], ah
   if (!duplicadas.length) escribir('No hay variantes duplicadas.', 9, false, 90)
   duplicadas.forEach((d, i) => renglon(i, d.sku, `× ${d.veces}`, d.nombre, varianteDe(d.variante)))
   regla()
+
+  // Sin solo online, ⛔ se imprime la sección: el ticket queda como siempre.
+  if (alDeposito.length) {
+    seccion = null
+    lugar(15 + RENGLON_MAX)
+    titulos({ titulo: `Solo online: va al depósito (${alDeposito.length})`, cas1: ['Retirado', ''], cas2: ['No', 'encontrado'] })
+    escribir('No se cuelgan. Retirar todas las del local.', 8, false, 90)
+    y += 1
+    alDeposito.forEach((a, i) => renglon(i, a.sku, `× ${a.enLocal}`, a.nombre, varianteDe(a.variante)))
+    regla()
+  }
 
   seccion = null
   lugar(30)
@@ -194,11 +207,11 @@ export function pintarTicket(pdf: Pdf, op: OpCasilla | OpColumna | OpProducto): 
 }
 
 /** Arma el PDF del ticket (para mirarlo o imprimirlo). */
-export async function pdfTicket(pendientes: Pendiente[], duplicadas: Duplicada[], ahoraMs = Date.now()): Promise<Pdf> {
+export async function pdfTicket(pendientes: Pendiente[], duplicadas: Duplicada[], alDeposito: AlDeposito[] = [], ahoraMs = Date.now()): Promise<Pdf> {
   const rollo = await abrirRollo()
-  return rollo.documento<OpCasilla | OpColumna | OpProducto>(armarTicket(pendientes, duplicadas, ahoraMs, rollo.medir), pintarTicket)
+  return rollo.documento<OpCasilla | OpColumna | OpProducto>(armarTicket(pendientes, duplicadas, ahoraMs, rollo.medir, alDeposito), pintarTicket)
 }
 
-export async function imprimirTicket(pendientes: Pendiente[], duplicadas: Duplicada[], ahoraMs = Date.now()): Promise<void> {
-  imprimirPdf(await pdfTicket(pendientes, duplicadas, ahoraMs))
+export async function imprimirTicket(pendientes: Pendiente[], duplicadas: Duplicada[], alDeposito: AlDeposito[] = [], ahoraMs = Date.now()): Promise<void> {
+  imprimirPdf(await pdfTicket(pendientes, duplicadas, alDeposito, ahoraMs))
 }

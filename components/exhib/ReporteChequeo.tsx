@@ -6,7 +6,8 @@ import { guardarConfirmacion, leerRecorrido, mandarCorreo } from '@/lib/exhib/cl
 import { listaDelTicket, resumenConfirmacion } from '@/lib/exhib/confirmacion'
 import { altasDesde, paraElCorreo } from '@/lib/exhib/correo'
 import type { Cobertura, EscaneoLibre, RecorridoLibre } from '@/lib/exhib/libre'
-import { nuevosDesde, reporteDelChequeo, type Duplicada, type FeriaEnRegulares, type Pendiente } from '@/lib/exhib/reporte'
+import { nuevosDesde, reporteDelChequeo, type AlDeposito, type Duplicada, type FeriaEnRegulares, type Pendiente } from '@/lib/exhib/reporte'
+import { useSoloOnline } from '@/lib/exhib/soloOnline'
 import { imprimirTicket } from '@/lib/exhib/ticket'
 import type { ExhibItem } from '@/lib/exhib/tipos'
 import type { MapaLocal } from '@/lib/mapa-local/tipos'
@@ -91,8 +92,9 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
   }, [desde, marca])
   const nuevosAlDia = nuevos && desde && nuevos.desde === desde.desde ? nuevos.porProducto : null
 
+  const soloOnline = useSoloOnline(marca)
   const listo = elegidos.length > 0 && elegidos.every((r) => escaneos[r.id]) && nuevosAlDia !== null
-  const reporte = useMemo(() => (listo && nuevosAlDia ? reporteDelChequeo(elegidos.flatMap((r) => escaneos[r.id]), items, mapa, nuevosAlDia) : null), [listo, elegidos, escaneos, items, mapa, nuevosAlDia])
+  const reporte = useMemo(() => (listo && nuevosAlDia ? reporteDelChequeo(elegidos.flatMap((r) => escaneos[r.id]), items, mapa, nuevosAlDia, soloOnline) : null), [listo, elegidos, escaneos, items, mapa, nuevosAlDia, soloOnline])
   const { stockDe, stockViejo, texto: textoStock } = useEdadStock(marca, items)
   const [imprimiendo, setImprimiendo] = useState(false)
 
@@ -122,7 +124,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
     if (!ultimo || !nuevosAlDia || !desde) return
     setMandando(true)
     try {
-      const r = await mandarCorreo(marca, ultimo.id, paraElCorreo(elegidos.flatMap((x) => escaneos[x.id]), items, mapa, nuevosAlDia, desde), true)
+      const r = await mandarCorreo(marca, ultimo.id, paraElCorreo(elegidos.flatMap((x) => escaneos[x.id]), items, mapa, nuevosAlDia, desde, soloOnline), true)
       toast.ok(`Correo enviado${r.correo?.a?.length ? ` a ${r.correo.a.join(', ')}` : ''}`)
       if (r.correo) onCobertura(ultimo.id, { ...(ultimo.cobertura ?? { cats: [], por: null, cuando: new Date().toISOString() }), correo: r.correo })
     } catch (e) {
@@ -136,7 +138,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
     if (!reporte) return
     setImprimiendo(true)
     try {
-      await imprimirTicket(reporte.pendientes, reporte.duplicadas)
+      await imprimirTicket(reporte.pendientes, reporte.duplicadas, reporte.alDeposito)
     } catch (e) {
       toast.error('No se pudo armar el ticket: ' + (e as Error).message)
       setImprimiendo(false)
@@ -146,7 +148,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
     // (`ConfirmarTicket`). Va en el PRIMER recorrido del día, como la foto del ticket.
     const primero = delDia[0]
     try {
-      if (primero) onCobertura(primero.id, await guardarConfirmacion(marca, primero.id, { lista: listaDelTicket(reporte.pendientes, reporte.duplicadas) }))
+      if (primero) onCobertura(primero.id, await guardarConfirmacion(marca, primero.id, { lista: listaDelTicket(reporte.pendientes, reporte.duplicadas, reporte.alDeposito) }))
     } catch (e) {
       toast.error('El ticket salió, pero no se guardó su lista para escanear: ' + (e as Error).message)
     } finally {
@@ -234,6 +236,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
             <KpiCard label="Pendientes" value={reporte.pendientes.length} tone={reporte.pendientes.length ? 'warning' : 'success'} />
             <KpiCard label="Duplicadas" value={reporte.duplicadas.length} tone={reporte.duplicadas.length ? 'warning' : 'success'} />
             <KpiCard label="Feria fuera de su sector" value={reporte.feria.length} />
+            {reporte.alDeposito.length > 0 && <KpiCard label="Solo online: al depósito" value={reporte.alDeposito.length} tone="warning" />}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap', marginBottom: space[3], fontSize: font.sm, color: color.mut }}>
@@ -273,6 +276,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
           <ListaPendientes lista={reporte.pendientes} porUnaVariante={reporte.porUnaVariante} desde={desde} />
           <ListaDuplicadas lista={reporte.duplicadas} />
           <ListaFeria lista={reporte.feria} />
+          <ListaAlDeposito lista={reporte.alDeposito} />
         </>
       )}
     </div>
@@ -284,11 +288,12 @@ function EstadoConfirmacion({ conf }: { conf: NonNullable<Cobertura['confirmacio
   if (!conf) return <div style={{ fontSize: font.sm, color: color.mut, marginBottom: space[3] }}>Exhibir y retirar con el lector: falta imprimir el ticket.</div>
   const r = resumenConfirmacion(conf)
   const empezado = r.exhibidos + r.retirados > 0
-  const completo = !r.sinExhibir.length && !r.sinRetirar.length
+  const completo = !r.sinExhibir.length && !r.sinRetirar.length && !r.sinLlevar.length
   return (
     <Notice tone={conf.terminado_en ? (completo ? 'success' : 'warning') : 'neutral'} icon={conf.terminado_en ? (completo ? '✓' : '⚠') : '…'} style={{ marginBottom: space[3] }}>
       <b>
         Exhibidos {r.exhibidos} de {r.pendientes} · Retirados {r.retirados} de {r.duplicadas}
+        {r.alDeposito > 0 && <> · Al depósito {r.retiradasAlDeposito} de {r.alDeposito}</>}
       </b>
       <span style={{ color: color.mut }}>
         {' '}
@@ -296,6 +301,7 @@ function EstadoConfirmacion({ conf }: { conf: NonNullable<Cobertura['confirmacio
       </span>
       {conf.terminado_en && r.sinExhibir.length > 0 && <div style={{ marginTop: 4 }}>No se exhibieron: {r.sinExhibir.map((x) => `${x.sku || x.nombre}`).join(', ')}</div>}
       {conf.terminado_en && r.sinRetirar.length > 0 && <div style={{ marginTop: 4 }}>Siguen duplicadas: {r.sinRetirar.map((x) => `${x.sku || x.nombre}`).join(', ')}</div>}
+      {conf.terminado_en && r.sinLlevar.length > 0 && <div style={{ marginTop: 4 }}>Solo online sin llevar: {r.sinLlevar.map((x) => `${x.sku || x.nombre}`).join(', ')}</div>}
     </Notice>
   )
 }
@@ -440,6 +446,38 @@ function ListaFeria({ lista }: { lista: FeriaEnRegulares[] }) {
       ) : (
         <div style={{ color: color.mut, fontSize: font.sm }}>No se escaneó feria.</div>
       )}
+    </Plegable>
+  )
+}
+
+/** Solo online con stock en el local (apagado en Reposición, 8-dic-2026): se retira y va al depósito. */
+function ListaAlDeposito({ lista }: { lista: AlDeposito[] }) {
+  if (!lista.length) return null
+  return (
+    <Plegable titulo={<>
+        Solo online: va al depósito ({lista.length})
+        <span style={{ fontWeight: 400, fontSize: font.sm, color: color.mut }}> · apagados en Reposición, no se cuelgan</span>
+      </>}>
+      <TableWrap maxHeight={420}>
+        <THead>
+          <Tr>
+            <Th width={150}>SKU</Th>
+            <Th>Producto</Th>
+            <Th>Variante</Th>
+            <Th align="center" width={80}>En el local</Th>
+          </Tr>
+        </THead>
+        <TBody>
+          {lista.map((a) => (
+            <Tr key={a.clave}>
+              <Td style={{ fontWeight: 600 }}>{a.sku || '—'}</Td>
+              <Td wrap>{a.nombre}</Td>
+              <Td wrap>{variante(a.variante)}</Td>
+              <Td align="center">{a.enLocal}</Td>
+            </Tr>
+          ))}
+        </TBody>
+      </TableWrap>
     </Plegable>
   )
 }
