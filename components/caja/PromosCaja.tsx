@@ -16,7 +16,7 @@ import { buscarNombre, guardarPromos, type AlcancePromo, type ProductoLista, typ
 import { Badge, Button, Field, Input, Notice, Plegable, Select, color, font, radius, space } from '@/components/ui'
 import { storeCaja } from '@/lib/caja/marca'
 
-const TIPOS: TipoPromo[] = ['nxm', 'segunda_unidad', 'pct', 'cantidad', 'llevando', 'llevando_precio', 'monto_minimo']
+const TIPOS: TipoPromo[] = ['nxm', 'segunda_unidad', 'pct', 'cantidad', 'llevando', 'llevando_precio', 'monto_minimo', 'regalo']
 
 /** dd/mm de una fecha `AAAA-MM-DD`. */
 const dm = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
@@ -29,9 +29,10 @@ function resumen(p: PromoCaja): string {
     : p.tipo === 'pct' ? `${p.pct}% de descuento`
     : p.tipo === 'llevando' ? `${p.pct}% llevando ${p.requiere ? queAlcance(p.requiere) : '—'}`
     : p.tipo === 'llevando_precio' ? `A ${plata(p.precio ?? 0)} llevando ${p.requiere ? queAlcance(p.requiere) : '—'}`
+    : p.tipo === 'regalo' ? `Regalo con compras desde ${plata(p.minimo ?? 0)}: ${queAlcance(p.alcance)}`
     : p.tipo === 'cantidad' ? (p.escalones ?? []).map((e, i, l) => `${e.desde}${i === l.length - 1 ? ' o más' : ''}: ${e.pct}%`).join(' · ')
     : `${plata(p.pesos ?? 0)} de descuento desde ${plata(p.minimo ?? 0)}`
-  const donde = p.tipo === 'monto_minimo' ? null : (p.tipo === 'llevando' || p.tipo === 'llevando_precio' ? 'en ' : '') + queAlcance(p.alcance)
+  const donde = p.tipo === 'monto_minimo' || p.tipo === 'regalo' ? null : (p.tipo === 'llevando' || p.tipo === 'llevando_precio' ? 'en ' : '') + queAlcance(p.alcance)
   const cuando = p.hasta ? `del ${dm(p.desde)} al ${dm(p.hasta)}` : `desde el ${dm(p.desde)}`
   return [que, donde, cuando].filter(Boolean).join(' · ')
 }
@@ -70,6 +71,7 @@ function aPromo(f: Form): PromoCaja {
   if (f.tipo === 'llevando_precio') p.precio = Number(f.precio)
   if (f.tipo === 'llevando' || f.tipo === 'llevando_precio') p.requiere = aAlcance(f.requiere)
   if (f.tipo === 'monto_minimo') Object.assign(p, { minimo: Number(f.minimo), pesos: Number(f.pesos) })
+  if (f.tipo === 'regalo') p.minimo = Number(f.minimo)
   if (f.tipo === 'cantidad') p.escalones = f.escalones.map((e) => ({ desde: Number(e.desde), pct: Number(e.pct) }))
   return p
 }
@@ -232,7 +234,18 @@ function FormPromo({ form, setForm, guardando, onCancelar, onGuardar }: { form: 
           </Field>
         </div>
       )}
-      {form.tipo !== 'monto_minimo' && (
+      {form.tipo === 'regalo' && (
+        <>
+          <Field label="Compra mayor a ($)">
+            <Input inputMode="numeric" value={form.minimo} onChange={(e) => cambiar({ minimo: num(e.target.value) })} style={{ width: 140 }} />
+          </Field>
+          <Field label="Productos que puede elegir">
+            <ListaProductos lista={form.alcance.productos} onCambiar={(productos) => cambiar({ alcance: { ...form.alcance, tipo: 'productos', productos } })} />
+          </Field>
+          <span style={{ color: color.mut, fontSize: font.sm }}>Cuando la compra pasa el monto, al tocar «Continuar al cobro» se abre un aviso con el nombre de la promo para elegir uno con la clienta. Entra al pedido a $0 y descuenta el stock. Estos productos no suman para el monto. El monto se cuenta a precio de lista, antes de las otras promociones.</span>
+        </>
+      )}
+      {form.tipo !== 'monto_minimo' && form.tipo !== 'regalo' && (
         <ElegirAlcance titulo={form.tipo === 'llevando' || form.tipo === 'llevando_precio' ? 'Qué productos tienen el descuento' : 'A qué productos'} valor={form.alcance} onCambiar={(alcance) => cambiar({ alcance })} categorias={categorias} cargando={!tnIdx} />
       )}
       {(form.tipo === 'llevando' || form.tipo === 'llevando_precio') && (

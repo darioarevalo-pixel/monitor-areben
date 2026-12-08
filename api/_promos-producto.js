@@ -64,6 +64,7 @@ function tituloCaja(p) {
   if (p.tipo === 'nxm') return `${quien}: ${p.lleva}x${p.paga}`;
   if (p.tipo === 'segunda_unidad') return `${quien}: 2ª unidad al ${p.pct}%`;
   if (p.tipo === 'pct') return `${quien}: ${p.pct}% de descuento`;
+  if (p.tipo === 'regalo') return `${quien} de regalo comprando desde ${plata(p.minimo)}`;
   return `${plata(p.pesos)} de descuento comprando desde ${plata(p.minimo)}`;
 }
 
@@ -79,8 +80,9 @@ function detalleCaja(p) {
     : p.tipo === 'pct' ? `${p.pct}% de descuento`
     : p.tipo === 'llevando' ? `${p.pct}% llevando ${p.requiere ? queAlcance(p.requiere) : '—'}`
     : p.tipo === 'cantidad' ? (p.escalones || []).map((e, i, l) => `${e.desde}${i === l.length - 1 ? ' o más' : ''}: ${e.pct}%`).join(' · ')
+    : p.tipo === 'regalo' ? `Regalo con compras desde ${plata(p.minimo)}: ${queAlcance(p.alcance)}`
     : `${plata(p.pesos)} de descuento desde ${plata(p.minimo)}`;
-  const donde = p.tipo === 'monto_minimo' ? null : `en ${queAlcance(p.alcance)}`;
+  const donde = p.tipo === 'monto_minimo' || p.tipo === 'regalo' ? null : `en ${queAlcance(p.alcance)}`;
   return [que, donde].filter(Boolean).join(' · ');
 }
 

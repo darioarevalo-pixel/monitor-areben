@@ -104,6 +104,7 @@ import { useCambio } from '@/components/caja/useCambio'
 import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
 import { ModalSinStock } from '@/components/caja/ModalSinStock'
 import { FacturarVenta } from '@/components/caja/FacturarVenta'
+import { ModalRegalo, type RegaloAviso } from '@/components/caja/ModalRegalo'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, color, font, radius, shadow, space, weight } from '@/components/ui'
 import { useConfirmar } from '@/components/ui/Confirm'
@@ -142,7 +143,7 @@ import { ESTILO_MEDIO,
  */
 /** `falla`: el pedido está en el estado «Falla» (Bruno, 25-nov): viaja con el carrito para que, al recargar, ⛔ vuelva como una venta. */
 /** `publicidad`: el estado «Publicidad» (Bruno, 25-nov), con la persona y lo que tiene a favor tal como lo escribió la cajera. */
-type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null }
+type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null; /** Los regalos que la clienta dijo que ⛔ quiere (Bruno 8-dic, la tote): el aviso ⛔ se vuelve a abrir en esta venta. */ regaloNo?: string[] }
 
 /** V4: el borrador es de la marca de la pestaña (`storeCaja`). */
 const claveCarrito = () => `caja:borrador:${storeCaja()}`
@@ -779,9 +780,13 @@ function POS() {
     try {
       return aplicarPromos({ items, promos: reglas?.promos, feriaIds: idsDeFeria(reglas), hoy: hoyIso() })
     } catch {
-      return { items, venta: null, aplicadas: [] }
+      return { items, venta: null, aplicadas: [], regalos: [] }
     }
   })()
+  // 🎁 El regalo por compra mayor a (Bruno 8-dic, la tote): la compra llega, ⛔ hay uno en el pedido y la clienta ⛔ dijo que no.
+  // Al tocar «Continuar al cobro» se abre el aviso «¿Cuál le gusta?» (para que ⛔ se olviden de darlo).
+  const regaloPendiente: RegaloAviso | null = enFalla ? null : (conPromo.regalos.find((g) => g.gana && !g.enTicket && !(bor.regaloNo ?? []).includes(g.id)) ?? null)
+  const [eligiendoRegalo, setEligiendoRegalo] = useState<RegaloAviso | null>(null)
   const descuentoManual = bor.descuentoVenta ?? null
   const armado = (() => {
     try {
@@ -1124,9 +1129,13 @@ function POS() {
   const mostrarCobro = enCobro && puedeCobrar
   // A6: al abrir el cobro, la config y la promo de crédito de HOY (una Caja abierta desde ayer traía las de ayer).
   const abrirCobro = useCallback(() => {
+    if (regaloPendiente) {
+      setEligiendoRegalo(regaloPendiente)
+      return
+    }
     setEnCobro(true)
     void refrescarReglas()
-  }, [refrescarReglas])
+  }, [refrescarReglas, regaloPendiente])
   // Alt+C: «Continuar al cobro», como el POS de GN.
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -1335,6 +1344,31 @@ pendientes
           onAutorizar={(encargada) => { void confirmar(encargada) }}
         />
       )}
+          {eligiendoRegalo && (
+            <ModalRegalo
+              regalo={eligiendoRegalo}
+              fotoDe={(id) => precioYFoto(id).foto}
+              onCerrar={() => { setEligiendoRegalo(null); enfocar() }}
+              onNoQuiere={() => {
+                const id = eligiendoRegalo.id
+                setBor((b) => ({ ...b, regaloNo: [...(b.regaloNo ?? []), id] }))
+                setEligiendoRegalo(null)
+                enfocar()
+              }}
+              onAgregar={async (v) => {
+                try {
+                  const r = await elegirVariante(v)
+                  if ('candidatos' in r) return 'No se encontró el producto.'
+                  agregar(r.variante, r.stock)
+                  setEligiendoRegalo(null)
+                  enfocar()
+                  return null
+                } catch (e) {
+                  return (e as Error).message
+                }
+              }}
+            />
+          )}
           {otraParte && (
             <Modal abierto onCerrar={() => { setOtraParte(null); enfocar() }} titulo="Es parte de una bikini">
               <div style={{ display: 'grid', gap: space[3] }}>
@@ -1913,6 +1947,7 @@ pendientes
                   <b style={{ color: color.successInk, fontVariantNumeric: 'tabular-nums' }}>−{plata(conPromo.venta.pesos)}</b>
                 </div>
               )}
+              {regaloPendiente && <Notice tone="success">{regaloPendiente.nombre}: elige cuál al tocar «Continuar al cobro».</Notice>}
             </Card>
             )}
           </div>
@@ -2141,6 +2176,7 @@ pendientes
                     <b style={{ color: color.successInk, fontVariantNumeric: 'tabular-nums' }}>−{plata(conPromo.venta.pesos)}</b>
                   </div>
                 )}
+                {regaloPendiente && <Notice tone="success">{regaloPendiente.nombre}: elige cuál al tocar «Continuar al cobro».</Notice>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[2], borderTop: `1px dashed ${color.line2}` }}>
                   <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>TOTAL</span>
                   <span style={{ fontSize: 36, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.brand, fontVariantNumeric: 'tabular-nums' }}>

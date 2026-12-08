@@ -1828,6 +1828,23 @@ describe('caja · auditoría 11-oct, fase 2 (A5–A12, B2–B5, robustez)', () =
     expect(pagos.map((p) => [p.cuenta, p.rebaja, p.monto])).toEqual([[25867, 0, 10000], [12921, 2000, 15300]])
   })
 
+  it('🎁 el regalo por compra mayor a (la tote, 8-dic): el SERVIDOR la deja en $0 sólo si la compra llega, y ⛔ es descuento a mano', async () => {
+    conSesion(CAJERA)
+    await conConfig({ promos: [{ id: 'tote', nombre: 'Tote de regalo', tipo: 'regalo', minimo: 15000, alcance: { tipo: 'productos', productos: [{ id: 9, nombre: 'TOTE' }] }, desde: '2026-01-01', hasta: null, activa: true }] })
+    // Llega: $20.000 en efectivo (−15 %) = $17.000; la tote de $5.000 va a $0.
+    const items = [{ product_id: 7, size_id: 8, cantidad: 1, precio: 20000 }, { product_id: 9, size_id: 10, cantidad: 1, precio: 5000 }]
+    const r = await correr(req('POST', {}, { ...VENTA, items, total: 17000, pagaCon: null }))
+    expect(r.code).toBe(200)
+    const v = base.ventas.get(ID)!
+    expect((v.renglones as Fila[])[1]).toMatchObject({ importe: 0, promos: ['Tote de regalo'] })
+    expect(v.a_mano).toEqual({ venta: 0, prendas: 0, precios: 0 })
+    // ⛔ Llega ($10.000 + la tote, que ⛔ suma): la pantalla que mande la tote gratis ⇒ 409, ⛔ se guarda.
+    base.ventas.clear()
+    const corta = [{ product_id: 7, size_id: 8, cantidad: 1, precio: 10000 }, { product_id: 9, size_id: 10, cantidad: 1, precio: 5000 }]
+    expect((await correr(req('POST', {}, { ...VENTA, items: corta, total: 8500, pagaCon: null }))).code).toBe(409)
+    expect(base.ventas.size).toBe(0)
+  })
+
   it('🔴 robustez: precio 0 por `curl` ⇒ 400; pagaCon absurdo ⇒ 400', async () => {
     conSesion(CAJERA)
     expect((await correr(req('POST', {}, { ...VENTA, items: [{ product_id: 7, size_id: 8, cantidad: 1, precio: 0 }], total: 0 }))).code).toBe(400)
