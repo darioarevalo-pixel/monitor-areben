@@ -1947,7 +1947,7 @@ pendientes
                   <b style={{ color: color.successInk, fontVariantNumeric: 'tabular-nums' }}>−{plata(conPromo.venta.pesos)}</b>
                 </div>
               )}
-              {regaloPendiente && <Notice tone="success">Se ganó un regalo: lo elige al tocar «Continuar al cobro».</Notice>}
+              {regaloPendiente && <Notice tone="success">{regaloPendiente.nombre}: elige cuál al tocar «Continuar al cobro».</Notice>}
             </Card>
             )}
           </div>
@@ -2176,7 +2176,7 @@ pendientes
                     <b style={{ color: color.successInk, fontVariantNumeric: 'tabular-nums' }}>−{plata(conPromo.venta.pesos)}</b>
                   </div>
                 )}
-                {regaloPendiente && <Notice tone="success">Se ganó un regalo: lo elige al tocar «Continuar al cobro».</Notice>}
+                {regaloPendiente && <Notice tone="success">{regaloPendiente.nombre}: elige cuál al tocar «Continuar al cobro».</Notice>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[2], borderTop: `1px dashed ${color.line2}` }}>
                   <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>TOTAL</span>
                   <span style={{ fontSize: 36, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.brand, fontVariantNumeric: 'tabular-nums' }}>

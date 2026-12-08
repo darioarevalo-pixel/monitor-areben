@@ -242,7 +242,7 @@ function FormPromo({ form, setForm, guardando, onCancelar, onGuardar }: { form: 
           <Field label="Productos que puede elegir">
             <ListaProductos lista={form.alcance.productos} onCambiar={(productos) => cambiar({ alcance: { ...form.alcance, tipo: 'productos', productos } })} />
           </Field>
-          <span style={{ color: color.mut, fontSize: font.sm }}>Cuando la compra pasa el monto, al tocar «Continuar al cobro» se abre el aviso para elegir uno con la clienta. Entra al pedido a $0 y descuenta el stock. Estos productos no suman para el monto. El monto se cuenta a precio de lista, antes de las otras promociones.</span>
+          <span style={{ color: color.mut, fontSize: font.sm }}>Cuando la compra pasa el monto, al tocar «Continuar al cobro» se abre un aviso con el nombre de la promo para elegir uno con la clienta. Entra al pedido a $0 y descuenta el stock. Estos productos no suman para el monto. El monto se cuenta a precio de lista, antes de las otras promociones.</span>
         </>
       )}
       {form.tipo !== 'monto_minimo' && form.tipo !== 'regalo' && (

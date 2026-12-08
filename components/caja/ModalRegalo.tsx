@@ -65,12 +65,12 @@ export function ModalRegalo({ regalo, fotoDe, onAgregar, onNoQuiere, onCerrar }:
     <Modal
       abierto
       onCerrar={onCerrar}
-      titulo="Se ganó un regalo"
+      titulo={regalo.nombre}
       ancho="ancho"
       pie={
         <>
           <Button variant="outline" onClick={onNoQuiere} disabled={agregando}>
-            No lo quiere
+            No quiere
           </Button>
           <Button variant="solid" tone="success" onClick={() => void agregar()} disabled={!elegida?.variante || agregando} loading={agregando} data-foco>
             Agregar al ticket

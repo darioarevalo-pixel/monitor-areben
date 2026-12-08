@@ -530,9 +530,9 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   (Bruno: «antes de las promos»; ⛔ el descuento a mano; la oferta cuenta a su precio), UNA unidad del alcance que esté en el pedido sale al
   100 % (`rebaja` en pesos = su precio, `regalo: true`, el nombre de la promo en `promos`). El regalo ⛔ suma para el monto y ⛔ entra en
   otra promo (se resuelve ANTES). `aplicarPromos(...).regalos` dice `gana`/`falta`/`enTicket`: con `gana && !enTicket`, «Continuar al
-  cobro» abre **«Se ganó un regalo · ¿Cuál le gusta?»** (`components/caja/ModalRegalo.tsx`; diseño https://claude.ai/artifact/K9A6AHBtzT9eNyoGXu8PoC):
+  cobro» abre el aviso con el **NOMBRE de la promo** de título (Bruno 8-dic: «Tote Bag de regalo», ⛔ «Se ganó un regalo») y «¿Cuál le gusta?» (`components/caja/ModalRegalo.tsx`; diseño https://claude.ai/artifact/K9A6AHBtzT9eNyoGXu8PoC):
   la foto de TN, el stock del LOCAL ahora (`stockEnVivo`), las sin stock apagadas; «Agregar al ticket» la suma como una prenda más (descuenta
-  stock sola) y «No lo quiere» ⛔ lo vuelve a abrir en esa venta (`bor.regaloNo`). El servidor lo rearma con el MISMO núcleo: una tote
+  stock sola) y «No quiere» ⛔ lo vuelve a abrir en esa venta (`bor.regaloNo`). El servidor lo rearma con el MISMO núcleo: una tote
   gratis sin llegar ⇒ 409. ⛔ es descuento a mano (`a_mano` en 0). Si devuelve y baja del monto: **lo decide la cajera** (Bruno 8-dic),
   el cambio ⛔ la toca. Tests `caja-promos-regalo`, `caja-modal-regalo`, `caja-handler` (🎁). 🔴 **Cargar una promo `regalo` con un deploy
   que ⛔ la conoce rompe el cobro** (el núcleo viejo la evalúa como NxM sin números): primero se publica, después se carga.

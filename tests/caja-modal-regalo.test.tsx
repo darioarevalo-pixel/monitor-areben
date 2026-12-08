@@ -37,6 +37,7 @@ describe('ModalRegalo', () => {
     await act(async () => {
       raiz.render(<ModalRegalo regalo={REGALO} fotoDe={() => null} onAgregar={onAgregar} onNoQuiere={onNoQuiere} onCerrar={() => {}} />)
     })
+    expect(document.body.textContent).toContain('Tote de regalo')
     expect(document.body.textContent).toContain('La compra pasó los $139.990. ¿Cuál le gusta?')
     expect(boton('TOTE BAG 770').textContent).toContain('Quedan 7')
     expect(boton('TOTE BAG 772').textContent).toContain('Sin stock en el local')
@@ -46,7 +47,7 @@ describe('ModalRegalo', () => {
     expect(boton('Agregar al ticket').disabled).toBe(false)
     await act(async () => boton('Agregar al ticket').click())
     expect(onAgregar).toHaveBeenCalledWith(expect.objectContaining({ product_id: 770, size_id: 771 }))
-    await act(async () => boton('No lo quiere').click())
+    await act(async () => boton('No quiere').click())
     expect(onNoQuiere).toHaveBeenCalled()
   })
 })
