@@ -516,8 +516,8 @@ export function FilaRenglon({
         <span>·</span>
         <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
         {/* En el local «depósito» es el de atrás de la percha, que ya está en `local`. El Depósito de GN
-            (18210) ⛔ vende desde la caja: sólo repone. */}
-        <span>· Para reponer: {r.stock.deposito}</span>
+            (18210) ⛔ vende desde la caja: sólo repone. Bruno 8-dic: «Depósito: N» (⛔ «Para reponer»). */}
+        <span>· Depósito: {r.stock.deposito}</span>
         {/* 🔑 Ubicaciones depósito: dónde buscarla atrás. Va EN EL RENGLÓN porque la mayoría se escanea y
             ⛔ pasa por la búsqueda (Bruno, 5-oct). Sin estante ⛔ se dice nada: está todo en percha. */}
         {!!r.stock.atras?.length && (
@@ -640,7 +640,7 @@ export function FilaBikini({
               {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
               <span>·</span>
               <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
-              <span>· Para reponer: {r.stock.deposito}</span>
+              <span>· Depósito: {r.stock.deposito}</span>
               {!!r.stock.atras?.length && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: weight.semibold, color: color.brand, background: color.brandBg, border: `1px solid ${color.brandBorder}`, padding: '0 6px', borderRadius: radius.pill }}>
                   <Icono nombre="ubicaciones" size={12} />

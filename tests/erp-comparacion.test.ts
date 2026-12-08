@@ -94,7 +94,7 @@ describe('vistas, resumen y orden', () => {
 describe('comparacionConTiendas', () => {
   it('marca inválida ⇒ 400; sin conexión al motor ⇒ el 409 del motor', async () => {
     expect(await comparacionConTiendas({ marca: 'x' }, { conMotor: async () => ({}), pedidosParaStock: async () => ({}) })).toMatchObject({ status: 400 })
-    const r = await comparacionConTiendas({ marca: 'bdi' }, { conMotor: async () => ({ status: 409, error: 'sin conexión' }), pedidosParaStock: async () => ({ ordenes: [], lineas: [], netos: [], cortes: {}, leidaEn: null }), leerInventario: async () => [] })
+    const r = await comparacionConTiendas({ marca: 'bdi' }, { conMotor: async () => ({ status: 409, error: 'sin conexión' }), pedidosParaStock: async () => ({ ordenes: [], lineas: [], netos: [], cortes: {}, kits: [], leidaEn: null }), leerInventario: async () => [] })
     expect(r).toMatchObject({ status: 409 })
   })
 })
