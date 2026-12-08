@@ -51,7 +51,7 @@ function leerInventario(marca) {
  * después del corte el pagado sin preparar también reserva), los CANCELADOS de después del corte, sus renglones, el libro de
  * cada pedido cancelado (`tn_pedido_libro`, motor sql/086) y los cortes. La regla la aplica `reservaDePedidos` (la del motor).
  * Sin la vista (base sin la 086) ⇒ en bolsas vacío, dicho en `sinBolsas`.
- * @returns {Promise<{ ordenes: any[], lineas: any[], netos: any[], cortes: Record<string, string>, leidaEn: string | null, sinBolsas?: true }>}
+ * @returns {Promise<{ ordenes: any[], lineas: any[], netos: any[], cortes: Record<string, string>, kits: any[], leidaEn: string | null, sinBolsas?: true }>}
  */
 export async function pedidosParaStock({ marca }) {
   const { url, key } = cfgDeMarca(marca)
@@ -70,8 +70,10 @@ export async function pedidosParaStock({ marca }) {
   const ids = ordenes.map((o) => o.tn_id)
   const lineas = []
   for (let i = 0; i < ids.length; i += 200) {
-    lineas.push(...await leerTodo(b, 'tn_orden_linea', (x) => x.select('tienda, tn_id, sku, cantidad').in('tn_id', ids.slice(i, i + 200)).order('tn_id').order('linea_id')))
+    lineas.push(...await leerTodo(b, 'tn_orden_linea', (x) => x.select('tienda, tn_id, variant_id, sku, cantidad').in('tn_id', ids.slice(i, i + 200)).order('tn_id').order('linea_id')))
   }
+  // 🩱 Los conjuntos de TN (motor sql/093): la bikini aparta cada pieza. Sin poder leerlos ⛔ se sigue callado: contaría «sin variante».
+  const kits = await leerTodo(b, 'tn_kit_pieza', (x) => x.select('variant_id, n, product_id, size_id, cantidad').order('variant_id').order('n'))
   let netos = [], sinBolsas
   const idsCanc = canceladas.map((o) => String(o.tn_id))
   for (let i = 0; i < idsCanc.length; i += 200) {
@@ -80,7 +82,7 @@ export async function pedidosParaStock({ marca }) {
     netos.push(...(data || []))
   }
   const [lectura] = lecturas.data || []
-  return { ordenes, lineas, netos, cortes, leidaEn: lectura?.leida_en ?? null, ...(sinBolsas ? { sinBolsas } : {}) }
+  return { ordenes, lineas, netos, cortes, kits, leidaEn: lectura?.leida_en ?? null, ...(sinBolsas ? { sinBolsas } : {}) }
 }
 
 /**

@@ -74,7 +74,7 @@ describe('listaDeProductos (el servidor)', () => {
         return { rows: [] }
       },
     }),
-    pedidosParaStock: async () => ({ ordenes: [], lineas: [], netos: [], cortes: {}, leidaEn: null }),
+    pedidosParaStock: async () => ({ ordenes: [], lineas: [], netos: [], cortes: {}, kits: [], leidaEn: null }),
     leerInventario: async () => [],
   })
   it('sin costos ⛔ lee `costo_vigente` y la respuesta ⛔ trae costo', async () => {

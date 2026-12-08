@@ -16,7 +16,7 @@
 /**
  * Caja (key `caja`, área Local, sólo Zattia): el POS propio del local.
  *
- * Se escanea ⇒ cada renglón dice cuántas QUEDAN en el local (o «ÚLTIMA») y cuántas hay para reponer ⇒ se
+ * Se escanea ⇒ cada renglón dice cuántas QUEDAN en el local (o «ÚLTIMA») y cuántas hay en el Depósito ⇒ se
  * elige cómo paga ⇒ «paga con» y el vuelto ⇒ Confirmar: la venta viaja a Gestión Nube y sale el
  * ticket.
  *
@@ -642,7 +642,8 @@ function POS() {
       return
     }
     // 🩱 Una parte de bikini ⛔ va sola al pedido: se elige la otra parte (el talle) y entran las dos atadas.
-    const opciones = conjuntosConPieza(config?.conjuntos, variante.product_id, variante.size_id)
+    // En «Falla» sí va sola (Bruno 8-dic: «la realidad es que puede anotarse una falla de una sola parte»): la falla es por prenda.
+    const opciones = enFalla ? [] : conjuntosConPieza(config?.conjuntos, variante.product_id, variante.size_id)
     if (opciones.length) {
       avisar('mira')
       setOtraParte({ variante, stock, opciones })

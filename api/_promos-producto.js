@@ -41,13 +41,29 @@ function excluidosCaja(p) {
 const lindo = (t) => (t && t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t);
 const yLista = (xs) => (xs.length <= 1 ? xs[0] || '' : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
 
-/** El sujeto de un título: «Fundas», «Vidrios templados», «Todo el local», o los productos. */
-function sujeto(a) {
+/** Las palabras con que empiezan TODOS los nombres: «TOTE BAG STARLIGHT» y «TOTE BAG CAIPI» ⇒ «TOTE BAG». */
+function comienzoComun(nombres) {
+  const ps = nombres.map((n) => String(n).trim().split(/\s+/));
+  const out = [];
+  for (let i = 0; ps.every((p) => i < p.length - 1 && p[i].toUpperCase() === ps[0][i].toUpperCase()); i++) out.push(ps[0][i]);
+  return out.join(' ');
+}
+
+/**
+ * El sujeto de un título: «Fundas», «Vidrios templados», «Todo el local», o los productos.
+ * Más de 2 productos (Bruno 8-dic, ⛔ «23 productos»): si TODOS son parte de una bikini (`piezas`, los conjuntos de TN) ⇒
+ * «Bikinis»; si no, lo que tienen en común en el nombre («Short», «Tote bag»); si nada, «N productos».
+ * @param {any} a @param {Set<string>} [piezas] los product_id que son parte de un conjunto
+ */
+export function sujeto(a, piezas = new Set()) {
   const al = a || { tipo: 'todo' };
   if (al.tipo === 'categorias' && (al.categorias || []).length) return yLista(al.categorias.map(lindo));
   if (al.tipo === 'productos' && (al.productos || []).length) {
     const ns = al.productos.map((x) => x.nombre || `producto ${x.id}`);
-    return ns.length <= 2 ? yLista(ns) : `${ns.length} productos`;
+    if (ns.length <= 2) return yLista(ns);
+    if (al.productos.every((x) => piezas.has(String(x.id)))) return 'Bikinis';
+    const comun = comienzoComun(ns);
+    return comun ? lindo(comun) : `${ns.length} productos`;
   }
   return 'Todo el local';
 }
@@ -56,11 +72,11 @@ function sujeto(a) {
  * El TÍTULO dice la regla, ⛔ el nombre que se cargó en la Caja (Bruno, 23-nov: «poco claros y
  * polémicos»): «Fundas: 15% llevando 2 · 25% llevando 3 · 30% llevando 4 o más».
  */
-function tituloCaja(p) {
-  const quien = sujeto(p.alcance);
+export function tituloCaja(p, piezas = new Set()) {
+  const quien = sujeto(p.alcance, piezas);
   if (p.tipo === 'cantidad') return `${quien}: ${(p.escalones || []).map((e, i, l) => `${e.pct}% llevando ${e.desde}${i === l.length - 1 ? ' o más' : ''}`).join(' · ')}`;
-  if (p.tipo === 'llevando_precio') return `${quien}: a ${plata(p.precio)} si también lleva ${p.requiere ? sujeto(p.requiere) : 'otro producto'}`;
-  if (p.tipo === 'llevando') return `${quien}: ${p.pct}% si también lleva ${p.requiere ? sujeto(p.requiere) : 'otro producto'}`;
+  if (p.tipo === 'llevando_precio') return `${quien}: a ${plata(p.precio)} si también lleva ${p.requiere ? sujeto(p.requiere, piezas) : 'otro producto'}`;
+  if (p.tipo === 'llevando') return `${quien}: ${p.pct}% si también lleva ${p.requiere ? sujeto(p.requiere, piezas) : 'otro producto'}`;
   if (p.tipo === 'nxm') return `${quien}: ${p.lleva}x${p.paga}`;
   if (p.tipo === 'segunda_unidad') return `${quien}: 2ª unidad al ${p.pct}%`;
   if (p.tipo === 'pct') return `${quien}: ${p.pct}% de descuento`;
@@ -113,12 +129,17 @@ async function deCaja(marca) {
   const { data, error } = await createClient(cfg.url, cfg.key).from('caja_config').select('reglas').eq('store', marca).maybeSingle();
   if (error) throw new Error(`Caja ${marca}: ${error.message}`);
   const promos = data && data.reglas && Array.isArray(data.reglas.promos) ? data.reglas.promos : [];
+  // 🩱 Las partes de las bikinis (los conjuntos de TN, motor sql/093), para titular «Bikinis». Si ⛔ se pueden leer, el título
+  // cae en lo común del nombre: ⛔ tira (la banda tiene que salir igual).
+  const kits = await createClient(cfg.url, cfg.key).from('tn_kit_pieza').select('product_id');
+  if (kits.error) console.warn(`[promos] conjuntos ${marca}:`, kits.error.message);
+  const piezas = new Set((kits.data || []).map((k) => String(k.product_id)));
   return promos.filter((p) => p && p.activa !== false).map((p) => ({
     id: `local:${marca}:${p.id}`,
     marca,
     tienda: 'Local',
     canal: 'mostrador',
-    titulo: tituloCaja(p),
+    titulo: tituloCaja(p, piezas),
     detalle: detalleCaja(p),
     excluye: excluidosCaja(p),
     nota: 'No aplica a productos en oferta ni a productos con descuento a mano.',

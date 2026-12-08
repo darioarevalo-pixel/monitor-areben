@@ -69,7 +69,7 @@ describe('reservaDePedidos (la regla del motor, Bruno 16-nov)', () => {
   it('después del corte, el pagado sin preparar RESERVA; lo preparado ⛔ (ya bajó del Físico); un código que ⛔ cruza se cuenta aparte', () => {
     const r = reservaDePedidos({
       ordenes: [o(1, {}), o(2, { envio_estado: 'PACKED' }), o(3, { payment_status: 'pending', pagada_en: null })],
-      lineas: [l(1), l(2), l(3, 2), l(3, 1, 'NO-EXISTE')], netos: [], cortes: CORTES, inventario: INV,
+      lineas: [l(1), l(2), l(3, 2), l(3, 1, 'NO-EXISTE')], netos: [], cortes: CORTES, inventario: INV, kits: [],
     })
     expect(r.reservado.get('9/90')).toBe(3)
     expect(r.sinVariante).toBe(1)
@@ -77,19 +77,31 @@ describe('reservaDePedidos (la regla del motor, Bruno 16-nov)', () => {
   })
   it('antes del corte (o sin corte) sigue la regla de antes: el pagado ⛔ reserva; #21985 (pre-corte) ⛔ cambia', () => {
     const pre = { creada_en: '2026-10-21T03:21:47Z' }
-    const r = reservaDePedidos({ ordenes: [o(1, pre), o(2, { ...pre, payment_status: 'voided', pagada_en: null, envio_estado: 'READY_FOR_PICKUP' })], lineas: [l(1), l(2)], netos: [], cortes: CORTES, inventario: INV })
+    const r = reservaDePedidos({ ordenes: [o(1, pre), o(2, { ...pre, payment_status: 'voided', pagada_en: null, envio_estado: 'READY_FOR_PICKUP' })], lineas: [l(1), l(2)], netos: [], cortes: CORTES, inventario: INV, kits: [] })
     expect(r.reservado.size).toBe(0)
-    expect(reservaDePedidos({ ordenes: [o(1, {})], lineas: [l(1)], netos: [], cortes: {}, inventario: INV }).reservado.size).toBe(0)
+    expect(reservaDePedidos({ ordenes: [o(1, {})], lineas: [l(1)], netos: [], cortes: {}, inventario: INV, kits: [] }).reservado.size).toBe(0)
   })
   it('EN BOLSAS: cancelado y preparado, con la funda fuera del libro de ese pedido; desarmado (neto 0) ⛔', () => {
     const canc = o(5, { status: 'cancelled', payment_status: 'voided', envio_estado: 'READY_FOR_PICKUP' })
-    const r = reservaDePedidos({ ordenes: [canc, o(6, { status: 'cancelled', envio_estado: 'PACKED' })], lineas: [], cortes: CORTES, inventario: INV,
+    const r = reservaDePedidos({ ordenes: [canc, o(6, { status: 'cancelled', envio_estado: 'PACKED' })], lineas: [], cortes: CORTES, inventario: INV, kits: [],
       netos: [{ tienda: 'bdi', tn_id: '5', product_id: 9, size_id: 90, neto: -2 }, { tienda: 'bdi', tn_id: '6', product_id: 9, size_id: 90, neto: 0 }] })
     expect(r.enBolsas.get('9/90')).toBe(2)
     expect(r.reservado.size).toBe(0)
   })
+  it('🩱 el CONJUNTO de TN (la bikini, Darío 8-dic #7667) aparta CADA pieza por su variante de TN; roto ⇒ sin variante; sin conjuntos ⛔ elige callado', () => {
+    const inv = [...INV, { product_id: 106, size_id: 107, sku: 'BKC-0017-S' }, { product_id: 102, size_id: 103, sku: 'BKB-0017-S' }]
+    const kits = [{ variant_id: '1644993117', n: 1, product_id: 106, size_id: 107, cantidad: 1 }, { variant_id: '1644993117', n: 2, product_id: 102, size_id: 103, cantidad: 1 },
+      { variant_id: '77', n: 1, product_id: 106, size_id: 107, cantidad: 1 }, { variant_id: '77', n: 2, product_id: 555, size_id: 1, cantidad: 1 }]
+    const r = reservaDePedidos({ ordenes: [o(1, {})], cortes: CORTES, inventario: inv, kits, netos: [],
+      lineas: [{ tienda: 'bdi', tn_id: 1, variant_id: '1644993117', sku: 'BKC-0017-S+BKB-0017-S', cantidad: 2 }, { tienda: 'bdi', tn_id: 1, variant_id: 77, sku: 'X+Y', cantidad: 1 }, l(1)] })
+    expect(r.reservado.get('106/107')).toBe(2)
+    expect(r.reservado.get('102/103')).toBe(2)
+    expect(r.reservado.get('9/90')).toBe(1)
+    expect(r.sinVariante).toBe(1)
+    expect(() => reservaDePedidos({ ordenes: [], lineas: [], netos: [], cortes: CORTES, inventario: [] } as never)).toThrow(/conjuntos/)
+  })
   it('sin cortes ⛔ elige callado', () => {
-    expect(() => reservaDePedidos({ ordenes: [], lineas: [], netos: [], cortes: undefined as never, inventario: [] })).toThrow(/cortes/)
+    expect(() => reservaDePedidos({ ordenes: [], lineas: [], netos: [], cortes: undefined as never, inventario: [], kits: [] })).toThrow(/cortes/)
   })
   it('armarFilasStock: Disponible = Físico + En bolsas − Reservado', () => {
     const f = armarFilasStock({ marca: 'bdi', depositos: ['local', 'deposito_minorista'], niveles: [niv(9, 90, 'deposito_minorista', 1, 'bdi')], ultimos: [], inventario: [], reservado: new Map([['9/90', 1]]), enBolsas: new Map([['9/90', 2]]) })[0]
@@ -163,7 +175,7 @@ describe('listaDeStock (el servidor)', () => {
     // Un pedido sin pagar abierto (Zattia todavía ⛔ cortó: la regla de antes).
     pedidosParaStock: vi.fn(async () => ({
       ordenes: [{ tienda: 'zattia', tn_id: 1, status: 'open', payment_status: 'pending', pagada_en: null, creada_en: '2026-10-19T10:00:00Z', envio_estado: 'UNPACKED' }],
-      lineas: [{ tienda: 'zattia', tn_id: 1, sku: 'TOP-1-1', cantidad: 1 }], netos: [], cortes: {}, leidaEn: '2026-10-19T15:00:00Z',
+      lineas: [{ tienda: 'zattia', tn_id: 1, sku: 'TOP-1-1', cantidad: 1 }], netos: [], cortes: {}, kits: [], leidaEn: '2026-10-19T15:00:00Z',
     })),
     leerInventario: vi.fn(async () => INVENTARIO),
   }
