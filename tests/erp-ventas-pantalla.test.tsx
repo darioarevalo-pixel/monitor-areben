@@ -22,6 +22,7 @@ const FILAS = [
 ]
 let puede: QueSabeElMotor = { editar: false, notas: false, cobrar: false }
 const leerListaDeVentas = vi.fn(async () => ({ filas: FILAS, desde: '2026-10-01', hasta: '2026-10-18', puede }))
+const leerVentasAnteriores = vi.fn(async (..._a: unknown[]) => ({ filas: [] as FilaVentaLista[], hayMas: false }))
 const ficha: FichaDeVenta = {
   venta: { id: 'v2', numero: 293, marca: 'bdi', tipo: 'venta', estado: 'confirmada', origen: 'mayorista', canal: 'mayorista', deposito: 'deposito_minorista', total: 186400, prueba: true, ocurridaEn: '2026-10-16T21:12:00Z', cliente: null, subtotal: 186400, usuario: 'gn-mayorista', registradaEn: '2026-10-16T21:12:00Z', origenRef: 'gn:1', gnSaleId: '1', ventaOriginalId: null },
   cliente: null, lineas: [], pagos: [{ cuenta: 'Cuenta corriente', medio: 'cuenta', monto: 93200, base: null, porcentaje: null }], anulacion: null, facturas: [],
@@ -35,6 +36,8 @@ const extra: ExtraDeVenta = {
 vi.mock('@/lib/erp/cliente', () => ({
   leerListaDeVentas: () => leerListaDeVentas(),
   ultimaListaDeVentas: () => null,
+  leerVentasAnteriores: (...a: unknown[]) => leerVentasAnteriores(...a),
+  buscarEnVentas: async () => ({ ids: [], filas: [], cortado: false }),
   leerFichaDeVenta: async () => ficha,
   leerExtraDeVenta: async () => extra,
   leerCobrosDeVenta: async () => ({ cobros: [{ fecha: '2026-10-20T15:00:00Z', cuenta: 'Transferencia', monto: 1000, usuario: 'darío' }] }),
@@ -77,6 +80,20 @@ describe('la lista', () => {
     expect(todo()).toContain('$ 93.200') // por cobrar
     await clic(boton(/^Con saldo/))
     expect(host.querySelectorAll('[role="row"]').length).toBe(2) // encabezado + la mayorista
+  })
+
+  it('🔑 arranca en «Todas las fechas» (Bruno 9-dic): suma las de antes del mes, el resumen sigue siendo del mes, y «Ver más» pide las siguientes', async () => {
+    const vieja = V({ id: 'v9', numero: 250, total: 50000, ocurridaEn: '2026-09-20T15:00:00Z' })
+    leerVentasAnteriores.mockResolvedValueOnce({ filas: [vieja], hayMas: true }).mockResolvedValueOnce({ filas: [], hayMas: false })
+    await montar()
+    expect(todo()).toContain('Todas las fechas')
+    expect(leerVentasAnteriores.mock.calls[0][2]).toBe(297) // el mes trajo 3 ⇒ se completa la tanda de 300
+    expect(todo()).toContain('#250')
+    expect(todo()).toContain('$ 205.390') // vendido: SÓLO el mes (la de septiembre ⛔ suma)
+    expect(todo()).toContain('4 ventas')
+    await clic(boton(/^Ver más$/))
+    expect(leerVentasAnteriores.mock.calls[1][1]).toBe('2026-09-20T15:00:00Z') // desde la más vieja que ya está
+    expect(boton(/^Ver más$/)).toBeUndefined()
   })
 
   it('ocultar una columna queda GUARDADO para ese usuario', async () => {

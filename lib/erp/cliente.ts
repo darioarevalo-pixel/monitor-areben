@@ -549,6 +549,8 @@ export type FilaVentaLista = {
   prueba: boolean; anulada: boolean; tieneCambio?: boolean; link: string | null; unidades: number | null; busca: string
   /** Los números con que se busca (venta, Tienda Nube, Gestión Nube, factura), sin ceros adelante: `numerosDe`. */
   numeros?: string[]
+  /** La encontró el buscador fuera del período elegido (`sumarDelServidor`). */
+  deOtraFecha?: boolean
   /** Sólo los pedidos sin pagar: hace cuántos días entró, el medio que eligió y las prendas que retiene. */
   dias?: number | null; medio?: string | null; prendas?: Array<{ nombre: string | null; sku: string | null; cantidad: number }>
   /** Cerrado en TN sin pago: ⛔ retiene stock, se muestra «entregado sin cobrar». */
@@ -572,6 +574,15 @@ export const leerListaDeVentas = (marca: MarcaErp, desde: string, hasta: string,
   return compartida(consulta, reusar, () => pedir<ListaDeVentas>(null, `${consulta}&nc=${Date.now()}`, 'No se pudieron leer las ventas.')
     .then((d) => { ultimaLista.set(consulta, d); return d }))
 }
+
+/** El buscador en TODAS las fechas (`buscarEnVentas`): ids de las del período y las filas de otras fechas (las 100 más nuevas). */
+export type BusquedaDeVentas = { ids: string[]; filas: FilaVentaLista[]; cortado: boolean }
+export const buscarEnVentas = (marca: MarcaErp, q: string, desde: string, hasta: string, linea: '' | 'zattia' | 'stunned' = '') =>
+  pedir<BusquedaDeVentas>(null, `&vista=ventas-buscar&marca=${marca}&desde=${desde}&hasta=${hasta}${linea ? `&linea=${linea}` : ''}&q=${encodeURIComponent(q)}`, 'No se pudo buscar.')
+
+/** «Todas las fechas»: las `limite` ventas anteriores a `antes` (ISO), armadas como las de la lista (`ventasAnteriores`). */
+export const leerVentasAnteriores = (marca: MarcaErp, antes: string, limite: number, linea: '' | 'zattia' | 'stunned' = '') =>
+  pedir<{ filas: FilaVentaLista[]; hayMas: boolean }>(null, `&vista=ventas-anteriores&marca=${marca}&antes=${encodeURIComponent(antes)}&limite=${limite}${linea ? `&linea=${linea}` : ''}`, 'No se pudieron leer las ventas.')
 
 export type ExtraDeVenta = {
   clienteGn: string | null; gnNumero: string | null; gnEstado: string | null; clienteId: string | null

@@ -11,7 +11,7 @@ import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { baseFacturacion } from './_facturacion.js'
 import { rangoDeDias } from '../lib/erp/venta.core.js'
 import { chequeDelCobro } from './_erp-cheques.js'
-import { armarFila, etapaDePedido, ventasDeTnSinNombre } from '../lib/erp/ventas-lista.core.js'
+import { armarFila, busquedaDelServidor, etapaDePedido, ventasDeTnSinNombre } from '../lib/erp/ventas-lista.core.js'
 import { ADMIN } from '../lib/erp/pedidos-tn.core.js'
 import { configPg } from '../lib/pg.core.js'
 
@@ -180,11 +180,12 @@ const COLUMNAS_LISTA = 'id, numero, cliente_id, marca, tipo, estado, origen, ori
  * Las ventas propias del período (días argentinos, `desde`..`hasta` inclusive) + los pedidos de TN sin pagar (los
  * abiertos HOY, de cualquier fecha: `pedidos` ya leídos por `pedidosSinPagar`), armadas para la lista.
  */
-export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeidaEn = null, linea = '' }, deps = {}) {
+export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeidaEn = null, linea = '', ids = null }, deps = {}) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   // La línea (Stunned / Zattia) se corta ACÁ: en Stunned se bajaban las ~1.250 ventas del mes de Zattia para mostrar 34 (29-oct, 6,3 s).
   if (linea && !(marca === 'zattia' && ['zattia', 'stunned'].includes(linea))) return { status: 400, error: 'Línea inválida' }
-  if (!DIA.test(String(desde || '')) || !DIA.test(String(hasta || '')) || desde > hasta) return { status: 400, error: 'Período inválido' }
+  // Con `ids` (lo que encontró el buscador fuera del período, `buscarEnVentas`) se arman ESAS, sin período ni pedidos.
+  if (!ids && (!DIA.test(String(desde || '')) || !DIA.test(String(hasta || '')) || desde > hasta)) return { status: 400, error: 'Período inválido' }
   const sb = deps.sb || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
   const r = rangoDeDias(desde, hasta)
   const t0 = Date.now(), tiempos = {}
@@ -192,13 +193,13 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // 🔑 Las de PRUEBA ⛔ entran nunca, ni con filtro (Bruno, 23-nov: «que queden ocultos y sin filtro, no tiene sentido verlos
   // dos veces»): cada venta del paralelo ya está como la real traída de GN (Zattia 2→21-nov: 672 de prueba junto a 722 `gn`).
   const deLinea = (q) => (linea ? q.eq('marca', linea) : q).eq('prueba', false)
-  const leer = (cols) => leerTodo(sb, 'venta_ficha', (q) => deLinea(q.select(cols).gte('ocurrida_en', r.desde).lt('ocurrida_en', r.hasta)).order('ocurrida_en', { ascending: false }).order('id'))
+  const leer = (cols) => leerTodo(sb, 'venta_ficha', (q) => deLinea(ids ? q.select(cols).in('id', ids) : q.select(cols).gte('ocurrida_en', r.desde).lt('ocurrida_en', r.hasta)).order('ocurrida_en', { ascending: false }).order('id'))
   // Con la 027 la vista trae lo editable y las notas vigentes; sin ella (otra base, antes de aplicarla) sigue con lo de antes.
   const ventas = await leer(`${COLUMNAS_LISTA}, ${COLUMNAS_027}`).catch(() => leer(COLUMNAS_LISTA))
   marcar('ventas')
   // §17: las anuladas que esperan el desarme (o volver) entran SIEMPRE, sean del mes que sean: hasta escanearlas, alguien
   // tiene que hacer algo. Sin la 028 (otra base) la vista ⛔ está y ⛔ hay ninguna.
-  const pendientes028 = deps.sb ? { data: [] } : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
+  const pendientes028 = deps.sb || ids ? { data: [] } : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
   const vueltas = new Map((pendientes028.error ? [] : pendientes028.data).map((x) => [x.venta_id, x.vuelta]))
   const fuera = [...vueltas.keys()].filter((id) => !ventas.some((v) => v.id === id))
   if (fuera.length) ventas.push(...await enTandas(fuera, (t) => leerTodo(sb, 'venta_ficha', (q) => deLinea(q.select(COLUMNAS_LISTA).in('id', t)).order('id'))))
@@ -238,6 +239,91 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
     })),
   ]
   return { filas, desde, hasta, puede, tnLeidaEn, tiempos }
+}
+
+/**
+ * «Todas las fechas» (Bruno 9-dic-2026: «directamente el listado que sea sin este mes, la vista general de ventas sin filtro»):
+ * las `limite` ventas anteriores a `antes` (ISO), la más nueva primero, armadas como las de la lista. La pantalla pide primero
+ * el mes (la MISMA lectura de siempre: el resumen sale de ahí) y, detrás, éstas; «Ver más» pide las siguientes.
+ * 🔴 ⛔ se lee todo junto: BDI tiene 34.148 ventas y el mes solo ya tarda ~4 s.
+ */
+export async function ventasAnteriores({ marca, linea = '', antes, limite = 300 }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (linea && !(marca === 'zattia' && ['zattia', 'stunned'].includes(linea))) return { status: 400, error: 'Línea inválida' }
+  if (!antes || Number.isNaN(Date.parse(String(antes)))) return { status: 400, error: 'Fecha inválida' }
+  const n = Math.min(Math.max(Number(limite) || 300, 1), 500)
+  const sb = deps.sb || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
+  let q = sb.from('venta').select('id').eq('prueba', false).lt('ocurrida_en', new Date(String(antes)).toISOString())
+  if (linea) q = q.eq('marca', linea)
+  const { data, error } = await q.order('ocurrida_en', { ascending: false }).order('id').limit(n)
+  if (error) throw new Error(`venta: ${error.message}`)
+  if (!data.length) return { filas: [], hayMas: false }
+  const l = await listaDeVentas({ marca, linea, ids: data.map((x) => x.id) }, { ...deps, sb })
+  if (l.status) return l
+  return { filas: l.filas, hayMas: data.length === n }
+}
+
+/** Sin tildes, del lado de la base (sin `unaccent`): las mismas que saca `normal` de lo escrito. */
+const SIN_TILDES = (x) => `translate(lower(${x}), 'áéíóúüàèìòùâêîôû', 'aeiouuaeiouaeiou')`
+
+/**
+ * El buscador de Ventas en TODAS las fechas (Bruno 9-dic-2026, «el buscador quedó raro»). Cada palabra tiene que estar en
+ * la venta, en cualquier orden. Un NÚMERO va entero: el de la venta, el del pedido de Tienda Nube o el final de la factura
+ * de Gestión Nube; con 7 cifras o más, también el DNI / CUIT del cliente. Con letras: el cliente, el producto (nombre,
+ * talle o color, SKU). Si lo escrito lleva letras, un número también puede ser del producto («maple 17» ⇒ iPhone 17). Lo del
+ * producto se lee en un MISMO renglón: «maple 17 pro» ⛔ trae un mayorista con MAPLE 18 Pro y otra funda 17 (9-dic).
+ * ⛔ busca en la nota ni en la factura del ERP: ésas las encuentra la lista del período.
+ * 📏 9-dic, en producción (sólo lectura): 0,2 a 0,4 s en BDI (34.148 ventas) y en Zattia (30.902).
+ */
+const SQL_BUSCAR = `
+with p as (select w, w ~ '^[0-9]+$' as num, '%' || w || '%' as l from unnest($1::text[]) w),
+prod as (
+  select p.w, pr.id as product_id, null::bigint as size_id from p join producto pr on (not p.num or $2) and ${SIN_TILDES('pr.nombre')} like p.l
+  union select p.w, va.product_id, va.size_id from p join variante va on (not p.num or $2) and (${SIN_TILDES('va.talle')} like p.l or lower(va.sku) like p.l)
+),
+porw as (
+  select p.w, v.id from p join venta v on p.num and length(p.w) <= 12 and v.numero = p.w::bigint
+  union select p.w, v.id from p join venta v on p.num and v.detalle->'tn'->>'numero' = p.w
+  union select p.w, v.id from p join ventas_factura_gn f on p.num and f.numero ~ ('[-\\s]0*' || p.w || '$') join venta v on v.gn_sale_id = f.venta_id
+  union select p.w, v.id from p join cliente c on (not p.num and ${SIN_TILDES('c.nombre')} like p.l) or (p.num and length(p.w) >= 7 and regexp_replace(c.doc, '\\D', '', 'g') like p.l) join venta v on v.cliente_id = c.id
+),
+lw as (select prod.w, l.id as lid, l.venta_id from prod join venta_linea l on l.product_id = prod.product_id and (prod.size_id is null or l.size_id = prod.size_id)),
+ok as (
+  select id from porw group by id having count(distinct w) = (select count(*) from p)
+  union
+  select x.venta_id from (
+    select lid, venta_id, w from lw
+    union select r.lid, r.venta_id, porw.w from (select distinct lid, venta_id from lw) r join porw on porw.id = r.venta_id
+  ) x group by x.lid, x.venta_id having count(distinct x.w) = (select count(*) from p)
+)
+select v.id, v.ocurrida_en from ok join venta v on v.id = ok.id
+where not v.prueba and ($3::text is null or v.marca = $3)
+order by v.ocurrida_en desc limit 2001`
+
+/**
+ * Lo que encontró el buscador: los ids de las del período (la pantalla ya las tiene: las suma aunque su fila ⛔ lea el
+ * texto) y las 100 más nuevas de OTRAS fechas, armadas como las de la lista.
+ * @returns {Promise<{ ids: string[], filas: any[], cortado: boolean } | { status: number, error: string }>}
+ */
+export async function buscarEnVentas({ marca, linea = '', q, desde, hasta }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (linea && !(marca === 'zattia' && ['zattia', 'stunned'].includes(linea))) return { status: 400, error: 'Línea inválida' }
+  if (!DIA.test(String(desde || '')) || !DIA.test(String(hasta || '')) || desde > hasta) return { status: 400, error: 'Período inválido' }
+  const palabras = busquedaDelServidor(q)
+  if (!palabras) return { ids: [], filas: [], cortado: false }
+  const conLetras = palabras.some((w) => !/^\d+$/.test(w))
+  const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
+  const r = await correr(async (db) => (await db.query(SQL_BUSCAR, [palabras, conLetras, linea || null])).rows)
+  if (r?.status) return r
+  const rango = rangoDeDias(desde, hasta)
+  const enRango = (x) => { const t = new Date(x.ocurrida_en).toISOString(); return t >= rango.desde && t < rango.hasta }
+  const ids = r.filter(enRango).map((x) => x.id)
+  const otras = r.filter((x) => !enRango(x)).slice(0, 100).map((x) => x.id)
+  const cortado = r.length > 2000 || r.filter((x) => !enRango(x)).length > 100
+  if (!otras.length) return { ids, filas: [], cortado }
+  const l = await listaDeVentas({ marca, linea, ids: otras }, deps)
+  if (l.status) return l
+  return { ids, filas: l.filas, cortado }
 }
 
 /**
