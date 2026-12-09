@@ -202,7 +202,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     const locales = filtrar(datos?.filas ?? [], { q, origenes }).filter(deLinea)
     return sumarDelServidor(locales, (datos?.filas ?? []).filter(deLinea), delServidor, origenes).filter(deLinea)
   }, [datos, q, origen, linea, delServidor])
-  const deOtraFecha = useMemo(() => base.filter((f: FilaVentaLista) => f.deOtraFecha).length, [base])
+  // 🔑 Bruno 9-dic: al buscar ⛔ se separa por mes («a inicio de mes no tenés ninguna»): entran todas las fechas juntas.
+  const buscandoTodo = !!busquedaDelServidor(q.trim())
   const conteo = useMemo(() => contarVistas(base), [base])
   const filas: FilaVentaLista[] = useMemo(() => ordenar(filtrar(base, { vista }), orden), [base, vista, orden])
   // Lo vendido mira el período entero (con el origen y la línea elegidos): ⛔ cambia con la pestaña ni con lo que se busca.
@@ -246,8 +247,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
 
   const celda = (f: FilaVentaLista, k: string): React.ReactNode => {
     if (k === 'n') return <b style={{ color: f.kind === 'pedido' ? color.mut : color.ink }}>{f.ref}</b>
-    // La de OTRA fecha (la encontró el buscador fuera del período): con el año, en negrita, para que ⛔ se confunda con las del mes.
-    if (k === 'h' && f.deOtraFecha) return <span style={{ color: color.ink, fontWeight: 600 }}>{new Date(Date.parse(f.pedidoEn) - 3 * 3600_000).toISOString().slice(0, 10).split('-').reverse().map((x, i) => (i === 2 ? x.slice(2) : x)).join('/')}</span>
+    // Al buscar entran todas las fechas: la de OTRO año lleva el año (dd/mm/aa), ⛔ la hora.
+    if (k === 'h' && f.deOtraFecha && f.pedidoEn.slice(0, 4) !== hoy.slice(0, 4)) return <span style={{ color: color.mut }}>{new Date(Date.parse(f.pedidoEn) - 3 * 3600_000).toISOString().slice(0, 10).split('-').reverse().map((x, i) => (i === 2 ? x.slice(2) : x)).join('/')}</span>
     if (k === 'h') return <span style={{ color: color.mut }}>{cuandoCorto(f.pedidoEn)}</span>
     if (k === 'c') {
       return (
@@ -345,7 +346,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
           <BuscadorLista
             valor={q} onCambio={setQ} etiqueta="Buscar en las ventas" placeholder="Número, cliente, DNI / CUIT, producto o factura"
-            filtrosActivos={(periodo !== 'mes' ? 1 : 0) + (origen ? 1 : 0)}
+            filtrosActivos={(periodo !== 'mes' && !buscandoTodo ? 1 : 0) + (origen ? 1 : 0)}
             filtros={<>
               <FiltroOpciones etiqueta="Período" style={ANCHO_SELECT} opciones={periodos} valor={periodo} onCambio={(k) => { setFicha(null); setPeriodo(k) }} />
               <FiltroOpciones etiqueta="Origen" style={ANCHO_SELECT} opciones={ORIGENES} valor={origen} onCambio={setOrigen} />
@@ -380,9 +381,10 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           </div>
         )}
         <div style={{ padding: '8px 16px', fontSize: font.sm, color: color.mut, borderTop: `1px solid ${color.bg2}` }}>
-          {cargando && !datos ? 'Leyendo…' : `${filas.length.toLocaleString('es-AR')} de ${(conteo.todas ?? 0).toLocaleString('es-AR')}`}
-          {deOtraFecha > 0 && ` · ${deOtraFecha.toLocaleString('es-AR')} de otras fechas${delServidor?.cortado ? ' (las 100 más nuevas)' : ''}`}
-          {buscando && ' · Buscando en todas las fechas…'}
+          {cargando && !datos ? 'Leyendo…' : buscandoTodo
+            ? `${filas.length.toLocaleString('es-AR')} ${filas.length === 1 ? 'venta' : 'ventas'}${delServidor?.cortado ? ' · las más nuevas' : ''}`
+            : `${filas.length.toLocaleString('es-AR')} de ${(conteo.todas ?? 0).toLocaleString('es-AR')}`}
+          {buscando && ' · Buscando…'}
           {filas.some((f) => f.kind === 'pedido') && ' · Pedidos sin pagar: todos los abiertos, de cualquier fecha.'}
         </div>
       </div>
