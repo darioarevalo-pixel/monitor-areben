@@ -122,6 +122,7 @@ export function desglosarIVA(total) {
  *
  * @param {{ tipo: number, fecha: string, total: number,
  *           receptor: { docTipo: number, docNro: number|string, condicionIva: number },
+ *           servicio?: { desde: string, hasta: string, vtoPago: string },
  *           asociado?: { tipo: number, ptoVta: number, numero: number, fecha: string } }} c
  * @param {{ umbralIdentificar: number, hoy: string }} reglas
  */
@@ -150,10 +151,21 @@ export function problemasDe(c, { umbralIdentificar, hoy }) {
     } else p.push(`Tipo de documento no soportado: ${r.docTipo}`)
   }
 
-  // Concepto 1 (productos): ARCA acepta hasta 5 días antes o después de hoy.
+  // Concepto 1 (productos): ARCA acepta hasta 5 días antes o después de hoy. Concepto 2 (servicios, `c.servicio`): 10
+  // (RG 4291). El de servicios lo usa el contador para facturar al cierre de un mes que se pasó (Darío + Joaco, 9-dic-2026).
+  const margen = c.servicio ? 10 : 5
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.fecha || '')) p.push('Fecha inválida')
-  else if (Math.abs(Date.parse(c.fecha) - Date.parse(hoy)) / 86_400_000 > 5) {
-    p.push('La fecha del comprobante tiene que estar a 5 días de hoy como mucho')
+  else if (Math.abs(Date.parse(c.fecha) - Date.parse(hoy)) / 86_400_000 > margen) {
+    p.push(`La fecha del comprobante tiene que estar a ${margen} días de hoy como mucho`)
+  }
+  if (c.servicio) {
+    const { desde, hasta, vtoPago } = c.servicio
+    const iso = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '')
+    if (!iso(desde) || !iso(hasta) || !iso(vtoPago)) p.push('El servicio necesita período (desde y hasta) y vencimiento del pago')
+    else {
+      if (desde > hasta) p.push('El período del servicio empieza después de terminar')
+      if (iso(c.fecha) && vtoPago < c.fecha) p.push('El vencimiento del pago no puede ser anterior a la fecha del comprobante')
+    }
   }
 
   if (ES_NC[c.tipo]) {
@@ -195,7 +207,7 @@ export function detalleXml(c, numero) {
   const r = c.receptor
   const a = c.asociado
   return '<ar:FECAEDetRequest>'
-    + '<ar:Concepto>1</ar:Concepto>'
+    + `<ar:Concepto>${c.servicio ? 2 : 1}</ar:Concepto>`
     + `<ar:DocTipo>${r.docTipo}</ar:DocTipo>`
     + `<ar:DocNro>${Number(r.docNro)}</ar:DocNro>`
     + `<ar:CbteDesde>${numero}</ar:CbteDesde>`
@@ -207,6 +219,12 @@ export function detalleXml(c, numero) {
     + '<ar:ImpOpEx>0.00</ar:ImpOpEx>'
     + '<ar:ImpTrib>0.00</ar:ImpTrib>'
     + `<ar:ImpIVA>${monto(iva)}</ar:ImpIVA>`
+    // Servicios (concepto 2): período y vencimiento del pago, obligatorios; van entre ImpIVA y MonId (WSDL).
+    + (c.servicio
+      ? `<ar:FchServDesde>${fechaArca(c.servicio.desde)}</ar:FchServDesde>`
+        + `<ar:FchServHasta>${fechaArca(c.servicio.hasta)}</ar:FchServHasta>`
+        + `<ar:FchVtoPago>${fechaArca(c.servicio.vtoPago)}</ar:FchVtoPago>`
+      : '')
     + '<ar:MonId>PES</ar:MonId>'
     + '<ar:MonCotiz>1</ar:MonCotiz>'
     + `<ar:CondicionIVAReceptorId>${r.condicionIva}</ar:CondicionIVAReceptorId>`
