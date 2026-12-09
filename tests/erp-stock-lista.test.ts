@@ -173,9 +173,12 @@ describe('listaDeStock (el servidor)', () => {
     stunned: [{ id: 'local', nombre: 'Local', gn_store_id: 1, activo: true, unidades: 0 }, { id: 'deposito', nombre: 'Deposito', gn_store_id: 2, activo: true, unidades: 0 }, { id: 'evento', nombre: 'Evento', gn_store_id: null, activo: false, unidades: 0 }],
     bdi: [{ id: 'local', nombre: 'Local', gn_store_id: 1, activo: true, unidades: 0 }, { id: 'deposito_minorista', nombre: 'Deposito Minorista', gn_store_id: 2, activo: true, unidades: 0 }],
   }
+  // 9-dic (ítem 847): lo apartado por los pedidos mayoristas sin preparar (la consulta del motor).
+  let MAYORISTA: Array<Record<string, unknown>> = []
   const pg = {
     query: vi.fn(async (sql: string, p: unknown[] = []) => ({
-      rows: /information_schema/.test(sql) ? [{ hay: true }] : /from deposito d/.test(sql) ? DEPOSITO_FILAS[String(p[0])] ?? []
+      rows: /information_schema/.test(sql) ? [{ hay: true }] : /from pedido_mayorista p join venta/.test(sql) ? MAYORISTA
+        : /from deposito d/.test(sql) ? DEPOSITO_FILAS[String(p[0])] ?? []
         : /group by/.test(sql) ? NIVELES : /distinct on/.test(sql) ? [] : [{ hasta: new Date('2026-10-19T16:00:00Z') }],
     })),
   }
@@ -192,6 +195,13 @@ describe('listaDeStock (el servidor)', () => {
     const r = await listaDeStock({ marca: 'zattia' }, deps) as { filas: Array<{ id: string; disponible: number }>; libroHasta: string; pedidos: number }
     expect(r.filas.find((f) => f.id === '1/1')!.disponible).toBe(6)
     expect(r).toMatchObject({ libroHasta: '2026-10-19T16:00:00.000Z', pedidos: 1 })
+  })
+  it('lo apartado por un pedido MAYORISTA sin preparar baja el Disponible; el que ya bajó el libro (de antes del 9-dic) ⛔', async () => {
+    MAYORISTA = [{ product_id: 1, size_id: 1, pedido: 2, libro: 0 }, { product_id: 1, size_id: 1, pedido: 3, libro: -3 }]
+    try {
+      const r = await listaDeStock({ marca: 'zattia' }, deps) as { filas: Array<{ id: string; disponible: number; enPedidos: number }> }
+      expect(r.filas.find((f) => f.id === '1/1')).toMatchObject({ disponible: 4, enPedidos: 3 })
+    } finally { MAYORISTA = [] }
   })
   it('el Evento desactivado (Stunned) ⛔ viene como ubicación ni en las filas', async () => {
     const r = await listaDeStock({ marca: 'zattia' }, deps) as { depositos: string[]; filas: Array<{ deps: Record<string, number> }> }

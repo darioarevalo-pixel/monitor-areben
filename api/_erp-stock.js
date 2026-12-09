@@ -15,8 +15,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
-import { armarFilasStock, depositosALaVista, reservaDePedidos } from '../lib/erp/stock-lista.core.js'
+import { armarFilasStock, conApartadoMayorista, depositosALaVista, reservaDePedidos } from '../lib/erp/stock-lista.core.js'
 import { depositosDe } from '../motor/stock/deposito.mjs'
+import { apartadoMayoristaDe } from '../motor/pedido/apartado.mjs'
 import { armarComparacion } from '../lib/erp/comparacion.core.js'
 import { SQL_CORTES, cortesDeFilas } from '../lib/erp/corte.core.js'
 import { armarMovimiento } from '../lib/erp/movimientos.core.js'
@@ -36,7 +37,9 @@ async function libroSumado(pg, marca) {
   const [{ hasta } = {}] = (await pg.query('select max(ocurrido_en) as hasta from stock_movimiento')).rows
   // Bruno 25-nov: «si se desactiva deja de aparecer». La regla es la del motor (`depositosDe`, sql/058), la misma de Mover y recibir.
   const ubicaciones = (await Promise.all(LINEAS_DE[marca].map((linea) => depositosDe(pg, { linea })))).flat()
-  return { niveles, ultimos, hasta: hasta ? new Date(hasta).toISOString() : null, ubicaciones }
+  // 🔑 Darío/Bruno 9-dic (ítem 847): el pedido mayorista APARTA hasta quedar preparado (la regla es la del motor).
+  const mayorista = await apartadoMayoristaDe(pg, marca, null)
+  return { niveles, ultimos, hasta: hasta ? new Date(hasta).toISOString() : null, ubicaciones, mayorista }
 }
 
 /** El espejo de GN de la marca: nombre, SKU, código y lo que dice GN por depósito. */
@@ -100,7 +103,9 @@ export async function listaDeStock({ marca }, deps) {
     deps.pedidosParaStock({ marca }),
   ])
   if (libro.status) return libro
-  const { reservado, enBolsas, sinVariante, sinVariantePorTienda } = reservaDePedidos({ ...pedidos, inventario })
+  const tn = reservaDePedidos({ ...pedidos, inventario })
+  const { enBolsas, sinVariante, sinVariantePorTienda } = tn
+  const reservado = conApartadoMayorista(tn.reservado, libro.mayorista)
   const depositos = depositosALaVista(marca, libro.ubicaciones)
   return {
     filas: armarFilasStock({ marca, depositos, niveles: libro.niveles, ultimos: libro.ultimos, inventario, reservado, enBolsas }),
@@ -251,7 +256,9 @@ export async function comparacionConTiendas({ marca }, deps) {
   ])
   if (libro.status) return libro
   if (tienda.status) return tienda
-  const { reservado, enBolsas } = reservaDePedidos({ ...pedidos, inventario })
+  const tn = reservaDePedidos({ ...pedidos, inventario })
+  const { enBolsas } = tn
+  const reservado = conApartadoMayorista(tn.reservado, libro.mayorista)
   const filas = armarFilasStock({ marca, depositos: depositosALaVista(marca, libro.ubicaciones), niveles: libro.niveles, ultimos: libro.ultimos, inventario, reservado, enBolsas })
   const r = armarComparacion({ marca, filas, inventario, tn: tienda.tn, cortes: tienda.cortes })
   return { filas: r.filas, sinLimite: r.sinLimite, tnLeidas: tienda.leidas, ml: tienda.ml, libroHasta: libro.hasta, pedidosLeidosEn: pedidos.leidaEn ?? null }
