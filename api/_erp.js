@@ -121,7 +121,7 @@ import { configPg } from '../lib/pg.core.js'
 import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
-import { NC_DESDE_LA_VENTA, receptorDeFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
+import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
 import { cruzarTransferencia, pagosRecientes } from '../lib/pagos-recibidos/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
 import { cortesDeCaja } from './_caja-corte.js'
@@ -390,7 +390,7 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alC
     comprobantes: elegidas.map((v) => ({
       ventaId: v.ventaId, mes, tipo: CBTE.FACTURA_B, fecha: cierre ? cierre.fecha : hoy, total: v.monto,
       ...(cierre ? { servicio: cierre.servicio } : {}),
-      receptor: receptorDeFicha(docs.porVenta.get(String(v.ventaId))),
+      receptor: receptorDeLaFicha(docs.porVenta.get(String(v.ventaId))),
     })),
     reglas: { umbralIdentificar: UMBRAL_IDENTIFICAR, hoy },
     lote: globalThis.crypto.randomUUID(), usuario,
