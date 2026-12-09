@@ -74,8 +74,11 @@ export async function pedidosParaStock({ marca }) {
   }
   // 🩱 Los conjuntos de TN (motor sql/093): la bikini aparta cada pieza. Sin poder leerlos ⛔ se sigue callado: contaría «sin variante».
   const kits = await leerTodo(b, 'tn_kit_pieza', (x) => x.select('variant_id, n, product_id, size_id, cantidad').order('variant_id').order('n'))
+  // El libro de los CANCELADOS (en bolsas) y de los ABIERTOS de después del corte (Bruno 9-dic: lo escaneado en Logística ya
+  // salió del estante y deja de reservarse).
   let netos = [], sinBolsas
-  const idsCanc = canceladas.map((o) => String(o.tn_id))
+  const post = (o) => cortes[o.tienda] && Date.parse(o.creada_en) > Date.parse(cortes[o.tienda])
+  const idsCanc = [...canceladas, ...abiertas.filter(post)].map((o) => String(o.tn_id))
   for (let i = 0; i < idsCanc.length; i += 200) {
     const { data, error } = await b.from('tn_pedido_libro').select('tienda, tn_id, product_id, size_id, neto').in('tn_id', idsCanc.slice(i, i + 200))
     if (error) { sinBolsas = true; netos = []; break }

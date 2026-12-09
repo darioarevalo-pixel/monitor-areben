@@ -42,6 +42,9 @@ export function despuesDelCorteTN(o, corte) {
   return corte != null && Date.parse(o.creada_en) > Date.parse(corte)
 }
 
+/** Los estados de un pedido de LOGÍSTICA que dicen que el pedido entero ya salió del estante (Bruno 9-dic). */
+export const LOGISTICA_ARMADO = new Set(['ready', 'dispatched'])
+
 /**
  * ¿Retiene stock (RESERVADO, lo que se le resta al libro)? `open` (⛔ cancelado ni archivado), ⛔ devuelto, y:
  *  - después del corte: ⛔ salió del estante (sin armar, pagado o no; armado ya ⛔ está en el libro);
@@ -68,10 +71,25 @@ export const esParaDesarmarTN = (o, { corte } = {}) => despuesDelCorteTN(o, cort
 export const fueraDelEstanteTN = (o, { corte, desarmado } = {}) => despuesDelCorteTN(o, corte) && salioDelEstanteTN(o) && !desarmado
 
 /**
- * ¿EN BOLSAS? Cancelado, después del corte, con la funda todavía fuera del estante (⛔ despachado ni entregado: eso vuelve
- * «a recibir»). ⛔ suma al físico hasta que se desarme, pero SÍ al disponible (Bruno 16-nov: favorece el conteo).
+ * ¿EN BOLSAS? Cancelado, después del corte, ⛔ despachado ni entregado (eso vuelve «a recibir»). Las unidades son las que el
+ * libro del pedido tiene FUERA del estante (`tn_pedido_libro` negativo): las armadas en TN o las ESCANEADAS en Logística (Bruno
+ * 9-dic), todavía sin desarmar. ⛔ suman al físico hasta que se desarme, pero SÍ al disponible (Bruno 16-nov: favorece el conteo).
  */
-export const esEnBolsasTN = (o, { corte } = {}) => despuesDelCorteTN(o, corte) && o.status === 'cancelled' && ARMADO.has(envio(o))
+export const esEnBolsasTN = (o, { corte } = {}) => despuesDelCorteTN(o, corte) && o.status === 'cancelled' && !['DISPATCHED', 'DELIVERED'].includes(envio(o))
+
+/**
+ * Lo que un pedido de DESPUÉS del corte sigue reservando: lo que lleva MENOS lo que ya salió del estante (Bruno 9-dic: el
+ * escaneo de Logística también saca del estante, renglón por renglón). `piezas`: 'pid:sid' → unidades del pedido · `fuera`:
+ * 'pid:sid' → el libro del pedido (`tn_pedido_libro`, negativo = fuera del estante). Puro. @returns {Map<string, number>}
+ */
+export function reservaSinLoArmado(piezas, fuera) {
+  const m = new Map()
+  for (const [k, n] of piezas) {
+    const resto = n - Math.max(0, -Number(fuera?.get(k) ?? 0))
+    if (resto > 0) m.set(k, resto)
+  }
+  return m
+}
 
 /**
  * 🔴 Un pedido con estado PAGADO ⛔ vence nunca, aunque le falte `pagada_en` (y por eso todavía ⛔ sea venta):

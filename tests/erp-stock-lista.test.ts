@@ -75,6 +75,15 @@ describe('reservaDePedidos (la regla del motor, Bruno 16-nov)', () => {
     expect(r.sinVariante).toBe(1)
     expect(r.sinVariantePorTienda).toEqual({ bdi: 1 })
   })
+
+  it('Bruno 9-dic: lo ESCANEADO en Logística (el libro del pedido) deja de reservarse; un cancelado escaneado sin empaquetar va a bolsas', () => {
+    const netos = [{ tienda: 'bdi', tn_id: 1, product_id: 9, size_id: 90, neto: -2 }, { tienda: 'bdi', tn_id: 4, product_id: 9, size_id: 90, neto: -1 }]
+    const r = reservaDePedidos({
+      ordenes: [o(1, {}), o(4, { status: 'cancelled', payment_status: 'refunded' })], lineas: [l(1, 3), l(4)], netos, cortes: CORTES, inventario: INV, kits: [],
+    })
+    expect(r.reservado.get('9/90')).toBe(1)
+    expect(r.enBolsas.get('9/90')).toBe(1)
+  })
   it('antes del corte (o sin corte) sigue la regla de antes: el pagado ⛔ reserva; #21985 (pre-corte) ⛔ cambia', () => {
     const pre = { creada_en: '2026-10-21T03:21:47Z' }
     const r = reservaDePedidos({ ordenes: [o(1, pre), o(2, { ...pre, payment_status: 'voided', pagada_en: null, envio_estado: 'READY_FOR_PICKUP' })], lineas: [l(1), l(2)], netos: [], cortes: CORTES, inventario: INV, kits: [] })
