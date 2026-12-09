@@ -208,7 +208,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
           </div>
         </div>
         <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
-          <div style={{ fontSize: font.sm, color: color.mut }}>{debe || esPedido ? 'Saldo' : 'Total'}</div>
+          <div style={{ fontSize: font.sm, color: color.mut }}>{debe || esPedido ? 'Pendiente' : 'Total'}</div>
           <div style={{ fontSize: 26, fontWeight: weight.bold, fontVariantNumeric: 'tabular-nums', color: debe || esPedido ? 'var(--mo-warning-ink)' : color.ink }}>{plata(debe || esPedido ? fila.saldo : fila.total)}</div>
         </div>
       </div>
@@ -283,7 +283,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
               {envio > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', color: color.mut }}><span>Envío</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>+ {plata(envio)}</span></div>}
             </>}
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', fontWeight: weight.bold }}><span>Total</span><span>{plata(v!.total)}</span></div>
-            {debe && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', fontWeight: weight.bold, color: 'var(--mo-warning-ink)' }}><span>Saldo</span><span>{plata(fila.saldo)}</span></div>}
+            {debe && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', fontWeight: weight.bold, color: 'var(--mo-warning-ink)' }}><span>Pendiente</span><span>{plata(fila.saldo)}</span></div>}
           </section>
           {nota ? (
             <div style={{ display: 'flex', gap: space[3], alignItems: 'flex-start', padding: '12px 14px', borderRadius: 10, background: 'var(--mo-warning-bg)', border: '1px solid var(--mo-warning-border)' }}>

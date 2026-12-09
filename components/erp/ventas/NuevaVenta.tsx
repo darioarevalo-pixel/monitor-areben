@@ -252,7 +252,7 @@ export function NuevaVenta({ marca, onCerrar, onGuardada, onVer, onFacturar }: {
         </div>
         <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
           {(datos?.lineas.length ?? 0) > 1 && (
-            <Select aria-label="Línea" value={linea} disabled={renglones.length > 0} onChange={(e) => { setLinea(e.target.value); setPagos([]) }}>
+            <Select aria-label="Marca" value={linea} disabled={renglones.length > 0} onChange={(e) => { setLinea(e.target.value); setPagos([]) }}>
               {datos!.lineas.map((l) => <option key={l} value={l}>{MARCA[l] ?? l}</option>)}
             </Select>
           )}

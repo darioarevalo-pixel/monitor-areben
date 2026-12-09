@@ -42,8 +42,8 @@ const DE_A = 300
 function bajarCsv(vista: Vista, filas: Array<Grupo | RenglonProducto>, marca: MarcaErp, costos: boolean) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
   const cab = vista === 'agrupado'
-    ? ['Producto', 'Unidades', 'Ventas', 'Vendido', 'Precio promedio', ...(costos ? ['Margen'] : []), 'Variantes', 'Canales', 'Última venta', 'Línea']
-    : ['Fecha', 'Venta', 'Producto', 'Variante', 'SKU', 'Cant.', 'Precio', 'Quedó en', ...(costos ? ['Margen'] : []), 'Origen', 'Cliente', 'Línea']
+    ? ['Producto', 'Unidades', 'Ventas', 'Vendido', 'Precio promedio', ...(costos ? ['Margen'] : []), 'Variantes', 'Canales', 'Última venta', 'Marca']
+    : ['Fecha', 'Venta', 'Producto', 'Variante', 'SKU', 'Cant.', 'Precio', 'Quedó en', ...(costos ? ['Margen'] : []), 'Origen', 'Cliente', 'Marca']
   const filasCsv = filas.map((f) => (vista === 'agrupado'
     ? (({ nombre, unidades, ventas, vendido, promedio, margen, talles, canales, ultimo, linea }: Grupo) => [nombre, unidades, ventas, vendido, promedio ?? '', ...(costos ? [margen ?? 'sin costo'] : []), talles, canales, ultimo.slice(0, 10), LINEA[linea] ?? linea])(f as Grupo)
     : (({ cuando, numero, nombre, talle, sku, cantidad, precio, total, costo, canal, cliente, linea }: RenglonProducto) => [cuando.slice(0, 10), numero ?? '', nombre, talle, sku ?? '', cantidad, precio, total, ...(costos ? [costo == null ? 'sin costo' : total - costo] : []), canal, cliente ?? '', LINEA[linea] ?? linea])(f as RenglonProducto)))

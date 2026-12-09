@@ -101,7 +101,7 @@ export function FichaPrenda({ marca, prenda, onCerrar, ajustar }: {
         {enBolsas > 0 && <DatoFicha titulo="En bolsas">{`${enBolsas} para desarmar`}</DatoFicha>}
         <DatoFicha titulo="SKU">{sku ?? '—'}</DatoFicha>
         <DatoFicha titulo="Código de barras">{barcode ?? '—'}</DatoFicha>
-        {linea && <DatoFicha titulo="Línea">{LINEA[linea] ?? linea}</DatoFicha>}
+        {linea && <DatoFicha titulo="Marca">{LINEA[linea] ?? linea}</DatoFicha>}
       </DatosFicha>
 
       <section style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>

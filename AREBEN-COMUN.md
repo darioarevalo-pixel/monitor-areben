@@ -1,6 +1,6 @@
 # AREBEN — LO COMÚN: las palabras y la forma de trabajo de todos los sistemas
 
-Versión: 2026-12-02 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
+Versión: 2026-12-09 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
 Dueño: **Areben Gestión** (el ERP; repo `monitor-areben`). Decidido por Bruno el 23-nov-2026: *«ordenar todo desde ERP para
 el resto de los sistemas, y que sea uniforme la forma de trabajo»*.
 
@@ -611,6 +611,8 @@ Sin fila: «Entrada / Salida» siguen siendo las columnas de Movimientos, e «In
 | `Descartado` (el ajuste que no se aplicó) | `Rechazado` · `Rechazada` | monitor | `components/erp/AjustesStock.tsx` · `lib/erp/ajuste.core.js` | Darío (los PDFs de textos, 20 al 23-nov) · Bruno ✅ 23-nov-2026 (AREBEN-COMUN §E.3). El cheque sigue diciendo «Rechazado» (fila del 10-nov) |
 | `A favor` · `Debe` · `Antigüedad` · `Movimientos` | `Con saldo a favor` · `La más vieja` | monitor | `components/erp` · `lib/erp` · `api/_erp*` | Darío (los PDFs de textos, 20 al 23-nov) · Bruno ✅ 23-nov-2026 (AREBEN-COMUN §E.3) |
 | `—` en una celda vacía | `Sin historial` · `Sin cargar` | monitor | `components/erp` · `lib/erp` | Darío (los PDFs de textos, 20 al 23-nov) · Bruno ✅ 23-nov-2026 (AREBEN-COMUN §E.3). «Ninguna» sigue valiendo como opción de un desplegable |
+| `Pendiente` · `Pendientes` · `Pendiente de cobro` (lo que falta cobrar de una VENTA: la etiqueta de la fila, la pestaña, la ficha y el resumen de ERP › Ventas) | `Con saldo` · `Por cobrar` | monitor | `components/erp/ventas` · `lib/erp/ventas-lista.core.js` · `lib/erp/inicio-roles.core.js` | Bruno ✅ 9-dic-2026 (elegido entre opciones: «Todo Pendiente»; sigue lo del 2-dic, «falta es pendiente»). La cuenta corriente del CLIENTE sigue con lo suyo (`Debe`, `Con saldo`, `Por cobrar`) |
+| `Marca` (la columna o el dato que dice BDI / Zattia / Stunned) | `Línea` | monitor | `lib/erp/ventas-lista.core.js` · `lib/erp/ventas-producto.core.js` · `lib/erp/stock-lista.core.js` · `lib/erp/cuenta-corriente.core.js` · `lib/erp/movimientos.core.js` · `lib/erp/cobros.core.js` · `lib/erp/precios-lista.core.js` · `components/erp/ventas/CobrosErp.tsx` · `components/erp/ventas/PorProductoErp.tsx` · `components/erp/stock/FichaPrenda.tsx` · `components/erp/stock/MovimientosStock.tsx` · `components/erp/stock/StockErp.tsx` | Bruno ✅ 9-dic-2026 (elegido entre opciones: «Marca en todas»; comercialmente Stunned es marca aparte) |
 | confirmación = una pregunta + el cambio: «¿Guardar el precio Local?» «$ 8.800 → $ 9.680» | `¿Seguro` | monitor | `components/erp` · `lib/erp` | Darío (los PDFs de textos, 20 al 23-nov) · Bruno ✅ 23-nov-2026 (AREBEN-COMUN §E.3) |
 
 🔑 **23-nov-2026 · lo de §E.3 que ⛔ se puede buscar en el código** (va igual, se cuida al escribir): los TÍTULOS de
