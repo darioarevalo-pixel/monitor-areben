@@ -69,6 +69,12 @@ describe('leerFilas', () => {
     expect(r.leidas).toEqual(['zattia'])
     expect(r.detectados).toHaveLength(1)
   })
+
+  it('⛔ avisa lo marcado «no revisar» (tn_ignorados)', () => {
+    const r = leerFilas([{ tipo: '_leida', tienda: 'bdi' }, { tipo: 'oculto-con-stock', tienda: 'bdi', tn_id: '77', nombre: 'X', sku: 'AC-1', stock: 3 }], new Set(['77']))
+    expect(r.detectados).toHaveLength(0)
+    expect(r.leidas).toEqual(['bdi'])
+  })
 })
 
 describe('armarMailAlertas', () => {
