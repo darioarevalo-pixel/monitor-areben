@@ -133,6 +133,19 @@ describe('la fila, las vistas y el resumen', () => {
     expect(filtrar(filas, { origenes: ['mayorista'] }).length).toBe(1)
     expect(filtrar(filas, { vista: 'inexistente' }).length).toBe(6)
   })
+  it('el buscador va por palabras y el número entero (Bruno 9-dic: «quedó raro»)', () => {
+    const f = (id: string, numero: number, cliente: string, extra: Record<string, unknown> = {}) =>
+      armarFila({ kind: 'venta', id, numero, linea: 'bdi', tipo: 'venta', estado: 'confirmada', origen: 'local', total: 1000, pagos: [{ monto: 1000 }], cliente: { nombre: cliente }, ocurridaEn: '2026-12-01T12:00:00Z', ...extra })
+    const lista = [f('a', 345, 'Juan Pérez'), f('b', 1345, 'Ana Gómez'), f('c', 3450, 'Juana Ríos', { facturaErp: '00005-00012351' }), f('d', 12, 'Pedro', { tnNumero: 34567 })]
+    const ids = (q: string) => filtrar(lista, { q }).map((x: { id: string }) => x.id)
+    expect(ids('345')).toEqual(['a'])
+    expect(ids('#345')).toEqual(['a'])
+    expect(ids('perez juan')).toEqual(['a'])
+    expect(ids('juan')).toEqual(['a', 'c'])
+    expect(ids('12351')).toEqual(['c'])
+    expect(ids('34567')).toEqual(['d'])
+    expect(ids('  ')).toEqual(['a', 'b', 'c', 'd'])
+  })
   it('el resumen: vendido sin anuladas ni pedidos, ventas sin cambios, y lo que se debe', () => {
     expect(resumen(filas)).toEqual({ vendido: 18990 + 42500 + 186400 + 0, ventas: 3, ticket: Math.round(247890 / 3), porCobrar: 93200, sinPagar: 15490 })
     expect(resumen([])).toEqual({ vendido: 0, ventas: 0, ticket: 0, porCobrar: 0, sinPagar: 0 })

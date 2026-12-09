@@ -27,7 +27,7 @@ import { fotoDe, indiceDeFotos } from '../lib/parte/fotos.core.js'
 import { abiertosPorTitulo, abiertosPorCasilla } from '../lib/parte/pendientes.core.js'
 import { armarParte } from '../lib/parte/mail.core.js'
 import { preparacionVencida } from '../lib/parte/preparacion.core.js'
-import { skuParaLinea } from '../lib/lineas.core.js'
+import { skuParaLinea, lineasDeMarca } from '../lib/lineas.core.js'
 import { mandarMail } from './lib/mail.mjs'
 
 // En Actions las variables vienen del entorno; en la Mac, del `.env`, que ⛔ pisa lo ya puesto.
@@ -99,7 +99,9 @@ async function leerBase(base) {
 
   // Ventas y renglones de GN + los del ERP (ids desde 1.000.000.000: el rango de arriba es SÓLO de GN).
   const suma = sumarVentasDelErp({ ventas, detalles }, erp.activa ? erp : {})
-  return { syncState, ventas: suma.ventas, detalles: suma.detalles, productos, inventario }
+  const lineas = lineasDeMarca(base)
+  const todasCortadas = lineas.length > 0 && lineas.every((l) => (erp.cortadas || []).includes(l))
+  return { syncState, todasCortadas, ventas: suma.ventas, detalles: suma.detalles, productos, inventario }
 }
 
 /**
@@ -145,7 +147,7 @@ async function leerCapitulos(base) {
   const lineas = base === 'zattia' ? ['zattia', 'stunned'] : ['bdi']
   try {
     const d = await leerBase(base)
-    const completo = ayerCompleto(d.syncState, HOY)
+    const completo = ayerCompleto(d.syncState, HOY, { todasCortadas: d.todasCortadas })
     const skuPor = new Map(d.productos.map((p) => [String(p.id), skuParaLinea(p)]))
     const venta = ventaDeAyer({ base, ventas: d.ventas, detalles: d.detalles, skuPor, hoy: HOY, completo })
 

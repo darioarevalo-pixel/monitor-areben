@@ -547,6 +547,8 @@ export type FilaVentaLista = {
   factura: { numero: string; de: 'erp' | 'gn' } | null; facturada: boolean
   nota: { id: string; texto: string; de: string } | null; entrega: { tipo: string; direccion?: string } | null
   prueba: boolean; anulada: boolean; tieneCambio?: boolean; link: string | null; unidades: number | null; busca: string
+  /** Los números con que se busca (venta, Tienda Nube, Gestión Nube, factura), sin ceros adelante: `numerosDe`. */
+  numeros?: string[]
   /** Sólo los pedidos sin pagar: hace cuántos días entró, el medio que eligió y las prendas que retiene. */
   dias?: number | null; medio?: string | null; prendas?: Array<{ nombre: string | null; sku: string | null; cantidad: number }>
   /** Cerrado en TN sin pago: ⛔ retiene stock, se muestra «entregado sin cobrar». */

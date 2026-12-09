@@ -75,6 +75,10 @@ describe('¿ayer está completo?', () => {
     expect(ayerCompleto([{ clave: 'inventario', ventas_date: HOY }], HOY)).toBeNull()
     expect(ayerCompleto(null, HOY)).toBeNull()
   })
+  it('con TODAS las líneas en el ERP, ayer está completo aunque el espejo quedó en el día del corte', () => {
+    expect(ayerCompleto([{ clave: 'diario', ventas_date: '2026-09-14' }], HOY, { todasCortadas: true })).toBe(true)
+    expect(ayerCompleto([{ clave: 'diario', ventas_date: '2026-09-14' }], HOY, { todasCortadas: false })).toBe(false)
+  })
 })
 
 // ── Stock ───────────────────────────────────────────────────────────────────────────────────────

@@ -1,10 +1,10 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "7ec6b5958d4e8094fe8abee9b85a6dc108779462",
-  "traido_en": "2026-12-09T16:10:32.767Z",
+  "commit": "c1a27279f4e737dbfb35f5b2efbb1498a3b069cf",
+  "traido_en": "2026-12-09T16:51:46.672Z",
   "archivos": {
-    "alerta.mjs": "8c4ea3f813cdd8d8644e9ed0a426d7c6202618971249eca0b41f780e40d904f6",
+    "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
     "arca/cliente.js": "8563284ebe8ec1bffb4d90e32afe7552730cc02ec3f1868cf77f1231fc9ee477",
     "arca/emisor-db.js": "278768915858aa5114f455a6c5c9c9864782b2d2fc5eb25a46eb106d23fef2fd",
