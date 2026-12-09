@@ -15,7 +15,7 @@
  * cancelen: TN sigue teniendo el pedido abierto, y soltarla acá volvería a publicar prendas de un pedido que puede
  * pagarse o prepararse (se venderían dos veces). El stock vuelve cuando TN avisa la cancelación.
  */
-import { DEVUELTA, DIAS_PARA_CANCELAR, esReservaTN, esVentaTN, puedeVencer } from '../venta/pago-tn.mjs'
+import { DEVUELTA, DIAS_PARA_CANCELAR, despuesDelCorteTN, esReservaTN, esVentaTN, puedeVencer, reservaSinLoArmado } from '../venta/pago-tn.mjs'
 import { piezasDeLineaTN } from './cruce.mjs'
 
 // La regla de pago (venta / reserva / puede vencer) vive en `lib/venta/pago-tn.mjs`: es la MISMA que usa la
@@ -33,10 +33,13 @@ export const HORAS_RESERVA = DIAS_PARA_CANCELAR * 24
  * @param {string | null} p.corte  OBLIGATORIO: el corte de la tienda (`erp_corte`, ISO) o null. Después del corte reserva lo que
  *   ⛔ se armó, pagado o no (Bruno 16-nov); lo armado ya está fuera del libro (`lib/tn/armado.mjs`). Las LISTAS (vigentes, vencidas,
  *   pagadas sin fecha) son el aviso de lo que hay que cobrar o cancelar y ⛔ cambian con el corte.
+ * @param {Map<string, Map<string, number>>} [p.netos]  tn_id → el libro del pedido ('pid:sid' → neto). Después del corte, lo que ya
+ *   salió del estante (lo ESCANEADO en Logística aunque TN ⛔ lo marque empaquetado, Bruno 9-dic) deja de reservarse. Sin `netos`,
+ *   el pedido reserva entero hasta que TN lo marque armado.
  * @returns {{ reservado: Map<string, number>, vigentes: any[], vencidas: any[], pagadas_sin_fecha: any[], sin_variante: number }}
  *   `reservado`: 'pid:sid' → unidades de TODO pedido que retiene: vigentes, vencidas y pagadas sin fecha (lo que se descuenta al empujar stock).
  */
-export function reservasTN({ ordenes, indice, ahora, horas = HORAS_RESERVA, corte }) {
+export function reservasTN({ ordenes, indice, ahora, horas = HORAS_RESERVA, corte, netos = null }) {
   if (!(horas > 0)) throw new Error(`horas inválidas: ${horas}`)
   if (corte === undefined) throw new Error('reservasTN: falta el corte de la tienda (null = todavía no cortó)')
   const piezas = piezasDeLineaTN(indice)
@@ -57,15 +60,18 @@ export function reservasTN({ ordenes, indice, ahora, horas = HORAS_RESERVA, cort
       else vigentes.push(fila)
     }
     if (!esReservaTN(o, { corte })) continue
+    let delPedido = new Map()
     for (const l of o.lineas || []) {
       // Un conjunto (la bikini) aparta CADA pieza.
       const ps = piezas({ variant_id: l.variant_id, sku: l.sku, barcode: l.barcode, cantidad: Number(l.cantidad || 0) })
       if (!ps) { sinVariante++; continue }
       for (const v of ps) {
         const k = `${v.product_id}:${v.size_id}`
-        reservado.set(k, (reservado.get(k) || 0) + v.cantidad)
+        delPedido.set(k, (delPedido.get(k) || 0) + v.cantidad)
       }
     }
+    if (netos && despuesDelCorteTN(o, corte)) delPedido = reservaSinLoArmado(delPedido, netos.get(String(o.tn_id)))
+    for (const [k, n] of delPedido) reservado.set(k, (reservado.get(k) || 0) + n)
   }
   vencidas.sort((a, b) => b.horas - a.horas)
   return { reservado, vigentes, vencidas, pagadas_sin_fecha: pagadasSinFecha, sin_variante: sinVariante }
