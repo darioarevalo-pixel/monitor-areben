@@ -28,6 +28,7 @@ import { pendienteDeVentas } from '../cuenta/cuenta.mjs'
 import { creditoDe } from '../cuenta/libro.mjs'
 import { leerCortes, ventaMayoristaReal } from '../llave-corte.mjs'
 import { reservadoOnlineDe } from '../tn/armado.mjs'
+import { faltaBajar } from './apartado.mjs'
 import { clientePorWhatsapp, esFichaSinCliente, FICHA_SIN_CLIENTE, fichaSinCliente, NOMBRE_FICHA_SIN_CLIENTE } from '../venta/cliente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -138,7 +139,9 @@ export function ventaDePedido({ pedido, lineas, total, cliente_id, cuenta, usuar
     deposito: pedido.deposito ?? DEPOSITO_MAYORISTA[pedido.marca], usuario, prueba: !real,
     ocurrida_en: new Date(pedido.recibido_en).toISOString(), cliente_id, lineas: ls, subtotal, total: t,
     pagos: [{ cuenta, monto: t }], autoriza: { motivo: 'pedido', usuario },
-    detalle: { pedido_mayorista: pedido.id, pedido_numero: Number(pedido.numero), ajuste: pesos(t - envio - subtotal), ...conEnvio },
+    // 🔑 Darío/Bruno 9-dic (ítem 847): la venta del pedido APARTA y ⛔ baja el libro; el Físico baja cuando el pedido queda PREPARADO
+    // (`bajarAlPreparar`), como la de TN con el armado. Lo apartado lo cuenta `lib/pedido/apartado.mjs`.
+    detalle: { pedido_mayorista: pedido.id, pedido_numero: Number(pedido.numero), ajuste: pesos(t - envio - subtotal), ...conEnvio, stock_por_armado: true },
   }
 }
 
@@ -317,7 +320,7 @@ export async function cambiarPedidoMayorista(db, e, { env = process.env } = {}) 
     if (!llave.ok) return llave
     const r = await corregirPedidoDentro(db, { venta_id: p.venta_id, lineas: c.lineas, total, detalle: { ajuste: pesos(total - envioDe(p) - totalCatalogo) },
       motivo: `Pedido ${p.numero}: cambiado por ${usuario}`, usuario, pedido_id: p.id, pedido_numero: p.numero,
-      faltante: !!p.preparacion_en, vuelven: e.vuelven })
+      faltante: !!p.preparacion_en, vuelven: e.vuelven, preparado: !!p.preparado_en })
     if (!r.ok) return r
     const despues = { total, unidades, lineas: c.lineas }
     await q(db, `update pedido_mayorista set lineas = $2::jsonb, total = $3, unidades = $4, total_catalogo = $5, editado_en = now() where id = $1`,
@@ -397,7 +400,7 @@ export async function ponerEnvioPedido(db, e, { env = process.env } = {}) {
     const llave = await llaveSigue(db, p, env)
     if (!llave.ok) return llave
     const r = await corregirPedidoDentro(db, { venta_id: p.venta_id, lineas: p.lineas, total, detalle: { envio: envio || null, transporte },
-      motivo: `Pedido ${p.numero}: envío puesto por ${usuario}`, usuario, pedido_id: p.id })
+      motivo: `Pedido ${p.numero}: envío puesto por ${usuario}`, usuario, pedido_id: p.id, preparado: !!p.preparado_en })
     if (!r.ok) return r
     await q(db, `update pedido_mayorista set envio = $2, transporte = $3, total = $4, editado_en = now() where id = $1`, [p.id, envio || null, transporte, total])
     await cambio(db, p, 'envio', usuario, { total: p.total, envio: antes || null, transporte: texto(p.transporte) }, { total, envio: envio || null, transporte })
@@ -524,8 +527,86 @@ async function marcarEsteMomento(db, p, e, usuario, columna) {
   const orden = Object.values(MOMENTOS)
   const hasta = orden.slice(0, orden.indexOf(columna) + 1)
   const [u] = await q(db, `update pedido_mayorista set ${hasta.map((c) => `${c} = coalesce(${c}, $2)`).join(', ')} where id = $1 returning *`, [p.id, en])
+  // 🔑 9-dic (ítem 847): PREPARADO (o despachado sin pasar por ahí) ⇒ recién ahora baja el Físico, en la misma transacción.
+  if (!p.preparado_en && hasta.includes(MOMENTOS.terminado)) await bajarAlPreparar(db, p, en)
   await cambio(db, p, e.evento, usuario, foto(p))
   return { ok: true, ya: false, pedido: { id: p.id, numero: p.numero }, etapa: etapaDe(u), en: u[columna] }
+}
+
+/**
+ * 🔑 Bruno 9-dic (ítem 847): el Físico del pedido mayorista baja cuando SE ESCANEA cada funda en Logística (⛔ al marcarlo listo), y al
+ * quedar listo/preparado baja lo que falte. `objetivo`: 'pid:sid' → unidades que ya salieron del estante (lo escaneado), o null = el
+ * pedido entero. Baja lo que su venta todavía ⛔ bajó, hasta lo que lleva el pedido; ⛔ devuelve nunca (eso es un cambio o un faltante).
+ * El pedido de antes del 9-dic, que bajó todo al entrar, ⛔ mueve nada. Idempotente (`origen_ref` por talle y nivel).
+ * La venta de prueba o anulada ⛔ mueve. Dentro de la transacción del que llama (o suelto: es un solo insert).
+ */
+export async function bajarDelEstante(db, p, { objetivo = null, en = new Date() } = {}) {
+  if (!p?.venta_id) return { movimientos: 0 }
+  const [v] = await q(db, 'select id::text, numero, marca, deposito, prueba, estado from venta where id = $1', [p.venta_id])
+  if (!v || v.prueba || v.estado !== 'confirmada') return { movimientos: 0 }
+  const filas = await q(db, `with pedido as (
+      select product_id, size_id, sum(cantidad)::int as n from venta_linea where venta_id = $1 and size_id is not null group by 1, 2
+    ), libro as (
+      select product_id, size_id, sum(cantidad)::int as n from stock_movimiento where grupo = $1::text and deposito = $2 group by 1, 2
+    )
+    select coalesce(p.product_id, b.product_id) as product_id, coalesce(p.size_id, b.size_id) as size_id, coalesce(p.n, 0) as pedido, coalesce(b.n, 0) as libro
+    from pedido p full join libro b on b.product_id = p.product_id and b.size_id = p.size_id`, [v.id, v.deposito])
+  const bajar = []
+  for (const f of filas) {
+    const k = `${Number(f.product_id)}:${Number(f.size_id)}`
+    const fuera = Math.min(Number(f.pedido), objetivo ? Math.max(0, Number(objetivo.get(k) ?? 0)) : Number(f.pedido))
+    const n = fuera + Number(f.libro) // libro ≤ 0: lo que ya bajó
+    if (n > 0) bajar.push({ k, product_id: Number(f.product_id), size_id: Number(f.size_id), n, fuera })
+  }
+  if (!bajar.length) return { movimientos: 0 }
+  const vars = await q(db, `select product_id::text || ':' || size_id::text as k, sku, barcode from variante where (product_id, size_id) in (select * from unnest($1::bigint[], $2::bigint[]))`,
+    [bajar.map((b) => b.product_id), bajar.map((b) => b.size_id)])
+  const porVar = new Map(vars.map((x) => [x.k, x]))
+  const ocurrido = new Date(en).toISOString()
+  const movimientos = bajar.map((b) => {
+    const ref = `${v.id}:fuera:${b.k}:${b.fuera}`
+    return { linea: v.marca, product_id: b.product_id, size_id: b.size_id, sku: porVar.get(b.k)?.sku ?? null, barcode: porVar.get(b.k)?.barcode ?? null, deposito: v.deposito,
+      cantidad: -b.n, tipo: 'venta', origen: 'motor', clave: ref, origen_ref: ref, ocurrido_en: ocurrido, hora_exacta: true, grupo: v.id,
+      detalle: { venta_numero: Number(v.numero), pedido_numero: Number(p.numero), ...(objetivo ? { escaneado: true } : { preparado: true }) } }
+  })
+  const r = await q(db, `insert into stock_movimiento (linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle)
+    select linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle
+    from jsonb_populate_recordset(null::stock_movimiento, $1::jsonb)
+    on conflict (origen, origen_ref) do nothing returning id`, [JSON.stringify(movimientos)])
+  return { movimientos: r.length }
+}
+
+/** El pedido quedó PREPARADO (o despachado sin pasar por ahí): baja lo que falte del pedido entero. */
+export const bajarAlPreparar = (db, p, en = new Date()) => bajarDelEstante(db, p, { en })
+
+/**
+ * Lo ESCANEADO en Logística de un pedido mayorista (`lineas` de Ger: sku, barcode, quantity_scanned) sale del estante. Los renglones se
+ * cruzan con los de la venta del pedido por SKU (o código de barras). Sin escanear nada ⇒ ⛔ hace nada. Lo anulado, lo despachado o
+ * lo que no entró al ERP ⛔ se toca (lo despachado ya bajó todo al pasar por preparado).
+ * @param {import('pg').ClientBase} db @param {{ marca: string, numero: number, lineas: any[], en?: Date }} e
+ */
+export async function bajarLoEscaneado(db, { marca, numero, lineas, en = new Date() }) {
+  const esc = (Array.isArray(lineas) ? lineas : []).filter((l) => Number(l?.quantity_scanned) > 0)
+  if (!esc.length) return { movimientos: 0 }
+  const [fila] = await q(db, 'select id from pedido_mayorista where marca = $1 and numero = $2', [marca, numero])
+  const p = fila ? await leerPedido(db, fila.id) : null
+  if (!p || !p.venta_id || p.anulado_en || p.preparado_en || p.despachado_en) return { movimientos: 0 }
+  // La línea de la venta del pedido ⛔ guarda el SKU: sale de la variante.
+  const vls = await q(db, `select distinct l.product_id, l.size_id, coalesce(l.sku, va.sku) as sku, coalesce(l.barcode, va.barcode) as barcode
+    from venta_linea l left join variante va on va.product_id = l.product_id and va.size_id = l.size_id where l.venta_id = $1 and l.size_id is not null`, [p.venta_id])
+  const porSku = new Map(), porBarra = new Map()
+  for (const l of vls) {
+    const k = `${Number(l.product_id)}:${Number(l.size_id)}`
+    if (l.sku) porSku.set(String(l.sku).trim().toUpperCase(), k)
+    if (l.barcode) porBarra.set(String(l.barcode).trim().toUpperCase(), k)
+  }
+  const objetivo = new Map()
+  for (const l of esc) {
+    const k = porSku.get(String(l.sku ?? '').trim().toUpperCase()) ?? porBarra.get(String(l.barcode ?? '').trim().toUpperCase())
+    if (k) objetivo.set(k, (objetivo.get(k) ?? 0) + Math.trunc(Number(l.quantity_scanned)))
+  }
+  if (!objetivo.size) return { movimientos: 0 }
+  return bajarDelEstante(db, p, { objetivo, en })
 }
 
 /**
