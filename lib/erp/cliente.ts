@@ -580,6 +580,10 @@ export type BusquedaDeVentas = { ids: string[]; filas: FilaVentaLista[]; cortado
 export const buscarEnVentas = (marca: MarcaErp, q: string, desde: string, hasta: string, linea: '' | 'zattia' | 'stunned' = '') =>
   pedir<BusquedaDeVentas>(null, `&vista=ventas-buscar&marca=${marca}&desde=${desde}&hasta=${hasta}${linea ? `&linea=${linea}` : ''}&q=${encodeURIComponent(q)}`, 'No se pudo buscar.')
 
+/** «Todas las fechas»: las `limite` ventas anteriores a `antes` (ISO), armadas como las de la lista (`ventasAnteriores`). */
+export const leerVentasAnteriores = (marca: MarcaErp, antes: string, limite: number, linea: '' | 'zattia' | 'stunned' = '') =>
+  pedir<{ filas: FilaVentaLista[]; hayMas: boolean }>(null, `&vista=ventas-anteriores&marca=${marca}&antes=${encodeURIComponent(antes)}&limite=${limite}${linea ? `&linea=${linea}` : ''}`, 'No se pudieron leer las ventas.')
+
 export type ExtraDeVenta = {
   clienteGn: string | null; gnNumero: string | null; gnEstado: string | null; clienteId: string | null
   vendedor: string | null; entrega: { tipo: 'retira' | 'envio' | 'cadete'; direccion?: string } | null; facturar: { doc: string; condicion_iva: number } | null

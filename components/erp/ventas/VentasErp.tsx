@@ -12,7 +12,7 @@
  * 🔑 Las ventas de PRUEBA ⛔ llegan a esta lista (las saca el servidor, Bruno 23-nov): eran la copia de cada venta real de GN.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import {
   Button, EmptyState, Icono, MenuAcciones, Notice, Paginacion, color, font, space, weight, type AccionMenu,
@@ -22,9 +22,9 @@ import { PanelColumnas } from '@/components/ui/PanelColumnas'
 import { AccionSeleccion, BarraSeleccion } from '@/components/ui/FichaCostado'
 import { BotonActualizar, BuscadorLista, ChipEstado, FiltroOpciones, VistasLista, cuandoCorto } from '@/components/ui/PiezasLista'
 import { usePantallaAngosta } from '@/lib/movil'
-import { buscarEnVentas, leerListaDeVentas, ultimaListaDeVentas, type BusquedaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
+import { buscarEnVentas, leerListaDeVentas, leerVentasAnteriores, ultimaListaDeVentas, type BusquedaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import {
-  COBRO, COLUMNAS, ESTADO, PERIODOS, VISTAS, accionesDeFila, alternarColumna, busquedaDelServidor, contarVistas, filtrar, moverColumna,
+  COBRO, COLUMNAS, ESTADO, PERIODOS_VENTAS, TANDA_ANTERIORES, VISTAS, accionesDeFila, alternarColumna, busquedaDelServidor, contarVistas, filtrar, moverColumna,
   PEDIDO_VIEJO_DIAS, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, sumarDelServidor, variacion, vendidoPorDia,
 } from '@/lib/erp/ventas-lista.core.js'
 import { useRolVisto } from '@/lib/erp/ver-como'
@@ -88,9 +88,9 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const verDespues = useRef<VentaGuardada | null>(null)
   const marca: MarcaErp = delShell === 'bdi' ? 'bdi' : 'zattia'
   const usuario = perfil?.name ?? null
-  const [periodo, setPeriodo] = useState(abrir?.periodo ?? 'mes')
+  const [periodo, setPeriodo] = useState(abrir?.periodo ?? 'todas')
   // 🎯 Bruno 10-nov: «no veo como ir para atras en los meses» ⇒ los meses de antes, en el mismo selector (`meses.core.js`).
-  const [periodos] = useState(() => conMesesAnteriores(PERIODOS, diaArgentino(Date.now())))
+  const [periodos] = useState(() => conMesesAnteriores(PERIODOS_VENTAS, diaArgentino(Date.now())))
   const abrirRef = useRef({ abrir, alAbrir })
   useEffect(() => { abrirRef.current = { abrir, alAbrir } })
   const [leidos, setDatos] = useState<{ filas: FilaVentaLista[]; puede: QueSabeElMotor; tnLeidaEn: string | null; clave: string } | null>(null)
@@ -133,13 +133,13 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           verDespues.current = null
           const f = d.filas.find((x: FilaVentaLista) => x.id === recien.id)
           if (f) setFicha({ fila: f })
-          else setAviso(`La venta #${recien.numero} no está en ${periodos.find(([k]) => k === periodo)?.[1].toLowerCase() ?? 'este período'}: buscala por su número.`)
+          else setAviso(`La venta #${recien.numero} no está en ${periodo === 'todas' ? 'las más nuevas' : periodos.find(([k]) => k === periodo)?.[1].toLowerCase() ?? 'este período'}: buscala por su número.`)
         }
         const { abrir: pedida, alAbrir: soltar } = abrirRef.current
         if (pedida) {
           const f = d.filas.find((x: FilaVentaLista) => x.id === pedida.id)
           if (f) setFicha({ fila: f })
-          else setAviso(`La venta #${pedida.numero} no está en ${periodos.find(([k]) => k === periodo)?.[1].toLowerCase() ?? 'este período'}.`)
+          else setAviso(`La venta #${pedida.numero} no está en ${periodo === 'todas' ? 'las más nuevas: buscala por su número' : periodos.find(([k]) => k === periodo)?.[1].toLowerCase() ?? 'este período'}.`)
           soltar?.()
         }
       })
@@ -147,6 +147,9 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     return () => { vivo = false }
   }, [marca, linea, periodo, clave, periodos, vuelta])
   const cargar = () => setVuelta((n) => n + 1)
+  // «Todas las fechas» lee el MES (el resumen es del mes) y lo de antes, de a tandas: `todas` ⇒ el resumen mira el mes.
+  const todas = periodo === 'todas'
+  const delMes = periodo === 'mes' || todas
 
   // 🎯 Darío 19-nov: lo vendido es de Admin (vos y Bruno); el resto entra a trabajar sus pestañas. «Ver como» lo respeta.
   const rolVisto = useRolVisto()
@@ -156,12 +159,12 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const [mesPasado, setMesPasado] = useState<{ filas: FilaVentaLista[]; clave: string } | null>(null)
   const claveAntes = `${marca}|${linea}|${hoy}`
   useEffect(() => {
-    if (!esAdmin || periodo !== 'mes' || mesPasado?.clave === claveAntes) return
+    if (!esAdmin || !delMes || mesPasado?.clave === claveAntes) return
     let vivo = true
     const r = mismoTramoDelMesPasado(hoy)
     leerListaDeVentas(marca, r.desde, r.hasta, linea).then((d) => { if (vivo) setMesPasado({ filas: d.filas, clave: claveAntes }) }).catch(() => {})
     return () => { vivo = false }
-  }, [esAdmin, periodo, marca, linea, hoy, claveAntes, mesPasado?.clave])
+  }, [esAdmin, delMes, marca, linea, hoy, claveAntes, mesPasado?.clave])
   // ⚡ Mientras se lee, la última lista de este período (en memoria) se muestra YA, con ↻ girando (Bruno 23-nov: «que se vea
   // lo más rápido posible»). Sin una en memoria queda la de antes, como siempre.
   const datos = useMemo(() => {
@@ -171,6 +174,27 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     return previa ? { filas: previa.filas, puede: previa.puede, tnLeidaEn: previa.tnLeidaEn ?? null, clave: `previa|${clave}` } : leidos
   }, [leidos, clave, periodo, marca, linea, hoy])
   const cargando = datos?.clave !== clave
+
+  // Las ANTERIORES al mes (Bruno 9-dic, «la vista general de ventas sin filtro»): si el mes trae menos de una tanda, se completa
+  // sola; después, «Ver más». Se tiran con cada lectura nueva del mes (`clave`).
+  const [anteriores, setAnteriores] = useState<{ clave: string; filas: FilaVentaLista[]; hayMas: boolean } | null>(null)
+  const [leyendoMas, setLeyendoMas] = useState(false)
+  const pedirAnteriores = useCallback((previas: FilaVentaLista[], limite: number) => {
+    const desde = rangoDePeriodo('todas', diaArgentino(Date.now())).desde
+    const antes = previas.length ? previas.map((f) => f.ocurridaEn).sort()[0] : `${desde}T03:00:00.000Z`
+    return leerVentasAnteriores(marca, antes, limite, linea)
+      .then((d) => setAnteriores({ clave, filas: [...previas, ...d.filas], hayMas: d.hayMas }))
+      .catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron leer las ventas.'))
+  }, [marca, linea, clave])
+  const mesLeido = todas && leidos?.clave === clave ? leidos.filas.filter((f) => f.kind === 'venta').length : null
+  const deAntes = useMemo(() => (!todas ? null : anteriores?.clave === clave ? anteriores
+    : mesLeido != null && mesLeido >= TANDA_ANTERIORES ? { clave, filas: [] as FilaVentaLista[], hayMas: true } : null), [todas, anteriores, clave, mesLeido])
+  useEffect(() => {
+    if (mesLeido == null || mesLeido >= TANDA_ANTERIORES || anteriores?.clave === clave) return
+    pedirAnteriores([], Math.max(TANDA_ANTERIORES - mesLeido, 50))
+  }, [mesLeido, anteriores?.clave, clave, pedirAnteriores])
+  const verMas = () => { setLeyendoMas(true); pedirAnteriores(deAntes?.filas ?? [], TANDA_ANTERIORES).finally(() => setLeyendoMas(false)) }
+  const cargadas = useMemo(() => [...(datos?.filas ?? []), ...(deAntes?.filas ?? [])], [datos, deAntes])
 
   useEffect(() => {
     const texto = q.trim()
@@ -199,9 +223,9 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const base = useMemo(() => {
     const deLinea = (f: FilaVentaLista) => !linea || f.linea === linea
     const origenes = origen ? [origen] : []
-    const locales = filtrar(datos?.filas ?? [], { q, origenes }).filter(deLinea)
-    return sumarDelServidor(locales, (datos?.filas ?? []).filter(deLinea), delServidor, origenes).filter(deLinea)
-  }, [datos, q, origen, linea, delServidor])
+    const locales = filtrar(cargadas, { q, origenes }).filter(deLinea)
+    return sumarDelServidor(locales, cargadas.filter(deLinea), delServidor, origenes).filter(deLinea)
+  }, [cargadas, q, origen, linea, delServidor])
   // 🔑 Bruno 9-dic: al buscar ⛔ se separa por mes («a inicio de mes no tenés ninguna»): entran todas las fechas juntas.
   const buscandoTodo = !!busquedaDelServidor(q.trim())
   const conteo = useMemo(() => contarVistas(base), [base])
@@ -212,16 +236,16 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const dias = useMemo(() => {
     const r = rangoDePeriodo(periodo, hoy)
     // «Este mes» se dibuja entero: los días que faltan quedan como una raya.
-    const fin = periodo === 'mes' ? new Date(Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7), 0)).toISOString().slice(0, 10) : r.hasta
+    const fin = delMes ? new Date(Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7), 0)).toISOString().slice(0, 10) : r.hasta
     return vendidoPorDia(delPeriodo, r.desde, fin, (iso: string) => diaArgentino(Date.parse(iso)))
-  }, [delPeriodo, periodo, hoy])
+  }, [delPeriodo, periodo, delMes, hoy])
   const comparacion = useMemo((): Comparacion | null => {
-    if (periodo !== 'mes' || mesPasado?.clave !== claveAntes) return null
+    if (!delMes || mesPasado?.clave !== claveAntes) return null
     const antes = resumen(filtrar(mesPasado.filas, { origenes: origen ? [origen] : [] }).filter((f: FilaVentaLista) => !linea || f.linea === linea)).vendido
     const r = mismoTramoDelMesPasado(hoy)
     const mes = new Date(`${r.desde}T12:00:00Z`).toLocaleString('es-AR', { month: 'long', timeZone: 'UTC' })
     return { pct: variacion(res.vendido, antes), antes, mes, dia: +r.hasta.slice(8, 10) }
-  }, [periodo, mesPasado, claveAntes, origen, linea, res.vendido, hoy])
+  }, [delMes, mesPasado, claveAntes, origen, linea, res.vendido, hoy])
   // La hoja vuelve a la 1 con cada filtro, orden o lectura nueva (el resumen y las vistas siguen contando TODAS).
   const filtro = `${clave}|${q}|${origen}|${vista}|${JSON.stringify(orden)}`
   const [hojaDe, setHojaDe] = useState({ filtro, n: 1 })
@@ -335,7 +359,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
 
       {esAdmin && (
         <ResumenVentas
-          titulo={`Vendido · ${nombrePeriodo.toLowerCase()}`} vendido={res.vendido} comparacion={comparacion} dias={dias} hoy={hoy}
+          titulo={`Vendido · ${(todas ? 'este mes' : nombrePeriodo).toLowerCase()}`} vendido={res.vendido} comparacion={comparacion} dias={dias} hoy={hoy}
           datos={[{ valor: res.ventas.toLocaleString('es-AR'), despues: res.ventas === 1 ? 'venta' : 'ventas' }, { antes: 'Ticket promedio', valor: plata(res.ticket) }]}
           lateral={{ titulo: 'Por cobrar', valor: res.porCobrar, tono: 'aviso', nota: res.sinPagar ? `y ${plata(res.sinPagar)} reservado sin pagar` : undefined }}
         />
@@ -346,7 +370,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
           <BuscadorLista
             valor={q} onCambio={setQ} etiqueta="Buscar en las ventas" placeholder="Número, cliente, DNI / CUIT, producto o factura"
-            filtrosActivos={(periodo !== 'mes' && !buscandoTodo ? 1 : 0) + (origen ? 1 : 0)}
+            filtrosActivos={(!todas && !buscandoTodo ? 1 : 0) + (origen ? 1 : 0)}
             filtros={<>
               <FiltroOpciones etiqueta="Período" style={ANCHO_SELECT} opciones={periodos} valor={periodo} onCambio={(k) => { setFicha(null); setPeriodo(k) }} />
               <FiltroOpciones etiqueta="Origen" style={ANCHO_SELECT} opciones={ORIGENES} valor={origen} onCambio={setOrigen} />
@@ -383,9 +407,13 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         <div style={{ padding: '8px 16px', fontSize: font.sm, color: color.mut, borderTop: `1px solid ${color.bg2}` }}>
           {cargando && !datos ? 'Leyendo…' : buscandoTodo
             ? `${filas.length.toLocaleString('es-AR')} ${filas.length === 1 ? 'venta' : 'ventas'}${delServidor?.cortado ? ' · las más nuevas' : ''}`
+            : todas ? `${filas.length.toLocaleString('es-AR')} ${filas.length === 1 ? 'venta' : 'ventas'}`
             : `${filas.length.toLocaleString('es-AR')} de ${(conteo.todas ?? 0).toLocaleString('es-AR')}`}
           {buscando && ' · Buscando…'}
           {filas.some((f) => f.kind === 'pedido') && ' · Pedidos sin pagar: todos los abiertos, de cualquier fecha.'}
+          {todas && !buscandoTodo && deAntes?.hayMas && (
+            <Button variant="outline" disabled={leyendoMas} onClick={verMas} style={{ marginLeft: 12, height: 30 }}>{leyendoMas ? 'Leyendo…' : 'Ver más'}</Button>
+          )}
         </div>
       </div>
 

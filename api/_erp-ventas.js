@@ -241,6 +241,28 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   return { filas, desde, hasta, puede, tnLeidaEn, tiempos }
 }
 
+/**
+ * «Todas las fechas» (Bruno 9-dic-2026: «directamente el listado que sea sin este mes, la vista general de ventas sin filtro»):
+ * las `limite` ventas anteriores a `antes` (ISO), la más nueva primero, armadas como las de la lista. La pantalla pide primero
+ * el mes (la MISMA lectura de siempre: el resumen sale de ahí) y, detrás, éstas; «Ver más» pide las siguientes.
+ * 🔴 ⛔ se lee todo junto: BDI tiene 34.148 ventas y el mes solo ya tarda ~4 s.
+ */
+export async function ventasAnteriores({ marca, linea = '', antes, limite = 300 }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (linea && !(marca === 'zattia' && ['zattia', 'stunned'].includes(linea))) return { status: 400, error: 'Línea inválida' }
+  if (!antes || Number.isNaN(Date.parse(String(antes)))) return { status: 400, error: 'Fecha inválida' }
+  const n = Math.min(Math.max(Number(limite) || 300, 1), 500)
+  const sb = deps.sb || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
+  let q = sb.from('venta').select('id').eq('prueba', false).lt('ocurrida_en', new Date(String(antes)).toISOString())
+  if (linea) q = q.eq('marca', linea)
+  const { data, error } = await q.order('ocurrida_en', { ascending: false }).order('id').limit(n)
+  if (error) throw new Error(`venta: ${error.message}`)
+  if (!data.length) return { filas: [], hayMas: false }
+  const l = await listaDeVentas({ marca, linea, ids: data.map((x) => x.id) }, { ...deps, sb })
+  if (l.status) return l
+  return { filas: l.filas, hayMas: data.length === n }
+}
+
 /** Sin tildes, del lado de la base (sin `unaccent`): las mismas que saca `normal` de lo escrito. */
 const SIN_TILDES = (x) => `translate(lower(${x}), 'áéíóúüàèìòùâêîôû', 'aeiouuaeiouaeiou')`
 
