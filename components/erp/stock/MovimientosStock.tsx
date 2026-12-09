@@ -46,7 +46,7 @@ const conSigno = (n: number) => (n > 0 ? `+${n}` : String(n))
 
 function bajarCsv(filas: FilaMovimiento[], marca: MarcaErp, desde: string, hasta: string) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
-  const renglones = [['Fecha', 'Tipo', 'Producto', 'Variante', 'SKU', 'Ubicación', 'Cantidad', 'Saldo', 'Documento', 'Responsable', 'Línea'].map(c).join(';')]
+  const renglones = [['Fecha', 'Tipo', 'Producto', 'Variante', 'SKU', 'Ubicación', 'Cantidad', 'Saldo', 'Documento', 'Responsable', 'Marca'].map(c).join(';')]
   for (const f of filas) renglones.push([cuandoCorto(f.cuando), f.tipoTexto, f.nombre, f.talleNombre, f.sku, f.depositoTexto, f.cantidad, f.queda, f.documento, f.quien, LINEA[f.linea] ?? f.linea].map(c).join(';'))
   const url = URL.createObjectURL(new Blob(['﻿' + renglones.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')

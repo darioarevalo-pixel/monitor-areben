@@ -50,7 +50,7 @@ const diaCorto = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
 
 function bajarCsv(filas: FilaCobro[], marca: MarcaErp, desde: string, hasta: string) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
-  const renglones = [['Fecha', 'Qué', 'Cliente', 'Forma de pago', 'Cuenta', 'Entra a', 'Monto', 'Responsable', 'Comisión', 'Se acredita', 'Anulado', 'Línea'].map(c).join(';')]
+  const renglones = [['Fecha', 'Qué', 'Cliente', 'Forma de pago', 'Cuenta', 'Entra a', 'Monto', 'Responsable', 'Comisión', 'Se acredita', 'Anulado', 'Marca'].map(c).join(';')]
   for (const f of filas) {
     renglones.push([cuandoCorto(f.cuando), f.que, f.cliente, f.medioTexto, f.cuenta, f.entraA, String(f.monto).replace('.', ','), f.quien,
       f.comision == null ? '' : String(f.comision).replace('.', ','), f.acreditaEl, f.anulado ? 'sí' : '', LINEA[f.linea] ?? f.linea].map(c).join(';'))
@@ -275,7 +275,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
                 <DatoFicha titulo="Contraentrega">{ficha.medioTexto}</DatoFicha>
                 <DatoFicha titulo="Monto que dijo Logística">{ficha.montoDicho ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{$exacto(ficha.monto)}</b> : '—'}</DatoFicha>
                 <DatoFicha titulo="Último intento">{ficha.intentoEn ? cuandoCorto(ficha.intentoEn) : '—'}{(ficha.intentos ?? 1) > 1 ? ` · ${ficha.intentos} intentos` : ''}</DatoFicha>
-                <DatoFicha titulo="Línea">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
+                <DatoFicha titulo="Marca">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
                 <DatoFicha titulo="Nº de entrega">{ficha.ref}</DatoFicha>
               </DatosFicha>
             ) : (
@@ -289,7 +289,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
               <DatoFicha titulo="Comisión">{ficha.comision == null ? '—' : $exacto(ficha.comision)}</DatoFicha>
               <DatoFicha titulo="Se acredita">{ficha.acreditaEl ? diaCorto(ficha.acreditaEl) : '—'}</DatoFicha>
               <DatoFicha titulo="Responsable">{ficha.quien ?? '—'}</DatoFicha>
-              <DatoFicha titulo="Línea">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
+              <DatoFicha titulo="Marca">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
               {ficha.ref && <DatoFicha titulo="Referencia">{ficha.ref}</DatoFicha>}
             </DatosFicha>
             )}

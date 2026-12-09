@@ -3,7 +3,7 @@
 /**
  * ERP › Ventas › lo vendido (Darío, 19-nov): el número del período como protagonista, con la comparación contra el mes pasado al
  * mismo día y las barras de cada día. ⛔ Lo ve sólo Admin: el resto entra a Ventas a trabajar sus pestañas, no a mirar la plata.
- * A la derecha, una tarjeta aparte: «Por cobrar» en ámbar (un pendiente, no un logro) en Ventas; el margen en Por producto.
+ * A la derecha, una tarjeta aparte: «Pendiente de cobro» en ámbar (un pendiente, no un logro) en Ventas; el margen en Por producto.
  */
 
 import { color, font, weight } from '@/components/ui'

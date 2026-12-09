@@ -62,7 +62,7 @@ const ORIGENES: Array<[string, string]> = [['', 'Todos los orígenes'], ['caja',
 /** El CSV de las elegidas, para Excel en castellano (`;`, coma decimal, BOM). */
 function bajarCsv(filas: FilaVentaLista[]) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
-  const renglones = [['Nº', 'Fecha', 'Cliente', 'Origen', 'Estado', 'Cobro', 'Total', 'Saldo', 'Factura', 'Vendió', 'Nota'].map(c).join(';')]
+  const renglones = [['Nº', 'Fecha', 'Cliente', 'Origen', 'Estado', 'Cobro', 'Total', 'Pendiente', 'Factura', 'Vendió', 'Nota'].map(c).join(';')]
   for (const f of filas) {
     renglones.push([f.ref, cuandoCorto(f.pedidoEn), f.cliente, f.origenTexto, ESTADO[f.estadoKey]?.[1] ?? f.estadoKey, COBRO[f.cobroKey]?.[1] ?? f.cobroKey,
       String(f.total).replace('.', ','), String(f.saldo).replace('.', ','), f.factura?.numero ?? '', f.vendio, f.nota?.texto ?? ''].map(c).join(';'))
@@ -361,7 +361,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         <ResumenVentas
           titulo={`Vendido · ${(todas ? 'este mes' : nombrePeriodo).toLowerCase()}`} vendido={res.vendido} comparacion={comparacion} dias={dias} hoy={hoy}
           datos={[{ valor: res.ventas.toLocaleString('es-AR'), despues: res.ventas === 1 ? 'venta' : 'ventas' }, { antes: 'Ticket promedio', valor: plata(res.ticket) }]}
-          lateral={{ titulo: 'Por cobrar', valor: res.porCobrar, tono: 'aviso', nota: res.sinPagar ? `y ${plata(res.sinPagar)} reservado sin pagar` : undefined }}
+          lateral={{ titulo: 'Pendiente de cobro', valor: res.porCobrar, tono: 'aviso', nota: res.sinPagar ? `y ${plata(res.sinPagar)} reservado sin pagar` : undefined }}
         />
       )}
 
