@@ -432,6 +432,8 @@ async function documentosDeVentas(marca, ventaIds) {
       const b = createClient(url, key)
       for (let i = 0; i < deGN.length; i += 300) {
         const { data, error } = await b.from('ventas').select('id, client_id').in('id', deGN.slice(i, i + 300))
+        // La copia de GN de Zattia ⛔ tiene `client_id` (sólo el nombre): sin ficha que cruzar, salen sin identificar (9-dic).
+        if (error && /client_id/.test(error.message) && /does not exist/.test(error.message)) break
         if (error) throw new Error(`ventas (${marca}): ${error.message}`)
         for (const v of data) if (v.client_id != null) clienteGN.set(String(v.id), String(v.client_id))
       }
