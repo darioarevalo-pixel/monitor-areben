@@ -9,6 +9,7 @@
  * Todas viven en la base de BDI (la del motor), también las de Zattia y Stunned.
  */
 import { sinSecretosTexto } from './arca/sin-secretos.core.js'
+import { lineasDeBase } from './depositos.mjs'
 
 export const EMPRESA = 'areben'
 const HORA = 3600_000
@@ -56,7 +57,11 @@ export function reglasDeFrescura(base, hechos, ahora) {
       regla(`tn-catalogo:${t}`, hechos.catalogo[t] ?? null, LIMITE_H.catalogo, `Tienda Nube de ${NOMBRE[t]}: el catálogo ⛔ se está leyendo`, `Lectura del catálogo de ${NOMBRE[t]}`)
     }
   }
-  regla(`libro:${base}`, hechos.libro, LIMITE_H.libro, `El libro de stock de ${NOMBRE[base]} ⛔ corrió`, `Libro de stock de ${NOMBRE[base]}`)
+  // 🔑 Con TODAS las líneas de la base en el ERP, el libro ⛔ compara contra las fotos de GN (`bin/libro.mjs dia`, Bruno 22-nov)
+  // ⇒ `stock_libro_dia` deja de escribirse a propósito. Si la corrida falla, la avisa `actions:libro:<base>`. 📊 9-dic-2026: por
+  // mirarla igual, «el libro ⛔ corrió hace 17 d» sonó todos los días desde el 24-nov con el libro corriendo verde.
+  if (hechos.libroSinGn) out.push({ clave: `libro:${base}`, falla: false, titulo: `El libro de stock de ${NOMBRE[base]} ⛔ corrió`, detalle: `Libro de stock de ${NOMBRE[base]}: todas las líneas en el ERP, ya ⛔ se compara contra Gestión Nube` })
+  else regla(`libro:${base}`, hechos.libro, LIMITE_H.libro, `El libro de stock de ${NOMBRE[base]} ⛔ corrió`, `Libro de stock de ${NOMBRE[base]}`)
   regla(`cuentas:${base}`, hechos.cuentas, LIMITE_H.cuentas, `Las cuentas de ${NOMBRE[base]} ⛔ se copian del dashboard`, `Copia de cuentas de ${NOMBRE[base]}`)
   if (base === 'bdi') regla('ml-lectura', hechos.ml, LIMITE_H.ml, 'Mercado Libre: los pedidos ⛔ se están leyendo', 'Lectura de pedidos de Mercado Libre')
   // La cola de eventos (sql/023): `cola` = desde cuándo espera el pendiente LISTO más viejo; `null` = nada esperando (⛔ es
@@ -229,6 +234,11 @@ export async function leerHechos(c, base) {
   if (await hay(c, 'tn_lectura')) h.tn = await porTienda('tn_lectura')
   if (await hay(c, 'tn_catalogo_lectura')) h.catalogo = await porTienda('tn_catalogo_lectura')
   if (await hay(c, 'stock_libro_dia')) h.libro = (await c.query('select max(calculado_en) m from stock_libro_dia')).rows[0].m
+  if (await hay(c, 'erp_corte')) {
+    const cortadas = new Set((await c.query('select distinct linea from erp_corte where instante <= now()')).rows.map((r) => r.linea))
+    const lineas = lineasDeBase(base)
+    if (lineas.length && lineas.every((l) => cortadas.has(l))) h.libroSinGn = true
+  }
   // Las cuentas reales: sin filas = la copia todavía ⛔ corrió nunca en esta base ⇒ falla, igual que el libro.
   if (await hay(c, 'cuenta_real')) h.cuentas = (await c.query('select max(copiada_en) m from cuenta_real')).rows[0].m
   // ML: apagado hasta la app de Darío ⇒ sin credencial ⛔ se evalúa (⛔ es una falla que nadie puede arreglar hoy).
