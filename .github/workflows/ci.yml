@@ -97,6 +97,11 @@ jobs:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
+      # 🔴 9-dic-2026: un `receptorDeFicha` declarado dos veces en `api/_erp.js` tiró `/api/datos` 15 minutos con este CI
+      # en VERDE (typecheck excluye `api/`, vitest reescribe los import, `next build` no compila `api/`). Esto carga cada
+      # archivo de `api/` con Node, como Vercel. ~1 s; va antes del lint para fallar primero.
+      - name: Los archivos de api/ cargan
+        run: node scripts/cargan-los-handlers.mjs
       - name: Lint
         run: npm run lint
 
