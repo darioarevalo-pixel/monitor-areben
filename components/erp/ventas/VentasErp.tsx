@@ -22,10 +22,10 @@ import { PanelColumnas } from '@/components/ui/PanelColumnas'
 import { AccionSeleccion, BarraSeleccion } from '@/components/ui/FichaCostado'
 import { BotonActualizar, BuscadorLista, ChipEstado, FiltroOpciones, VistasLista, cuandoCorto } from '@/components/ui/PiezasLista'
 import { usePantallaAngosta } from '@/lib/movil'
-import { leerListaDeVentas, ultimaListaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
+import { buscarEnVentas, leerListaDeVentas, ultimaListaDeVentas, type BusquedaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import {
-  COBRO, COLUMNAS, ESTADO, PERIODOS, VISTAS, accionesDeFila, alternarColumna, contarVistas, filtrar, moverColumna,
-  PEDIDO_VIEJO_DIAS, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, variacion, vendidoPorDia,
+  COBRO, COLUMNAS, ESTADO, PERIODOS, VISTAS, accionesDeFila, alternarColumna, busquedaDelServidor, contarVistas, filtrar, moverColumna,
+  PEDIDO_VIEJO_DIAS, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, sumarDelServidor, variacion, vendidoPorDia,
 } from '@/lib/erp/ventas-lista.core.js'
 import { useRolVisto } from '@/lib/erp/ver-como'
 import { ResumenVentas, type Comparacion } from './ResumenVentas'
@@ -108,6 +108,9 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const [ventana, setVentana] = useState<Ventana>(null)
   // Sube con cada guardado: la ficha abierta se vuelve a leer.
   const [version, setVersion] = useState(0)
+  // 🔑 Bruno 9-dic («el buscador quedó raro»): lo escrito se busca TAMBIÉN en el servidor, en todas las fechas, por producto
+  // y por DNI / CUIT. Llega después de lo cargado (~0,3 s): las del período aparecen al instante y las demás se suman.
+  const [servidor, setServidor] = useState<(BusquedaDeVentas & { clave: string }) | null>(null)
 
   const setPrefs = (p: Prefs) => { setPrefsState(p); guardarPrefsDeLista('erp-ventas', usuario, p) }
 
@@ -169,12 +172,37 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   }, [leidos, clave, periodo, marca, linea, hoy])
   const cargando = datos?.clave !== clave
 
+  useEffect(() => {
+    const texto = q.trim()
+    if (!busquedaDelServidor(texto)) return
+    let vivo = true
+    const t = setTimeout(() => {
+      const r = rangoDePeriodo(periodo, diaArgentino(Date.now()))
+      buscarEnVentas(marca, texto, r.desde, r.hasta, linea)
+        .then((d) => { if (vivo) setServidor({ ...d, clave: `${clave}|${texto}` }) })
+        .catch((e) => {
+          if (!vivo) return
+          setServidor({ ids: [], filas: [], cortado: false, clave: `${clave}|${texto}` })
+          setError(e instanceof Error ? e.message : 'No se pudo buscar.')
+        })
+    }, 350)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [q, marca, linea, periodo, clave])
+
   const puede = datos?.puede ?? { editar: false, notas: false, cobrar: false }
   // 10-nov (caminado con «Ver como»): `puede` dice qué sabe hacer el MOTOR; lo que puede el ROL es `rol` ⇒ Consulta y Depósito
   // veían Editar, Hacer cambio y Anular… que el servidor les frenaba con 403 al guardar.
   const rol = usePuedeErp(marca)
   // Lo que filtran el buscador, el origen y la línea: sobre eso se cuentan las vistas y se arma el resumen.
-  const base = useMemo(() => filtrar(datos?.filas ?? [], { q, origenes: origen ? [origen] : [] }).filter((f: FilaVentaLista) => !linea || f.linea === linea), [datos, q, origen, linea])
+  const delServidor = servidor && servidor.clave === `${clave}|${q.trim()}` ? servidor : null
+  const buscando = !!busquedaDelServidor(q.trim()) && !delServidor
+  const base = useMemo(() => {
+    const deLinea = (f: FilaVentaLista) => !linea || f.linea === linea
+    const origenes = origen ? [origen] : []
+    const locales = filtrar(datos?.filas ?? [], { q, origenes }).filter(deLinea)
+    return sumarDelServidor(locales, (datos?.filas ?? []).filter(deLinea), delServidor, origenes).filter(deLinea)
+  }, [datos, q, origen, linea, delServidor])
+  const deOtraFecha = useMemo(() => base.filter((f: FilaVentaLista) => f.deOtraFecha).length, [base])
   const conteo = useMemo(() => contarVistas(base), [base])
   const filas: FilaVentaLista[] = useMemo(() => ordenar(filtrar(base, { vista }), orden), [base, vista, orden])
   // Lo vendido mira el período entero (con el origen y la línea elegidos): ⛔ cambia con la pestaña ni con lo que se busca.
@@ -218,6 +246,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
 
   const celda = (f: FilaVentaLista, k: string): React.ReactNode => {
     if (k === 'n') return <b style={{ color: f.kind === 'pedido' ? color.mut : color.ink }}>{f.ref}</b>
+    // La de OTRA fecha (la encontró el buscador fuera del período): con el año, en negrita, para que ⛔ se confunda con las del mes.
+    if (k === 'h' && f.deOtraFecha) return <span style={{ color: color.ink, fontWeight: 600 }}>{new Date(Date.parse(f.pedidoEn) - 3 * 3600_000).toISOString().slice(0, 10).split('-').reverse().map((x, i) => (i === 2 ? x.slice(2) : x)).join('/')}</span>
     if (k === 'h') return <span style={{ color: color.mut }}>{cuandoCorto(f.pedidoEn)}</span>
     if (k === 'c') {
       return (
@@ -314,7 +344,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         <VistasLista vistas={VISTAS} valor={vista} conteo={conteo} sinRojo={SIN_ROJO} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
           <BuscadorLista
-            valor={q} onCambio={setQ} etiqueta="Buscar en las ventas" placeholder="Número, pedido de Tienda Nube, cliente o nota"
+            valor={q} onCambio={setQ} etiqueta="Buscar en las ventas" placeholder="Número, cliente, DNI / CUIT, producto o factura"
             filtrosActivos={(periodo !== 'mes' ? 1 : 0) + (origen ? 1 : 0)}
             filtros={<>
               <FiltroOpciones etiqueta="Período" style={ANCHO_SELECT} opciones={periodos} valor={periodo} onCambio={(k) => { setFicha(null); setPeriodo(k) }} />
@@ -351,6 +381,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         )}
         <div style={{ padding: '8px 16px', fontSize: font.sm, color: color.mut, borderTop: `1px solid ${color.bg2}` }}>
           {cargando && !datos ? 'Leyendo…' : `${filas.length.toLocaleString('es-AR')} de ${(conteo.todas ?? 0).toLocaleString('es-AR')}`}
+          {deOtraFecha > 0 && ` · ${deOtraFecha.toLocaleString('es-AR')} de otras fechas${delServidor?.cortado ? ' (las 100 más nuevas)' : ''}`}
+          {buscando && ' · Buscando en todas las fechas…'}
           {filas.some((f) => f.kind === 'pedido') && ' · Pedidos sin pagar: todos los abiertos, de cualquier fecha.'}
         </div>
       </div>

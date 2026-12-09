@@ -148,7 +148,7 @@ import { ACCIONES_DEPOSITO, accionDeDeposito, depositosDeLinea } from './_erp-de
 import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
-import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, listaDeVentas, notaDeVentaErp } from './_erp-ventas.js'
+import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, buscarEnVentas, listaDeVentas, notaDeVentaErp } from './_erp-ventas.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -2469,6 +2469,10 @@ export default async function handler(req, res) {
       const tp = await p.then((x) => x.tiempos || {}, () => ({}))
       res.setHeader('Server-Timing', [`pedidos;dur=${tPedidos}`, ...Object.entries(tp).map(([k, v]) => `${k};dur=${v}`), ...Object.entries(r.tiempos || {}).map(([k, v]) => `${k};dur=${v}`), `total;dur=${Date.now() - t0}`].join(', '))
       delete r.tiempos
+      return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+    }
+    if (req.method === 'GET' && req.query.vista === 'ventas-buscar') {
+      const r = await buscarEnVentas({ marca: String(req.query.marca || ''), linea: String(req.query.linea || ''), q: String(req.query.q || ''), desde: String(req.query.desde || ''), hasta: String(req.query.hasta || '') })
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'venta-extra') {

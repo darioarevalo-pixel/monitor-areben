@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  COLUMNAS_DE_SIEMPRE, ESTADO, accionesDeFila, alternarColumna, armarFila, clienteDe, contarVistas, estadoDeVenta, filtrar, ventasDeTnSinNombre,
+  COLUMNAS_DE_SIEMPRE, ESTADO, accionesDeFila, alternarColumna, armarFila, clienteDe, contarVistas, estadoDeVenta, busquedaDelServidor, filtrar, sumarDelServidor, ventasDeTnSinNombre,
   historialDeVenta, moverColumna, normalizarPrefs, ordenar, rangoDePeriodo, resumen, saldoDeVenta,
 } from '@/lib/erp/ventas-lista.core.js'
 import { cobrarCuentaErp, cobrarVentaErp, corregirMedioErp, corregirPrecioErp, editarVentaErp, notaDeVentaErp, numeroDeFactura, textoDeCampo } from '../api/_erp-ventas.js'
@@ -316,5 +316,44 @@ describe('ventasDeTnSinNombre: las ventas de Tienda Nube que hay que pedir a Tie
   it('la Caja y lo que ⛔ trae un id de Tienda Nube válido ⛔ se piden, y hay tope', () => {
     expect(ventasDeTnSinNombre([v({ origen: 'caja' }), v({ origen_ref: null }), v({ origen_ref: 'stunned:abc' })])).toEqual([])
     expect(ventasDeTnSinNombre(Array.from({ length: 5 }, (_, k) => v({ origen_ref: `bdi:${k + 1}` })), 2)).toHaveLength(2)
+  })
+})
+
+/**
+ * El buscador en TODAS las fechas (Bruno 9-dic-2026, «el buscador quedó raro»): qué se le pide al servidor y cómo se
+ * suma a lo cargado. Oráculo: lo que se escribe en la caja ⇒ las palabras que viajan, y qué filas quedan en la lista.
+ */
+describe('busquedaDelServidor', () => {
+  it('por palabras, sin tildes ni #, y el documento con sus cifras', () => {
+    expect(busquedaDelServidor('Pérez  Juan')).toEqual(['perez', 'juan'])
+    expect(busquedaDelServidor('#345')).toEqual(['345'])
+    expect(busquedaDelServidor('20-12345678-9')).toEqual(['20123456789'])
+    expect(busquedaDelServidor('30.123.456')).toEqual(['30123456'])
+    expect(busquedaDelServidor('00345')).toEqual(['345'])
+    expect(busquedaDelServidor('B 00002-00012505')).toEqual(['12505'])
+    expect(busquedaDelServidor('maple 17')).toEqual(['maple', '17'])
+  })
+  it('con «an» o nada, ⛔ va al servidor; el comodín de la base ⛔ viaja', () => {
+    expect(busquedaDelServidor('an')).toBeNull()
+    expect(busquedaDelServidor('  ')).toBeNull()
+    expect(busquedaDelServidor('a b')).toBeNull()
+    expect(busquedaDelServidor('ju%an')).toEqual(['juan'])
+    expect(busquedaDelServidor('7')).toEqual(['7'])
+  })
+})
+
+describe('sumarDelServidor', () => {
+  const f = (id: string, origen = 'caja') => ({ id, origen })
+  it('suma las del período que encontró el servidor y, al final, las de otras fechas, una sola vez', () => {
+    const periodo = [f('a'), f('b'), f('c', 'tn')]
+    const r = sumarDelServidor([f('a')], periodo, { ids: ['a', 'b', 'c'], filas: [f('a'), f('x')] }, [])
+    expect(r.map((x: { id: string }) => x.id)).toEqual(['a', 'b', 'c', 'x'])
+    expect(r.find((x: { id: string }) => x.id === 'x').deOtraFecha).toBe(true)
+    expect(r.find((x: { id: string }) => x.id === 'b').deOtraFecha).toBeUndefined()
+  })
+  it('respeta el origen elegido; sin respuesta, quedan las locales', () => {
+    const r = sumarDelServidor([], [f('b'), f('c', 'tn')], { ids: ['b', 'c'], filas: [f('x', 'tn')] }, ['tn'])
+    expect(r.map((x: { id: string }) => x.id)).toEqual(['c', 'x'])
+    expect(sumarDelServidor([f('a')], [], null, [])).toEqual([f('a')])
   })
 })
