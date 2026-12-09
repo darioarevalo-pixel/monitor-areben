@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  COLUMNAS_DE_SIEMPRE, ESTADO, accionesDeFila, alternarColumna, armarFila, clienteDe, contarVistas, estadoDeVenta, busquedaDelServidor, filtrar, sumarDelServidor, ventasDeTnSinNombre,
+  COLUMNAS_DE_SIEMPRE, ESTADO, accionesDeFila, alternarColumna, armarFila, clienteDe, contarVistas, estadoDeVenta, busquedaDelServidor, cruzaConGn, filtrar, sumarDelServidor, ventasDeTnSinNombre,
   historialDeVenta, moverColumna, normalizarPrefs, ordenar, rangoDePeriodo, resumen, saldoDeVenta,
 } from '@/lib/erp/ventas-lista.core.js'
 import { cobrarCuentaErp, cobrarVentaErp, corregirMedioErp, corregirPrecioErp, editarVentaErp, notaDeVentaErp, numeroDeFactura, textoDeCampo } from '../api/_erp-ventas.js'
@@ -355,5 +355,20 @@ describe('sumarDelServidor', () => {
     const r = sumarDelServidor([], [f('b'), f('c', 'tn')], { ids: ['b', 'c'], filas: [f('x', 'tn')] }, ['tn'])
     expect(r.map((x: { id: string }) => x.id)).toEqual(['c', 'x'])
     expect(sumarDelServidor([f('a')], [], null, [])).toEqual([f('a')])
+  })
+})
+
+/** La copia de GN sólo para lo de antes del corte (Bruno 9-dic, «si dale»): oráculo, el instante del corte + el día de gracia. */
+describe('cruzaConGn', () => {
+  const cortes = { bdi: '2026-11-14T16:12:57.801Z' }
+  it('después del corte + 24 h ⛔; antes, en la gracia o de GN, sí', () => {
+    expect(cruzaConGn({ origen: 'caja', marca: 'bdi', ocurrida_en: '2026-12-01T12:00:00Z' }, cortes)).toBe(false)
+    expect(cruzaConGn({ origen: 'tn', marca: 'bdi', ocurrida_en: '2026-11-15T10:00:00Z' }, cortes)).toBe(true) // dentro del día de gracia
+    expect(cruzaConGn({ origen: 'caja', marca: 'bdi', ocurrida_en: '2026-11-10T12:00:00Z' }, cortes)).toBe(true)
+    expect(cruzaConGn({ origen: 'gn', marca: 'bdi', ocurrida_en: '2026-12-01T12:00:00Z' }, cortes)).toBe(true)
+  })
+  it('sin cortes leídos, o una línea sin corte, cruza (⛔ se pierde nada)', () => {
+    expect(cruzaConGn({ origen: 'caja', marca: 'bdi', ocurrida_en: '2026-12-01T12:00:00Z' }, null)).toBe(true)
+    expect(cruzaConGn({ origen: 'caja', marca: 'zattia', ocurrida_en: '2026-12-01T12:00:00Z' }, cortes)).toBe(true)
   })
 })
