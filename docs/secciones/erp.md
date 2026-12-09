@@ -66,7 +66,7 @@ motor (`esReservaTN` con el corte de la tienda, `reservaDePedidos`): abierto, �
 no—; lo preparado ya bajó del Físico (lo escribe el motor, `lib/tn/armado.mjs`). **En bolsas** (columna, vista y tarjeta) = pedido
 CANCELADO que se había preparado y ⛔ se desarmó: ⛔ está en el Físico pero se puede vender ⇒ **Disponible = Físico + En bolsas −
 Reservado** (lo mismo que se manda a TN, y lo que usa la Comparación). Las unidades salen del libro del pedido (`tn_pedido_libro`,
-motor sql/086); sin la vista, en bolsas vacío (`sinBolsas`). «Para desarmar» en Ventas › Sin pagar = abierto, pago anulado y
+motor sql/086); sin la vista, en bolsas vacío (`sinBolsas`). 🔑 **9-dic (Darío/Bruno, ítem 847): el pedido MAYORISTA también APARTA** hasta quedar preparado (antes bajaba el Físico al entrar y el conteo ⛔ cerraba): «En pedidos» suma `apartadoMayoristaDe` del motor (`motor/pedido/apartado.mjs`, por `conApartadoMayorista`); el Físico lo baja el motor al marcarse preparado. «Para desarmar» en Ventas › Sin pagar = abierto, pago anulado y
 preparado (después del corte). Los lee `pedidosParaStock` (`api/_erp-stock.js`). El libro se suma POR PG (`conMotor`; sin la conexión, 409 dicho en pantalla) en `api/_erp-stock.js`
 (`vista=stock-lista`); núcleo `lib/erp/stock-lista.core.js` (`tests/erp-stock-lista.test.ts`, pantalla en
 `tests/erp-stock-pantalla.test.tsx`). Se dibujan de a 300 filas (la lista ⛔ es virtual). «Ajustar» (fila y ficha) lleva

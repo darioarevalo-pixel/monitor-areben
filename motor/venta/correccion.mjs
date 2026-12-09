@@ -9,7 +9,7 @@
  * `db` conectado y sin transacción. Devuelven `{ ok: true, … }` o `{ ok: false, error: { codigo, mensaje, campo? } }`.
  */
 import { randomUUID } from 'node:crypto'
-import { movimientoDe, mueveStock } from './armar.mjs'
+import { movimientoDe, mueveStock, porArmado } from './armar.mjs'
 import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 
@@ -334,7 +334,8 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
  * @param {import('pg').ClientBase} db
  * @param {{ venta_id: string, lineas: { product_id: number, size_id: number, cantidad: number, precio: number }[], total: number,
  *   detalle?: Record<string, any>|null, motivo: string, usuario: string, pedido_id?: string, pedido_numero?: number,
- *   faltante?: boolean, vuelven?: { product_id: number, size_id: number, cantidad: number }[] }} e
+ *   faltante?: boolean, vuelven?: { product_id: number, size_id: number, cantidad: number }[], preparado?: boolean }} e
+ * `preparado`: el pedido ya quedó preparado (su libro ya bajó). Sin eso, un pedido que APARTA (`stock_por_armado`, 9-dic) ⛔ mueve el libro.
  * `faltante` (el depósito ya lo está armando, Bruno 18-nov: «falta un producto ⇒ se edita y se descuenta»): lo que BAJA ⛔ vuelve
  * al estante —⛔ está— ⇒ además de la línea negativa, un ajuste «Faltante o robo» APLICADO en el acto que lo saca del libro (queda
  * en Stock › Ingresos y ajustes con el pedido y la venta). Lo que el depósito sí vuelve a poner en el estante va en `vuelven`.
@@ -434,7 +435,12 @@ export async function corregirPedidoDentro(db, e) {
   const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, detalle)
     values ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, 'pedido', $10::jsonb) returning id::text`,
   [v.empresa_id, v.marca, v.id, motivo, totalAntes, total, pesos(cobrado + delta), v.prueba, usuario, detalle ? JSON.stringify(detalle) : null])
-  const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas)
+  // 🔑 9-dic (ítem 847): el pedido que APARTA (`stock_por_armado`) y todavía ⛔ quedó preparado ⛔ mueve el libro al cambiarse: cambia lo
+  // apartado (`lib/pedido/apartado.mjs` lee las líneas). Preparado, el libro ya bajó ⇒ se mueve como siempre.
+  // Un pedido de antes del 9-dic al que se le DEVOLVIÓ el libro (neto 0) también aparta: se trata como los nuevos.
+  const [{ neto }] = porArmado(v) || e.preparado === true ? [{ neto: 0 }] : await q(db, 'select coalesce(sum(cantidad), 0)::int as neto from stock_movimiento where grupo = $1::text', [v.id])
+  const mueveLibro = e.preparado === true || (!porArmado(v) && (v.origen !== 'mayorista' || neto < 0))
+  const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, { mueveLibro })
   // FALTA (pedido ya en manos del depósito): lo que baja ⛔ vuelve al estante ⇒ sale del libro con un ajuste, en esta transacción.
   let faltante = null
   if (e.faltante && !v.prueba && bajas.length) {
@@ -468,7 +474,7 @@ export async function corregirPedidoDentro(db, e) {
  * DEPÓSITO DE LA VENTA, fechado AHORA (⛔ el día de la venta). La de prueba ⛔ mueve. Avisa (⛔ frena) lo que se agrega y el libro
  * ⛔ tiene. Dentro de la transacción del que llama.
  */
-async function escribirRenglones(db, v, correccionId, nuevas, lineas) {
+async function escribirRenglones(db, v, correccionId, nuevas, lineas, { mueveLibro = true } = {}) {
   if (!nuevas.length) return { movimientos: [], avisos: [] }
   const k = { id: correccionId }
   const ultimoN = lineas.reduce((m, l) => Math.max(m, Number(l.n)), 0)
@@ -479,7 +485,7 @@ async function escribirRenglones(db, v, correccionId, nuevas, lineas) {
   await db.query('insert into venta_correccion_renglon (venta_linea_id, correccion_id) select unnest($1::uuid[]), $2', [filas.map((x) => x.id), k.id])
   // El libro: la prenda se movió AHORA (⛔ el día de la venta), en el depósito de la venta. La de prueba ⛔ mueve.
   const ahora = new Date().toISOString()
-  const movimientos = v.prueba ? [] : filas.map((l) => ({ ...movimientoDe(v, l, 'venta'), ocurrido_en: ahora, detalle: { venta_numero: Number(v.numero), correccion: k.id } }))
+  const movimientos = v.prueba || !mueveLibro ? [] : filas.map((l) => ({ ...movimientoDe(v, l, 'venta'), ocurrido_en: ahora, detalle: { venta_numero: Number(v.numero), correccion: k.id } }))
   if (movimientos.length) {
     await db.query(`insert into stock_movimiento (linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle)
       select linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle
@@ -487,7 +493,7 @@ async function escribirRenglones(db, v, correccionId, nuevas, lineas) {
   }
   // Aviso (⛔ freno, como la venta): lo que se agrega y el libro del depósito ⛔ tiene.
   const avisos = []
-  for (const l of filas.filter((x) => x.cantidad > 0)) {
+  for (const l of mueveLibro ? filas.filter((x) => x.cantidad > 0) : []) {
     const [s] = await q(db, 'select coalesce(sum(cantidad), 0)::int as nivel from stock_movimiento where linea = $1 and product_id = $2 and size_id = $3 and deposito = $4', [v.marca, l.product_id, l.size_id, v.deposito])
     if (s.nivel < 0) avisos.push({ codigo: 'SIN_STOCK_EN_LIBRO', product_id: l.product_id, size_id: l.size_id, sku: l.sku, nivel: s.nivel })
   }
