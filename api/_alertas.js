@@ -93,8 +93,10 @@ async function sincronizarCatalogo(sb) {
   const leidas = []
   for (const store of STORES) {
     try {
+      const { data: ign, error: eIgn } = await cliente(store).from('tn_ignorados').select('tn_id')
+      if (eIgn) throw new Error(`tn_ignorados: ${eIgn.message}`)
       const rows = await conMotor(store, 'Alertas › catálogo', async (pg) => (await pg.query(SQL_CATALOGO)).rows)
-      const r = leerFilas(rows)
+      const r = leerFilas(rows, new Set((ign || []).map((x) => String(x.tn_id))))
       detectados.push(...r.detectados)
       leidas.push(...r.leidas)
     } catch (e) {
