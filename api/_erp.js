@@ -179,6 +179,22 @@ const finDeMes = (mes) => {
   return `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
 }
 
+/** Días que ARCA deja ir para atrás a una factura de SERVICIOS (concepto 2, RG 4291). */
+export const DIAS_SERVICIOS = 10
+
+/**
+ * La fecha de cierre de un mes que ya terminó: su último día, si hoy está a ⛔ más de 10 días (ARCA). Devuelve la fecha y el
+ * período del servicio, o `{ error }` si no se puede (mes en curso o futuro, o ya pasaron los 10 días).
+ * @param {string} mes 'YYYY-MM' @param {string} hoy 'YYYY-MM-DD'
+ */
+export function fechaDeCierre(mes, hoy) {
+  if (!/^\d{4}-\d{2}$/.test(String(mes || '')) || !(mes < hoy.slice(0, 7))) return { error: 'La fecha de cierre es sólo para un mes que ya terminó.' }
+  const fin = finDeMes(mes)
+  const dias = Math.round((Date.parse(hoy) - Date.parse(fin)) / 86_400_000)
+  if (dias > DIAS_SERVICIOS) return { error: `Ya pasaron ${dias} días del cierre: ARCA deja facturar servicios hasta ${DIAS_SERVICIOS} días para atrás.` }
+  return { fecha: fin, dias, servicio: { desde: `${mes}-01`, hasta: fin, vtoPago: fin } }
+}
+
 export function ambienteSeguro() {
   try { return { ambiente: ambienteDeEntorno(process.env) } } catch (e) {
     console.error('[erp] facturación no disponible:', e.message)
@@ -335,8 +351,13 @@ async function vistaDeFacturacion(mes, ventas, lineaDe, datosErp) {
  * Factura esas ventas de una marca (un lote). Devuelve `{ status, error }` si no se puede, o el
  * resultado del lote. Exportada para la prueba de punta a punta contra homologación.
  */
-export async function facturarVentas({ mes, marca, linea, ventaIds, usuario }) {
+export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alCierre = false }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  // «Con fecha de cierre» (Darío + el contador, 9-dic-2026): las facturas de un mes que ya terminó salen con el ÚLTIMO día de ese
+  // mes, como SERVICIOS (concepto 2), que ARCA deja hasta 10 días atrás. Sin esto salen con la fecha de hoy, como siempre.
+  const hoyDia = diaArgentino(Date.now())
+  const cierre = alCierre ? fechaDeCierre(mes, hoyDia) : null
+  if (cierre?.error) return { status: 409, error: cierre.error }
   // 🔴 El lote es de UNA línea (30-oct): una venta de Stunned en el lote de Zattia salía con el PV de Zattia.
   const l = lineaDelPedido(marca, linea)
   if (!l) return SIN_LINEA
@@ -357,12 +378,13 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario }) {
     return { status: 409, error: `El grupo suma $${suma} y lo pendiente del mes es $${m.resumen.pendiente}` }
   }
 
-  const hoy = diaArgentino(Date.now())
+  const hoy = hoyDia
   const { arca } = clienteArcaDelEntorno(m.sb)
   const r = await facturarLote({
     arca, repo: repoFacturas(m.sb), ambiente: m.ambiente, marca, ptoVta, tipo: CBTE.FACTURA_B,
     comprobantes: elegidas.map((v) => ({
-      ventaId: v.ventaId, mes, tipo: CBTE.FACTURA_B, fecha: hoy, total: v.monto,
+      ventaId: v.ventaId, mes, tipo: CBTE.FACTURA_B, fecha: cierre ? cierre.fecha : hoy, total: v.monto,
+      ...(cierre ? { servicio: cierre.servicio } : {}),
       receptor: { docTipo: DOC.SIN_IDENTIFICAR, docNro: 0, condicionIva: COND_IVA.CONSUMIDOR_FINAL },
     })),
     reglas: { umbralIdentificar: UMBRAL_IDENTIFICAR, hoy },
@@ -381,7 +403,7 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario }) {
     })
     : []
   return {
-    ambiente: m.ambiente, ptoVta,
+    ambiente: m.ambiente, ptoVta, fecha: cierre ? cierre.fecha : hoy, servicio: !!cierre,
     sinAtar: sinAtar.error ? [`Salieron con CAE, pero no quedaron atadas a sus ventas en Areben Gestión: ${sinAtar.error}`] : sinAtar,
     autorizadas: r.autorizadas.map((f) => ({ ventaId: f.venta_id, numero: f.numero, cae: f.cae, total: f.total })),
     rechazadas: r.rechazadas.map((f) => ({ ventaId: f.venta_id, motivos: f.motivos })),
@@ -2516,6 +2538,8 @@ export default async function handler(req, res) {
         ventas: vista.ventas,
         facturasGN: vista.facturasGN,
         porPedido: POR_PEDIDO,
+        // ¿Se puede facturar este mes con la fecha de su último día, como servicios? (`fechaDeCierre`)
+        cierre: (() => { const c = fechaDeCierre(mes, diaArgentino(Date.now())); return c.error ? null : { fecha: c.fecha, dias: c.dias } })(),
         puntosDeVenta: m.ambiente ? Object.fromEntries([...MARCAS, 'stunned'].map((x) => { try { return [x, ptoVtaDe(m.ambiente, x, process.env)] } catch { return [x, null] } })) : {},
       })
     }
@@ -2619,7 +2643,7 @@ export default async function handler(req, res) {
     }
 
     if (body.accion === 'facturar') {
-      const r = await facturarVentas({ mes, marca: String(body.marca || ''), linea: String(body.linea || ''), ventaIds: body.ventaIds, usuario: perfil.name || perfil.user || null })
+      const r = await facturarVentas({ mes, marca: String(body.marca || ''), linea: String(body.linea || ''), ventaIds: body.ventaIds, usuario: perfil.name || perfil.user || null, alCierre: body.alCierre === true })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 

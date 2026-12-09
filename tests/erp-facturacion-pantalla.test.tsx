@@ -74,7 +74,7 @@ describe('ERP › Facturación con el molde', () => {
     const fila = [...host.querySelectorAll('[role="row"]')].find((r) => r.textContent?.includes('#7003'))!
     await clic(fila)
     await clic(boton(/^Facturar/)!)
-    expect(facturar).toHaveBeenCalledWith('2026-10', 'zattia', 'stunned', ['503'])
+    expect(facturar).toHaveBeenCalledWith('2026-10', 'zattia', 'stunned', ['503'], false)
   })
 
   it('arriba el tope, lo facturado con su % y lo pendiente; las vistas cuentan sólo la marca del menú', async () => {
@@ -98,7 +98,7 @@ describe('ERP › Facturación con el molde', () => {
     expect(texto()).toContain('1 elegida')
     await clic(boton(/^Facturar$/)!)
     expect(confirmar).toHaveBeenCalledOnce()
-    expect(facturar).toHaveBeenCalledWith('2026-10', 'zattia', 'zattia', ['501'])
+    expect(facturar).toHaveBeenCalledWith('2026-10', 'zattia', 'zattia', ['501'], false)
     expect(texto()).toContain('1 factura autorizada')
   })
 

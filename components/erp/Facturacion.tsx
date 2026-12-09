@@ -78,6 +78,8 @@ export function Facturacion() {
   const [elegidas, setElegidas] = useState<Set<string>>(new Set())
   const [trabajando, setTrabajando] = useState(false)
   const [resultado, setResultado] = useState<ResultadoLote | null>(null)
+  // Mes que ya terminó (hasta 10 días): las facturas salen con su último día, como servicios (Darío + el contador, 9-dic-2026).
+  const [alCierre, setAlCierre] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
 
   const leer = useCallback(async () => {
@@ -129,6 +131,8 @@ export function Facturacion() {
   const conNC = useMemo(() => ventasConNC(facturas), [facturas])
   const prueba = datos?.ambiente !== 'produccion'
   const pv = datos?.puntosDeVenta[tienda] ?? null
+  const conCierre = !!datos?.cierre && alCierre
+  const fechaLote = conCierre && datos?.cierre ? `${dia(datos.cierre.fecha)} (servicios)` : 'Hoy'
   // Por qué ⛔ se puede facturar lo elegido (null = se puede). Lo vuelve a frenar el servidor: esto es para decirlo antes.
   const freno = !datos ? 'Leyendo…'
     : !datos.ambiente ? 'Facturación no disponible.'
@@ -154,6 +158,7 @@ export function Facturacion() {
           <ConfirmDetalle label="Ventas" valor={elegidasDeMarca.length} />
           <ConfirmDetalle label="Total" valor={pesos(sumaElegidas)} />
           <ConfirmDetalle label="Punto de venta" valor={pv ?? '—'} />
+          <ConfirmDetalle label="Fecha" valor={fechaLote} />
           <p style={{ marginTop: space[3] }}>
             {prueba ? 'De prueba: sin validez fiscal.' : 'No se pueden eliminar.'}
           </p>
@@ -166,7 +171,7 @@ export function Facturacion() {
     setTrabajando(true)
     setResultado(null)
     try {
-      setResultado(await facturar(mes, marca, tienda, elegidasDeMarca.map((f) => f.ventaId)))
+      setResultado(await facturar(mes, marca, tienda, elegidasDeMarca.map((f) => f.ventaId), conCierre))
       setElegidas(new Set())
       await leer()
     } catch (e) {
@@ -335,6 +340,12 @@ export function Facturacion() {
       </div>
 
       {datos?.ambiente === 'homologacion' && <Notice tone="warning">Facturación de prueba: sin validez fiscal.</Notice>}
+      {datos?.cierre && (
+        <label style={{ display: 'flex', gap: space[2], alignItems: 'center', fontSize: font.md, color: color.ink }}>
+          <input type="checkbox" checked={alCierre} onChange={(e) => setAlCierre(e.target.checked)} />
+          Facturar con fecha {dia(datos.cierre.fecha)}, como servicios
+        </label>
+      )}
       {datos && !datos.ambiente && <Notice tone="warning">{datos.errorAmbiente}</Notice>}
       {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
       {aviso && <Notice tone="success" onClose={() => setAviso(null)}>{aviso}</Notice>}

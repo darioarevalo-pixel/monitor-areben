@@ -37,6 +37,8 @@ export type MesFacturacion = {
   ventas: VentaParaFacturar[]
   facturasGN?: FacturaGN[]
   porPedido: number
+  /** Mes ya terminado y a ⛔ más de 10 días: se puede facturar con la fecha de su último día, como servicios. */
+  cierre?: { fecha: string; dias: number } | null
   puntosDeVenta: Partial<Record<MarcaErp | 'stunned', number | null>>
 }
 
@@ -94,8 +96,8 @@ export const leerFacturas = (mes: string) =>
   pedir<{ ambiente: string; facturas: FacturaEmitida[] }>(null, `&vista=facturas&mes=${mes}&nc=${Date.now()}`, 'No se pudieron leer las facturas del mes.')
 
 /** Un lote es de UNA línea: el servidor rechaza las ventas de la otra y factura con el punto de venta de ésta. */
-export const facturar = (mes: string, marca: MarcaErp, linea: string, ventaIds: string[]) =>
-  pedir<ResultadoLote>(post({ accion: 'facturar', mes, marca, linea, ventaIds }), '', 'No se pudo facturar.')
+export const facturar = (mes: string, marca: MarcaErp, linea: string, ventaIds: string[], alCierre = false) =>
+  pedir<ResultadoLote>(post({ accion: 'facturar', mes, marca, linea, ventaIds, alCierre }), '', 'No se pudo facturar.')
 
 export const notaDeCredito = (facturaId: string) =>
   pedir<{ ambiente: string; autorizada: { numero: number; cae: string; total: number } }>(post({ accion: 'nota-credito', facturaId }), '', 'No se pudo hacer la nota de crédito.')
