@@ -124,3 +124,27 @@ describe('api/_alertas.js', () => {
     expect((await correr('GET', { vista: 'no-encontrados', store: 'zattia', linea: 'zattia' })).body!.vivos).toEqual({})
   })
 })
+
+describe('api/_alertas.js · el reloj del mail de las 16 h', () => {
+  async function reloj(query: Record<string, unknown>, authorization?: string) {
+    const { default: handler } = await import('../api/_alertas.js')
+    const res = { code: 0, body: null as Record<string, unknown> | null, setHeader() {}, status(c: number) { res.code = c; return res }, json(b: unknown) { res.body = b as Record<string, unknown>; return res }, end() { return res } }
+    await (handler as (q: unknown, s: unknown) => Promise<void>)({ method: 'GET', headers: authorization ? { authorization } : {}, query: { tarea: 'mail', ...query }, body: {} }, res)
+    return res
+  }
+  afterEach(() => { delete process.env.CRON_SECRET })
+
+  it('🔴 sin CRON_SECRET está cerrado, y con otro secreto ⛔ entra', async () => {
+    expect((await reloj({})).code).toBe(503)
+    process.env.CRON_SECRET = 's3'
+    expect((await reloj({}, 'Bearer otro')).code).toBe(401)
+  })
+
+  it('simulacro: arma el mail sin mandarlo, también sin novedades', async () => {
+    process.env.CRON_SECRET = 's3'
+    const r = await reloj({ simulacro: '1' }, 'Bearer s3')
+    expect(r.code).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, simulacro: true })
+    expect(String(r.body?.asunto)).toContain('sin alertas nuevas')
+  })
+})

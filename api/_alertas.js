@@ -6,6 +6,10 @@
 //   GET  ?recurso=alertas&vista=no-encontrados&store=zattia&linea=stunned → { ok, vivos: { vid: { veces, desde } } }
 //                                                             quien ve Reposición: la etiqueta «No encontrado»
 //   POST { recurso:'alertas', action:'resolver'|'no-avisar'|'volver-a-avisar', id, nota? }   ⚠️ SOLO admin
+//   GET  ?recurso=alertas&tarea=mail[&simulacro=1]          → el reloj de las 16 h (CRON_SECRET): lee el catálogo y manda el mail
+//
+// 🆕 9-dic: «Oculto con stock» y «Publicado sin stock» (`lib/alertas/catalogo.core.js`) salen de la copia de la tienda en la
+// base del ERP de cada marca; se leen al abrir la bandeja y en el reloj de las 16 h (⛔ en el contador del menú: es por página).
 //
 // 🔑 Las «No encontrado» ⛔ las crea la transferencia del armado (cuatro caminos de cierre que mueven stock): salen de LEER
 // los armados transferidos de las dos bases en cada lectura (`alertasDeArmados`, idempotente: cada armado cuenta una vez).
@@ -17,6 +21,9 @@ import { cfgDeMarca } from './_recepciones-base.js'
 import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
 import { depositosEnMotor } from '../lib/reposicion/armado.core.js'
 import { conMotor } from './_motor-pg.js'
+import { SQL_CATALOGO, TIPOS_CATALOGO, alertasDeCatalogo, leerFilas } from '../lib/alertas/catalogo.core.js'
+import { armarMailAlertas } from '../lib/alertas/mail.core.js'
+import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const CAMPOS = 'id, clave, tipo, store, linea, titulo, datos, estado, abierta_en, actualizada_en, resuelta_en, resuelta_por, como, nota, historial'
@@ -77,13 +84,74 @@ async function cerrarPorAjustes(sb) {
   }
 }
 
+/**
+ * «Oculto con stock» y «Publicado sin stock»: lee la copia de la tienda en la base del ERP de cada marca, abre lo nuevo,
+ * reabre lo que volvió y cierra («Se corrigió») lo que ya no está así. Una base que no contesta ⛔ cierra nada de lo suyo.
+ */
+async function sincronizarCatalogo(sb) {
+  const detectados = []
+  const leidas = []
+  for (const store of STORES) {
+    try {
+      const rows = await conMotor(store, 'Alertas › catálogo', async (pg) => (await pg.query(SQL_CATALOGO)).rows)
+      const r = leerFilas(rows)
+      detectados.push(...r.detectados)
+      leidas.push(...r.leidas)
+    } catch (e) {
+      console.error(`[alertas] catálogo (${store})`, e)
+    }
+  }
+  if (!leidas.length) return { leidas, nuevas: 0, cambios: 0 }
+  const { data: existentes, error } = await sb.from('alertas').select(CAMPOS).in('tipo', Object.keys(TIPOS_CATALOGO))
+  if (error) throw error
+  const { nuevas, cambios } = alertasDeCatalogo({ detectados, leidas, existentes: existentes || [], ahora: new Date().toISOString() })
+  if (nuevas.length) {
+    const { error: e1 } = await sb.from('alertas').upsert(nuevas, { onConflict: 'clave' })
+    if (e1) throw e1
+  }
+  for (const c of cambios) {
+    const { error: e2 } = await sb.from('alertas').update(c.cambios).eq('id', c.id).eq('estado', c.estado)
+    if (e2) throw e2
+  }
+  return { leidas, nuevas: nuevas.length, cambios: cambios.length }
+}
+
 /** Lo que cambia las alertas antes de leerlas: los armados nuevos las abren, los ajustes las cierran. */
 async function sincronizar(sb) {
   await sincronizarNoEncontrados(sb)
   await cerrarPorAjustes(sb)
 }
 
+/**
+ * 🕓 El mail de las 16 h (Bruno 28-nov), lo llama el reloj de Vercel (`vercel.json`, 19 UTC todos los días). ⛔ hay sesión:
+ * se defiende con `CRON_SECRET` (sin él, cerrado). Sale por Mailer (SES) a `MAIL_ALERTAS_A` (por defecto Bruno y Darío).
+ * `&simulacro=1` lo arma y lo devuelve sin mandarlo.
+ */
+async function relojDelMail(req, res) {
+  const esperado = process.env.CRON_SECRET || ''
+  if (!esperado) return res.status(503).json({ error: 'El mail de alertas no está configurado (CRON_SECRET).' })
+  if (String(req.headers.authorization || '') !== `Bearer ${esperado}`) return res.status(401).json({ error: 'no autorizado' })
+  try {
+    const sb = cliente('bdi')
+    const catalogo = await sincronizarCatalogo(sb)
+    await sincronizar(sb)
+    const { data, error } = await sb.from('alertas').select(CAMPOS).in('estado', VIVAS).limit(2000)
+    if (error) throw error
+    const m = armarMailAlertas({ alertas: data || [], ahora: new Date().toISOString() })
+    if (String(req.query.simulacro || '') === '1') return res.status(200).json({ ok: true, simulacro: true, catalogo, asunto: m.asunto, texto: m.texto })
+    const para = String(process.env.MAIL_ALERTAS_A || 'brunoarevalo@arebensrl.com,darioarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
+    const r = await pedirAvisoInterno({ url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }, { para, asunto: m.asunto, html: m.html, texto: m.texto })
+    if (!r.ok && !r.configurado) return res.status(503).json({ error: 'Falta la conexión con Mailer (MAILER_URL / MAILER_TICKET_KEY) en Vercel.' })
+    if (!r.ok) return res.status(502).json({ error: r.motivo })
+    return res.status(200).json({ ok: true, catalogo, asunto: m.asunto, enviados: r.enviados, fallas: r.fallas })
+  } catch (e) {
+    console.error('[alertas] mail', e)
+    return res.status(500).json({ error: e instanceof Error ? e.message : String(e?.message || e) })
+  }
+}
+
 export default async function handler(req, res) {
+  if (req.method === 'GET' && String((req.query || {}).tarea || '') === 'mail') return relojDelMail(req, res)
   const perfil = await exigirUsuario(req, res)
   if (!perfil) return
   const admin = esAdmin(perfil)
@@ -108,6 +176,8 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, vivos: noEncontradosVivos(data || [], req.query.linea ? String(req.query.linea) : null) })
       }
       if (!admin) return res.status(403).json({ error: 'Las alertas las ve un admin.' })
+      // La bandeja relee el catálogo; el contador del menú ⛔ (se pide en cada página). Si falla, la bandeja se lee igual.
+      if (vista !== 'contador') await sincronizarCatalogo(sb).catch((e) => console.error('[alertas] catálogo', e))
       await sincronizar(sb)
       if (vista === 'contador') {
         const { count, error } = await sb.from('alertas').select('id', { count: 'exact', head: true }).in('estado', VIVAS)

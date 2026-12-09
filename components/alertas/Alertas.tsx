@@ -6,17 +6,26 @@
  *
  * La 1ª: **No encontrado** — el armado de la reposición marcó «No encontrada» una prenda que el sistema dice que está en
  * el Depósito ⇒ hay que revisar el stock de ese artículo. Mientras está abierta, Reposiciones le pone la etiqueta.
- * La regla: `lib/alertas/core.core.js`. La ficha: `docs/secciones/alertas.md`.
+ * 🆕 9-dic: **Oculto con stock** y **Publicado sin stock** (la tienda), con el link al producto en el admin de la tienda.
+ * La regla: `lib/alertas/core.core.js` y `catalogo.core.js`. La ficha: `docs/secciones/alertas.md`.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge, Button, EmptyState, Esqueleto, Notice, SectionCard, Tabs, color, font, space, useToast } from '@/components/ui'
-import { actuarSobreAlerta, leerAlertas, type AccionAlerta, type Alerta } from '@/lib/alertas/cliente'
+import { actuarSobreAlerta, leerAlertas, type AccionAlerta, type Alerta, type TipoAlerta } from '@/lib/alertas/cliente'
+import { adminBaseUrl } from '@/lib/tienda'
 import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
 import { enviarConteo, leerConteoPedidos, type ConteoPedido } from '@/lib/conteo-pedidos/cliente'
 import { pidsEnviados, productosDeAlertas, sinEnviar } from '@/lib/conteo-pedidos/core.core.js'
 
 type Pestana = 'abiertas' | 'resueltas' | 'sin_aviso'
 type FiltroMarca = 'todas' | 'zattia' | 'bdi'
+type FiltroTipo = 'todos' | TipoAlerta
+
+const TIPO: Record<TipoAlerta, { nombre: string; tono: 'danger' | 'warning' | 'brand' }> = {
+  'no-encontrado': { nombre: 'No encontrado', tono: 'danger' },
+  'oculto-con-stock': { nombre: 'Oculto con stock', tono: 'warning' },
+  'publicado-sin-stock': { nombre: 'Publicado sin stock', tono: 'brand' },
+}
 
 const fecha = (iso?: string | null) => {
   if (!iso) return '—'
@@ -31,6 +40,7 @@ export function Alertas() {
   const [error, setError] = useState<string | null>(null)
   const [pestana, setPestana] = useState<Pestana>('abiertas')
   const [marca, setMarca] = useState<FiltroMarca>('todas')
+  const [tipo, setTipo] = useState<FiltroTipo>('todos')
   const [trabajando, setTrabajando] = useState<string | null>(null)
   // Los conteos enviados que siguen pendientes, por marca: lo que ya se mandó no se vuelve a mandar (Darío 1-dic).
   const [enviados, setEnviados] = useState<Record<'bdi' | 'zattia', ConteoPedido[]>>({ bdi: [], zattia: [] })
@@ -43,7 +53,7 @@ export function Alertas() {
   useEffect(() => { void recargar(); void recargarEnviados() }, [recargar, recargarEnviados])
   const yaEnviados = useMemo(() => new Set([...pidsEnviados(enviados.bdi), ...pidsEnviados(enviados.zattia)].map(String)), [enviados])
 
-  const deMarca = useMemo(() => (alertas ?? []).filter((a) => marca === 'todas' || a.store === marca), [alertas, marca])
+  const deMarca = useMemo(() => (alertas ?? []).filter((a) => (marca === 'todas' || a.store === marca) && (tipo === 'todos' || a.tipo === tipo)), [alertas, marca, tipo])
   const por = useMemo(() => ({
     abiertas: deMarca.filter((a) => a.estado === 'abierta' || a.estado === 'reabierta'),
     resueltas: deMarca.filter((a) => a.estado === 'resuelta'),
@@ -106,6 +116,14 @@ export function Alertas() {
           style={{ marginLeft: 'auto' }}
         />
       </div>
+      <div style={{ marginBottom: space[3] }}>
+        <Tabs
+          variant="underline"
+          value={tipo}
+          onChange={(k) => setTipo(k as FiltroTipo)}
+          items={[{ key: 'todos', label: 'Todas' }, ...(Object.keys(TIPO) as TipoAlerta[]).map((k) => ({ key: k, label: TIPO[k].nombre }))]}
+        />
+      </div>
       {pestana === 'abiertas' && (
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', marginBottom: space[3] }}>
           {(['zattia', 'bdi'] as const)
@@ -139,22 +157,33 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
   const [verHistorial, setVerHistorial] = useState(false)
   const viva = a.estado === 'abierta' || a.estado === 'reabierta'
   const veces = a.datos.veces ?? 1
+  const base = a.datos.tnId ? adminBaseUrl(a.linea || a.store) : null
+  const linkTienda = base ? `${base}/${a.datos.tnId}` : null
   return (
     <div style={{ border: `1px solid ${color.line}`, borderRadius: 10, padding: space[3], display: 'grid', gap: space[1.5] }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
-        <Badge tone="danger">No encontrado</Badge>
+        <Badge tone={(TIPO[a.tipo] ?? TIPO['no-encontrado']).tono}>{(TIPO[a.tipo] ?? TIPO['no-encontrado']).nombre}</Badge>
         {a.estado === 'reabierta' && <Badge tone="warning">Reabierta</Badge>}
         {viva && enviado && <Badge tone="brand">Enviado a contar</Badge>}
         <b style={{ fontSize: font.md }}>{a.titulo}</b>
         <span style={{ color: color.mut, fontSize: font.sm }}>{a.store === 'bdi' ? 'BDI' : 'Zattia'}{a.linea && a.linea !== a.store ? ` · ${nombreLinea(a.linea)}` : ''}{a.datos.sku ? ` · ${a.datos.sku}` : ''}</span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: space[2] }}>
+          {linkTienda && viva && (
+            <a href={linkTienda} target="_blank" rel="noreferrer" style={{ alignSelf: 'center', fontSize: font.sm, color: color.brand }}>Abrir en la tienda</a>
+          )}
           {viva && <Button size="sm" variant="solid" tone="success" loading={trabajando} onClick={() => onAccion('resolver')}>Resuelta</Button>}
           {a.estado !== 'sin_aviso' && a.estado !== 'resuelta' && <Button size="sm" variant="ghost" disabled={trabajando} onClick={() => onAccion('no-avisar')}>No avisar</Button>}
           {a.estado === 'sin_aviso' && <Button size="sm" variant="outline" loading={trabajando} onClick={() => onAccion('volver-a-avisar')}>Volver a avisar</Button>}
         </span>
       </div>
       <div style={{ fontSize: font.sm, color: color.ink }}>
-        El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.
+        {a.tipo === 'oculto-con-stock' ? (
+          <>Está oculto en la tienda y tiene {a.datos.stock ?? '—'} u. Si se tiene que vender, publicalo; si no, tocá «No avisar».</>
+        ) : a.tipo === 'publicado-sin-stock' ? (
+          <>Está publicado en la tienda y no le queda stock. Ocultalo o cargale stock.</>
+        ) : (
+          <>El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.</>
+        )}
       </div>
       <div style={{ display: 'flex', gap: space[2], alignItems: 'center', fontSize: font.xs, color: color.mut }}>
         {a.estado === 'resuelta' && <span>Resuelta {a.como === 'se_corrigio' ? '(se corrigió)' : '(a mano)'} por {a.resuelta_por ?? '—'} el {fecha(a.resuelta_en)}{a.nota ? ` · ${a.nota}` : ''}</span>}
