@@ -1,7 +1,6 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-// @ts-expect-error — script .mjs sin tipos
 import { FUNCIONES } from '../scripts/control-despues-del-deploy.mjs'
 
 describe('control después del deploy', () => {

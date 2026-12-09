@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      # ⛔ npm ci: el script es Node pelado.
+      # Sin instalar dependencias: el script es Node pelado.
       - name: Probar las funciones
         env:
           COMMIT: ${{ github.event.deployment.sha }}
