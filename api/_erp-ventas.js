@@ -11,7 +11,8 @@ import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { baseFacturacion } from './_facturacion.js'
 import { rangoDeDias } from '../lib/erp/venta.core.js'
 import { chequeDelCobro } from './_erp-cheques.js'
-import { armarFila, busquedaDelServidor, etapaDePedido, ventasDeTnSinNombre } from '../lib/erp/ventas-lista.core.js'
+import { armarFila, busquedaDelServidor, cruzaConGn, etapaDePedido, ventasDeTnSinNombre } from '../lib/erp/ventas-lista.core.js'
+import { cortesDeCaja } from './_caja-corte.js'
 import { ADMIN } from '../lib/erp/pedidos-tn.core.js'
 import { configPg } from '../lib/pg.core.js'
 
@@ -57,13 +58,15 @@ async function facturasDelErp(ids) {
  * Lo que la venta trae de AFUERA del motor, para un lote de filas de `venta_ficha`: el espejo de GN (cliente, número,
  * estado del mayorista, factura) y el pedido de TN (estado, envío). Devuelve Maps por id.
  */
-async function deAfuera(sb, ventas) {
+async function deAfuera(sb, ventas, cortes = null) {
   const tnIds = ventas.map(tnIdDe).filter(Boolean)
-  const tnNumeros = ventas.map((v) => v.detalle?.tn?.numero).filter((x) => x != null).map(String)
+  // La copia de GN sólo para las de antes del corte (`cruzaConGn`): las nacidas en el ERP ⛔ están ahí.
+  const deGn = ventas.filter((v) => cruzaConGn(v, cortes))
+  const tnNumeros = deGn.map((v) => v.detalle?.tn?.numero).filter((x) => x != null).map(String)
   // Todo lo que ⛔ depende de otra lectura va A LA PAR (16-nov: en serie eran ~12 viajes, +2,3 s en BDI). Sólo la factura
   // de GN espera: necesita el id del espejo.
   const [gnPorId, gnPorTn, ordenes, erp, filasPedido, filasMl] = await Promise.all([
-    enTandas(ventas.map(gnIdDe), async (t) => {
+    enTandas(deGn.map(gnIdDe), async (t) => {
       const { data, error } = await sb.from('ventas').select('id, number, client_name, sale_state').in('id', t)
       if (error) throw new Error(`ventas: ${error.message}`)
       return data
@@ -189,6 +192,8 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   const sb = deps.sb || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
   const r = rangoDeDias(desde, hasta)
   const t0 = Date.now(), tiempos = {}
+  // Los cortes (cacheados 5 min, `_caja-corte.js`) a la par de las ventas: sin ellos se cruza todo con la copia de GN.
+  const cortesP = deps.cortes !== undefined ? Promise.resolve(deps.cortes) : deps.sb ? Promise.resolve(null) : cortesDeCaja(marca).catch(() => null)
   const marcar = (k) => { tiempos[k] = Date.now() - t0 }
   // 🔑 Las de PRUEBA ⛔ entran nunca, ni con filtro (Bruno, 23-nov: «que queden ocultos y sin filtro, no tiene sentido verlos
   // dos veces»): cada venta del paralelo ya está como la real traída de GN (Zattia 2→21-nov: 672 de prueba junto a 722 `gn`).
@@ -212,7 +217,7 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   const aCuenta = ventas.filter((v) => (v.pagos || []).some((p) => p.medio === 'cuenta')).map((v) => v.id)
   const queSabe = queSabeElMotor()
   const [afuera, puede, pendientes] = await Promise.all([
-    deAfuera(sb, ventas).then((x) => { marcar('afuera'); return x }),
+    cortesP.then((cortes) => deAfuera(sb, ventas, cortes)).then((x) => { marcar('afuera'); return x }),
     queSabe,
     queSabe.then((p) => (p.cobrar && aCuenta.length && !deps.sb ? leerPendientes(marca, aCuenta) : {})).then((x) => { marcar('saldos'); return x }),
   ])
