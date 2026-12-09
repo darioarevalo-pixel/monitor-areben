@@ -7,15 +7,16 @@ import type { Marca } from '@/lib/nav.datos'
 
 const API = '/api/datos?recurso=alertas'
 
+export type TipoAlerta = 'no-encontrado' | 'oculto-con-stock' | 'publicado-sin-stock'
 export type EstadoAlerta = 'abierta' | 'reabierta' | 'resuelta' | 'sin_aviso'
 export type Alerta = {
   id: string
   clave: string
-  tipo: 'no-encontrado'
+  tipo: TipoAlerta
   store: Marca
   linea: string | null
   titulo: string
-  datos: { vid?: string; pid?: string | number; sku?: string; name?: string; size?: string; veces?: number; primera?: string; ultima?: string; persona?: string | null }
+  datos: { vid?: string; pid?: string | number; sku?: string; name?: string; size?: string; veces?: number; primera?: string; ultima?: string; persona?: string | null; tnId?: string; stock?: number; tienda?: string }
   estado: EstadoAlerta
   abierta_en: string
   actualizada_en: string
