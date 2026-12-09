@@ -121,7 +121,7 @@ import { configPg } from '../lib/pg.core.js'
 import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
-import { NC_DESDE_LA_VENTA, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
+import { NC_DESDE_LA_VENTA, receptorDeFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
 import { cruzarTransferencia, pagosRecientes } from '../lib/pagos-recibidos/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
 import { cortesDeCaja } from './_caja-corte.js'
@@ -378,6 +378,11 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alC
     return { status: 409, error: `El grupo suma $${suma} y lo pendiente del mes es $${m.resumen.pendiente}` }
   }
 
+  // El documento de la FICHA de cada clienta (Darío, 9-dic-2026): con DNI/CUIT la factura queda a su nombre (y a su provincia);
+  // sin dato sale sin identificar, como antes. Si no se puede LEER, ⛔ sale nada: no se factura a ciegas.
+  const docs = await documentosDeVentas(marca, elegidas.map((v) => v.ventaId))
+  if (docs.error) return { status: 409, error: `No se pudo leer el DNI de las clientas: ${docs.error}` }
+
   const hoy = hoyDia
   const { arca } = clienteArcaDelEntorno(m.sb)
   const r = await facturarLote({
@@ -385,7 +390,7 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alC
     comprobantes: elegidas.map((v) => ({
       ventaId: v.ventaId, mes, tipo: CBTE.FACTURA_B, fecha: cierre ? cierre.fecha : hoy, total: v.monto,
       ...(cierre ? { servicio: cierre.servicio } : {}),
-      receptor: { docTipo: DOC.SIN_IDENTIFICAR, docNro: 0, condicionIva: COND_IVA.CONSUMIDOR_FINAL },
+      receptor: receptorDeFicha(docs.porVenta.get(String(v.ventaId))),
     })),
     reglas: { umbralIdentificar: UMBRAL_IDENTIFICAR, hoy },
     lote: globalThis.crypto.randomUUID(), usuario,
@@ -408,6 +413,47 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alC
     autorizadas: r.autorizadas.map((f) => ({ ventaId: f.venta_id, numero: f.numero, cae: f.cae, total: f.total })),
     rechazadas: r.rechazadas.map((f) => ({ ventaId: f.venta_id, motivos: f.motivos })),
     noSalen: [...r.noSalen.map((c) => ({ ventaId: c.ventaId, motivos: c.motivos })), ...noDisponibles.map((id) => ({ ventaId: id, motivos: ['Ya no está entre las ventas para facturar'] }))],
+  }
+}
+
+/**
+ * El documento (DNI/CUIT) de la ficha de la clienta de cada venta: `{ porVenta: Map<ventaId, doc> }` o `{ error }`.
+ * Venta de Areben Gestión (uuid): `venta.cliente_id → cliente.doc`. Venta del sistema anterior (número): su
+ * `client_id` en la copia de GN → `cliente.gn_client_id` (la ficha migrada) → `cliente.doc`.
+ */
+async function documentosDeVentas(marca, ventaIds) {
+  const ids = ventaIds.map(String)
+  const propias = ids.filter((id) => esDeVentaPropia(id))
+  const deGN = ids.filter((id) => /^\d+$/.test(id))
+  try {
+    const clienteGN = new Map()
+    if (deGN.length) {
+      const { url, key } = cfgDeMarca(marca)
+      const b = createClient(url, key)
+      for (let i = 0; i < deGN.length; i += 300) {
+        const { data, error } = await b.from('ventas').select('id, client_id').in('id', deGN.slice(i, i + 300))
+        if (error) throw new Error(`ventas (${marca}): ${error.message}`)
+        for (const v of data) if (v.client_id != null) clienteGN.set(String(v.id), String(v.client_id))
+      }
+    }
+    const leido = await conMotor(marca, 'El DNI de las clientas', async (db) => {
+      const porVenta = new Map()
+      if (propias.length) {
+        const { rows } = await db.query('select v.id::text as id, c.doc from venta v join cliente c on c.id = v.cliente_id where v.id = any($1::uuid[])', [propias])
+        for (const r of rows) porVenta.set(r.id, r.doc)
+      }
+      const gnIds = [...new Set(clienteGN.values())]
+      if (gnIds.length) {
+        const { rows } = await db.query('select gn_client_id::text as gn, doc from cliente where gn_client_id = any($1::bigint[]) and doc is not null', [gnIds])
+        const docDe = new Map(rows.map((r) => [r.gn, r.doc]))
+        for (const [venta, gn] of clienteGN) if (docDe.has(gn)) porVenta.set(venta, docDe.get(gn))
+      }
+      return { porVenta }
+    })
+    if (leido?.error) return { error: leido.error }
+    return leido
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
   }
 }
 
