@@ -190,15 +190,21 @@ export default async function handler(req, res) {
   const cfg = cfgFor(store);
   if (!cfg.key) return res.status(500).json({ error: `Falta la clave de Supabase de ${store} en el entorno.` });
 
+  // 🔴 El total se cuenta SÓLO en la primera página (sin `offset` o con 0): es la única de la que lo lee el navegador
+  // (`sbFetchWithCount`, primera página de cada `fetchAll`). Acá decía «pedirlo de más no cuesta», y SÍ cuesta: con
+  // `count=exact` PostgREST corre un `count(*)` de la tabla filtrada ENTERA en cada página. BDI baja 151 páginas de
+  // `venta_detalles` ⇒ 151 conteos de 150.660 filas por carga. Era la consulta que más tiempo de base sumaba en
+  // pg_stat_statements (9-dic: 233.757 llamadas, 43.761 s), y el 9-dic a las 18:04 la base se trabó con el monitor lleno.
+  const primera = !/(^|&)offset=[1-9]/.test(params);
   try {
     const r = await fetch(`${cfg.url}/rest/v1/${tabla}?${params}`, {
       headers: {
         apikey: cfg.key,
         Authorization: `Bearer ${cfg.key}`,
-        // El total lo pide siempre `sbFetchWithCount`, que es la primera página de cada `fetchAll`.
-        // Pedirlo de más no cuesta: PostgREST lo devuelve en el mismo viaje.
-        Prefer: 'count=exact',
+        ...(primera ? { Prefer: 'count=exact' } : {}),
       },
+      // Sin esto, una base trabada dejaba el pedido colgado hasta que Vercel lo cortaba a los 30 s (504 sin explicación).
+      signal: AbortSignal.timeout(25_000),
     });
     const texto = await r.text();
 
@@ -209,6 +215,10 @@ export default async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     return res.status(r.status).send(texto);
   } catch (e) {
+    if (e && e.name === 'TimeoutError') {
+      console.error(`[espejo] ${store}.${tabla}: Supabase no contestó en 25 s`);
+      return res.status(504).json({ error: `La base de ${store} no contestó a tiempo (${tabla}). Volvé a intentar en un rato.` });
+    }
     return res.status(500).json({ error: e.message });
   }
 }

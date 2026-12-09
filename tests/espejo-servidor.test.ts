@@ -19,13 +19,15 @@ import { revisarParams } from '@/api/_espejo.js'
 // haría pasar un test que no ejerce nada.
 let respuestaPostgrest = { status: 200, cuerpo: '[]', rango: '0-0/0' }
 let urlsPedidas: string[] = []
+let preferPedidos: (string | undefined)[] = []
 
 function stubDeRed(perfil: unknown) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
       urlsPedidas.push(String(url))
       if (String(url).includes('/rest/v1/')) {
+        preferPedidos.push(init?.headers?.Prefer)
         return {
           status: respuestaPostgrest.status,
           text: async () => respuestaPostgrest.cuerpo,
@@ -71,6 +73,7 @@ const CUALQUIERA = { name: 'Alguien', acceso: { bdi: {}, zattia: {} } }
 
 beforeEach(() => {
   urlsPedidas = []
+  preferPedidos = []
   respuestaPostgrest = { status: 200, cuerpo: '[]', rango: '0-0/0' }
   process.env.SUPABASE_URL = 'https://bdi.supabase.co'
   process.env.SUPABASE_SERVICE_KEY = 'clave-bdi'
@@ -246,5 +249,16 @@ describe('api/_espejo.js — el handler', () => {
     stubDeRed(CUALQUIERA)
     const res = await llamar({ ...pedido({}), method: 'GET' })
     expect(res.code).toBe(405)
+  })
+})
+
+describe('el total se cuenta sólo en la primera página (9-dic-2026)', () => {
+  // 🔴 `count=exact` corre un count(*) de la tabla entera en CADA pedido: BDI baja 151 páginas de venta_detalles.
+  it('la primera página (sin offset o con 0) pide el total; las siguientes, no', async () => {
+    stubDeRed(CUALQUIERA)
+    for (const params of ['select=sku&limit=1000', 'select=sku&limit=1000&offset=0', 'select=sku&limit=1000&offset=1000', 'select=sku&offset=25000&limit=1000']) {
+      await llamar(pedido({ store: 'bdi', tabla: 'inventario', params }))
+    }
+    expect(preferPedidos).toEqual(['count=exact', 'count=exact', undefined, undefined])
   })
 })
