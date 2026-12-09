@@ -289,9 +289,9 @@ export function Facturacion() {
   /** La venta de un resultado, por su número (⛔ la clave interna). */
   const ventaDe = (id: string) => {
     const f = [...grupos.sin, ...grupos.facturas].find((x) => x.ventaId === id)
-    return f?.numero ? `venta #${f.numero}` : 'venta sin número'
+    return f?.numero ? `venta #${f.numero}` : f?.ventaId?.startsWith('pago:') ? 'pago a cuenta' : 'venta sin número'
   }
-  const nombreVenta = (f: Fila) => (f.numero ? `#${f.numero}` : f.ventaId)
+  const nombreVenta = (f: Fila) => (f.numero ? `#${f.numero}` : f.ventaId.startsWith('pago:') ? 'Pago' : f.ventaId)
   const celda = (f: Fila, k: string): React.ReactNode => {
     if (k === 'nro') return <span style={{ color: color.ink2, fontVariantNumeric: 'tabular-nums' }}>{nombreVenta(f)}</span>
     if (k === 'cliente') return f.cliente ? <b style={{ color: color.ink }} title={f.cliente}>{f.cliente}</b> : <span style={{ color: color.mut2 }}>Consumidor final</span>

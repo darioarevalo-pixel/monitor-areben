@@ -55,6 +55,8 @@ export type Renglon = { descripcion: string; cantidad: number; unitario: number;
 export function renglonesDe(f: Pick<FacturaEmitida, 'renglones' | 'total' | 'venta_numero' | 'venta_id'>): Renglon[] {
   const suma = Math.round((f.renglones || []).reduce((a, r) => a + r.importe * 100, 0))
   if (f.renglones?.length && Math.abs(suma - Math.round(f.total * 100)) <= 1) return f.renglones
+  // El PAGO A CUENTA de un mayorista (`pago:<id>`, Darío 9-dic-2026) ⛔ tiene venta: su renglón genérico, sin la clave.
+  if (String(f.venta_id ?? '').startsWith('pago:')) return [{ descripcion: 'Fundas y accesorios para celular', cantidad: 1, unitario: f.total, importe: f.total }]
   return [{ descripcion: `Prendas de vestir y accesorios — venta ${f.venta_numero || f.venta_id}`, cantidad: 1, unitario: f.total, importe: f.total }]
 }
 

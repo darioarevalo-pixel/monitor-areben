@@ -104,7 +104,7 @@ import { SIN_ARCA, arcaConectado, baseFacturacion, clienteArcaDelEntorno, repoFa
 import { CBTE, COND_IVA, DOC, ambienteDeEntorno, cuitValido, ptoVtaDe } from '../motor/arca/arca.core.js'
 import { techoDelMes } from '../motor/arca/techo.core.js'
 import { claveVenta, resumenDelMes, ventasParaFacturar } from '../motor/arca/mes.core.js'
-import { SQL_CUENTAS_SIN_PLATA, SQL_FICHAS_ERP, SQL_PAGOS_A_CUENTA_ERP, cobrosDeVentasErp } from '../lib/erp/facturacion-erp.core.js'
+import { RENGLON_PAGO, SQL_CUENTAS_SIN_PLATA, SQL_FICHAS_ERP, SQL_PAGOS_A_CUENTA_ERP, cobrosDeVentasErp, esPagoACuenta } from '../lib/erp/facturacion-erp.core.js'
 import { POR_PEDIDO, facturarLote } from '../motor/arca/lote.core.js'
 import { diaArgentino } from '../lib/envios/portal.core.js'
 import { stockDeVariante } from '../lib/erp/stock.core.js'
@@ -395,6 +395,14 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alC
     reglas: { umbralIdentificar: UMBRAL_IDENTIFICAR, hoy },
     lote: globalThis.crypto.randomUUID(), usuario,
   })
+  // La factura de un PAGO A CUENTA (Darío 9-dic) guarda su único renglón en la fila: ⛔ hay venta de la que leer productos.
+  // Ya tiene CAE ⇒ una falla acá se avisa, ⛔ frena (sin renglón el PDF lleva uno genérico, igual de válido).
+  const sinRenglon = []
+  for (const f of r.autorizadas.filter((x) => esPagoACuenta(x.venta_id))) {
+    const total = Number(f.total)
+    const { error } = await m.sb.from('facturas').update({ renglones: [{ descripcion: RENGLON_PAGO, cantidad: 1, unitario: total, importe: total }] }).eq('id', f.id)
+    if (error) sinRenglon.push(`Factura ${f.numero}: salió con CAE, pero no se guardó su renglón (${error.message})`)
+  }
   // La factura de una venta del ERP se ata a la venta: sin eso la ficha ⛔ la muestra. Ya tiene CAE ⇒ una falla acá se avisa, ⛔ frena.
   const propias = r.autorizadas.filter((f) => esDeVentaPropia(f.venta_id))
   const sinAtar = propias.length
@@ -409,7 +417,7 @@ export async function facturarVentas({ mes, marca, linea, ventaIds, usuario, alC
     : []
   return {
     ambiente: m.ambiente, ptoVta, fecha: cierre ? cierre.fecha : hoy, servicio: !!cierre,
-    sinAtar: sinAtar.error ? [`Salieron con CAE, pero no quedaron atadas a sus ventas en Areben Gestión: ${sinAtar.error}`] : sinAtar,
+    sinAtar: [...(sinAtar.error ? [`Salieron con CAE, pero no quedaron atadas a sus ventas en Areben Gestión: ${sinAtar.error}`] : sinAtar), ...sinRenglon],
     autorizadas: r.autorizadas.map((f) => ({ ventaId: f.venta_id, numero: f.numero, cae: f.cae, total: f.total })),
     rechazadas: r.rechazadas.map((f) => ({ ventaId: f.venta_id, motivos: f.motivos })),
     noSalen: [...r.noSalen.map((c) => ({ ventaId: c.ventaId, motivos: c.motivos })), ...noDisponibles.map((id) => ({ ventaId: id, motivos: ['Ya no está entre las ventas para facturar'] }))],

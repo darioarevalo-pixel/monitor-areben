@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { claveVenta, ventasParaFacturar } from '../motor/arca/mes.core.js'
 import { techoDelMes } from '../motor/arca/techo.core.js'
-import { SQL_PAGOS_A_CUENTA_ERP, cobrosDeVentasErp } from '../lib/erp/facturacion-erp.core.js'
+import { SQL_PAGOS_A_CUENTA_ERP, clavePago, cobrosDeVentasErp, esPagoACuenta } from '../lib/erp/facturacion-erp.core.js'
+import { esDeVentaPropia } from '../lib/erp/factura.core.js'
 
 const A = '11111111-1111-1111-1111-111111111111'
 const B = '22222222-2222-2222-2222-222222222222'
@@ -40,10 +41,24 @@ describe('Facturación del mes: las ventas del ERP (auditoría del corte, 3-nov)
     expect(t.sinClasificar).toEqual([])
   })
 
-  it('el pago a cuenta del mayorista en una cuenta de Areben suma al tope y ⛔ se ofrece en la lista', () => {
+  it('el pago a cuenta del mayorista en una cuenta de Areben suma al tope y se ofrece en la lista como `pago:<id>` (Darío 9-dic)', () => {
     const r = cobrosDeVentasErp('bdi', { ...vacio, pagos: [{ id: P, linea: 'bdi', monto: '250000', cuenta: 'Transferencia AREBEN', cliente: 'Mayorista SA', fecha: '2026-11-20' }] })
     expect(techoDelMes(r.cobros, TIPOS, '2026-11').total).toBe(250000)
+    expect(lista(r)).toMatchObject([{ ventaId: clavePago(P), monto: 250000 }])
+    expect(r.datos.get(clavePago(P))).toEqual({ numero: null, cliente: 'Mayorista SA' })
+    expect(esPagoACuenta(clavePago(P))).toBe(true)
+    expect(esDeVentaPropia(clavePago(P))).toBe(false)
+  })
+
+  it('el pago a cuenta en una cuenta que ⛔ es de Areben ⛔ suma ni se ofrece', () => {
+    const r = cobrosDeVentasErp('bdi', { ...vacio, pagos: [{ id: P, linea: 'bdi', monto: '250000', cuenta: 'Transferencia', cliente: 'Mayorista SA', fecha: '2026-11-20' }] })
+    expect(techoDelMes(r.cobros, TIPOS, '2026-11').total).toBe(0)
     expect(lista(r)).toEqual([])
+  })
+
+  it('el pago a cuenta ya facturado ⛔ vuelve a la lista', () => {
+    const r = cobrosDeVentasErp('bdi', { ...vacio, pagos: [{ id: P, linea: 'bdi', monto: '250000', cuenta: 'Transferencia AREBEN', cliente: 'Mayorista SA', fecha: '2026-11-20' }] })
+    expect(ventasParaFacturar(r.cobros, TIPOS, '2026-11', new Set([claveVenta('bdi', clavePago(P))]))).toEqual([])
   })
 
   it('el pago a cuenta dado vuelta ⛔ cuenta y sale de los reales, con su signo', () => {
