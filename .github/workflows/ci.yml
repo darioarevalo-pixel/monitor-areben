@@ -76,7 +76,15 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-      - run: npm ci
+      # ⚡ `node_modules` guardado según `package-lock.json`: con el lock igual, ⛔ se reinstala (npm ci tardaba 50–62 s en
+      # cada uno de los 6 jobs, medido 9-dic). Cambia el lock ⇒ cambia la llave ⇒ instala limpio y guarda de nuevo.
+      - uses: actions/cache@v4
+        id: nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
       # El proyecto entero ya está al borde del tope de memoria por defecto de Node: medido 15-nov, main se queda sin memoria
       # con 1,6 GB y el CI cayó dos veces seguidas por eso («heap out of memory», exit 134) sin ningún error de tipos.
       - name: Typecheck
@@ -96,14 +104,30 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-      - run: npm ci
+      # ⚡ `node_modules` guardado según `package-lock.json`: con el lock igual, ⛔ se reinstala (npm ci tardaba 50–62 s en
+      # cada uno de los 6 jobs, medido 9-dic). Cambia el lock ⇒ cambia la llave ⇒ instala limpio y guarda de nuevo.
+      - uses: actions/cache@v4
+        id: nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
       # 🔴 9-dic-2026: un `receptorDeFicha` declarado dos veces en `api/_erp.js` tiró `/api/datos` 15 minutos con este CI
       # en VERDE (typecheck excluye `api/`, vitest reescribe los import, `next build` no compila `api/`). Esto carga cada
       # archivo de `api/` con Node, como Vercel. ~1 s; va antes del lint para fallar primero.
       - name: Los archivos de api/ cargan
         run: node scripts/cargan-los-handlers.mjs
+      # ⚡ El caché de eslint (119 s sin él, el job más largo). `--cache-strategy content`: el checkout le cambia la fecha a
+      # todos los archivos, y con la estrategia por fecha el caché ⛔ serviría nunca. Se guarda una llave por commit y se
+      # arranca de la última: un archivo cambiado se vuelve a lintear, y eslint invalida solo si cambia la config.
+      - uses: actions/cache@v4
+        with:
+          path: .eslintcache
+          key: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-${{ github.sha }}
+          restore-keys: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
       - name: Lint
-        run: npm run lint
+        run: npm run lint -- --cache --cache-strategy content --cache-location .eslintcache
 
   # ⚠️ NO incluyen la paridad del ETL: sin el fixture, etl-paridad.test.ts hace it.skip (tests/etl-paridad.test.ts:41).
   # O sea que el verde de ESTE job no dice nada sobre si el ETL portado calcula igual que el legacy. Eso lo dice el
@@ -125,7 +149,15 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-      - run: npm ci
+      # ⚡ `node_modules` guardado según `package-lock.json`: con el lock igual, ⛔ se reinstala (npm ci tardaba 50–62 s en
+      # cada uno de los 6 jobs, medido 9-dic). Cambia el lock ⇒ cambia la llave ⇒ instala limpio y guarda de nuevo.
+      - uses: actions/cache@v4
+        id: nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
       - name: Tests que no necesitan datos reales
         run: npx vitest run --shard=${{ matrix.parte }}/2
 
@@ -144,7 +176,21 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-      - run: npm ci
+      # ⚡ `node_modules` guardado según `package-lock.json`: con el lock igual, ⛔ se reinstala (npm ci tardaba 50–62 s en
+      # cada uno de los 6 jobs, medido 9-dic). Cambia el lock ⇒ cambia la llave ⇒ instala limpio y guarda de nuevo.
+      - uses: actions/cache@v4
+        id: nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
+      # ⚡ El caché de `next build` (`.next/cache`): sin él, Next avisa «No build cache found» y compila todo de cero.
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ hashFiles('package-lock.json') }}-
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=4096
@@ -197,7 +243,15 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
+      # ⚡ `node_modules` guardado según `package-lock.json`: con el lock igual, ⛔ se reinstala (npm ci tardaba 50–62 s en
+      # cada uno de los 6 jobs, medido 9-dic). Cambia el lock ⇒ cambia la llave ⇒ instala limpio y guarda de nuevo.
+      - uses: actions/cache@v4
+        id: nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
       - name: Instalar dependencias
+        if: steps.nm.outputs.cache-hit != 'true'
         run: npm ci
 
       # El fixture son ~20 MB de ventas reales y no está en el repo (.gitignore).

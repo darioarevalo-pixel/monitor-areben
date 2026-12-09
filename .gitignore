@@ -19,3 +19,6 @@ tests/fixtures/
 
 # Reporte de cobertura: se genera con `npx vitest run --coverage`.
 coverage/
+
+# caché de eslint (npm run lint -- --cache)
+.eslintcache

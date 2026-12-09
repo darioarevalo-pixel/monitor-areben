@@ -1,0 +1,39 @@
+name: Control después del deploy
+
+# 🔴 9-dic-2026: un deploy que no cargaba `api/_erp.js` dejó `/api/datos` en 500 quince minutos, con Vercel diciendo «Ready».
+# Esto corre cuando Vercel le avisa a GitHub que terminó un deploy de PRODUCCIÓN: pide cada función de `api/` y, si alguna
+# contesta 5xx después de reintentar ~1 minuto, manda mail por Mailer y queda en rojo. Corre afuera a propósito: el vigía
+# del ERP vive adentro de `/api/datos` y se cae con él. Detalle: `scripts/control-despues-del-deploy.mjs`.
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  controlar:
+    name: Las funciones de producción contestan
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+          sparse-checkout: |
+            scripts/control-despues-del-deploy.mjs
+            lib/mailer/aviso.core.js
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # ⛔ npm ci: el script es Node pelado.
+      - name: Probar las funciones
+        env:
+          COMMIT: ${{ github.event.deployment.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MAILER_URL: ${{ secrets.MAILER_URL }}
+          MAILER_TICKET_KEY: ${{ secrets.MAILER_TICKET_KEY }}
+          AVISO_CAIDA_A: brunoarevalo@arebensrl.com,darioarevalo@arebensrl.com
+        run: node scripts/control-despues-del-deploy.mjs https://monitor.arebensrl.com
