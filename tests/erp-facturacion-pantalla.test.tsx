@@ -68,7 +68,6 @@ describe('ERP › Facturación con el molde', () => {
     await montar('stunned')
     expect(vista(/Sin factura/).textContent).toMatch(/1$/)
     expect(vista(/^Facturas/).textContent).toMatch(/1$/)
-    expect(texto()).toContain('Sin factura en Stunned')
     expect(filas().some((f) => f.includes('Sofía R.'))).toBe(false)
     expect(filas().some((f) => f.includes('De Stunned'))).toBe(true)
     const fila = [...host.querySelectorAll('[role="row"]')].find((r) => r.textContent?.includes('#7003'))!
@@ -79,9 +78,10 @@ describe('ERP › Facturación con el molde', () => {
 
   it('arriba el tope, lo facturado con su % y lo pendiente; las vistas cuentan sólo la marca del menú', async () => {
     await montar()
-    expect(texto()).toContain('Tope del mes')
-    expect(texto()).toMatch(/40 % del tope/)
-    expect(texto()).toMatch(/Pendiente de facturar/)
+    expect(texto()).toContain('Facturado · octubre')
+    expect(texto()).toMatch(/· 40 %/)
+    expect(texto()).toContain('Tope de facturación · Abierto')
+    expect(texto()).toContain('Pendiente')
     expect(vista(/Sin factura/).textContent).toMatch(/2$/)
     expect(vista(/^Facturas/).textContent).toMatch(/2$/)
     expect(vista(/Notas de crédito/).textContent).toMatch(/1$/)
@@ -119,6 +119,15 @@ describe('ERP › Facturación con el molde', () => {
     await clic(fila)
     expect(texto()).toContain('Facturación no disponible.')
     expect(boton(/^Facturar$/)).toBeUndefined()
+  })
+
+  it('una factura del ERP abre su ventana: título el comprobante, DNI / CUIT, Neto · IVA · Total y sus notas a la derecha (Bruno 10-dic)', async () => {
+    await montar()
+    await clic(vista(/^Facturas/))
+    await clic([...host.querySelectorAll('[role="row"]')].find((r) => r.textContent?.includes('Factura B 00009-00000012'))!)
+    const t = document.body.textContent ?? ''
+    for (const p of ['DNI / CUIT', 'Neto', 'IVA', 'Total', 'PDF', 'Nota de crédito B 00009-00000003']) expect(t).toContain(p)
+    expect(t).not.toContain('Vence el CAE')
   })
 
   it('Facturas: las de GN y las del ERP juntas; la que tiene NC dice «anulada con NC»; la NC resta', async () => {

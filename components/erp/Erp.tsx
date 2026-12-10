@@ -449,7 +449,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
                   {/* 📱 En el celular el título va en la barra de arriba (`erp-movil-top`): acá se esconde. */}
                   <h1 className="erp-titulo" style={{ margin: 0, fontSize: 24, fontWeight: weight.bold, color: color.ink, whiteSpace: 'nowrap', borderLeft: `4px solid ${COLOR_DE_MARCA[opcionActiva]}`, paddingLeft: 10 }}>{itemActual?.label ?? seccion.titulo}</h1>
                   {/* Lo que era pestaña y es una ACCIÓN (mapa del menú, 30-oct): un botón al lado del título. */}
-                  {vista === 'facturacion' && puede('facturar-venta') && <Button size="sm" onClick={() => { setAFacturar(null); ir('ventas', 'facturacion', 'factura') }}>Facturar una venta</Button>}
+                  {/* «Facturar» va en la barra de la lista de Facturación (Bruno 10-dic): `onFacturar`. */}
                   {vista === 'factura' && puede('facturacion') && <Button size="sm" variant="outline" onClick={() => ir('ventas', 'facturacion')}>Volver a Facturas</Button>}
                   {pestania === 'cambio' && <Button size="sm" variant="outline" onClick={() => ir('ventas', 'ventas')}>Volver a Ventas</Button>}
                   {comoInterruptor && <Interruptor etiqueta="Ver las ventas" valor={vista ?? ''} onCambio={(k) => ir(seccion.key, pestania, k)} opciones={vistasDeAca} />}
@@ -478,7 +478,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {pestania === 'gastos' && <GastosErp key={marca} />}
             {pestania === 'cargar-gasto' && <CargarGasto key={marca} marca={marca === 'bdi' ? 'bdi' : 'zattia'} />}
             
-            {vista === 'facturacion' && <Facturacion key={marca} />}
+            {vista === 'facturacion' && <Facturacion key={marca} onFacturar={puede('facturar-venta') ? () => { setAFacturar(null); ir('ventas', 'facturacion', 'factura') } : undefined} />}
             {vista === 'factura' && <FacturaCaja key={aFacturar ?? 'buscar'} ventaInicial={aFacturar} />}
             {pestania === 'cambio' && <CambioCaja />}
             {pestania === 'cajas' && <CajasErp key={marca} />}
