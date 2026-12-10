@@ -5,6 +5,11 @@
  * (lo que entró a cuentas de Areben) con lo facturado y lo pendiente; abajo UNA lista con tres vistas —Sin factura (se
  * tildan ⇒ «Facturar») · Facturas (GN + ERP) · Notas de crédito— de la marca del menú.
  *
+ * 🎨 10-dic (Bruno, presentación; diseño https://claude.ai/artifact/2jTKva1pNmNgMnMdaPTKUR; palabras en AREBEN-COMUN §5):
+ * arriba «Facturado · <mes>» contra el «Tope de facturación» (Abierto / Cerrado) y el «Pendiente»; en la barra «Proponer
+ * hasta el pendiente», «Cerrar mes» y «Facturar» (el principal: abre lo mismo que antes «Facturar una venta», Bruno 10-dic);
+ * una factura del ERP abre su VENTANA (datos y renglones a la izquierda, sus notas a la derecha) con «PDF» · «Nota de crédito».
+ *
  * 🔴 Lo que se manda son IDS: el monto de cada factura lo rearma el servidor con los cobros, y el servidor rechaza un grupo
  * que pase lo pendiente. La pantalla sólo propone. ⛔ cambia qué se calcula (`leerMes`, `facturarVentas`, el lote).
  */
@@ -12,15 +17,16 @@
 import { useTiendaErp } from '@/lib/erp/linea-erp'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
-import { Button, ConfirmDetalle, EmptyState, Input, MenuAcciones, Notice, color, font, space, useConfirmar, type AccionMenu } from '@/components/ui'
+import { Button, ConfirmDetalle, EmptyState, Input, MenuAcciones, Notice, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
 import { ListaTrabajo, type ColumnaLista, type OrdenLista } from '@/components/ui/ListaTrabajo'
-import { AccionSeleccion, BarraSeleccion } from '@/components/ui/FichaCostado'
-import { BuscadorLista, ChipEstado, TileResumen, VistasLista, tonoDeConteo } from '@/components/ui/PiezasLista'
+import { AccionSeleccion, BarraSeleccion, DatoFicha, DatosFicha, FichaCostado } from '@/components/ui/FichaCostado'
+import { BuscadorLista, ChipEstado, VistasLista } from '@/components/ui/PiezasLista'
+import { usePantallaAngosta } from '@/lib/movil'
 import { cerrarMes, facturar, leerFacturas, leerMes, notaDeCredito, notaDeDebito, type MarcaErp, type MesFacturacion, type ResultadoLote, type VentaParaFacturar } from '@/lib/erp/cliente'
 import { filasDeFacturacion, ordenarFilas, ventasConNC } from '@/lib/erp/facturacion-lista.core.js'
 import { normal } from '@/lib/erp/stock-lista.core.js'
 import { proponerLote } from '@/motor/arca/mes.core.js'
-import { descargarFactura, numeroComprobante, type FacturaEmitida } from '@/lib/arca/factura-pdf'
+import { descargarFactura, numeroComprobante, renglonesDe, type FacturaEmitida } from '@/lib/arca/factura-pdf'
 import { bajarFacturaTicket, vaEnTicket } from '@/lib/arca/factura-ticket'
 import { EMISOR, faltanDelEmisor } from '@/motor/arca/emisor.core.js'
 import { esDeVentaPropia } from '@/lib/erp/factura.core.js'
@@ -46,10 +52,10 @@ type Fila = {
 const VISTAS = [['sin', 'Sin factura'], ['facturas', 'Facturas'], ['notas', 'Notas de crédito']] as const
 const COLUMNAS_SIN: ColumnaLista[] = [
   { key: 'nro', titulo: 'Venta', ancho: '84px', movil: 'chico' },
+  { key: 'fecha', titulo: 'Fecha', ancho: '88px', ordena: true, movil: 'chico' },
   { key: 'cliente', titulo: 'Cliente', ancho: 'minmax(180px, 1.6fr)', ordena: true, movil: 'titulo' },
-  { key: 'fecha', titulo: 'Último cobro', ancho: '104px', ordena: true, movil: 'chico' },
-  { key: 'cuentas', titulo: 'Cuentas', ancho: 'minmax(180px, 1.4fr)', movil: 'oculta' },
-  { key: 'total', titulo: 'A facturar', ancho: '128px', derecha: true, ordena: true, movil: 'dato' },
+  { key: 'cuentas', titulo: 'Cuenta', ancho: 'minmax(180px, 1.4fr)', movil: 'oculta' },
+  { key: 'total', titulo: 'Monto', ancho: '128px', derecha: true, ordena: true, movil: 'dato' },
 ]
 const COLUMNAS_FACT: ColumnaLista[] = [
   { key: 'comp', titulo: 'Comprobante', ancho: '200px', movil: 'chico' },
@@ -61,8 +67,17 @@ const COLUMNAS_FACT: ColumnaLista[] = [
   { key: 'total', titulo: 'Total', ancho: '128px', derecha: true, ordena: true, movil: 'dato' },
 ]
 
-export function Facturacion() {
+/** «DNI / CUIT» de la factura: el tipo de ARCA (80 CUIT, 96 DNI); consumidor final sin documento ⇒ «—». */
+const documento = (f: FacturaEmitida) => (!f.doc_nro ? '—' : `${f.doc_tipo === 80 ? 'CUIT' : f.doc_tipo === 96 ? 'DNI' : ''} ${f.doc_nro}`.trim())
+
+export function Facturacion({ onFacturar }: {
+  /** «Facturar» (el botón principal de la barra): abre lo mismo que antes «Facturar una venta» (Bruno 10-dic). */
+  onFacturar?: () => void
+} = {}) {
   const { marca: delShell } = useSesion()
+  const angosta = usePantallaAngosta()
+  /** La factura abierta en su ventana (el id de la fila). */
+  const [abierta, setAbierta] = useState<string | null>(null)
   const marca: MarcaErp = delShell === 'bdi' ? 'bdi' : 'zattia'
   // La tienda del menú: mirando Stunned, sólo sus ventas y facturas, y el lote sale con SU punto de venta (Bruno, 30-oct).
   const tienda = useTiendaErp()
@@ -198,7 +213,7 @@ export function Facturacion() {
           </p>
         </div>
       ),
-      ok: 'Hacer nota de crédito',
+      ok: 'Nota de crédito',
       tono: deVerdad ? 'danger' : 'warning',
     })
     if (!ok) return
@@ -232,7 +247,7 @@ export function Facturacion() {
           </p>
         </div>
       ),
-      ok: 'Hacer nota de débito',
+      ok: 'Nota de débito',
       tono: deVerdad ? 'danger' : 'warning',
     })
     if (!ok) return
@@ -275,7 +290,7 @@ export function Facturacion() {
       await cerrarMes(mes)
       await leer()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo cerrar el mes.')
+      setError(e instanceof Error ? e.message : `No se pudo cerrar ${nombreMes(mes)}.`)
     }
   }
 
@@ -292,7 +307,7 @@ export function Facturacion() {
   /** La venta de un resultado, por su número (⛔ la clave interna). */
   const ventaDe = (id: string) => {
     const f = [...grupos.sin, ...grupos.facturas].find((x) => x.ventaId === id)
-    return f?.numero ? `venta #${f.numero}` : f?.ventaId?.startsWith('pago:') ? 'pago a cuenta' : 'venta sin número'
+    return f?.numero ? `venta #${f.numero}` : f?.ventaId?.startsWith('pago:') ? 'pago a cuenta' : 'venta sin Nº'
   }
   const nombreVenta = (f: Fila) => (f.numero ? `#${f.numero}` : f.ventaId.startsWith('pago:') ? 'Pago' : f.ventaId)
   const celda = (f: Fila, k: string): React.ReactNode => {
@@ -317,31 +332,35 @@ export function Facturacion() {
     if (!e) return null
     const faltan = faltanDelEmisor(EMISOR, e.marca) as string[]
     const menu: AccionMenu[] = [{
-      key: 'pdf', label: 'Descargar PDF', icono: 'bajar', onClick: () => void bajar(e), disabled: faltan.length > 0,
+      key: 'pdf', label: 'PDF', icono: 'bajar', onClick: () => void bajar(e), disabled: faltan.length > 0,
       hint: faltan.length ? `Faltan datos del emisor: ${faltan.join(', ')}.` : 'Con el QR de ARCA.',
     }]
     if (f.vista === 'facturas' && !conNC.has(`${e.marca}:${e.venta_id}`)) {
       menu.push(esDeVentaPropia(e.venta_id)
         ? { key: 'nc', label: 'Nota de crédito desde Ventas', icono: 'anular', onClick: () => undefined, disabled: true, hint: 'Se hace desde la venta.' }
-        : { key: 'nc', label: 'Hacer nota de crédito', icono: 'anular', tone: 'danger', onClick: () => void anularConNC(e), disabled: trabajando, hint: 'Anula la factura entera con ARCA.' })
+        : { key: 'nc', label: 'Nota de crédito', icono: 'anular', tone: 'danger', onClick: () => void anularConNC(e), disabled: trabajando, hint: 'Anula la factura entera con ARCA.' })
     }
     if (f.vista === 'facturas' && !esDeVentaPropia(e.venta_id)) {
-      menu.push({ key: 'nd', label: 'Hacer nota de débito', icono: 'lapiz', onClick: () => void sumarConND(e), disabled: trabajando, hint: 'Suma un importe a la factura con ARCA.' })
+      menu.push({ key: 'nd', label: 'Nota de débito', icono: 'lapiz', onClick: () => void sumarConND(e), disabled: trabajando, hint: 'Suma un importe a la factura con ARCA.' })
     }
     return <MenuAcciones acciones={menu} etiqueta={`Más acciones de ${f.comprobante}`} vertical alinear="izquierda" />
   }
 
   const pctTope = datos && datos.techo > 0 ? Math.round((datos.facturado / datos.techo) * 100) : null
   const sinCuenta = datos?.sinClasificar.filter((s) => s.cuenta !== '(cobro sin cuenta)') ?? []
+  // La ventana: sólo las facturas del ERP (una de GN se mira en GN). Sus notas son las de la MISMA venta.
+  const fichaFila = abierta ? [...grupos.facturas, ...grupos.notas].find((f) => f.id === abierta && f.emitida) ?? null : null
+  const ficha = fichaFila?.emitida ?? null
+  const notasDe = fichaFila ? [...grupos.facturas, ...grupos.notas].filter((f) => f.de === 'erp' && f.id !== fichaFila.id && f.ventaId === fichaFila.ventaId) : []
+  const anuladaFicha = !!ficha && conNC.has(`${ficha.marca}:${ficha.venta_id}`)
+  const nadaDe = (v: string) => (q ? `${v === 'sin' ? 'Ninguna venta coincide' : 'Ningún comprobante coincide'} con «${q}».` : v === 'sin' ? 'Todo facturado.' : v === 'facturas' ? 'Sin facturas.' : 'Sin notas de crédito.')
+  const fila = (t: string, v: React.ReactNode, fuerte = false) => (
+    <div key={t} style={{ display: 'flex', justifyContent: 'space-between', gap: space[3], padding: fuerte ? '8px 0 4px' : '4px 0', borderTop: fuerte ? `1px solid ${color.line}` : undefined, fontWeight: fuerte ? 700 : undefined, fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ color: fuerte ? color.ink : color.mut, minWidth: 0, overflowWrap: 'anywhere' }}>{t}</span><span style={{ whiteSpace: 'nowrap' }}>{v}</span>
+    </div>
+  )
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
-      <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
-        <Input type="month" value={mes} onChange={(e) => e.target.value && cambiarMes(e.target.value)} style={{ width: 170 }} aria-label="Mes" />
-        {datos?.estado === 'cerrado' && <ChipEstado mapa={{ x: ['neutral', `Cerrado${datos.cerradoPor ? ` por ${datos.cerradoPor}` : ''}`] }} k="x" />}
-        <span style={{ flex: 1 }} />
-        {datos && datos.estado !== 'cerrado' && <Button variant="outline" onClick={cerrar}>Cerrar mes</Button>}
-      </div>
-
       {datos?.ambiente === 'homologacion' && <Notice tone="warning">Facturación de prueba: sin validez fiscal.</Notice>}
       {datos?.cierre && (
         <label style={{ display: 'flex', gap: space[2], alignItems: 'center', fontSize: font.md, color: color.ink }}>
@@ -356,7 +375,7 @@ export function Facturacion() {
         <Notice tone={resultado.rechazadas.length || resultado.noSalen.length || resultado.sinAtar?.length ? 'warning' : 'success'} onClose={() => setResultado(null)}>
           {plural(resultado.autorizadas.length, 'factura autorizada', 'facturas autorizadas')}
           {resultado.rechazadas.length > 0 && ` · ${plural(resultado.rechazadas.length, 'rechazada', 'rechazadas')}: ${resultado.rechazadas.map((r) => `${ventaDe(r.ventaId)} (${r.motivos.join(', ')})`).join('; ')}`}
-          {resultado.noSalen.length > 0 && ` · ${resultado.noSalen.length} sin facturar: ${resultado.noSalen.map((r) => `${ventaDe(r.ventaId)} (${r.motivos.join(', ')})`).join('; ')}`}
+          {resultado.noSalen.length > 0 && ` · ${resultado.noSalen.length} quedaron sin factura: ${resultado.noSalen.map((r) => `${ventaDe(r.ventaId)} (${r.motivos.join(', ')})`).join('; ')}`}
           {(resultado.sinAtar?.length ?? 0) > 0 && ` · ${resultado.sinAtar?.join(' · ')}`}
         </Notice>
       )}
@@ -364,12 +383,23 @@ export function Facturacion() {
       {!datos && !error && <EmptyState title="Leyendo…" />}
       {datos && (
         <>
-          <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
-            <TileResumen oscuro titulo="Tope del mes de Areben" valor={pesosCortos(datos.techo)} nota={datos.estado === 'cerrado' ? 'Fijo desde el cierre' : 'Cambia hasta cerrar el mes'} />
-            <TileResumen titulo="Facturado" valor={pesosCortos(datos.facturado)} nota={`${pctTope != null ? `${pctTope} % del tope · ` : ''}${datos.facturadoGN ? `Sistema anterior ${pesosCortos(datos.facturadoGN)} · ` : ''}Areben Gestión ${pesosCortos(datos.facturadoMonitor)}`} />
-            <TileResumen titulo="Pendiente de facturar" valor={pesosCortos(datos.pendiente)} nota={datos.pendiente < 0 ? 'se facturó de más' : 'las dos marcas'} />
-            <TileResumen tono={tonoDeConteo(grupos.sin.length)} titulo={`Sin factura en ${NOMBRE_MARCA[tienda]}`} valor={grupos.sin.length.toLocaleString('es-AR')} nota={`ventas · ${pesosCortos(sumaSin)}`} />
-          </div>
+          <section aria-label={`Facturado · ${nombreMes(mes)}`} style={{ display: 'flex', flexWrap: 'wrap', gap: '16px 24px', padding: '18px 22px', borderRadius: 16, background: color.surface, border: `1px solid ${color.line}`, color: color.ink }}>
+            <div style={{ flex: '1.4 1 300px', display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+              <div style={{ fontSize: font.sm, fontWeight: weight.medium, color: color.mut }}>Facturado · {nombreMes(mes)}</div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                <b style={{ fontSize: 30, fontVariantNumeric: 'tabular-nums' }}>{pesosCortos(datos.facturado)}</b>
+                <span style={{ color: color.mut, fontSize: font.md }}>de {pesosCortos(datos.techo)}{pctTope != null ? ` · ${pctTope} %` : ''}</span>
+              </div>
+              <div role="img" aria-label={`${pctTope ?? 0} % del tope`} style={{ height: 10, borderRadius: 999, overflow: 'hidden', background: color.bg2 }}>
+                <span style={{ display: 'block', height: '100%', width: `${Math.min(100, Math.max(pctTope ?? 0, datos.facturado > 0 ? 1.2 : 0))}%`, background: 'var(--mo-brand-solid)' }} />
+              </div>
+              <div style={{ fontSize: font.sm, color: color.mut }}>Tope de facturación · {datos.estado === 'cerrado' ? 'Cerrado' : 'Abierto'}</div>
+            </div>
+            <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, borderLeft: angosta ? undefined : `1px solid ${color.line}`, paddingLeft: angosta ? 0 : 22 }}>
+              <div style={{ fontSize: font.sm, fontWeight: weight.medium, color: color.mut }}>Pendiente</div>
+              <b style={{ fontSize: 24, fontVariantNumeric: 'tabular-nums', color: datos.pendiente < 0 ? 'var(--mo-danger-ink)' : color.ink }}>{pesosCortos(datos.pendiente)}</b>
+            </div>
+          </section>
           {sinCuenta.length > 0 && (
             <Notice tone="warning">Cuentas de cobro sin clasificar (no suman al tope): {sinCuenta.map((s) => `${s.cuenta} ${pesosCortos(s.monto)}`).join(' · ')}</Notice>
           )}
@@ -377,25 +407,25 @@ export function Facturacion() {
           <div style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 14, overflow: 'hidden' }}>
             <VistasLista vistas={VISTAS} valor={enVista} conteo={conteo} onCambio={cambiarVista} />
             <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
-              <BuscadorLista valor={q} onCambio={(v) => { setQ(v); setCuantas(TANDA) }} etiqueta="Buscar en la facturación" placeholder={enVista === 'sin' ? 'Venta, cliente o cuenta' : 'Comprobante, CAE, venta o cliente'} />
+              <BuscadorLista valor={q} onCambio={(v) => { setQ(v); setCuantas(TANDA) }} etiqueta="Buscar en la facturación" placeholder="Buscar" />
+              <Input type="month" value={mes} onChange={(e) => e.target.value && cambiarMes(e.target.value)} style={{ width: 170 }} aria-label="Mes" />
+              {datos.estado !== 'cerrado' && <Button variant="outline" onClick={cerrar}>Cerrar mes</Button>}
+              <span style={{ flex: '1 1 0' }} />
               {enVista === 'sin' && (
                 <Button variant="outline" onClick={proponer} disabled={!grupos.sin.length || datos.pendiente <= 0}>Proponer hasta el pendiente</Button>
               )}
+              {onFacturar && <Button variant="solid" tone="brand" onClick={onFacturar}>Facturar</Button>}
             </div>
-            {enVista === 'sin' && (
-              <div style={{ padding: '0 16px 10px', fontSize: font.sm, color: color.mut }}>
-                «A facturar» = lo cobrado, no el total.
-              </div>
-            )}
             <ListaTrabajo
               columnas={enVista === 'sin' ? COLUMNAS_SIN : COLUMNAS_FACT} filas={filas} claveDe={(f) => f.id} celda={celda}
               acciones={enVista === 'sin' ? undefined : acciones} anchoAcciones={40}
               seleccion={enVista === 'sin' ? elegidas : undefined}
               onSeleccion={enVista === 'sin' ? setElegidas : undefined}
               orden={orden} onOrden={setOrden}
-              onAbrir={enVista === 'sin' ? alternar : undefined}
+              activa={abierta}
+              onAbrir={enVista === 'sin' ? alternar : (f) => { if (f.emitida) setAbierta(f.id) }}
               etiquetaFila={(f) => (f.vista === 'sin' ? `la venta ${nombreVenta(f)}` : `${f.comprobante}`)}
-              vacio={<div style={{ padding: space[6] }}><EmptyState title={q ? `${enVista === 'sin' ? 'Ninguna venta coincide' : 'Ningún comprobante coincide'} con «${q}».` : enVista === 'sin' ? 'No quedan ventas sin factura este mes.' : enVista === 'facturas' ? 'Ninguna factura este mes.' : 'Ninguna nota de crédito este mes.'} /></div>}
+              vacio={<div style={{ padding: space[6] }}><EmptyState title={nadaDe(enVista)} /></div>}
             />
             {todas.length > filas.length && (
               <div style={{ padding: 12, textAlign: 'center', borderTop: `1px solid ${color.bg2}` }}>
@@ -403,7 +433,7 @@ export function Facturacion() {
               </div>
             )}
             <div style={{ padding: '8px 16px', fontSize: font.sm, color: color.mut, borderTop: `1px solid ${color.bg2}` }}>
-              Punto de venta {pv ?? '—'}
+              {`${filas.length.toLocaleString('es-AR')} de ${todas.length.toLocaleString('es-AR')}`}{enVista === 'sin' && grupos.sin.length > 0 ? ` · ${pesosCortos(sumaSin)}` : ''}
             </div>
           </div>
 
@@ -413,6 +443,50 @@ export function Facturacion() {
               ? <span style={{ color: '#fbbf24', fontSize: font.sm }}>{freno}</span>
               : <AccionSeleccion icono="factura" onClick={() => void mandar()}>{trabajando ? 'Facturando…' : 'Facturar'}</AccionSeleccion>}
           </BarraSeleccion>
+
+          <FichaCostado abierta={!!ficha} ventana onCerrar={() => setAbierta(null)} titulo={ficha ? numeroComprobante(ficha) : ''} etiqueta="Factura">
+            {ficha && fichaFila && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
+                <div style={{ display: 'flex', gap: space[2], justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Button variant="outline" disabled={(faltanDelEmisor(EMISOR, ficha.marca) as string[]).length > 0} onClick={() => void bajar(ficha)}>PDF</Button>
+                  {fichaFila.vista === 'facturas' && !anuladaFicha && !esDeVentaPropia(ficha.venta_id) && (
+                    <Button variant="outline" tone="danger" disabled={trabajando} onClick={() => void anularConNC(ficha)}>Nota de crédito</Button>
+                  )}
+                  {fichaFila.vista === 'facturas' && !esDeVentaPropia(ficha.venta_id) && (
+                    <MenuAcciones etiqueta={`Más acciones de ${fichaFila.comprobante}`} vertical
+                      acciones={[{ key: 'nd', label: 'Nota de débito', icono: 'lapiz', onClick: () => void sumarConND(ficha), disabled: trabajando }]} />
+                  )}
+                </div>
+                {anuladaFicha && fichaFila.vista === 'facturas' && <ChipEstado mapa={{ x: ['danger', 'Anulada con nota de crédito'] }} k="x" />}
+                <div style={{ display: 'grid', gridTemplateColumns: angosta ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: space[6] }}>
+                  <section style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
+                    <DatosFicha>
+                      <DatoFicha titulo="Cliente">{fichaFila.cliente ?? 'Consumidor final'}</DatoFicha>
+                      <DatoFicha titulo="DNI / CUIT">{documento(ficha)}</DatoFicha>
+                      <DatoFicha titulo="CAE">{ficha.cae || '—'}</DatoFicha>
+                      <DatoFicha titulo="Venta">{nombreVenta(fichaFila)}</DatoFicha>
+                      <DatoFicha titulo="Marca">{NOMBRE_MARCA[(ficha.linea as MarcaErp | 'stunned') ?? ficha.marca] ?? NOMBRE_MARCA[ficha.marca]}</DatoFicha>
+                    </DatosFicha>
+                    <div>
+                      {renglonesDe(ficha).map((r, i) => <div key={i}>{fila(`${r.cantidad > 1 ? `${r.cantidad} × ` : ''}${r.descripcion}`, `${r.importe < 0 ? '− ' : ''}${pesos(Math.abs(r.importe))}`)}</div>)}
+                      {fila('Neto', pesos(ficha.neto), true)}
+                      {fila('IVA', pesos(ficha.iva))}
+                      {fila('Total', pesos(ficha.total), true)}
+                    </div>
+                  </section>
+                  <section style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
+                    {notasDe.length ? notasDe.map((n) => (
+                      <button key={n.id} type="button" onClick={() => setAbierta(n.id)}
+                        style={{ height: 'auto', textAlign: 'left', display: 'flex', justifyContent: 'space-between', gap: space[2], padding: '10px 12px', border: `1px solid ${color.line}`, borderRadius: 10, background: color.surface, cursor: 'pointer', font: 'inherit', color: color.ink }}>
+                        <span><b>{n.comprobante}</b> <span style={{ color: color.mut }}>· {dia(n.fecha)}</span></span>
+                        <span style={{ fontVariantNumeric: 'tabular-nums', color: n.total < 0 ? 'var(--mo-danger-ink)' : color.ink }}>{n.total < 0 ? `− ${pesos(-n.total)}` : pesos(n.total)}</span>
+                      </button>
+                    )) : <span style={{ color: color.mut2 }}>—</span>}
+                  </section>
+                </div>
+              </div>
+            )}
+          </FichaCostado>
         </>
       )}
     </div>

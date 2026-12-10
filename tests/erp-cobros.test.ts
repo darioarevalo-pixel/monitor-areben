@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { armarCobro, armarContraentrega, armarEntregaSinCobrar, contarVistas, filtrar, mediosOrdenados, rangoDeCobros, resumen, textoDelReintento } from '@/lib/erp/cobros.core.js'
+import { armarCobro, armarContraentrega, armarEntregaSinCobrar, contarVistas, esDeCobros, filtrar, mediosOrdenados, rangoDeCobros, resumen, textoDelReintento } from '@/lib/erp/cobros.core.js'
 
 const c = (o: Record<string, unknown>) => ({
   id: '1', origen: 'venta', fecha: '2026-10-20', en: '2026-10-20T13:00:00.000Z', clase: 'plata', monto: 1000, medio: 'efectivo',
@@ -19,13 +19,20 @@ describe('Areben Gestión › Cobros', () => {
 
   it('dice qué fue cada cobro en palabras', () => {
     expect(filas.map((f) => f.que)).toEqual([
-      'Venta 860 · Caja', 'Vuelto · venta 861 · Caja', 'Pago a cuenta', 'Venta 860 · Caja', 'Venta 860 · Caja', 'Devolución de la venta 860',
+      'Venta 860 · Caja', 'Vuelto · venta 861 · Caja', 'Pago', 'Venta 860 · Caja', 'Venta 860 · Caja', 'Devolución de la venta 860',
     ])
     expect(filas[3].medioTexto).toBe('A cuenta')
   })
 
-  it('cada vista cuenta lo suyo: lo anulado ⛔ entra en «Entró plata»', () => {
-    expect(contarVistas(filas)).toEqual({ todos: 6, entro: 2, salio: 2, a_cuenta: 1, debe: 1, saldo: 0, anulados: 1, contraentrega: 0, sin_cobrar: 0 })
+  it('cada vista cuenta lo suyo (Bruno 10-dic): lo anulado ⛔ entra en «Cobros»; lo que quedó debiendo ⛔ es de Cobros', () => {
+    expect(contarVistas(filas)).toEqual({ todos: 5, cobros: 2, devoluciones: 2, cc: 1, anulados: 1, contraentrega: 0, revisar: 0 })
+    expect(filas.filter(esDeCobros).map((f) => f.id)).not.toContain('venta:4')
+    expect(esDeCobros({ clase: 'saldo' })).toBe(false)
+  })
+
+  it('el Origen es el de la venta, y «Pago» si es lo que un cliente paga a su cuenta corriente', () => {
+    expect(filas.map((f) => f.origenTexto)).toEqual(['Caja', 'Caja', 'Pago', 'Caja', 'Caja', 'Caja'])
+    expect(filtrar(filas, { vista: 'cc' }).map((f) => f.id)).toEqual(['pago_a_cuenta:3'])
   })
 
   it('busca por cliente, número y medio; filtra por línea y medio', () => {
@@ -53,7 +60,7 @@ describe('Areben Gestión › Cobros', () => {
     ].map(armarContraentrega)
     const todas = [...filas, ...abiertas]
     expect(abiertas[0]).toMatchObject({ id: 'contraentrega:v9', que: 'Venta 870 · Manual', medioTexto: 'Contraentrega', clase: 'entrega' })
-    expect(contarVistas(todas)).toMatchObject({ todos: 6, entro: 2, contraentrega: 2 })
+    expect(contarVistas(todas)).toMatchObject({ todos: 5, cobros: 2, contraentrega: 2 })
     expect(filtrar(todas, { vista: 'contraentrega', q: 'paz' }).map((f) => f.id)).toEqual(['contraentrega:v9'])
     const totales = { zattia: { plata: 1500, entro: 2000, salio: 500, por_medio: {} } }
     expect(resumen(totales, todas)).toMatchObject({ cobrado: 1500, cobros: 4, calle: 30000.5, enLaCalle: 2, calleDesde: '2026-10-15T15:00:00.000Z' })
@@ -71,9 +78,9 @@ describe('Areben Gestión › Cobros', () => {
     expect(sin[0]).toMatchObject({ id: 'sin_cobrar:ent-1', que: 'Pedido 4512 · entregó Ger', medioTexto: 'Transferencia', clase: 'sin_cobrar', montoDicho: false, motivo: 'sin_cuenta', intentos: 2 })
     expect(sin[1]).toMatchObject({ montoDicho: true, monto: 12500.5, medioTexto: 'Efectivo', motivo: 'Sin motivo.' })
     const todas = [...filas, ...sin]
-    expect(contarVistas(todas)).toMatchObject({ todos: 6, sin_cobrar: 2 })
-    expect(filtrar(todas, { vista: 'sin_cobrar', q: '4513' }).map((f) => f.id)).toEqual(['sin_cobrar:ent-2'])
-    expect(filtrar(todas, { vista: 'sin_cobrar', linea: 'zattia' })).toEqual([])
+    expect(contarVistas(todas)).toMatchObject({ todos: 5, revisar: 2 })
+    expect(filtrar(todas, { vista: 'revisar', q: '4513' }).map((f) => f.id)).toEqual(['sin_cobrar:ent-2'])
+    expect(filtrar(todas, { vista: 'revisar', linea: 'zattia' })).toEqual([])
     expect(resumen({}, todas)).toMatchObject({ cobros: 4, sinCobrar: 2, sinCobrarDesde: '2026-10-24T10:00:00.000Z', enLaCalle: 0 })
   })
 })

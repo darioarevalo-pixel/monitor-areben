@@ -33,19 +33,19 @@ describe('armarFilasCajas', () => {
 })
 
 describe('vistas, resumen y orden', () => {
-  it('con diferencia = cerrados con diferencia distinta de cero', () => {
-    expect(contarVistasCaja(filas)).toEqual({ todas: 5, dif: 2, sin_recibir: 2, sobre_dif: 1, listas: 1 })
-    expect(filtrarCaja(filas, 'dif').map((f) => f.id)).toEqual(['c', 'd'])
+  it('con diferencia = la del cierre de $ 1.000 o más, o la del sobre (una sola pestaña, Bruno 10-dic)', () => {
+    expect(contarVistasCaja(filas)).toEqual({ todas: 5, dif: 2, sin_recibir: 2, listas: 1 })
+    expect(filtrarCaja(filas, 'dif').map((f) => f.id)).toEqual(['c', 'e'])
   })
-  it('el resumen suma lo que faltó y lo que sobró por separado', () => {
-    expect(resumenCaja(filas)).toEqual({ cierres: 4, conDiferencia: 2, diferencia: -900.1, falto: -1400.1, sobro: 500 })
+  it('el resumen suma sólo lo que es alerta ($ 1.000 o más)', () => {
+    expect(resumenCaja(filas)).toEqual({ cierres: 4, conDiferencia: 1, diferencia: -1400.1, codigos: [] })
   })
   it('sin orden, la más nueva arriba; por diferencia, lo que falta al final', () => {
     expect(ordenarCaja(filas, null).map((f) => f.id)).toEqual(['a', 'b', 'c', 'd', 'e'])
     expect(ordenarCaja(filas, { col: 'dif', dir: 'desc' }).map((f) => f.id)).toEqual(['d', 'b', 'e', 'c', 'a'])
   })
   it('columnas de siempre', () => {
-    expect(normalizarPrefsCaja(null).visibles).toEqual(['abrio', 'cerro', 'estado', 'ventas', 'esp', 'cont', 'dif', 'codigo', 'arqueo'])
+    expect(normalizarPrefsCaja(null).visibles).toEqual(['codigo', 'abrio', 'cerro', 'quien', 'ventas', 'esp', 'cont', 'dif', 'arqueo'])
   })
   it('el arqueo es fijo: aparece aunque la lista tenga columnas guardadas de antes', () => {
     expect(normalizarPrefsCaja({ orden: ['abrio', 'dif'], visibles: ['abrio', 'dif'] }).visibles).toContain('arqueo')
@@ -59,9 +59,8 @@ describe('arqueo de caja (30-oct)', () => {
     expect(de('d')).toMatchObject({ codigo: 'Z-0140', sobre: 30500, sobreEstado: 'lista' })
     expect(de('e')).toMatchObject({ codigo: 'Z-0139', sobreEstado: 'diferencia' })
   })
-  it('vistas del sobre: sin recibir · con diferencia · listas', () => {
+  it('vistas del sobre: por revisar · verificadas (el sobre con diferencia va en «Con diferencia»)', () => {
     expect(filtrarCaja(filas, 'sin_recibir').map((f) => f.id)).toEqual(['b', 'c'])
-    expect(filtrarCaja(filas, 'sobre_dif').map((f) => f.id)).toEqual(['e'])
     expect(filtrarCaja(filas, 'listas').map((f) => f.id)).toEqual(['d'])
   })
   it('el código escaneado abre su caja; el de BDI ⛔', () => {

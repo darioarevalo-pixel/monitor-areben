@@ -1,68 +1,80 @@
 'use client'
 
 /**
- * ERP › Ventas › Cajas, con el molde del diseño (`~/Documents/erp-monitor/diseno.md` §7; v8 `VentasMas.dc.html`, pestaña
- * «Cajas»): cada turno de la Caja (POS) del período, de SÓLO LECTURA —quién abrió y cerró, ventas, efectivo esperado,
- * contado y diferencia—, con la caja abierta y su efectivo esperado EN VIVO arriba. Vistas Todas · Con diferencia; período;
- * Exportar; clic ⇒ la ficha al costado con el cierre (fondo, cobrado, aportes, salidas, por forma de pago). Abrir, contar y
- * cerrar siguen en la Caja (POS). Núcleo: `lib/erp/cajas.core.js`; servidor: `action=turnos` / `action=turno` de `api/_caja.js`.
+ * ERP › Ventas › Cajas, rediseño del 10-dic con el molde de Ventas (diseño aprobado: https://claude.ai/artifact/2jTKva1pNmNgMnMdaPTKUR;
+ * palabras en AREBEN-COMUN §5, filas de Cajas del 10-dic): cada turno de la Caja (POS) del período, de SÓLO LECTURA salvo el
+ * arqueo del sobre. Arriba, sólo Admin, «Caja abierta» con el «Efectivo en la caja» EN VIVO y «Diferencias del mes».
+ * Pestañas Todas · Con diferencia · Por revisar · Verificadas. Clic ⇒ la caja en VENTANA (el efectivo y las formas de pago a
+ * la izquierda; el sobre, la apertura y el cierre a la derecha). Abrir, contar y cerrar siguen en la Caja (POS).
+ * Núcleo: `lib/erp/cajas.core.js`; servidor: `action=turnos` / `action=turno` de `api/_caja.js`.
  *
  * 🧾 ARQUEO DE CAJA (Bruno, 30-oct): cada cierre tiene el código de su sobre (impreso en el ticket del cierre, con barras).
- * Arriba, sólo admin, «Código de la caja»: se escanea o se tipea y abre DIRECTO la revisión (billete por billete, con el ✓);
- * desde la lista, la ficha con «Revisar». Vistas Sin recibir · Sobre con diferencia · Listas. La Caja del local es UNA
- * para Zattia y Stunned (un cajón): es lo único del ERP que ⛔ se separa por línea (Bruno, 30-oct).
+ * En la barra de la lista, sólo Admin, «Código de la caja»: se escanea o se tipea y abre DIRECTO la revisión, en su propia
+ * ventana («Revisar Caja Z-0105»). La Caja del local es UNA para Zattia y Stunned (un cajón): es lo único del ERP que ⛔ se
+ * separa por línea (Bruno, 30-oct).
+ * 🔑 Una diferencia del cierre de menos de $ 1.000 ⛔ es alerta (`UMBRAL_CAJA`): en gris, fuera de «Con diferencia».
  */
 
 import { parsearMonto } from '@/lib/compromisos/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
-import { Button, EmptyState, Input, MoneyText, Notice, Select, color, font, space } from '@/components/ui'
+import { Button, EmptyState, Input, MenuAcciones, MoneyText, Notice, Select, color, font, space, weight } from '@/components/ui'
 import { Icono } from '@/components/ui/Icono'
 import { ListaTrabajo, type MovilColumna, type OrdenLista } from '@/components/ui/ListaTrabajo'
 import { PanelColumnas } from '@/components/ui/PanelColumnas'
 import { DatoFicha, DatosFicha, FichaCostado } from '@/components/ui/FichaCostado'
-import { ChipEstado, TileResumen, VistasLista, cuandoCorto, tonoDeConteo } from '@/components/ui/PiezasLista'
+import { BotonActualizar, ChipEstado, VistasLista, cuandoCorto } from '@/components/ui/PiezasLista'
 import { arquearSobre, leerCajaAbierta, leerCajaDelSobre, leerTurnosCaja, recalcularCierre, type EfectivoCierre, type MarcaErp } from '@/lib/erp/cliente'
 import { esAdmin } from '@/lib/permisos'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import {
-  PERIODOS_CAJA, VISTAS_CAJA, alternarColumnaCaja, armarFilasCajas, billetesQueNoCoinciden, cajaDelCodigo, columnasCaja, contarVistasCaja, filtrarCaja, moverColumna,
-  normalizarPrefsCaja, ordenarCaja, rangoCaja, resumenCaja,
+  PERIODOS_CAJA, VISTAS_CAJA, alternarColumnaCaja, armarFilasCajas, billetesQueNoCoinciden, cajaDelCodigo, columnasCaja, contarVistasCaja, esAlerta, filtrarCaja, moverColumna,
+  normalizarPrefsCaja, ordenarCaja, rangoCaja, responsableDe, resumenCaja,
 } from '@/lib/erp/cajas.core.js'
 import { guardarPrefsDeLista, leerPrefsDeLista } from '@/lib/erp/lista-prefs'
 import { diaArgentino } from '@/lib/envios/portal.core.js'
 import { conMesesAnteriores } from '@/lib/erp/meses.core.js'
+import { useRolVisto } from '@/lib/erp/ver-como'
+import { usePantallaAngosta } from '@/lib/movil'
+import { Monto } from './ResumenVentas'
 
 type FilaCaja = ReturnType<typeof armarFilasCajas>[number]
 type Prefs = { orden: string[]; visibles: string[] }
+type Recalculo = Awaited<ReturnType<typeof recalcularCierre>>
 
 const ANCHO_SELECT: React.CSSProperties = { cursor: 'pointer', width: 'auto', flex: '0 0 auto' }
 const COLUMNAS = columnasCaja()
 /** 📱 Qué es cada columna en la tarjeta del celular; la que no está, `oculta`. */
-const MOVIL: Record<string, MovilColumna> = { abrio: 'titulo', dif: 'dato', estado: 'chico', arqueo: 'chico' }
+const MOVIL: Record<string, MovilColumna> = { codigo: 'titulo', dif: 'dato', abrio: 'chico', arqueo: 'chico' }
 /** La Caja del local es UNA para Zattia y Stunned (Bruno, 30-oct): ⛔ «Caja Zattia». */
 const NOMBRE: Record<MarcaErp, string> = { bdi: 'Caja BDI', zattia: 'Caja del local' }
-const SOBRE = { abierta: ['neutral', '—'], sin_recibir: ['warning', 'Sin recibir'], lista: ['success', 'Lista'], diferencia: ['danger', 'Sobre con diferencia'] } as const
-/** La revisión en curso: el chip cambia mientras se carga (Bruno, 30-oct: «si todos coinciden, estado Lista»). */
-const REVISION = { revision: ['neutral', 'En revisión'], lista: ['success', 'Lista'], diferencia: ['danger', 'Con diferencia'] } as const
+/** El sobre (Bruno 10-dic): Abierta · Por revisar · Verificado · Con diferencia. */
+const SOBRE = { abierta: ['action', 'Abierta'], sin_recibir: ['warning', 'Por revisar'], lista: ['success', 'Verificado'], diferencia: ['danger', 'Con diferencia'] } as const
 const GRILLA_REVISION: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(0, .8fr) 72px auto', alignItems: 'center', gap: 10 }
-const VACIO: Record<string, string> = {
-  dif: 'Ningún cierre con diferencia en el período.',
-  sin_recibir: 'No hay sobres sin recibir en el período.',
-  sobre_dif: 'Ningún sobre con diferencia en el período.',
-  listas: 'Todavía no hay cajas listas en el período.',
-}
-const ESTADO = { abierta: ['action', 'Abierta'], cerrada: ['success', 'Cerró justo'], sobro: ['warning', 'Sobró'], falto: ['danger', 'Faltó'] } as const
-const estadoDe = (f: FilaCaja): keyof typeof ESTADO => (f.abierta ? 'abierta' : !f.diferencia ? 'cerrada' : f.diferencia > 0 ? 'sobro' : 'falto')
 const pesos = (n: number | null | undefined) => (n == null ? '' : `$ ${n.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`)
 /** La diferencia con signo: + sobra, − falta. */
 const conSigno = (n: number) => `${n > 0 ? '+ ' : n < 0 ? '− ' : ''}$ ${Math.abs(n).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`
+const hora = (iso: string) => cuandoCorto(iso).slice(6)
+const nombreCaja = (f: FilaCaja, marca: MarcaErp) => (f.codigo ? `Caja ${f.codigo}` : NOMBRE[marca])
+
+/** La diferencia como se lee: «—» si dio justo; gris si es menos de $ 1.000; rojo si faltó, ámbar si sobró. */
+function Diferencia({ n }: { n: number | null }) {
+  if (!n) return <span style={{ color: color.mut2 }}>—</span>
+  const alerta = esAlerta(n)
+  return <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: alerta ? weight.semibold : undefined, color: !alerta ? color.mut : n < 0 ? 'var(--mo-danger-ink)' : 'var(--mo-warning-ink)' }}>{conSigno(n)}</span>
+}
+
+const renglon = (t: string, v: React.ReactNode, fuerte = false) => (
+  <div key={t} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], padding: fuerte ? '8px 0 4px' : '4px 0', borderTop: fuerte ? `1px solid ${color.line}` : undefined, fontWeight: fuerte ? 700 : undefined }}>
+    <span style={{ color: fuerte ? color.ink : color.mut }}>{t}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
+  </div>
+)
 
 function bajarCsv(filas: FilaCaja[], marca: MarcaErp) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
-  const renglones = [['Caja', 'Código', 'Abrió', 'Quién abrió', 'Cerró', 'Quién cerró', 'Ventas', 'Fondo', 'Efectivo esperado', 'Contado', 'Diferencia', 'Nota', 'Arqueo', 'Esperado en el sobre', 'Verificado', 'Revisó', 'Nota del arqueo'].map(c).join(';')]
-  for (const f of filas) renglones.push([NOMBRE[marca], f.codigo ?? '', f.abiertoEn, f.abiertoPor, f.cerradoEn ?? '', f.cerradoPor ?? '', f.ventas ?? '', f.fondo, f.esperado ?? '', f.contado ?? '', f.diferencia ?? '', f.nota ?? '',
-    SOBRE[f.sobreEstado][1], f.sobre ?? '', f.arqueo?.contado ?? '', f.arqueo ? `${f.arqueo.por ?? ''} ${f.arqueo.en}` : '', f.arqueo?.nota ?? ''].map(c).join(';'))
+  const renglones = [['Nº de caja', 'Apertura', 'Cierre', 'Responsable', 'Ventas', 'Cambio inicial', 'Esperado', 'Contado', 'Diferencia', 'Nota', 'Sobre', 'Verificado', 'Nota del sobre'].map(c).join(';')]
+  for (const f of filas) renglones.push([f.codigo ?? '', f.abiertoEn, f.cerradoEn ?? '', responsableDe(f), f.ventas ?? '', f.fondo, f.esperado ?? '', f.contado ?? '', f.diferencia ?? '', f.nota ?? '',
+    SOBRE[f.sobreEstado][1], f.arqueo?.contado ?? '', f.arqueo?.nota ?? ''].map(c).join(';'))
   const url = URL.createObjectURL(new Blob(['﻿' + renglones.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
@@ -77,7 +89,9 @@ export function CajasErp() {
   const { marca: delShell, perfil } = useSesion()
   const marca: MarcaErp = delShell === 'bdi' ? 'bdi' : 'zattia'
   const usuario = perfil?.name ?? null
-  const admin = esAdmin(perfil)
+  const rolVisto = useRolVisto()
+  const admin = esAdmin(perfil) && !rolVisto
+  const angosta = usePantallaAngosta()
   const lista = 'erp-cajas'
   const [periodo, setPeriodo] = useState('mes')
   // 🎯 Bruno 10-nov: «no veo como ir para atras en los meses» ⇒ los meses de antes, en el mismo selector (`meses.core.js`).
@@ -88,15 +102,20 @@ export function CajasErp() {
   const [datos, setDatos] = useState<{ clave: string; filas: FilaCaja[] } | null>(null)
   const [abierta, setAbierta] = useState<Abierta | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
   const [ficha, setFicha] = useState<string | null>(null)
-  /** La caja que se está revisando (su id): la ficha muestra la revisión en lugar del cierre. */
-  const [revisar, setRevisar] = useState<string | null>(null)
+  /** La caja que se está revisando (su id): se abre la ventana de la revisión. `escaneada`: al cerrar, ⛔ vuelve a la caja. */
+  const [revisar, setRevisar] = useState<{ id: string; escaneada: boolean } | null>(null)
+  const [sucio, setSucio] = useState(false)
+  const [preguntaSalir, setPreguntaSalir] = useState(false)
   const [vuelta, setVuelta] = useState(0)
   const [arqueoNo, setArqueoNo] = useState<string | null>(null)
   const [codigo, setCodigo] = useState('')
   const [buscando, setBuscando] = useState(false)
   /** La caja de un sobre de OTRO período (buscada por el código): se arquea igual, ⛔ entra a la lista. */
   const [suelta, setSuelta] = useState<FilaCaja | null>(null)
+  /** «Recalcular» (en el ⋯): lo que cambiaría, de la caja abierta en la ventana. */
+  const [recalculo, setRecalculo] = useState<{ id: string; vista: Recalculo | null; leyendo: boolean; error: string | null; guardado: boolean } | null>(null)
 
   const setPrefs = (p: Prefs) => { setPrefsState(p); guardarPrefsDeLista(lista, usuario, p) }
 
@@ -127,13 +146,28 @@ export function CajasErp() {
   const res = useMemo(() => resumenCaja(todas), [todas])
   const filas = useMemo(() => ordenarCaja(filtrarCaja(todas, vista), orden), [todas, vista, orden])
   const abiertaFila = todas.find((f) => f.abierta) ?? null
-  const fichaFila = ficha ? todas.find((f) => f.id === ficha) ?? (suelta?.id === ficha ? suelta : null) : null
-  const revisando = !!fichaFila && admin && revisar === fichaFila.id && !fichaFila.abierta
+  const buscar = (id: string | null) => (id ? todas.find((f) => f.id === id) ?? (suelta?.id === id ? suelta : null) : null)
+  const fichaFila = buscar(ficha)
+  const revisada = admin && revisar ? buscar(revisar.id) : null
 
-  /** Abrir una caja. Escaneada y sin revisar ⇒ directo a la revisión (Bruno, 30-oct). */
+  /** Abrir una caja. Escaneada ⇒ directo a la revisión (Bruno, 30-oct), sin pasar por la caja. */
   function abrir(f: FilaCaja, escaneada = false) {
+    setAviso(null)
+    setRecalculo(null)
+    if (escaneada && admin && !f.abierta && !arqueoNo) { setFicha(null); empezarRevision(f.id, true); return }
     setFicha(f.id)
-    setRevisar(escaneada && admin && !f.abierta && !f.arqueo && !arqueoNo ? f.id : null)
+  }
+  function empezarRevision(id: string, escaneada: boolean) {
+    setSucio(false)
+    setPreguntaSalir(false)
+    setRevisar({ id, escaneada })
+  }
+  /** Cerrar la revisión: con algo cargado pregunta «¿Salir sin guardar?» (Bruno 10-dic). */
+  function cerrarRevision(forzar = false) {
+    if (sucio && !forzar) { setPreguntaSalir(true); return }
+    setRevisar(null)
+    setSucio(false)
+    setPreguntaSalir(false)
   }
   async function abrirSobre() {
     const t = codigo.trim()
@@ -159,214 +193,231 @@ export function CajasErp() {
     const [f] = armarFilasCajas([turno], marca)
     setDatos((d) => (d ? { ...d, filas: d.filas.map((x) => (x.id === f.id ? f : x)) } : d))
     setSuelta((x) => (x?.id === f.id ? f : x))
-    // «Listo» y salís de la revisión: el panel se cierra (Bruno, 30-oct).
     setRevisar(null)
+    setSucio(false)
     setFicha(null)
+    if (f.sobreEstado === 'lista') setAviso(`${nombreCaja(f, marca)} verificada.`)
   }
-  /** El cierre recalculado reemplaza la fila; la ficha queda abierta para ver cómo quedó. */
-  function alRecalcular(turno: Record<string, unknown>) {
-    const [f] = armarFilasCajas([turno], marca)
-    setDatos((d) => (d ? { ...d, filas: d.filas.map((x) => (x.id === f.id ? f : x)) } : d))
-    setSuelta((x) => (x?.id === f.id ? f : x))
+  async function correrRecalculo(f: FilaCaja, guardar: boolean) {
+    setRecalculo((r) => ({ id: f.id, vista: r?.id === f.id ? r.vista : null, leyendo: true, error: null, guardado: false }))
+    try {
+      const r = await recalcularCierre(marca, { id: f.id, guardar })
+      if (guardar && r.turno) {
+        const [nueva] = armarFilasCajas([r.turno], marca)
+        setDatos((d) => (d ? { ...d, filas: d.filas.map((x) => (x.id === nueva.id ? nueva : x)) } : d))
+        setSuelta((x) => (x?.id === nueva.id ? nueva : x))
+        setRecalculo({ id: f.id, vista: null, leyendo: false, error: null, guardado: true })
+      } else setRecalculo({ id: f.id, vista: r, leyendo: false, error: null, guardado: false })
+    } catch (e) {
+      setRecalculo({ id: f.id, vista: null, leyendo: false, error: e instanceof Error ? e.message : 'No se pudo recalcular.', guardado: false })
+    }
   }
-  const nombrePeriodo = periodos.find(([k]) => k === periodo)?.[1] ?? ''
 
-  const columnas = prefs.visibles.map((k) => {
+  const columnas = (angosta ? prefs.orden : prefs.visibles).map((k) => {
     const [titulo, ancho, ordena] = COLUMNAS[k]
     return { key: k, titulo, ancho, ordena, derecha: ['ventas', 'esp', 'cont', 'dif', 'fondo'].includes(k), movil: MOVIL[k] ?? 'oculta' }
   })
   const plata = (n: number | null) => (n == null ? <span style={{ color: color.mut2 }}>—</span> : <MoneyText value={n} />)
 
   const celda = (f: FilaCaja, k: string): React.ReactNode => {
-    if (k === 'abrio') return <span><b style={{ color: color.ink }}>{cuandoCorto(f.abiertoEn)}</b> <span style={{ color: color.mut }}>· {f.abiertoPor ?? 'sin dato'}</span></span>
-    if (k === 'cerro') return f.cerradoEn ? <span>{cuandoCorto(f.cerradoEn)} <span style={{ color: color.mut }}>· {f.cerradoPor ?? 'sin dato'}</span></span> : <span style={{ color: color.mut2 }}>Todavía abierta</span>
-    if (k === 'estado') return <ChipEstado mapa={ESTADO} k={estadoDe(f)} />
+    if (k === 'codigo') return f.codigo ? <b style={{ color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{f.codigo}</b> : <span style={{ color: color.mut2 }}>—</span>
+    if (k === 'abrio') return <span style={{ color: color.ink2 }}>{cuandoCorto(f.abiertoEn)}</span>
+    if (k === 'cerro') return f.cerradoEn ? <span style={{ color: color.ink2 }}>{cuandoCorto(f.cerradoEn)}</span> : <span style={{ color: color.mut2 }}>—</span>
+    if (k === 'quien') return <span style={{ color: color.ink2 }} title={responsableDe(f)}>{responsableDe(f)}</span>
     if (k === 'ventas') return f.ventas == null ? <span style={{ color: color.mut2 }}>—</span> : <span>{f.ventas}</span>
     if (k === 'esp') return plata(f.esperado)
     if (k === 'cont') return plata(f.contado)
-    if (k === 'dif') {
-      if (f.diferencia == null) return <span style={{ color: color.mut2 }}>—</span>
-      return <b style={{ color: f.diferencia < 0 ? 'var(--mo-danger-ink)' : f.diferencia > 0 ? 'var(--mo-warning-ink)' : color.mut }}>{f.diferencia ? conSigno(f.diferencia) : '$ 0'}</b>
-    }
+    if (k === 'dif') return <Diferencia n={f.diferencia} />
     if (k === 'fondo') return plata(f.fondo)
     if (k === 'nota') return <span title={f.nota ?? undefined} style={{ color: f.nota ? color.ink2 : color.mut2 }}>{f.nota ?? '—'}</span>
-    if (k === 'codigo') return f.codigo ? <b style={{ color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{f.codigo}</b> : <span style={{ color: color.mut2 }}>—</span>
-    if (k === 'sobre') return plata(f.sobre)
-    if (k === 'arqueo') return f.sobreEstado === 'abierta' ? <span style={{ color: color.mut2 }}>—</span> : <ChipEstado mapa={SOBRE} k={f.sobreEstado} />
+    if (k === 'arqueo') return <ChipEstado mapa={SOBRE} k={f.sobreEstado} />
     return null
   }
 
+  const verRecalculo = recalculo && fichaFila && recalculo.id === fichaFila.id ? recalculo : null
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
       {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
-      {arqueoNo && <Notice tone="warning">{arqueoNo}</Notice>}
-      {admin && !arqueoNo && (
-        <form onSubmit={(e) => { e.preventDefault(); void abrirSobre() }} style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
-          <label htmlFor="erp-cajas-sobre" style={{ fontWeight: 600 }}>Arqueo de caja</label>
-          <Input id="erp-cajas-sobre" aria-label="Código de la caja" placeholder="Código de la caja" value={codigo}
-            onChange={(e) => setCodigo(e.target.value)} style={{ maxWidth: 340 }} autoComplete="off" />
-          <Button type="submit" variant="outline" disabled={!codigo.trim() || buscando}>{buscando ? 'Buscando…' : 'Revisar'}</Button>
-        </form>
-      )}
+      {aviso && <Notice tone="success" onClose={() => setAviso(null)}>{aviso}</Notice>}
+      {admin && arqueoNo && <Notice tone="warning">{arqueoNo}</Notice>}
 
-      <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
-        <TileResumen titulo={NOMBRE[marca]} valor={abiertaFila ? 'Abierta' : cargando ? '…' : 'Cerrada'} oscuro
-          nota={abiertaFila ? `desde ${cuandoCorto(abiertaFila.abiertoEn)} · ${abiertaFila.abiertoPor ?? 'sin dato'}` : 'sin caja abierta en el período'} />
-        <TileResumen titulo="Efectivo esperado ahora" valor={!abiertaFila ? '—' : enVivo?.esperado != null ? pesos(enVivo.esperado) : enVivo?.error ? 'Sin dato' : 'Calculando…'}
-          nota={!abiertaFila ? 'no hay caja abierta' : enVivo?.error ? 'No se pudo leer' : enVivo?.ventas != null ? `${enVivo.ventas} ${enVivo.ventas === 1 ? 'venta' : 'ventas'} en esta caja` : undefined} />
-        <TileResumen titulo={`Diferencias · ${nombrePeriodo.toLowerCase()}`} valor={res.cierres ? conSigno(res.diferencia) : '—'}
-          nota={res.cierres ? `faltó ${pesos(Math.abs(res.falto))} · sobró ${pesos(res.sobro)} · en ${res.cierres} ${res.cierres === 1 ? 'cierre' : 'cierres'}` : 'sin cierres en el período'} />
-        <TileResumen tono={tonoDeConteo(res.conDiferencia)} titulo="Cierres con diferencia" valor={res.conDiferencia.toLocaleString('es-AR')} nota={`de ${res.cierres} ${res.cierres === 1 ? 'cierre' : 'cierres'}`} />
-      </div>
+      {admin && (
+        <section aria-label="Caja abierta" style={{ display: 'flex', flexWrap: 'wrap', gap: '16px 24px', padding: '18px 22px', borderRadius: 16, background: color.surface, border: `1px solid ${color.line}`, color: color.ink }}>
+          <div style={{ flex: '1.4 1 260px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+            <div style={{ fontSize: font.sm, fontWeight: weight.medium, color: color.mut }}>
+              Caja abierta{abiertaFila ? ` · ${hora(abiertaFila.abiertoEn)} · ${abiertaFila.abiertoPor ?? '—'}` : ''}
+            </div>
+            {abiertaFila && enVivo?.esperado != null ? <Monto valor={enVivo.esperado} size={30} /> : <b style={{ fontSize: 30 }}>{abiertaFila && !enVivo ? '…' : '—'}</b>}
+            <div style={{ fontSize: font.sm, color: color.mut }}>
+              Efectivo en la caja{abiertaFila && enVivo?.ventas != null ? ` · ${enVivo.ventas} ${enVivo.ventas === 1 ? 'venta' : 'ventas'}` : ''}
+            </div>
+          </div>
+          <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, borderLeft: angosta ? undefined : `1px solid ${color.line}`, paddingLeft: angosta ? 0 : 22 }}>
+            <div style={{ fontSize: font.sm, fontWeight: weight.medium, color: color.mut }}>Diferencias del mes</div>
+            <b style={{ fontSize: 24, fontVariantNumeric: 'tabular-nums', color: res.diferencia < 0 ? 'var(--mo-danger-ink)' : res.diferencia > 0 ? 'var(--mo-warning-ink)' : color.ink }}>{res.conDiferencia ? conSigno(res.diferencia) : '—'}</b>
+            <div style={{ fontSize: font.sm, color: color.mut }}>
+              <b style={{ color: color.ink }}>{res.conDiferencia}</b> de {res.cierres} {res.cierres === 1 ? 'cierre' : 'cierres'}{res.codigos.length ? ` · ${res.codigos.length === 1 ? 'la ' : ''}${res.codigos.join(', ')}` : ''}
+            </div>
+          </div>
+        </section>
+      )}
 
       <div style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 14, overflow: 'hidden' }}>
         <VistasLista vistas={VISTAS_CAJA} valor={vista} conteo={conteo} onCambio={setVista} />
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
+          {admin && !arqueoNo && (
+            <form onSubmit={(e) => { e.preventDefault(); void abrirSobre() }} style={{ display: 'flex', gap: space[2], alignItems: 'center', flex: '1 1 280px' }}>
+              <Input id="erp-cajas-sobre" aria-label="Código de la caja" placeholder="Código de la caja" value={codigo}
+                onChange={(e) => setCodigo(e.target.value)} style={{ maxWidth: 260 }} autoComplete="off" />
+              <Button type="submit" variant="solid" tone="brand" disabled={!codigo.trim() || buscando}>{buscando ? 'Buscando…' : 'Revisar'}</Button>
+            </form>
+          )}
           <Select aria-label="Período" style={ANCHO_SELECT} value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
             {periodos.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </Select>
-          <PanelColumnas
+          {!angosta && <PanelColumnas
             columnas={prefs.orden.map((k) => ({ key: k, titulo: COLUMNAS[k][0], visible: prefs.visibles.includes(k), fija: COLUMNAS[k][3] }))}
             onAlternar={(k) => setPrefs(alternarColumnaCaja(prefs, k))}
             onMover={(k, d) => setPrefs(moverColumna(prefs, k, d))}
             onRestablecer={() => setPrefs({ ...normalizarPrefsCaja(null) })}
-          />
+          />}
+          <BotonActualizar cargando={cargando} onClick={() => setVuelta((n) => n + 1)} />
+          <span style={{ flex: '1 1 0' }} />
           <Button variant="outline" disabled={!filas.length} onClick={() => bajarCsv(filas, marca)}>Exportar</Button>
-          <Button variant="outline" disabled={cargando} onClick={() => setVuelta((n) => n + 1)}>{cargando ? 'Leyendo…' : 'Actualizar'}</Button>
         </div>
         <ListaTrabajo
           columnas={columnas} filas={filas} claveDe={(f) => f.id} celda={celda} orden={orden} onOrden={setOrden}
-          activa={fichaFila?.id ?? null} onAbrir={(f) => abrir(f)} etiquetaFila={(f) => `la caja del ${cuandoCorto(f.abiertoEn)}`}
-          vacio={!cargando && datos ? <div style={{ padding: space[6] }}><EmptyState title={VACIO[vista] ?? 'No hubo cajas en el período.'} /></div> : null}
+          activa={fichaFila?.id ?? null} onAbrir={(f) => abrir(f)} etiquetaFila={(f) => (f.codigo ? `la caja ${f.codigo}` : `la caja del ${cuandoCorto(f.abiertoEn)}`)}
+          vacio={!cargando && datos ? <div style={{ padding: space[6] }}><EmptyState title="No hubo cajas en el período." /></div> : null}
         />
         <div style={{ padding: '8px 16px', fontSize: font.sm, color: color.mut, borderTop: `1px solid ${color.bg2}` }}>
-          {cargando && !datos ? 'Leyendo…' : `${filas.length.toLocaleString('es-AR')} ${filas.length === 1 ? 'caja' : 'cajas'}`} · + sobró, − faltó
+          {cargando && !datos ? 'Leyendo…' : `${filas.length.toLocaleString('es-AR')} de ${todas.length.toLocaleString('es-AR')}`}
         </div>
       </div>
 
-      <FichaCostado abierta={!!fichaFila} onCerrar={() => { setFicha(null); setRevisar(null) }} etiqueta={revisando ? 'Revisión de la caja' : 'Ficha de la caja'}
-        titulo={!fichaFila ? '' : revisando ? `Revisión · ${fichaFila.codigo ? `Caja ${fichaFila.codigo}` : NOMBRE[marca]}` : `${NOMBRE[marca]} · ${cuandoCorto(fichaFila.abiertoEn)}${fichaFila.codigo ? ` · ${fichaFila.codigo}` : ''}`}>
-        {fichaFila && revisando && <RevisionDeLaCaja key={fichaFila.id} f={fichaFila} marca={marca} onGuardado={alArquear} onVolver={() => setRevisar(null)} />}
-        {fichaFila && !revisando && (
+      <FichaCostado abierta={!!fichaFila && !revisada} ventana onCerrar={() => { setFicha(null); setRecalculo(null) }} etiqueta="Ficha de la caja"
+        titulo={fichaFila ? `${nombreCaja(fichaFila, marca)} · ${cuandoCorto(fichaFila.abiertoEn)}` : ''}>
+        {fichaFila && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
-            {!fichaFila.abierta && !arqueoNo && <ArqueoDeLaCaja f={fichaFila} admin={admin} onRevisar={() => setRevisar(fichaFila.id)} />}
-            <DatosFicha>
-              <DatoFicha titulo="Abrió">{cuandoCorto(fichaFila.abiertoEn)} · {fichaFila.abiertoPor ?? 'sin dato'}</DatoFicha>
-              <DatoFicha titulo="Cerró">{fichaFila.cerradoEn ? `${cuandoCorto(fichaFila.cerradoEn)} · ${fichaFila.cerradoPor ?? 'sin dato'}` : 'Todavía abierta'}</DatoFicha>
-              <DatoFicha titulo="Ventas">{fichaFila.ventas ?? '—'}{fichaFila.total != null ? ` · ${pesos(fichaFila.total)}` : ''}</DatoFicha>
-              <DatoFicha titulo="Diferencia">{fichaFila.diferencia == null ? '—' : fichaFila.diferencia ? conSigno(fichaFila.diferencia) : '$ 0'}</DatoFicha>
-            </DatosFicha>
-            {fichaFila.efectivo ? (
-              <div>
-                <h3 style={{ margin: '0 0 8px', fontSize: font.md }}>El efectivo</h3>
-                {([['Fondo', fichaFila.efectivo.fondo], ['Cobrado en efectivo', fichaFila.efectivo.cobrado], ['Esperando transferencia', fichaFila.efectivo.deEspera], ['Cobrado en el sistema anterior', fichaFila.efectivo.cobradoGN], ['Pedidos web', fichaFila.efectivo.cobradoERP ?? 0], ['Ingresos', fichaFila.efectivo.aportes], ['Salidas', -fichaFila.efectivo.salidas]] as Array<[string, number]>)
-                  .filter(([, n]) => n).map(([t, n]) => <div key={t} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}><span style={{ color: color.mut }}>{t}</span><MoneyText value={n} /></div>)}
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: `1px solid ${color.line}`, fontWeight: 700 }}><span>Esperado</span><MoneyText value={fichaFila.efectivo.esperado} /></div>
-                {fichaFila.contado != null && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}><span>Contado</span><MoneyText value={fichaFila.contado} /></div>}
-              </div>
-            ) : <Notice tone="neutral">{fichaFila.abierta ? 'Caja abierta.' : 'Sin detalle del efectivo.'}</Notice>}
-            {fichaFila.porForma.length > 0 && (
-              <div>
-                <h3 style={{ margin: '0 0 8px', fontSize: font.md }}>Por forma de pago</h3>
-                {fichaFila.porForma.map((x, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}><span style={{ color: color.mut }}>{x.nombre} · {x.cobros} {x.cobros === 1 ? 'cobro' : 'cobros'}</span><MoneyText value={x.monto} /></div>)}
+            {admin && !fichaFila.abierta && !arqueoNo && (
+              <div style={{ display: 'flex', gap: space[2], justifyContent: 'flex-end', alignItems: 'center' }}>
+                <Button variant="solid" tone="brand" disabled={fichaFila.sobre == null} onClick={() => empezarRevision(fichaFila.id, false)}>{fichaFila.arqueo ? 'Revisar de nuevo' : 'Revisar'}</Button>
+                <MenuAcciones etiqueta={`Más acciones de ${nombreCaja(fichaFila, marca)}`} vertical
+                  acciones={[{ key: 'recalcular', label: 'Recalcular', icono: 'actualizar', onClick: () => void correrRecalculo(fichaFila, false), disabled: !!verRecalculo?.leyendo }]} />
               </div>
             )}
-            {fichaFila.nota && <DatoFicha titulo="Nota">{fichaFila.nota}</DatoFicha>}
-            {!fichaFila.abierta && (admin || fichaFila.recalculado) && <RecalcularElCierre key={fichaFila.id} f={fichaFila} marca={marca} admin={admin} onGuardado={alRecalcular} />}
+            {verRecalculo && <Recalculado r={verRecalculo} onGuardar={() => void correrRecalculo(fichaFila, true)} onCancelar={() => setRecalculo(null)} />}
+            <div style={{ display: 'grid', gridTemplateColumns: angosta ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: space[6] }}>
+              <section>
+                <h3 style={{ margin: '0 0 8px', fontSize: font.md }}>El efectivo</h3>
+                {fichaFila.efectivo ? (
+                  <>
+                    {([['Cambio inicial', fichaFila.efectivo.fondo], ['Ventas en efectivo', fichaFila.efectivo.cobrado], ['Esperando transferencia', fichaFila.efectivo.deEspera], ['Cobrado en el sistema anterior', fichaFila.efectivo.cobradoGN], ['Tienda Nube', fichaFila.efectivo.cobradoERP ?? 0], ['Ingresos', fichaFila.efectivo.aportes], ['Salidas', -fichaFila.efectivo.salidas]] as Array<[string, number]>)
+                      .filter(([, n]) => n).map(([t, n]) => renglon(t, <MoneyText value={n} />))}
+                    {renglon('Esperado', <MoneyText value={fichaFila.efectivo.esperado} />, true)}
+                    {fichaFila.contado != null && renglon('Contado', <MoneyText value={fichaFila.contado} />)}
+                    {fichaFila.diferencia != null && renglon('Diferencia', <Diferencia n={fichaFila.diferencia} />)}
+                  </>
+                ) : <span style={{ color: color.mut }}>{fichaFila.abierta ? 'Caja abierta.' : 'Sin detalle del efectivo.'}</span>}
+                {fichaFila.porForma.length > 0 && (
+                  <>
+                    <h3 style={{ margin: '18px 0 8px', fontSize: font.md }}>Formas de pago</h3>
+                    {fichaFila.porForma.map((x, i) => <div key={i}>{renglon(`${x.nombre} · ${x.cobros} ${x.cobros === 1 ? 'cobro' : 'cobros'}`, <MoneyText value={x.monto} />)}</div>)}
+                  </>
+                )}
+              </section>
+              <section style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
+                {!fichaFila.abierta && !arqueoNo && <SobreDeLaCaja f={fichaFila} marca={marca} />}
+                <DatosFicha>
+                  <DatoFicha titulo="Apertura">{cuandoCorto(fichaFila.abiertoEn)} · {fichaFila.abiertoPor ?? '—'}</DatoFicha>
+                  <DatoFicha titulo="Cierre">{fichaFila.cerradoEn ? `${cuandoCorto(fichaFila.cerradoEn)} · ${fichaFila.cerradoPor ?? '—'}` : 'Todavía abierta'}</DatoFicha>
+                  <DatoFicha titulo="Ventas">{fichaFila.ventas ?? '—'}{fichaFila.total != null ? ` · ${pesos(fichaFila.total)}` : ''}</DatoFicha>
+                  <DatoFicha titulo="Diferencia"><Diferencia n={fichaFila.diferencia} /></DatoFicha>
+                </DatosFicha>
+                {fichaFila.nota && <DatoFicha titulo="Nota">{fichaFila.nota}</DatoFicha>}
+                {fichaFila.recalculado && (
+                  <span style={{ color: color.mut, fontSize: font.sm }}>Recalculado · {fichaFila.recalculado.por ?? '—'} · {cuandoCorto(fichaFila.recalculado.en)} · esperado {pesos(fichaFila.recalculado.antes.esperado)} → {pesos(fichaFila.recalculado.despues.esperado)}</span>
+                )}
+              </section>
+            </div>
           </div>
+        )}
+      </FichaCostado>
+
+      <FichaCostado abierta={!!revisada} ventana onCerrar={() => cerrarRevision()} etiqueta="Revisión de la caja" titulo={revisada ? `Revisar ${nombreCaja(revisada, marca)}` : ''}>
+        {revisada && (
+          <RevisionDeLaCaja key={revisada.id} f={revisada} marca={marca} onGuardado={alArquear} onSucio={setSucio}
+            preguntaSalir={preguntaSalir} onSalir={() => { const volver = !revisar?.escaneada; cerrarRevision(true); if (!volver) setFicha(null) }} onVolver={() => setPreguntaSalir(false)} />
         )}
       </FichaCostado>
     </div>
   )
 }
 
-/**
- * La tarjeta del arqueo arriba de la ficha. Sin recibir ⇒ «Revisar» (admin), que abre la revisión; revisada ⇒ lo
- * verificado, quién y cuándo, los billetes que no coincidieron y «Corregir el arqueo» (vuelve a la revisión).
- */
-function ArqueoDeLaCaja({ f, admin, onRevisar }: { f: FilaCaja; admin: boolean; onRevisar: () => void }) {
+/** El sobre, a la derecha de la ventana: lo esperado, lo verificado, los billetes que ⛔ coincidieron, quién y cuándo. */
+function SobreDeLaCaja({ f, marca }: { f: FilaCaja; marca: MarcaErp }) {
   const a = f.arqueo
   const malos = a?.billetes || a?.esperados ? billetesQueNoCoinciden(a.esperados ?? {}, a.billetes ?? {}) : []
   return (
-    <div style={{ border: `1px solid ${color.line}`, borderRadius: 12, padding: space[3], display: 'flex', flexDirection: 'column', gap: space[2] }}>
+    <div style={{ border: `1px solid ${color.line}`, borderRadius: 12, padding: space[3], display: 'flex', flexDirection: 'column', gap: space[1] }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2] }}>
-        <h3 style={{ margin: 0, fontSize: font.md }}>{f.codigo ? `Caja ${f.codigo}` : 'Arqueo de caja'}</h3>
+        <b style={{ fontSize: font.md }}>{nombreCaja(f, marca)}</b>
         <ChipEstado mapa={SOBRE} k={f.sobreEstado} />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: color.mut }}>Esperado</span>{f.sobre == null ? '—' : <MoneyText value={f.sobre} />}</div>
+      {renglon('Esperado', f.sobre == null ? '—' : <MoneyText value={f.sobre} />)}
       {a && (
         <>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: color.mut }}>Verificado</span><MoneyText value={a.contado} /></div>
+          {renglon('Verificado', <MoneyText value={a.contado} />)}
           {malos.map((m) => (
             <div key={m.valor} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
               <span>{pesos(m.valor)} · {m.verificado} de {m.esperado}</span>
               <b style={{ color: m.verificado < m.esperado ? 'var(--mo-danger-ink)' : 'var(--mo-warning-ink)' }}>{conSigno((m.verificado - m.esperado) * m.valor)}</b>
             </div>
           ))}
-          {!malos.length && a.diferencia !== 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}><span>Diferencia</span><span>{conSigno(a.diferencia)}</span></div>}
-          <div style={{ color: color.mut, fontSize: font.sm }}>{a.por ?? 'sin dato'} · {cuandoCorto(a.en)}{a.nota ? ` · «${a.nota}»` : ''}</div>
+          {!malos.length && a.diferencia !== 0 && renglon('Diferencia', conSigno(a.diferencia), true)}
+          <div style={{ color: color.mut, fontSize: font.sm }}>{a.por ?? '—'} · {cuandoCorto(a.en)}{a.nota ? ` · «${a.nota}»` : ''}</div>
         </>
       )}
-      {admin && !a && <Button variant="solid" tone="brand" fullWidth disabled={f.sobre == null} onClick={onRevisar}>Revisar</Button>}
-      {admin && a && <Button variant="ghost" size="sm" style={{ alignSelf: 'flex-start' }} onClick={onRevisar}>Corregir el arqueo</Button>}
     </div>
   )
 }
 
 /** Los renglones del efectivo que se comparan al recalcular (los mismos de «El efectivo»). */
 const RENGLONES_EFECTIVO: Array<[string, (e: EfectivoCierre) => number]> = [
-  ['Cobrado en efectivo', (e) => e.cobrado], ['Esperando transferencia', (e) => e.deEspera], ['Cobrado en el sistema anterior', (e) => e.cobradoGN],
-  ['Pedidos web', (e) => e.cobradoERP ?? 0], ['Ingresos', (e) => e.aportes], ['Salidas', (e) => -e.salidas],
+  ['Ventas en efectivo', (e) => e.cobrado], ['Esperando transferencia', (e) => e.deEspera], ['Cobrado en el sistema anterior', (e) => e.cobradoGN],
+  ['Tienda Nube', (e) => e.cobradoERP ?? 0], ['Ingresos', (e) => e.aportes], ['Salidas', (e) => -e.salidas],
 ]
 
 /**
- * 🔄 RECALCULAR EL CIERRE (Bruno, 31-oct): una venta corregida después de cerrar (el medio de un pedido web, una anulada en
- * Gestión Nube) deja la caja con una diferencia que ya no es. «Recalcular el cierre» muestra qué cambia con lo de hoy y
- * «Guardar» lo escribe. Lo contado y el sobre ⛔ cambian; lo anterior queda anotado y se ve acá.
+ * 🔄 RECALCULAR (Bruno, 31-oct; en el ⋯ desde el 10-dic): una venta corregida después de cerrar (el medio de un pedido web,
+ * una anulada en Gestión Nube) deja la caja con una diferencia que ya no es. Muestra qué cambia con lo de hoy y «Guardar» lo
+ * escribe. Lo contado y el sobre ⛔ cambian; lo anterior queda anotado.
  */
-function RecalcularElCierre({ f, marca, admin, onGuardado }: { f: FilaCaja; marca: MarcaErp; admin: boolean; onGuardado: (t: Record<string, unknown>) => void }) {
-  const [vista, setVista] = useState<Awaited<ReturnType<typeof recalcularCierre>> | null>(null)
-  const [leyendo, setLeyendo] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [guardado, setGuardado] = useState(false)
-  async function correr(guardar: boolean) {
-    setLeyendo(true); setError(null)
-    try {
-      const r = await recalcularCierre(marca, { id: f.id, guardar })
-      if (guardar && r.turno) { setVista(null); setGuardado(true); onGuardado(r.turno) } else setVista(r)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo recalcular el cierre.')
-    } finally {
-      setLeyendo(false)
-    }
-  }
-  const r = f.recalculado
-  const cambios = vista && vista.efectivoAntes ? RENGLONES_EFECTIVO.map(([t, de]) => [t, de(vista.efectivoAntes!), de(vista.efectivoDespues)] as const).filter(([, a, d]) => a !== d) : []
+function Recalculado({ r, onGuardar, onCancelar }: {
+  r: { vista: Recalculo | null; leyendo: boolean; error: string | null; guardado: boolean }; onGuardar: () => void; onCancelar: () => void
+}) {
+  const v = r.vista
+  const cambios = v && v.efectivoAntes ? RENGLONES_EFECTIVO.map(([t, de]) => [t, de(v.efectivoAntes!), de(v.efectivoDespues)] as const).filter(([, a, d]) => a !== d) : []
   const fila = (t: string, a: number, d: number, fuerte = false, fmt: (n: number) => string = pesos) => (
     <div key={t} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], padding: '4px 0', fontWeight: fuerte ? 700 : undefined }}>
       <span style={{ color: fuerte ? undefined : color.mut }}>{t}</span><span>{fmt(a)} → {fmt(d)}</span>
     </div>
   )
+  if (r.guardado) return <Notice tone="success" onClose={onCancelar}>Cierre recalculado.</Notice>
+  if (r.error) return <Notice tone="danger" onClose={onCancelar}>{r.error}</Notice>
+  if (!v) return <span style={{ color: color.mut }}>Recalculando…</span>
+  if (!v.cambia) return <Notice tone="neutral" onClose={onCancelar}>El cierre ya está al día: no hay nada que recalcular.</Notice>
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
-      {r && <span style={{ color: color.mut, fontSize: font.sm }}>Recalculado · {r.por ?? 'sin dato'} · {cuandoCorto(r.en)} · esperado {pesos(r.antes.esperado)} → {pesos(r.despues.esperado)}</span>}
-      {guardado && <Notice tone="success">Cierre recalculado.</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
-      {admin && !vista && <Button variant="ghost" size="sm" style={{ alignSelf: 'flex-start' }} disabled={leyendo} onClick={() => void correr(false)}>{leyendo ? 'Recalculando…' : 'Recalcular el cierre'}</Button>}
-      {vista && !vista.cambia && <Notice tone="neutral">El cierre ya está al día: no hay nada que recalcular.</Notice>}
-      {vista && vista.cambia && (
-        <div style={{ border: `1px solid ${color.line}`, borderRadius: 12, padding: space[3], display: 'flex', flexDirection: 'column', gap: space[1] }}>
-          <h3 style={{ margin: '0 0 4px', fontSize: font.md }}>Recalculado</h3>
-          {cambios.map(([t, a, d]) => fila(t, a, d))}
-          {fila('Esperado', vista.antes.esperado, vista.despues.esperado, true)}
-          {fila('Diferencia', vista.antes.diferencia, vista.despues.diferencia, true, (n) => (n ? conSigno(n) : '$ 0'))}
-          <span style={{ color: color.mut, fontSize: font.sm }}>Lo contado y el sobre quedan como están.</span>
-          <div style={{ display: 'flex', gap: space[2], marginTop: space[2] }}>
-            <Button variant="solid" tone="brand" disabled={leyendo} onClick={() => void correr(true)}>{leyendo ? 'Guardando…' : 'Guardar'}</Button>
-            <Button variant="ghost" disabled={leyendo} onClick={() => setVista(null)}>Cancelar</Button>
-          </div>
-        </div>
-      )}
+    <div style={{ border: `1px solid ${color.line}`, borderRadius: 12, padding: space[3], display: 'flex', flexDirection: 'column', gap: space[1] }}>
+      <h3 style={{ margin: '0 0 4px', fontSize: font.md }}>Recalculado</h3>
+      {cambios.map(([t, a, d]) => fila(t, a, d))}
+      {fila('Esperado', v.antes.esperado, v.despues.esperado, true)}
+      {fila('Diferencia', v.antes.diferencia, v.despues.diferencia, true, (n) => (n ? conSigno(n) : '$ 0'))}
+      <span style={{ color: color.mut, fontSize: font.sm }}>Lo contado y el sobre quedan como están.</span>
+      <div style={{ display: 'flex', gap: space[2], marginTop: space[2] }}>
+        <Button variant="solid" tone="brand" disabled={r.leyendo} onClick={onGuardar}>{r.leyendo ? 'Guardando…' : 'Guardar'}</Button>
+        <Button variant="ghost" disabled={r.leyendo} onClick={onCancelar}>Cancelar</Button>
+      </div>
     </div>
   )
 }
@@ -375,12 +426,16 @@ function RecalcularElCierre({ f, marca, admin, onGuardado }: { f: FilaCaja; marc
 type RenglonRevision = { clave: string; valor: number | null; esperado: number }
 
 /**
- * 🧾 LA REVISIÓN DE LA CAJA (Bruno, 30-oct): cada billete con lo esperado, se carga lo verificado a mano o con el ✓
- * («Igual al esperado»). El ✓ ⛔ mueve el foco al siguiente (se revisa con el botón O escribiendo, ⛔ mezclado); Enter en
- * el campo sí pasa al siguiente. Todos coinciden ⇒ «Listo» (Lista) y se cierra el panel; si alguno ⛔ coincide, nota y
- * «Guardar con diferencia». Sin conteo de billetes en el cierre, un solo renglón con el monto.
+ * 🧾 LA REVISIÓN DE LA CAJA (Bruno, 30-oct; rediseño 10-dic), en su propia ventana: cada billete con lo esperado, se carga lo
+ * verificado a mano o con el ✓ («Coincide»). Arriba, la tilda «Todo verificado» carga cada billete con lo esperado y ⛔ guarda:
+ * se ve el total y se aprieta «Guardar»; si un billete ⛔ da, la tilda se destilda sola. El ✓ ⛔ mueve el foco; Enter en el
+ * campo pasa al siguiente y ⛔ guarda nunca (la pistola manda Enter). Si alguno ⛔ coincide, la «Nota» es obligatoria.
+ * Con algo cargado, cerrar pregunta «¿Salir sin guardar?». Sin conteo de billetes en el cierre, un solo renglón con el monto.
  */
-function RevisionDeLaCaja({ f, marca, onGuardado, onVolver }: { f: FilaCaja; marca: MarcaErp; onGuardado: (t: Record<string, unknown>) => void; onVolver: () => void }) {
+function RevisionDeLaCaja({ f, marca, onGuardado, onSucio, preguntaSalir, onSalir, onVolver }: {
+  f: FilaCaja; marca: MarcaErp; onGuardado: (t: Record<string, unknown>) => void; onSucio: (s: boolean) => void
+  preguntaSalir: boolean; onSalir: () => void; onVolver: () => void
+}) {
   const porBillete = !!f.billetesSobre?.length
   const base: RenglonRevision[] = porBillete
     ? (f.billetesSobre ?? []).map((b) => ({ clave: String(b.valor), valor: b.valor, esperado: b.esperado }))
@@ -388,12 +443,20 @@ function RevisionDeLaCaja({ f, marca, onGuardado, onVolver }: { f: FilaCaja; mar
   const [extras, setExtras] = useState<number[]>([])
   const renglones = [...base, ...extras.map((v) => ({ clave: String(v), valor: v, esperado: 0 }))]
   const anterior = f.arqueo?.billetes
-  const [valores, setValores] = useState<Record<string, string>>({})
+  const [valores, setValoresState] = useState<Record<string, string>>({})
   const [nota, setNota] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const caja = useRef<HTMLDivElement>(null)
   const libres = porBillete ? billetesDe().filter((v) => !renglones.some((r) => r.valor === v)).sort((a, b) => b - a) : []
+  const setValores = (fn: (v: Record<string, string>) => Record<string, string>) => {
+    setValoresState((v) => {
+      const n = fn(v)
+      onSucio(Object.values(n).some((x) => x.trim() !== ''))
+      return n
+    })
+  }
+  const esperadoTexto = (r: RenglonRevision) => (r.valor == null ? String(r.esperado).replace('.', ',') : String(r.esperado))
 
   const leer = (r: RenglonRevision): number | null => {
     const t = (valores[r.clave] ?? '').trim()
@@ -406,6 +469,7 @@ function RevisionDeLaCaja({ f, marca, onGuardado, onVolver }: { f: FilaCaja; mar
   const verificado = renglones.reduce((s, r) => s + (leer(r) ?? 0) * (r.valor ?? 1), 0)
   const conDif = renglones.some((r) => { const n = leer(r); return n != null && Math.abs(n - r.esperado) > 0.005 })
   const esperado = f.sobre ?? 0
+  const todoVerificado = completo && !conDif
 
   async function guardar() {
     setGuardando(true)
@@ -421,15 +485,16 @@ function RevisionDeLaCaja({ f, marca, onGuardado, onVolver }: { f: FilaCaja; mar
   const siguiente = (i: number) => caja.current?.querySelectorAll<HTMLInputElement>('input[data-renglon]')[i + 1]?.focus()
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2] }}>
-        <h3 style={{ margin: 0, fontSize: font.md }}>{porBillete ? 'Billetes' : 'Efectivo'}</h3>
-        <ChipEstado mapa={REVISION} k={!completo ? 'revision' : conDif ? 'diferencia' : 'lista'} />
-      </div>
-      {anterior && <span style={{ color: color.mut, fontSize: font.sm }}>Corrigiendo la revisión de {f.arqueo?.por ?? 'sin dato'} · {cuandoCorto(f.arqueo?.en ?? '')}</span>}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], maxWidth: 640, width: '100%', margin: '0 auto' }}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', border: '1.5px solid var(--mo-brand-border, #c7d2fe)', background: 'var(--mo-brand-bg)', borderRadius: 12, cursor: 'pointer', fontWeight: weight.semibold, fontSize: 15 }}>
+        <input type="checkbox" checked={todoVerificado} style={{ width: 22, height: 22, accentColor: 'var(--mo-brand-solid)' }}
+          onChange={(e) => { const si = e.target.checked; setValores(() => (si ? Object.fromEntries(renglones.map((r) => [r.clave, esperadoTexto(r)])) : {})) }} />
+        Todo verificado
+      </label>
+      {anterior && <span style={{ color: color.mut, fontSize: font.sm }}>Corrigiendo la revisión de {f.arqueo?.por ?? '—'} · {cuandoCorto(f.arqueo?.en ?? '')}</span>}
       <div ref={caja} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={GRILLA_REVISION}>
-          {[porBillete ? 'Billete' : '', 'Esperado', 'Verificado', ''].map((t, i) => <span key={i} style={{ fontSize: font.xs, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: color.mut, textAlign: i === 1 ? 'center' : undefined }}>{t}</span>)}
+        <div style={{ ...GRILLA_REVISION, padding: '0 10px' }}>
+          {[porBillete ? 'Denominación' : '', 'Esperado', 'Verificado', ''].map((t, i) => <span key={i} style={{ fontSize: font.sm, fontWeight: weight.semibold, color: color.mut, textAlign: i === 1 || i === 2 ? 'center' : undefined }}>{t}</span>)}
         </div>
         {renglones.map((r, i) => {
           const n = leer(r)
@@ -440,11 +505,11 @@ function RevisionDeLaCaja({ f, marca, onGuardado, onVolver }: { f: FilaCaja; mar
               <b style={{ fontVariantNumeric: 'tabular-nums' }}>{r.valor == null ? 'Monto' : pesos(r.valor)}</b>
               <span style={{ textAlign: 'center', color: color.mut, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{r.valor == null ? pesos(r.esperado) : r.esperado}</span>
               <Input data-renglon aria-label={r.valor == null ? 'Verificado del monto' : `Verificado de ${pesos(r.valor)}`} inputMode={r.valor == null ? 'decimal' : 'numeric'} autoComplete="off"
-                value={valores[r.clave] ?? ''} onChange={(e) => setValores((v) => ({ ...v, [r.clave]: e.target.value }))}
+                value={valores[r.clave] ?? ''} onChange={(e) => { const t = e.target.value; setValores((v) => ({ ...v, [r.clave]: t })) }}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); siguiente(i) } }}
                 style={{ textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }} />
-              <Button variant={estado === 'ok' ? 'solid' : 'outline'} tone={estado === 'ok' ? 'success' : 'neutral'} aria-label="Igual al esperado" title="Igual al esperado"
-                onClick={() => setValores((v) => ({ ...v, [r.clave]: r.valor == null ? String(r.esperado).replace('.', ',') : String(r.esperado) }))}
+              <Button variant={estado === 'ok' ? 'solid' : 'outline'} tone={estado === 'ok' ? 'success' : 'neutral'} aria-label="Coincide" title="Coincide"
+                onClick={() => setValores((v) => ({ ...v, [r.clave]: esperadoTexto(r) }))}
                 style={{ width: 38, padding: 0, justifyContent: 'center' }}><Icono nombre="check" size={18} /></Button>
               {estado === 'dif' && (
                 <span style={{ gridColumn: '1 / -1', fontSize: font.sm, fontWeight: 600, color: 'var(--mo-warning-ink)', fontVariantNumeric: 'tabular-nums' }}>
@@ -464,18 +529,22 @@ function RevisionDeLaCaja({ f, marca, onGuardado, onVolver }: { f: FilaCaja; mar
       )}
       <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: space[3], display: 'flex', flexDirection: 'column', gap: space[2] }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: color.mut }}>Esperado</span><MoneyText value={esperado} /></div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}><span style={{ color: color.mut, fontWeight: 400 }}>Verificado</span><MoneyText value={verificado} /></div>
-        {completo && conDif && (
-          <Input aria-label="Nota" placeholder="Nota: qué pasó" value={nota} onChange={(e) => setNota(e.target.value)} />
-        )}
-        {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
-        <Button variant="solid" tone="brand" fullWidth disabled={guardando || !completo || (conDif && !nota.trim())} onClick={() => void guardar()}>
-          {guardando ? 'Guardando…' : completo && conDif ? 'Guardar con diferencia' : 'Guardar'}
-        </Button>
-        <div style={{ textAlign: 'center', fontSize: font.sm, color: color.mut, fontVariantNumeric: 'tabular-nums' }}>
-          {!completo ? `${hechos} de ${renglones.length} revisados` : conDif ? `Diferencia ${conSigno(verificado - esperado)}` : 'Coincide'}
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}><span>Verificado</span><MoneyText value={verificado} /></div>
+        <div style={{ textAlign: 'center', fontSize: font.sm, color: completo && conDif ? 'var(--mo-warning-ink)' : color.mut, fontWeight: completo ? weight.semibold : undefined, fontVariantNumeric: 'tabular-nums' }}>
+          {!completo ? `${hechos} de ${renglones.length}` : conDif ? `Con diferencia · ${conSigno(verificado - esperado)}` : 'Verificado'}
         </div>
-        <Button variant="ghost" size="sm" style={{ alignSelf: 'center' }} onClick={onVolver}>Volver a la caja</Button>
+        {completo && conDif && <Input aria-label="Nota" placeholder="Nota" value={nota} onChange={(e) => setNota(e.target.value)} />}
+        {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+        {preguntaSalir && (
+          <div role="alertdialog" aria-label="¿Salir sin guardar?" style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap', padding: '10px 12px', borderRadius: 10, background: color.warningBg }}>
+            <span style={{ marginRight: 'auto' }}>¿Salir sin guardar?</span>
+            <Button variant="outline" onClick={onSalir}>Salir</Button>
+            <Button variant="solid" tone="brand" onClick={onVolver}>Volver</Button>
+          </div>
+        )}
+        <Button variant="solid" tone="brand" fullWidth disabled={guardando || !completo || (conDif && !nota.trim())} onClick={() => void guardar()}>
+          {guardando ? 'Guardando…' : 'Guardar'}
+        </Button>
       </div>
     </div>
   )

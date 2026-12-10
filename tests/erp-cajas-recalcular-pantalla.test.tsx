@@ -41,12 +41,17 @@ async function abrirFicha(admin: boolean) {
   await act(async () => { (document.querySelector('.mo-lista-fila') as HTMLElement).click() })
 }
 const boton = (texto: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === texto) ?? null
+/** «Recalcular» vive en el ⋯ de la ventana (Bruno 10-dic). */
+async function recalcular() {
+  await act(async () => { (document.querySelector('button[aria-label^="Más acciones de"]') as HTMLElement).click() })
+  await act(async () => { boton('Recalcular')!.click() })
+}
 const texto = () => (document.body.textContent ?? '').replace(/\s/g, ' ')
 
 describe('Areben Gestión › Cajas › Recalcular el cierre', () => {
   it('la ficha muestra el efectivo de los pedidos web de Areben Gestión', async () => {
     await abrirFicha(true)
-    expect(texto()).toContain('Pedidos web')
+    expect(texto()).toContain('Tienda Nube')
   })
 
   it('admin: muestra qué cambia y «Guardar» lo escribe', async () => {
@@ -54,10 +59,10 @@ describe('Areben Gestión › Cajas › Recalcular el cierre', () => {
     m.recalcularCierre.mockResolvedValueOnce(vista)
     m.recalcularCierre.mockResolvedValueOnce({ ...vista, turno: { ...Z38, esperado: 269300, resumen: { ...Z38.resumen, efectivo: ef(0), recalculos: [{ en: '2026-10-31T15:00:00Z', por: 'bruno', antes: vista.antes, despues: vista.despues }] } } })
     await abrirFicha(true)
-    await act(async () => { boton('Recalcular el cierre')!.click() })
+    await recalcular()
     expect(m.recalcularCierre).toHaveBeenLastCalledWith('zattia', { id: 't38', guardar: false })
     expect([...document.querySelectorAll('h3')].some((h) => h.textContent === 'Recalculado')).toBe(true)
-    expect(texto()).toMatch(/Pedidos web\$ 43\.795 → \$ 0/)
+    expect(texto()).toMatch(/Tienda Nube\$ 43\.795 → \$ 0/)
     expect(texto()).toMatch(/Diferencia− \$ 43\.795 → \$ 0/)
     await act(async () => { boton('Guardar')!.click() })
     expect(m.recalcularCierre).toHaveBeenLastCalledWith('zattia', { id: 't38', guardar: true })
@@ -68,13 +73,13 @@ describe('Areben Gestión › Cajas › Recalcular el cierre', () => {
   it('al día ⇒ lo dice y ⛔ ofrece guardar', async () => {
     m.recalcularCierre.mockResolvedValueOnce({ antes: { esperado: 313095, diferencia: -43795 }, despues: { esperado: 313095, diferencia: -43795 }, cambia: false, efectivoAntes: ef(43795), efectivoDespues: ef(43795) })
     await abrirFicha(true)
-    await act(async () => { boton('Recalcular el cierre')!.click() })
+    await recalcular()
     expect(texto()).toContain('El cierre ya está al día')
     expect(boton('Guardar')).toBeNull()
   })
 
   it('⛔ admin: ⛔ ve el botón', async () => {
     await abrirFicha(false)
-    expect(boton('Recalcular el cierre')).toBeNull()
+    expect(document.querySelector('button[aria-label^="Más acciones de"]')).toBeNull()
   })
 })
