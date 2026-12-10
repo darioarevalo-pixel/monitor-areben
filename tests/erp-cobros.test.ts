@@ -19,7 +19,7 @@ describe('Areben Gestión › Cobros', () => {
 
   it('dice qué fue cada cobro en palabras', () => {
     expect(filas.map((f) => f.que)).toEqual([
-      'Venta 860 · Caja', 'Vuelto · venta 861 · Caja', 'Pago a cuenta', 'Venta 860 · Caja', 'Venta 860 · Caja', 'Devolución de la venta 860',
+      'Venta 860 · Caja', 'Vuelto · venta 861 · Caja', 'Pago', 'Venta 860 · Caja', 'Venta 860 · Caja', 'Devolución de la venta 860',
     ])
     expect(filas[3].medioTexto).toBe('A cuenta')
   })

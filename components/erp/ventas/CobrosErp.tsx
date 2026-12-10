@@ -159,7 +159,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
       setFicha(null)
       setVuelta((v) => v + 1)
     } catch (e) {
-      setReintento({ texto: e instanceof Error ? e.message : 'No se pudo reintentar el cobro de las entregas.', ok: false })
+      setReintento({ texto: e instanceof Error ? e.message : 'No se pudieron reintentar las entregas.', ok: false })
     } finally {
       setReintentando(false)
     }

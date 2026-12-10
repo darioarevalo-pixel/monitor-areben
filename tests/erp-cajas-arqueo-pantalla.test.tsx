@@ -41,7 +41,7 @@ async function montar(admin: boolean) {
 const set = (input: HTMLInputElement, v: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })) }
 const campo = () => document.querySelector('input[aria-label="Código de la caja"]') as HTMLInputElement | null
 const boton = (texto: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === texto) ?? null
-const tildes = () => [...document.querySelectorAll('button[aria-label="Igual al esperado"]')] as HTMLButtonElement[]
+const tildes = () => [...document.querySelectorAll('button[aria-label="Coincide"]')] as HTMLButtonElement[]
 const verificado = (billete: string) => document.querySelector(`input[aria-label="Verificado de $ ${billete}"]`) as HTMLInputElement
 async function escanear() {
   const input = campo()!
@@ -54,12 +54,12 @@ describe('ERP › Cajas › Arqueo de caja', () => {
     await montar(true)
     await escanear()
     const t = document.body.textContent ?? ''
-    expect(t).toContain('Revisión · Caja Z-0040')
+    expect(t).toContain('Revisar Caja Z-0040')
     // El sobre de Z-0040 con la regla del ticket: 10×20.000 + 12×10.000 + 18×2.000 + 1×1.000 + 3×200 = $ 357.600.
     expect(tildes()).toHaveLength(5)
     for (const b of ['20.000', '10.000', '2.000', '1.000', '200']) expect(verificado(b)).not.toBeNull()
     expect(t.replace(/\s/g, ' ')).toMatch(/357\.600/)
-    expect(t).toContain('0 de 5 revisados')
+    expect(t).toContain('0 de 5')
     expect((boton('Guardar') as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -71,15 +71,15 @@ describe('ERP › Cajas › Arqueo de caja', () => {
     await act(async () => { tildes()[0].click() })
     expect(verificado('20.000').value).toBe('10')
     expect(document.activeElement).not.toBe(verificado('10.000'))
-    expect(document.activeElement === antes || document.activeElement === document.body || (document.activeElement as HTMLElement)?.getAttribute('aria-label') === 'Igual al esperado').toBe(true)
+    expect(document.activeElement === antes || document.activeElement === document.body || (document.activeElement as HTMLElement)?.getAttribute('aria-label') === 'Coincide').toBe(true)
     for (const b of tildes().slice(1)) await act(async () => { b.click() })
-    expect(document.body.textContent).toContain('Coincide')
     await act(async () => { boton('Guardar')!.click() })
     expect(m.arquearSobre).toHaveBeenCalledWith('zattia', expect.objectContaining({ id: 't40', verificados: { 20000: 10, 10000: 12, 2000: 18, 1000: 1, 200: 3 }, nota: null, corregir: false }))
-    expect(document.body.textContent).not.toContain('Revisión · Caja Z-0040')
+    expect(document.body.textContent).not.toContain('Revisar Caja Z-0040')
+    expect(document.body.textContent).toContain('Caja Z-0040 verificada.')
   })
 
-  it('Enter en un campo pasa al siguiente; un billete que ⛔ coincide pide nota y «Guardar con diferencia»', async () => {
+  it('Enter en un campo pasa al siguiente; un billete que ⛔ coincide pide la Nota para «Guardar»', async () => {
     m.arquearSobre.mockResolvedValue({ turno: CERRADA })
     await montar(true)
     await escanear()
@@ -91,12 +91,42 @@ describe('ERP › Cajas › Arqueo de caja', () => {
     await act(async () => { set(verificado('2.000'), '16') })
     const t = document.body.textContent ?? ''
     expect(t).toContain('−2')
-    const guardar = boton('Guardar con diferencia') as HTMLButtonElement
+    expect(t).toContain('Con diferencia · − $ 4.000')
+    const guardar = boton('Guardar') as HTMLButtonElement
     expect(guardar.disabled).toBe(true)
     await act(async () => { set(document.querySelector('input[aria-label="Nota"]') as HTMLInputElement, 'dio mal un vuelto') })
     expect(guardar.disabled).toBe(false)
     await act(async () => { guardar.click() })
     expect(m.arquearSobre).toHaveBeenCalledWith('zattia', expect.objectContaining({ verificados: expect.objectContaining({ 2000: 16 }), nota: 'dio mal un vuelto' }))
+  })
+
+  it('«Todo verificado» carga cada billete con lo esperado y ⛔ guarda; un billete que ⛔ da la destilda (Bruno 10-dic)', async () => {
+    await montar(true)
+    await escanear()
+    const tilda = () => document.querySelector('input[type="checkbox"]') as HTMLInputElement
+    await act(async () => { tilda().click() })
+    expect(verificado('20.000').value).toBe('10')
+    expect(verificado('200').value).toBe('3')
+    expect(tilda().checked).toBe(true)
+    expect(m.arquearSobre).not.toHaveBeenCalled()
+    expect((boton('Guardar') as HTMLButtonElement).disabled).toBe(false)
+    await act(async () => { set(verificado('2.000'), '17') })
+    expect(tilda().checked).toBe(false)
+  })
+
+  it('con algo cargado, cerrar pregunta «¿Salir sin guardar?»: Volver sigue, Salir cierra sin guardar', async () => {
+    await montar(true)
+    await escanear()
+    await act(async () => { tildes()[0].click() })
+    await act(async () => { (document.querySelector('button[aria-label="Cerrar la ficha"]') as HTMLElement).click() })
+    expect(document.body.textContent).toContain('¿Salir sin guardar?')
+    await act(async () => { boton('Volver')!.click() })
+    expect(document.body.textContent).not.toContain('¿Salir sin guardar?')
+    expect(verificado('20.000').value).toBe('10')
+    await act(async () => { (document.querySelector('button[aria-label="Cerrar la ficha"]') as HTMLElement).click() })
+    await act(async () => { boton('Salir')!.click() })
+    expect(document.body.textContent).not.toContain('Revisar Caja Z-0040')
+    expect(m.arquearSobre).not.toHaveBeenCalled()
   })
 
   it('desde la lista se abre la ficha con «Revisar» (⛔ la revisión directa)', async () => {
@@ -115,7 +145,7 @@ describe('ERP › Cajas › Arqueo de caja', () => {
     await act(async () => { (document.querySelector('.mo-lista-fila') as HTMLElement).click() })
     const t = document.body.textContent ?? ''
     expect(t).toContain('Caja Z-0040')
-    expect(t).toContain('Sin recibir')
+    expect(t).toContain('Por revisar')
     expect(boton('Revisar')).toBeNull()
     expect(tildes()).toHaveLength(0)
   })
