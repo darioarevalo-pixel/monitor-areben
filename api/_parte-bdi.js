@@ -38,6 +38,12 @@ async function fotosPara(nombres) {
 const TZ = 'America/Argentina/Buenos_Aires'
 /** Hasta cuántos días atrás entra una compra en «Últimos ingresos». */
 const DIAS_COMPRAS = 120
+/** Hasta cuántos días atrás entran las importaciones de antes del libro de stock. */
+const DIAS_VIEJAS = 150
+/** Desde cuándo hay libro de stock (antes, las compras se leen de las órdenes). */
+const INICIO_LIBRO = '2026-10-13T03:00:00Z'
+/** Desde cuántas unidades una compra se muestra aunque ya esté casi vendida. */
+const GRANDE = 1000
 const esFechaIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s)
 const ultimos10 = (t) => { const d = String(t || '').replace(/\D/g, ''); return d.length >= 8 ? d.slice(-10) : null }
 
@@ -149,15 +155,60 @@ export async function leerDatos(pg, hoy) {
       g.disenos.push({ nombre: f.nombre, entro: f.u, vendido: f.vendido, queda: f.queda, ult7: f.ult7, enPeriodo: f.en_periodo, costo: f.costo || 0 })
       porGrupo.set(f.grupo, g)
     }
+    const diasDesde = (fecha) => Math.max(0, Math.round((new Date(`${hoy}T03:00:00Z`).getTime() - new Date(`${fecha}T03:00:00Z`).getTime()) / 86400000))
     compras = [...porGrupo.values()].map((g) => {
       const fecha = diaArgentino(new Date(g.t0).getTime())
-      return { fecha, dias: Math.max(0, Math.round((new Date(`${hoy}T03:00:00Z`).getTime() - new Date(`${fecha}T03:00:00Z`).getTime()) / 86400000)), disenos: g.disenos }
+      return { fecha, dias: diasDesde(fecha), disenos: g.disenos }
     })
-      // Una compra ya vendida casi entera (o de muestras) ⛔ ocupa lugar en el mail.
+
+    // 4b. Las IMPORTACIONES de antes del libro de stock (empieza el 13-oct-2026): Darío, 10-dic, «agregame las
+    //     importaciones viejas». Salen de las órdenes recibidas (proveedor CHINA) y lo vendido de las ventas, que
+    //     sí tienen historia. Las órdenes del mismo día van juntas (agosto fueron cuatro: 0143/0145/0146/0147).
+    const viejas = (await pg.query(`
+      with oc as (
+        select oc_id, coalesce(fecha_ingreso, confirmada_at) as t0, coalesce(fecha_ingreso, (confirmada_at at time zone 'America/Argentina/Buenos_Aires')::date) as dia from recepcion_oc
+         where store = 'bdi' and proveedor_nombre = 'CHINA' and unidades_contadas > 0
+           and coalesce(fecha_ingreso, confirmada_at) >= now() - ($1 || ' days')::interval
+           and coalesce(fecha_ingreso, confirmada_at) < $4),
+      ing as (
+        select oc.dia, rl.producto_id::bigint as product_id, min(oc.t0) as t0, sum(rl.cantidad_contada)::int as u
+          from oc join recepcion_linea rl on rl.oc_ref = 'bdi:' || oc.oc_id and rl.producto_id is not null
+         group by 1, 2),
+      v as (
+        select i.dia, i.product_id,
+               coalesce(sum(l.cantidad) filter (where v.ocurrida_en >= i.t0), 0)::int as vendido,
+               coalesce(sum(l.cantidad) filter (where v.ocurrida_en >= now() - interval '7 days'), 0)::int as ult7,
+               coalesce(sum(l.cantidad) filter (where v.ocurrida_en >= $2 and v.ocurrida_en < $3), 0)::int as en_periodo
+          from ing i
+          join venta_linea l on l.product_id = i.product_id
+          join venta v on v.id = l.venta_id and v.tipo = 'venta' and v.estado = 'confirmada' and coalesce(v.prueba, false) = false
+         where v.ocurrida_en >= i.t0
+         group by 1, 2)
+      select to_char(i.dia, 'YYYY-MM-DD') as dia, i.t0, i.product_id, i.u, p.nombre, cv.costo::float as costo,
+             coalesce(v.vendido, 0) as vendido, coalesce(v.ult7, 0) as ult7, coalesce(v.en_periodo, 0) as en_periodo,
+             coalesce((select sum(s.cantidad) from stock_movimiento s where s.product_id = i.product_id), 0)::int as queda
+        from ing i join producto p on p.id = i.product_id
+        left join v on v.dia = i.dia and v.product_id = i.product_id
+        left join costo_vigente cv on cv.product_id = i.product_id and cv.marca = 'bdi'`,
+    [String(DIAS_VIEJAS), desdeUtc, hastaUtc, INICIO_LIBRO])).rows
+    const porDia = new Map()
+    for (const f of viejas) {
+      const k = String(f.dia)
+      const g = porDia.get(k) || { t0: f.t0, disenos: [] }
+      // Si se repuso después, lo vendido puede pasar lo que entró: se topea para que el % ⛔ pase de 100.
+      g.disenos.push({ nombre: f.nombre, entro: f.u, vendido: Math.min(f.vendido, f.u), queda: f.queda, ult7: f.ult7, enPeriodo: f.en_periodo, costo: f.costo || 0 })
+      porDia.set(k, g)
+    }
+    // La fecha es la del día de la orden tal cual (`dia`), ⛔ pasada por huso: ya es un día, no un instante.
+    for (const [fecha, g] of porDia) compras.push({ fecha, dias: diasDesde(fecha), disenos: g.disenos })
+
+    compras = compras
+      // Una compra chica ya vendida casi entera (o de muestras) ⛔ ocupa lugar en el mail; las importaciones
+      // grandes (1.000 u. o más) se muestran igual, como vara para las nuevas.
       .filter((c) => {
         const entro = c.disenos.reduce((s, x) => s + x.entro, 0)
         const queda = c.disenos.reduce((s, x) => s + Math.max(0, x.queda), 0)
-        return entro >= 50 && queda / entro > 0.1
+        return entro >= 50 && (entro >= GRANDE || queda / entro > 0.1)
       })
   } catch (e) {
     problemas.push(`ingresos (${e.message})`)
