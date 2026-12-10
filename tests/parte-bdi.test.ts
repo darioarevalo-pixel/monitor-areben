@@ -48,8 +48,9 @@ describe('parte de BDI', () => {
       problemas: [],
     })
     expect(c.asunto).toContain('mayorista ayer')
-    expect(c.texto).toContain('primera compra')
+    expect(c.texto).toContain('(nuevo)')
     expect(c.texto).toContain('Viper 22')
+    expect(c.html).toContain('Nuevo')
     expect(c.html).not.toContain('Dina <b>')
     expect(c.html.length).toBeLessThan(90_000)
   })

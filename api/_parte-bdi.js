@@ -13,6 +13,27 @@ import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 import { armarParteBdi, periodoDelParte, semanaAntes, tramosDelMes } from '../lib/parte-bdi/core.js'
 import { diaArgentino } from '../lib/envios/portal.core.js'
 import { sumarDias } from '../lib/fechas/dia.core.js'
+import { indiceDeFotos, fotoDe } from '../lib/parte/fotos.core.js'
+
+/**
+ * Las fotos de los diseños, de la tienda (el mismo catálogo público que usa el parte de la mañana).
+ * Si la tienda ⛔ contesta, el mail sale igual: cada foto cae a un cuadrado con la inicial.
+ */
+async function fotosPara(nombres) {
+  try {
+    const r = await fetch('https://bdi-catalogo.vercel.app/api/tiendanube-audit?store=bdi', { signal: AbortSignal.timeout(8000) })
+    const j = await r.json()
+    const idx = indiceDeFotos(Array.isArray(j?.products) ? j.products : [])
+    const out = {}
+    for (const n of nombres) {
+      const u = fotoDe({ name: n }, idx, 64)
+      if (u) out[String(n).toUpperCase().trim()] = u
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
 
 const TZ = 'America/Argentina/Buenos_Aires'
 /** Hasta cuántos días atrás entra una compra en «Últimos ingresos». */
@@ -22,6 +43,8 @@ const ultimos10 = (t) => { const d = String(t || '').replace(/\D/g, ''); return 
 
 /** Venta mayorista que cuenta: confirmada, ⛔ de prueba. Misma vara para todas las consultas. */
 const VENTA_MAY = `v.marca = 'bdi' and v.canal = 'mayorista' and v.tipo = 'venta' and v.estado = 'confirmada' and coalesce(v.prueba, false) = false`
+
+export { fotosPara }
 
 export async function leerDatos(pg, hoy) {
   const periodo = periodoDelParte(hoy)
@@ -156,7 +179,8 @@ export default async function handler(req, res) {
   try {
     const datos = await conMotor('bdi', 'El parte de BDI', (pg) => leerDatos(pg, hoy))
     if (datos && datos.status) return res.status(datos.status).json({ error: datos.error })
-    const c = armarParteBdi(datos)
+    const nombres = new Set([...datos.disenos.map((x) => x.nombre), ...datos.compras.flatMap((c) => c.disenos.map((x) => x.nombre))])
+    const c = armarParteBdi({ ...datos, fotos: await fotosPara([...nombres]) })
     if (String(q.simulacro || '') === '1') return res.status(200).json({ ok: true, simulacro: true, asunto: c.asunto, texto: c.texto })
 
     const para = String(process.env.MAIL_PARTE_BDI_A || 'dario@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
