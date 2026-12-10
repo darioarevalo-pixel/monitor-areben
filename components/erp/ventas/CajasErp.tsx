@@ -296,16 +296,17 @@ export function CajasErp() {
       </div>
 
       <FichaCostado abierta={!!fichaFila && !revisada} ventana onCerrar={() => { setFicha(null); setRecalculo(null) }} etiqueta="Ficha de la caja"
-        titulo={fichaFila ? `${nombreCaja(fichaFila, marca)} · ${cuandoCorto(fichaFila.abiertoEn)}` : ''}>
+        titulo={fichaFila ? `${nombreCaja(fichaFila, marca)} · ${cuandoCorto(fichaFila.abiertoEn)}` : ''}
+        // «Revisar» y el ⋯ en la línea del título (Bruno 10-dic: le molestaba la franja de arriba sólo para ellos).
+        acciones={fichaFila && admin && !fichaFila.abierta && !arqueoNo ? (
+          <>
+            <Button variant="solid" tone="brand" disabled={fichaFila.sobre == null} onClick={() => empezarRevision(fichaFila.id, false)}>{fichaFila.arqueo ? 'Revisar de nuevo' : 'Revisar'}</Button>
+            <MenuAcciones etiqueta={`Más acciones de ${nombreCaja(fichaFila, marca)}`} vertical
+              acciones={[{ key: 'recalcular', label: 'Recalcular', icono: 'actualizar', onClick: () => void correrRecalculo(fichaFila, false), disabled: !!verRecalculo?.leyendo }]} />
+          </>
+        ) : undefined}>
         {fichaFila && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
-            {admin && !fichaFila.abierta && !arqueoNo && (
-              <div style={{ display: 'flex', gap: space[2], justifyContent: 'flex-end', alignItems: 'center' }}>
-                <Button variant="solid" tone="brand" disabled={fichaFila.sobre == null} onClick={() => empezarRevision(fichaFila.id, false)}>{fichaFila.arqueo ? 'Revisar de nuevo' : 'Revisar'}</Button>
-                <MenuAcciones etiqueta={`Más acciones de ${nombreCaja(fichaFila, marca)}`} vertical
-                  acciones={[{ key: 'recalcular', label: 'Recalcular', icono: 'actualizar', onClick: () => void correrRecalculo(fichaFila, false), disabled: !!verRecalculo?.leyendo }]} />
-              </div>
-            )}
             {verRecalculo && <Recalculado r={verRecalculo} onGuardar={() => void correrRecalculo(fichaFila, true)} onCancelar={() => setRecalculo(null)} />}
             <div style={{ display: 'grid', gridTemplateColumns: angosta ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: space[6] }}>
               <section>

@@ -34,6 +34,7 @@ import { esDeVentaPropia } from '@/lib/erp/factura.core.js'
 const NOMBRE_MARCA: Record<MarcaErp | 'stunned', string> = { zattia: 'Zattia', bdi: 'BDI', stunned: 'Stunned' }
 const mesActual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7)
 const pesos = (n: number) => n.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 })
+/** Las LISTAS van sin centavos, como Cajas (Bruno 10-dic); la ventana de la factura (Neto · IVA · Total) y ARCA, con `pesos`. */
 const pesosCortos = (n: number) => n.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 /** «2026-11» → «noviembre» (con el año si no es el de hoy). */
@@ -322,7 +323,7 @@ export function Facturacion({ onFacturar }: {
       const anulada = f.vista === 'facturas' && conNC.has(`${marca}:${f.ventaId}`)
       return <ChipEstado mapa={{ x: anulada ? ['danger', 'Areben Gestión · anulada con nota de crédito'] : ['success', f.emitida?.ambiente === 'produccion' ? 'Areben Gestión' : 'Areben Gestión · de prueba'] }} k="x" />
     }
-    if (k === 'total') return <span style={{ fontWeight: 600, color: f.total < 0 ? 'var(--mo-danger-ink)' : color.ink, fontVariantNumeric: 'tabular-nums' }}>{f.total < 0 ? `− ${pesos(-f.total)}` : pesos(f.total)}</span>
+    if (k === 'total') return <span style={{ fontWeight: 600, color: f.total < 0 ? 'var(--mo-danger-ink)' : color.ink, fontVariantNumeric: 'tabular-nums' }}>{f.total < 0 ? `− ${pesosCortos(-f.total)}` : pesosCortos(f.total)}</span>
     return null
   }
 
@@ -438,7 +439,7 @@ export function Facturacion({ onFacturar }: {
           </div>
 
           <BarraSeleccion cuantas={elegidasDeMarca.length} onSoltar={() => setElegidas(new Set())}>
-            <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{pesos(sumaElegidas)}</span>
+            <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{pesosCortos(sumaElegidas)}</span>
             {freno
               ? <span style={{ color: '#fbbf24', fontSize: font.sm }}>{freno}</span>
               : <AccionSeleccion icono="factura" onClick={() => void mandar()}>{trabajando ? 'Facturando…' : 'Facturar'}</AccionSeleccion>}

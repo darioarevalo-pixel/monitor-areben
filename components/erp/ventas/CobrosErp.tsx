@@ -50,8 +50,8 @@ const ANULADO = { anulado: ['neutral', 'Anulado'] } as const
 const SISTEMA = /^(tienda-nube|catálogo|catalogo|crm|mercado-libre|logistica|logística)/i
 /** Un color por forma de pago en la barra de «Total cobrado» (en el orden en que vienen, de mayor a menor). */
 const COLORES = ['#4f46e5', '#0ea5e9', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#64748b', '#14b8a6']
-const $exacto = (n: number) => `$ ${n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const $ = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
+/** Sin centavos, como Cajas (Bruno 10-dic). */
+const $ = (n: number) => `${n < 0 ? '− ' : ''}$ ${Math.abs(Math.round(n)).toLocaleString('es-AR')}`
 const diaCorto = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
 const numeroDe = (f: FilaCobro) => (f.ventaNumero != null ? `#${f.ventaNumero}` : f.pedidoNumero != null ? `#${f.pedidoNumero}` : null)
 
@@ -199,16 +199,16 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
         </span>
       )
     }
-    if (k === 'cliente') return f.cliente ? <span style={{ color: color.ink2 }} title={f.cliente}>{f.cliente}</span> : nada
+    if (k === 'cliente') return f.cliente ? <span style={{ color: color.ink2 }} title={f.cliente}>{f.cliente}</span> : <span style={{ color: color.mut2 }}>Consumidor final</span>
     if (k === 'origen') return f.origenTexto && f.origenTexto !== '—' ? <span style={{ color: color.ink2 }}>{f.origenTexto}</span> : nada
     if (k === 'medio') return <span style={{ color: color.ink2 }}>{f.medioTexto}</span>
     if (k === 'cuenta') return <span style={{ color: color.ink2 }} title={f.cuenta}>{f.cuenta}</span>
-    if (k === 'monto' && f.clase === 'sin_cobrar') return <span style={{ color: f.montoDicho ? color.ink2 : color.mut2, fontVariantNumeric: 'tabular-nums' }}>{f.montoDicho ? $exacto(f.monto) : '—'}</span>
+    if (k === 'monto' && f.clase === 'sin_cobrar') return <span style={{ color: f.montoDicho ? color.ink2 : color.mut2, fontVariantNumeric: 'tabular-nums' }}>{f.montoDicho ? $(f.monto) : '—'}</span>
     if (k === 'monto') {
       const tono = f.anulado || f.clase !== 'plata' ? color.mut : f.monto < 0 ? 'var(--mo-danger-ink)' : color.ink
-      return <b title={f.clase === 'entrega' ? 'Lo cobra el cadete.' : undefined} style={{ color: tono, fontVariantNumeric: 'tabular-nums', textDecoration: f.anulado ? 'line-through' : undefined, fontStyle: f.clase !== 'plata' ? 'italic' : undefined }}>{$exacto(f.monto)}</b>
+      return <b title={f.clase === 'entrega' ? 'Lo cobra el cadete.' : undefined} style={{ color: tono, fontVariantNumeric: 'tabular-nums', textDecoration: f.anulado ? 'line-through' : undefined, fontStyle: f.clase !== 'plata' ? 'italic' : undefined }}>{$(f.monto)}</b>
     }
-    if (k === 'comision') return <span style={{ color: color.mut, fontVariantNumeric: 'tabular-nums' }}>{f.comision == null ? '—' : $exacto(f.comision)}</span>
+    if (k === 'comision') return <span style={{ color: color.mut, fontVariantNumeric: 'tabular-nums' }}>{f.comision == null ? '—' : $(f.comision)}</span>
     if (k === 'acredita') return <span style={{ color: color.mut }}>{f.acreditaEl ? diaCorto(f.acreditaEl) : '—'}</span>
     if (k === 'linea') return <span style={{ color: color.ink2 }}>{LINEA[f.linea] ?? f.linea}</span>
     return null
@@ -268,7 +268,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
       </div>
 
       <BarraSeleccion cuantas={elegidas.length} onSoltar={() => setSeleccion(new Set())}>
-        <span style={{ color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' }}>{$exacto(elegidas.filter((f) => f.clase === 'plata' && !f.anulado).reduce((a, f) => a + f.monto, 0))}</span>
+        <span style={{ color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' }}>{$(elegidas.filter((f) => f.clase === 'plata' && !f.anulado).reduce((a, f) => a + f.monto, 0))}</span>
         <AccionSeleccion icono="bajar" onClick={() => datos && bajarCsv(elegidas, marca, datos.desde, datos.hasta)}>Exportar</AccionSeleccion>
       </BarraSeleccion>
 
@@ -289,7 +289,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
                 <DatoFicha titulo="Entregada">{cuandoCorto(ficha.cuando)}</DatoFicha>
                 <DatoFicha titulo="Entregó">{ficha.quien ?? '—'}</DatoFicha>
                 <DatoFicha titulo="Contraentrega">{ficha.medioTexto}</DatoFicha>
-                <DatoFicha titulo="Monto que dijo Logística">{ficha.montoDicho ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{$exacto(ficha.monto)}</b> : '—'}</DatoFicha>
+                <DatoFicha titulo="Monto que dijo Logística">{ficha.montoDicho ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{$(ficha.monto)}</b> : '—'}</DatoFicha>
                 <DatoFicha titulo="Último intento">{ficha.intentoEn ? cuandoCorto(ficha.intentoEn) : '—'}{(ficha.intentos ?? 1) > 1 ? ` · ${ficha.intentos} intentos` : ''}</DatoFicha>
                 <DatoFicha titulo="Marca">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
                 <DatoFicha titulo="Nº de entrega">{ficha.ref}</DatoFicha>
@@ -299,12 +299,12 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
                 <section style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
                   <h3 style={{ margin: 0, fontSize: font.md, color: color.ink }}>Cobro</h3>
                   <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
-                    <b style={{ fontSize: 28, fontVariantNumeric: 'tabular-nums', color: ficha.monto < 0 ? 'var(--mo-danger-ink)' : color.ink, textDecoration: ficha.anulado ? 'line-through' : undefined }}>{$exacto(ficha.monto)}</b>
+                    <b style={{ fontSize: 28, fontVariantNumeric: 'tabular-nums', color: ficha.monto < 0 ? 'var(--mo-danger-ink)' : color.ink, textDecoration: ficha.anulado ? 'line-through' : undefined }}>{$(ficha.monto)}</b>
                     {ficha.anulado && <ChipEstado mapa={ANULADO} k="anulado" />}
                   </div>
                   <DatosFicha>
                     <DatoFicha titulo="Fecha">{cuandoCorto(ficha.cuando)}</DatoFicha>
-                    <DatoFicha titulo="Cliente">{ficha.cliente ?? '—'}</DatoFicha>
+                    <DatoFicha titulo="Cliente">{ficha.cliente ?? <span style={{ color: color.mut2 }}>Consumidor final</span>}</DatoFicha>
                     <DatoFicha titulo="Origen">{ficha.origenTexto}</DatoFicha>
                     <DatoFicha titulo="Forma de pago">{ficha.medioTexto}</DatoFicha>
                     {persona && <DatoFicha titulo="Vendedor">{ficha.quien}</DatoFicha>}
@@ -313,7 +313,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
                 <section style={{ paddingTop: angosta ? 0 : 30 }}>
                   <DatosFicha>
                     <DatoFicha titulo="Cuenta">{ficha.cuenta}</DatoFicha>
-                    <DatoFicha titulo="Comisión">{ficha.comision == null ? '—' : $exacto(ficha.comision)}</DatoFicha>
+                    <DatoFicha titulo="Comisión">{ficha.comision == null ? '—' : $(ficha.comision)}</DatoFicha>
                     <DatoFicha titulo="Acreditación">{ficha.acreditaEl ? diaCorto(ficha.acreditaEl) : '—'}</DatoFicha>
                     <DatoFicha titulo="Marca">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
                   </DatosFicha>

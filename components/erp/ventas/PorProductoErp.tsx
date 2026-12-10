@@ -171,7 +171,7 @@ export function PorProductoErp() {
     if (k === 'tot') return num(plata(r.total), true)
     if (k === 'm') return r.costo == null ? sinCosto : num(plata(r.total - r.costo))
     if (k === 'canal') return <span style={{ color: color.mut }}>{r.canal}</span>
-    if (k === 'cli') return <span title={r.cliente ?? undefined} style={{ color: color.ink2 }}>{r.cliente ?? '—'}</span>
+    if (k === 'cli') return r.cliente ? <span title={r.cliente} style={{ color: color.ink2 }}>{r.cliente}</span> : <span style={{ color: color.mut2 }}>Consumidor final</span>
     if (k === 'sku') return <span style={{ color: color.mut }}>{r.sku ?? '—'}</span>
     return null
   }
