@@ -444,7 +444,7 @@ export function Facturacion({ onFacturar }: {
               : <AccionSeleccion icono="factura" onClick={() => void mandar()}>{trabajando ? 'Facturando…' : 'Facturar'}</AccionSeleccion>}
           </BarraSeleccion>
 
-          <FichaCostado abierta={!!ficha} ventana onCerrar={() => setAbierta(null)} titulo={ficha ? numeroComprobante(ficha) : ''} etiqueta="Factura">
+          <FichaCostado abierta={!!ficha} ventana onCerrar={() => setAbierta(null)} titulo={fichaFila?.comprobante ?? ''} etiqueta="Factura">
             {ficha && fichaFila && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
                 <div style={{ display: 'flex', gap: space[2], justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
