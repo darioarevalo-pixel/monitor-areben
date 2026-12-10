@@ -95,7 +95,8 @@ export function ListaTrabajo<T>({
   const grilla: React.CSSProperties = {
     display: 'grid', gridTemplateColumns: plantilla, columnGap: HUECO, alignItems: 'center',
     // 🔴 todas las filas del mismo ancho (ver arriba): ⛔ `max-content`.
-    width: '100%', minWidth: anchoMinimo(anchos), boxSizing: 'border-box', padding: '0 12px 0 4px', whiteSpace: 'nowrap',
+    width: '100%', minWidth: anchoMinimo(anchos), // Sin tilde ni acciones, la primera columna ⛔ va pegada al borde (Bruno 10-dic, Cajas: «Z-…»).
+    boxSizing: 'border-box', padding: conTilde || acciones ? '0 12px 0 4px' : '0 12px 0 16px', whiteSpace: 'nowrap',
   }
   const todas = filas.length > 0 && !!seleccion && filas.every((f) => seleccion.has(claveDe(f)))
   const alternar = (k: string) => {

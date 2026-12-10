@@ -26,7 +26,7 @@ export type BotonPie = { label: string; onClick: () => void; disabled?: boolean 
 /** Lo que va al pie en el celular: la principal (llena, a la derecha), una segunda (de borde) y el resto en «⋯». */
 export type PieFicha = { principal?: BotonPie; otra?: BotonPie; mas?: AccionMenu[] }
 
-export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana, children }: {
+export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana, acciones, children }: {
   abierta: boolean
   /** VENTANA al centro en vez de al costado (Darío 19-nov, Ventas: «de forma ordenada»). En el celular es igual: pantalla entera. */
   ventana?: boolean
@@ -37,6 +37,8 @@ export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana
   etiqueta: string
   /** 📱 Sólo en el celular: la barra fija al pie. */
   pie?: PieFicha
+  /** Botones en la línea del título, al lado de la cruz (Bruno 10-dic, la caja: ⛔ una franja sólo para ellos). */
+  acciones?: React.ReactNode
   children: React.ReactNode
 }) {
   const angosta = usePantallaAngosta()
@@ -54,6 +56,7 @@ export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana
       <aside aria-label={etiqueta} style={{ position: 'relative', width: ventana && !angosta ? 'min(960px, 100%)' : 'min(560px, 100vw)', height: ventana && !angosta ? 'auto' : '100%', maxHeight: ventana && !angosta ? 'calc(100vh - 48px)' : undefined, borderRadius: ventana && !angosta ? 16 : 0, overflowY: 'auto', background: color.surface, boxShadow: shadow.modal, display: 'flex', flexDirection: 'column' }}>
         <div style={{ position: 'sticky', top: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space[2], padding: '12px 16px', background: color.surface, borderBottom: `1px solid ${color.line}` }}>
           <span style={{ fontSize: font.base, color: color.mut, fontWeight: weight.medium }}>{titulo}</span>
+          {acciones && <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: space[2] }}>{acciones}</span>}
           <button type="button" aria-label="Cerrar" onClick={onCerrar} style={{ height: 32, width: 32, padding: 0, display: 'grid', placeItems: 'center', border: 0, borderRadius: 8, background: 'transparent', color: color.mut, cursor: 'pointer' }}>
             <Icono nombre="cruz" size={18} />
           </button>
