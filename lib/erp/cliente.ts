@@ -99,8 +99,8 @@ export const leerFacturas = (mes: string) =>
 export const facturar = (mes: string, marca: MarcaErp, linea: string, ventaIds: string[], alCierre = false) =>
   pedir<ResultadoLote>(post({ accion: 'facturar', mes, marca, linea, ventaIds, alCierre }), '', 'No se pudo facturar.')
 
-export const notaDeCredito = (facturaId: string) =>
-  pedir<{ ambiente: string; autorizada: { numero: number; cae: string; total: number } }>(post({ accion: 'nota-credito', facturaId }), '', 'No se pudo hacer la nota de crédito.')
+export const notaDeCredito = (facturaId: string, alCierre = false) =>
+  pedir<{ ambiente: string; autorizada: { numero: number; cae: string; total: number } }>(post({ accion: 'nota-credito', facturaId, alCierre }), '', 'No se pudo hacer la nota de crédito.')
 
 export const notaDeDebito = (facturaId: string, monto: number) =>
   pedir<{ ambiente: string; autorizada: { numero: number; cae: string; total: number } }>(post({ accion: 'nota-debito', facturaId, monto }), '', 'No se pudo hacer la nota de débito.')

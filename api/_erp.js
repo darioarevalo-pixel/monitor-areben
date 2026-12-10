@@ -476,7 +476,7 @@ async function documentosDeVentas(marca, ventaIds) {
  * (`notaDeCreditoDeVenta`, `desdeVenta`), que exige la venta ANULADA y ata la NC a la ficha. Caminado 16-oct: desde
  * Facturación la venta #236 quedó en pie con la factura anulada y la ficha ⛔ mostraba la NC.
  */
-export async function notaDeCredito({ facturaId, usuario, desdeVenta = false }, deps = {}) {
+export async function notaDeCredito({ facturaId, usuario, desdeVenta = false, alCierre = false }, deps = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(String(facturaId || ''))) return { status: 400, error: 'Factura inválida' }
   const { ambiente, error } = ambienteSeguro()
   if (!ambiente) return { status: 409, error }
@@ -501,11 +501,21 @@ export async function notaDeCredito({ facturaId, usuario, desdeVenta = false }, 
   if (!(queda > 0)) return { status: 409, error: 'La factura ya está acreditada entera (por las notas de crédito de sus cambios).' }
   const arca = arcaDe(deps, sb)
   if (!arca) return { status: 409, error: SIN_ARCA }
-  const hoy = diaArgentino(Date.now())
+  const hoy = deps.hoy || diaArgentino(Date.now())
+  // «Con fecha de cierre» (Darío 9-dic): la NC de una factura hecha con la fecha de cierre de un mes que ya terminó sale con ESA
+  // fecha, como servicios, y resta en ESE mes (lo facturado de más se corrige en el mismo mes). ARCA: hasta 10 días atrás.
+  let cierre = null
+  if (alCierre) {
+    const mesF = String(f.fecha || '').slice(0, 7)
+    cierre = fechaDeCierre(mesF, hoy)
+    if (cierre.error) return { status: 409, error: cierre.error }
+    if (String(f.fecha).slice(0, 10) !== cierre.fecha) return { status: 409, error: `Sólo la factura con fecha de cierre (${cierre.fecha}) lleva nota de crédito con esa fecha.` }
+  }
   const r = await facturarLote({
     arca, repo: deps.repo || repoFacturas(sb), ambiente, marca: f.marca, ptoVta: Number(f.pto_vta), tipo,
     comprobantes: [{
-      ventaId: f.venta_id, mes: hoy.slice(0, 7), tipo, fecha: hoy, total: queda, asociadoId: f.id,
+      ventaId: f.venta_id, mes: cierre ? String(f.fecha).slice(0, 7) : hoy.slice(0, 7), tipo, fecha: cierre ? cierre.fecha : hoy, total: queda, asociadoId: f.id,
+      ...(cierre ? { servicio: cierre.servicio } : {}),
       receptor: { docTipo: Number(f.doc_tipo), docNro: Number(f.doc_nro), condicionIva: Number(f.cond_iva) },
       asociado: { tipo: Number(f.tipo), ptoVta: Number(f.pto_vta), numero: Number(f.numero), fecha: f.fecha },
     }],
@@ -2635,7 +2645,7 @@ export default async function handler(req, res) {
     }
 
     if (body.accion === 'nota-credito') {
-      const r = await notaDeCredito({ facturaId: body.facturaId, usuario: perfil.name || perfil.user || null })
+      const r = await notaDeCredito({ facturaId: body.facturaId, usuario: perfil.name || perfil.user || null, alCierre: body.alCierre === true })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 

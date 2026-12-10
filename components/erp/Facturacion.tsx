@@ -184,12 +184,15 @@ export function Facturacion() {
   /** Con el MISMO aviso que facturar: en producción la NC es REAL y con CAE ⛔ se elimina. */
   async function anularConNC(f: FacturaEmitida) {
     const deVerdad = f.ambiente === 'produccion'
+    // La de una factura con la fecha de cierre sale con esa misma fecha (resta en ese mes), si ARCA todavía la deja.
+    const alCierreNC = !!datos?.cierre && String(f.fecha ?? '').slice(0, 10) === datos.cierre.fecha
     const ok = await confirmar({
       titulo: deVerdad ? 'Nota de crédito con ARCA' : 'Nota de crédito en el modo de prueba de ARCA',
       mensaje: (
         <div>
           <ConfirmDetalle label="Anula la factura" valor={numeroComprobante(f)} />
           <ConfirmDetalle label="Total" valor={pesos(f.total)} />
+          <ConfirmDetalle label="Fecha" valor={alCierreNC && datos?.cierre ? `${dia(datos.cierre.fecha)} (servicios)` : 'Hoy'} />
           <p style={{ marginTop: space[3] }}>
             {deVerdad ? 'No se puede eliminar.' : 'De prueba: sin validez fiscal.'}
           </p>
@@ -201,7 +204,7 @@ export function Facturacion() {
     if (!ok) return
     setTrabajando(true)
     try {
-      const r = await notaDeCredito(f.id)
+      const r = await notaDeCredito(f.id, alCierreNC)
       setAviso(`Nota de crédito ${r.autorizada.numero} autorizada (CAE ${r.autorizada.cae}) por ${pesos(r.autorizada.total)}.`)
       await leer()
     } catch (e) {
