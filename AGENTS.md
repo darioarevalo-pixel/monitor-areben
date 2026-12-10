@@ -257,6 +257,8 @@ ya tienen ficha:
 - Parte de la mañana (el mail diario, ⛔ es pantalla) → **leer `docs/secciones/parte-manana.md`**
   antes de tocar `lib/parte/`, `scripts/parte-manana.mjs` o `parte-manana.yml`. ⛔ Lo dispara un
   reloj de AFUERA: los crons de GitHub de este repo llegan horas tarde.
+- Parte de BDI (el mail de Darío, 8 h lun-sáb) → **leer `docs/secciones/parte-bdi.md`** antes de tocar
+  `lib/parte-bdi/` o `api/_parte-bdi.js`. ⛔ **Las importaciones de antes del 13-oct se leen de las órdenes**, no del libro.
 - Productos caducados → **leer `docs/secciones/caducados.md`** antes de tocar `components/caducados/`
   o `lib/caducados.ts`. ⛔ **La pestaña de TN incluye lo desactivado en GN**, y un gemelo de nombre
   vendido dentro de los 30 días (el plazo de cambio) frena la publicación.
