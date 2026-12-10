@@ -92,7 +92,7 @@ export function VistasLista({ vistas, valor, conteo, onCambio, todasRojas, sinRo
   )
 }
 
-export function BuscadorLista({ valor, onCambio, etiqueta, placeholder, filtros, filtrosActivos = 0 }: {
+export function BuscadorLista({ valor, onCambio, etiqueta, placeholder, filtros, filtrosActivos = 0, boton }: {
   valor: string
   onCambio: (q: string) => void
   etiqueta: string
@@ -101,6 +101,8 @@ export function BuscadorLista({ valor, onCambio, etiqueta, placeholder, filtros,
   filtros?: React.ReactNode
   /** Cuántos filtros están corridos de lo de siempre: el número del botón «Filtros». */
   filtrosActivos?: number
+  /** Con esto, los filtros van SIEMPRE en la hoja (también en la compu), detrás de un botón con este nombre (Cobros: «Filtrar», Bruno 9-dic). */
+  boton?: string
 }) {
   const angosta = usePantallaAngosta()
   const [hoja, setHoja] = useState(false)
@@ -111,15 +113,16 @@ export function BuscadorLista({ valor, onCambio, etiqueta, placeholder, filtros,
     </label>
   )
   if (!filtros) return campo
-  if (!angosta) return <>{campo}{filtros}</>
+  if (!angosta && !boton) return <>{campo}{filtros}</>
+  const nombre = boton ?? 'Filtros'
   return (
     <>
       {campo}
-      <Button variant="outline" onClick={() => setHoja(true)} aria-label={filtrosActivos ? `Filtros (${filtrosActivos} puestos)` : 'Filtros'}>
-        Filtros
+      <Button variant="outline" onClick={() => setHoja(true)} aria-label={filtrosActivos ? `${nombre} (${filtrosActivos} puestos)` : nombre}>
+        {nombre}
         {filtrosActivos > 0 && <span aria-hidden style={{ minWidth: 18, height: 18, marginLeft: 6, padding: '0 5px', borderRadius: 9, display: 'inline-grid', placeItems: 'center', fontSize: 11, fontWeight: weight.bold, color: '#fff', background: 'var(--mo-brand-solid)' }}>{filtrosActivos}</span>}
       </Button>
-      <Modal abierto={hoja} onCerrar={() => setHoja(false)} titulo="Filtros" pie={<Button onClick={() => setHoja(false)}>Ver la lista</Button>}>
+      <Modal abierto={hoja} onCerrar={() => setHoja(false)} titulo={nombre} pie={<Button onClick={() => setHoja(false)}>Ver la lista</Button>}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>{filtros}</div>
       </Modal>
     </>
