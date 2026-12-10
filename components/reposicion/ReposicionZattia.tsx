@@ -361,10 +361,10 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
 
   const onImprimirLlevar = async () => {
     const ok = await reposicionPDFFilas(
-      // El papel de Lorena lleva sólo lo que tiene que hacer: producto, talle y cuánto (Darío,
+      // El papel de Lorena lleva sólo lo que tiene que hacer: producto, talle, SKU y cuánto (Darío,
       // 11-oct). Ni stock ni ventas — eso lo ven el dueño y el socio en pantalla—, y tampoco «para
       // exhibir»: ese aviso lo da el Monitor al escanear (parte 3).
-      secciones.flatMap((g) => g.filas.map((f) => ({ ubic: f.it.ubic, name: f.it.name, size: f.it.size, mover: cantLlevar(f), grupo: g.titulo }))),
+      secciones.flatMap((g) => g.filas.map((f) => ({ ubic: f.it.ubic, name: f.it.name, size: f.it.size, sku: f.it.sku, mover: cantLlevar(f), grupo: g.titulo }))),
       linea,
       rep.lastUpdate,
     )

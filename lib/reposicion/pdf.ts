@@ -42,7 +42,7 @@ export async function reposicionPDF(
   const filas: FilaA4[] = rep
     .slice()
     .sort((a, b) => ubicCmp(a.ubic, b.ubic) || a.name.localeCompare(b.name, 'es') || (a.size || '').localeCompare(b.size || '', 'es', { numeric: true }))
-    .map((it) => ({ ubic: it.ubic, name: it.name, size: it.size, local: it.local, deposito: it.deposito, mover: moverFinal(it, cfg, esBdi, manual) }))
+    .map((it) => ({ ubic: it.ubic, name: it.name, size: it.size, sku: it.sku, local: it.local, deposito: it.deposito, mover: moverFinal(it, cfg, esBdi, manual) }))
   await hojaA4(filas, marca, sincronizado)
   return true
 }
@@ -52,6 +52,8 @@ export type FilaA4 = {
   ubic: string
   name: string
   size: string
+  /** El SKU de la variante: lo pidieron en el depósito para encontrarla (Darío, 10-dic-2026). */
+  sku?: string
   /**
    * Stock del local y del depósito. **Sin estos dos, el papel no lleva columnas de stock**: es el de
    * Zattia, porque a quien arma no le sirven (Darío, 11-oct-2026 — el dueño los ve en pantalla).
@@ -111,13 +113,14 @@ async function hojaA4(filas: FilaA4[], marca: string, sincronizado?: Date | null
   y += 8
   // Sin ninguna ubicación cargada (Zattia, hoy), la columna sería una fila de rayas: se saca.
   const conUbic = conStock || filas.some((f) => f.ubic)
-  const X = { ubic: M, prod: conUbic ? 30 : M, loc: 104, dep: 120, rep: 138, pick: 156, nf: 178 }
+  const X = { ubic: M, prod: conUbic ? 30 : M, sku: conStock ? 80 : 100, loc: 104, dep: 120, rep: 138, pick: 156, nf: 178 }
   const header = () => {
     pdf.setFont('helvetica', 'bold')
     pdf.setFontSize(7.5)
     pdf.setTextColor(120)
     if (conUbic) pdf.text('Pos.', X.ubic, y)
     pdf.text('Producto · Variante', X.prod, y)
+    pdf.text('SKU', X.sku, y)
     if (conStock) {
       pdf.text('Local', X.loc, y)
       pdf.text('Depósito', X.dep, y)
@@ -138,12 +141,13 @@ async function hojaA4(filas: FilaA4[], marca: string, sincronizado?: Date | null
   const conGrupos = new Set(filas.map((f) => f.grupo)).size > 1
   filas.forEach((it, i) => {
     // Nombre COMPLETO en varias líneas (antes se truncaba a la 1ª con [0] → se perdía info).
-    const anchoProd = (conStock ? X.loc : X.rep) - X.prod - 3
+    const anchoProd = X.sku - X.prod - 3
     // «Variante Única» no dice nada: va sólo el nombre.
     const talle = /^variante\s+[uú]nica$/i.test((it.size || '').trim()) ? '' : it.size || '—'
     const lineas = pdf.splitTextToSize(talle ? `${it.name} · ${talle}` : it.name, anchoProd)
+    const skus: string[] = it.sku ? pdf.splitTextToSize(it.sku, (conStock ? X.loc : X.rep) - X.sku - 2) : ['—']
     const notas: string[] = it.nota ? pdf.splitTextToSize(it.nota, anchoProd) : []
-    const rowH = Math.max(conStock ? 6.6 : 8, lineas.length * 4 + notas.length * 3.4 + 2.6)
+    const rowH = Math.max(conStock ? 6.6 : 8, Math.max(lineas.length * 4 + notas.length * 3.4, skus.length * 4) + 2.6)
     const tituloGrupo = conGrupos && it.grupo !== filas[i - 1]?.grupo ? it.grupo : null
     if (y + rowH + (tituloGrupo ? 8 : 0) > 292) {
       pdf.addPage()
@@ -177,6 +181,7 @@ async function hojaA4(filas: FilaA4[], marca: string, sincronizado?: Date | null
     pdf.setFontSize(8.5)
     pdf.setTextColor(20)
     lineas.forEach((ln: string, k: number) => pdf.text(ln, X.prod, y + k * 4))
+    skus.forEach((ln: string, k: number) => pdf.text(ln, X.sku, y + k * 4))
     if (notas.length) {
       pdf.setFontSize(7)
       pdf.setTextColor(110)
