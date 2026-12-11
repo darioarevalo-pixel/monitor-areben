@@ -185,7 +185,7 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
         ) : a.tipo === 'publicado-sin-stock' ? (
           <>Está publicado en la tienda y no le queda stock. Ocultalo o cargale stock.</>
         ) : a.tipo === 'pedido-cancelado' ? (
-          <>Se canceló el {fecha(a.datos.canceladoEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto empaquetado' : 'productos empaquetados'} y nadie dijo qué pasó con el paquete. Resolvelo en ERP › Stock › Pedidos cancelados.</>
+          <>Se canceló el {fecha(a.datos.canceladoEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto empaquetado' : 'productos empaquetados'} y nadie dijo qué pasó con el paquete. Resolvelo en Areben Gestión › Stock › Pedidos cancelados.</>
         ) : (
           <>El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.</>
         )}

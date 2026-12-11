@@ -19,7 +19,8 @@ import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { armarFilasStock, conApartadoMayorista, depositosALaVista, reservaDePedidos } from '../lib/erp/stock-lista.core.js'
 import { depositosDe } from '../motor/stock/deposito.mjs'
 import { apartadoMayoristaDe } from '../motor/pedido/apartado.mjs'
-import { pedidosCanceladosEnPaquete, resolverPaqueteTN } from '../motor/tn/paquete.mjs'
+// Se carga al usarse: el motor de armado toca `pg.types` al importarse y los tests del resto del ERP simulan `pg` sin eso.
+const paquete = () => import('../motor/tn/paquete.mjs')
 import { armarComparacion } from '../lib/erp/comparacion.core.js'
 import { SQL_CORTES, cortesDeFilas } from '../lib/erp/corte.core.js'
 import { armarMovimiento } from '../lib/erp/movimientos.core.js'
@@ -56,7 +57,7 @@ async function paquetesDe(pg, marca) {
     if (e?.code !== '42P01') throw e
   }
   const pedidosCancelados = []
-  for (const tienda of LINEAS_DE[marca]) for (const p of await pedidosCanceladosEnPaquete(pg, tienda)) pedidosCancelados.push({ ...p, tienda })
+  for (const tienda of LINEAS_DE[marca]) for (const p of await (await paquete()).pedidosCanceladosEnPaquete(pg, tienda)) pedidosCancelados.push({ ...p, tienda })
   return { resueltos, pedidosCancelados }
 }
 
@@ -162,7 +163,7 @@ const AL_RESOLVER = {
 
 /**
  * «Pedidos cancelados» (Bruno 11-dic): Desempaquetar / No encontrado, por producto de UN pedido cancelado empaquetado. Lo hace
- * el motor (`resolverPaqueteTN`) en una transacción y queda quién y cuándo. El permiso (`ajustar`) lo frena `api/_erp.js`.
+ * el motor (`resolverPaqueteTN`) en una transacción y queda quién y cuándo. El permiso (`desarmar`: Local y Depósito) lo frena `api/_erp.js`.
  * @param {{ body: any, usuario: string | null }} p @param {{ conMotor: Function }} deps
  */
 export async function resolverPaqueteErp({ body, usuario }, deps) {
@@ -171,7 +172,7 @@ export async function resolverPaqueteErp({ body, usuario }, deps) {
   if (!MARCAS.includes(marca) || !LINEAS_DE[marca].includes(tienda)) return { status: 400, error: 'Tienda inválida.' }
   if (!usuario) return { status: 400, error: 'Falta quién lo hace.' }
   return deps.conMotor(marca, 'Pedidos cancelados', async (pg) => {
-    const r = await resolverPaqueteTN(pg, { tienda, tn_id: String(body?.tnId ?? ''), lineas: body?.lineas, usuario })
+    const r = await (await paquete()).resolverPaqueteTN(pg, { tienda, tn_id: String(body?.tnId ?? ''), lineas: body?.lineas, usuario })
     if (!r.ok) return { status: AL_RESOLVER[r.error.codigo] ?? 409, error: r.error.codigo === 'SIN_TABLA' ? 'Todavía no disponible.' : r.error.mensaje }
     return r
   })
