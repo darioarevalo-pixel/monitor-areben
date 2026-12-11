@@ -284,6 +284,32 @@ describe('atarPendientes (Bruno, 4-dic: «no pueden esperar»): el pago de la ve
     expect(r.atar.map((x) => [x.id, x.pago.id])).toEqual([['a', 'p1'], ['b', 'p2']])
   })
 
+  it('🔴 el caso de Camila y Josefina (10-dic): la vieja sin pago ⛔ se lleva el de la nueva', () => {
+    const H = 3600_000
+    // 12:11 Camila $45.000 (el pago nunca llegó, ya avisada) · 17:25 Josefina $45.000 · el pago entra 17:26
+    const ventas = [venta('camila', 45000, 0, { confirmacion: { aviso: { en: 'x' } } }), venta('josefina', 45000, 5 * H + 14 * 60_000)]
+    const r = atarPendientes({ ventas, pagos: [pago('p', 45000, 5 * H + 15 * 60_000)], reclamados: [], ahora: T + 5 * H + 19 * 60_000 })
+    expect(r.atar.map((x) => [x.id, x.pago.id])).toEqual([['josefina', 'p']])
+    expect(r.avisar).toEqual([])
+  })
+
+  it('🔴 pasada la hora la venta ⛔ busca más: un pago de 61 min después queda libre', () => {
+    const r = atarPendientes({ ventas: [venta('a', 45000, 0, { confirmacion: { aviso: { en: 'x' } } })], pagos: [pago('p', 45000, AVISO_SIN_PAGO_MS + 60_000)], reclamados: [], ahora: T + 2 * AVISO_SIN_PAGO_MS })
+    expect(r.atar).toEqual([])
+  })
+
+  it('un pago de dentro de la hora que MP muestra tarde se ata igual (cuenta la hora del pago)', () => {
+    const r = atarPendientes({ ventas: [venta('a', 45000)], pagos: [pago('p', 45000, 39 * 60_000)], reclamados: [], ahora: T + 70 * 60_000 })
+    expect(r.atar.map((x) => [x.id, x.pago.id])).toEqual([['a', 'p']])
+    expect(r.avisar).toEqual([])
+  })
+
+  it('🔑 gana el par más cercano, ⛔ la venta más vieja: el pago va a la venta de su hora', () => {
+    // a 17:00, b 17:40; un solo pago 17:41 ⇒ es de b
+    const r = atarPendientes({ ventas: [venta('a', 30000), venta('b', 30000, 40 * 60_000)], pagos: [pago('p', 30000, 41 * 60_000)], reclamados: [], ahora: T + 45 * 60_000 })
+    expect(r.atar.map((x) => [x.id, x.pago.id])).toEqual([['b', 'p']])
+  })
+
   it('sin pago: a la hora se avisa, UNA vez', () => {
     const sin = { pagos: [], reclamados: [] }
     expect(atarPendientes({ ventas: [venta('a', 1000)], ...sin, ahora: T + AVISO_SIN_PAGO_MS - 1 }).avisar).toEqual([])

@@ -344,9 +344,12 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
     opcional ⇒ `confirmar-comprobante`: la venta sale YA con la cuenta de transferencia de siempre, `mp_cruce = 'comprobante'`.
     Si el pago ya se ve, se ata en el momento (uno del monto; con dos ⇒ 409 «elegí»). Si ⛔, lo ata **el cron
     `api/_caja-atar.js`** (cada 5 min, las dos marcas, `atarPendientes` en `lib/caja/cruce.core.js`: del monto ±$100, sin
-    tomar, desde 10 min antes; con varios, el más cercano a la hora de la venta). **A la hora sin pago ⇒ mail a Dirección**
-    (`MAIL_CAJA_A`, una vez: `confirmacion.aviso`) y se sigue buscando 48 h. Mientras espera, cuenta como **competidora** en
-    el cruce: una venta nueva del mismo monto ⛔ se lleva su pago sola. En Ventas: «esperando el pago» / «⚠ no apareció».
+    tomar, de 10 min antes a 1 h después de la venta; **gana el par venta–pago más cercano en horario**, ⛔ la venta más
+    vieja). **A la hora sin pago ⇒ mail a Dirección** (`MAIL_CAJA_A`, una vez: `confirmacion.aviso`) y **ahí deja de buscar**:
+    queda para revisar a mano. Durante esa hora cuenta como **competidora** en el cruce: una venta nueva del mismo monto ⛔ se
+    lleva su pago sola. 🔴 10-dic (Zattia): antes buscaba 48 h y de la más vieja a la más nueva ⇒ la de Camila de las 12:11
+    ($45.000, el pago nunca llegó) trabó todo el día el cruce de las de $45.000 y a las 17:30 se llevó el pago de una venta de
+    Josefina de las 17:25. En Ventas: «esperando el pago» / «⚠ no apareció».
   - **«Completar con otro cobro»** (13.300 + 100): la lista pasa a 20 pagos (`todos`) y la cajera **suma**; con la
     suma dentro de ±$100, `confirmar-varios` (`sumarCobros`). 🔴 El candado es **`caja_venta_mp`** (PK
     `mp_pago_id`): un pago sumado ⛔ cruza otra venta; el cruce de un pago lee como tomados los de las dos
