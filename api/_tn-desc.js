@@ -40,6 +40,7 @@ import { cuidadosDe } from '../lib/tn-desc/cuidados.core.js';
 import { pieDe } from '../lib/tn-desc/origen.core.js';
 import { esMedida, esValorDeMedida } from '../lib/tn-medidas/medidas.core.js';
 import { leerTodo } from '../lib/supabase/paginar.core.js';
+import { baseDeLinea } from '../lib/lineas.core.js';
 
 /** El único campo libre de la ficha. El tope es el mismo que tenía un bullet escrito a mano. */
 const MAX_DETALLE = 60;
@@ -67,7 +68,9 @@ function rolDe(key) {
   }
 }
 
-function cfgFor(store) {
+function cfgFor(linea) {
+  // Stunned vive en la base de Zattia: `baseDeLinea` es el único dueño de esa regla.
+  const store = baseDeLinea(linea);
   const key =
     store === 'zattia'
       ? process.env.ZATTIA_SUPABASE_SERVICE_KEY || process.env.ZATTIA_SUPABASE_KEY
@@ -188,7 +191,17 @@ export default async function handler(req, res) {
 
   const body = req.method === 'POST' ? req.body || {} : {};
   const store = String((req.method === 'POST' ? body.store : req.query.store) || '').toLowerCase();
-  if (!['bdi', 'zattia'].includes(store)) return res.status(400).json({ error: 'store inválido (usá bdi o zattia)' });
+  if (!['bdi', 'zattia', 'stunned'].includes(store)) return res.status(400).json({ error: 'store inválido (usá bdi, zattia o stunned)' });
+
+  // 🆕 **Stunned entra SÓLO a las medidas** (Bruno, 11-dic-2026: el equipo mide las prendas del
+  // Drop 3 en la sesión de fotos y la tabla se sube a la tienda de Stunned por tandas).
+  // Stunned es una LÍNEA de Zattia: su base y sus permisos son los de Zattia (`baseDeLinea`), y
+  // `puedeVerAlguna` ya traduce la línea a la marca. ⛔ El resto de las ops (ficha, borrador,
+  // publicar) están escritas para la tienda de Zattia: publicar con `store='stunned'` le pediría
+  // a bdi-catalogo escribir en otra tienda con el formato de otra marca. Por eso se cierran acá.
+  if (store === 'stunned' && req.method === 'POST' && String(body.op || '') !== 'medida') {
+    return res.status(400).json({ error: 'En Stunned esta sección sólo guarda medidas.' });
+  }
 
   if (!puedeVerAlguna(perfil, store, ['gen-desc'])) {
     return res.status(403).json({ error: 'No tenés acceso a Redacción en esta marca.' });
@@ -203,7 +216,7 @@ export default async function handler(req, res) {
   const cfg = cfgFor(store);
   if (!cfg.url || !cfg.key) return res.status(500).json({ error: `Faltan credenciales de Supabase para ${store}.` });
   if (cfg.esPublica) {
-    const nombre = store === 'zattia' ? 'ZATTIA_SUPABASE_SERVICE_KEY' : 'SUPABASE_SERVICE_KEY';
+    const nombre = baseDeLinea(store) === 'zattia' ? 'ZATTIA_SUPABASE_SERVICE_KEY' : 'SUPABASE_SERVICE_KEY';
     return res.status(500).json({
       ok: false,
       error: `En Vercel falta ${nombre} (la que hay es la clave pública). Esta tabla tiene RLS prendido y la pública no entra.`,

@@ -5,6 +5,8 @@ import {
   Badge, Button, Card, color, EmptyState, Field, font, Input, KpiCard, Lightbox, Notice, Select, Tabs, Toolbar, useToast,
 } from '@/components/ui'
 import { useSesion } from '@/components/SesionProvider'
+import { CasilleroMedida } from './CasilleroMedida'
+import { MedidasStunned } from './MedidasStunned'
 import { useGenDesc, type FilaCola, type ProductoTn, type ResultadoIA } from './useGenDesc'
 import { partir } from '@/lib/tn-desc/bloques'
 import { MODELOS, MODELO_POR_DEFECTO } from '@/lib/tn-desc/redactor.core.js'
@@ -12,7 +14,7 @@ import { MAX_PARRAFO, MAX_TIP, frenan, generarHtml, validarParrafo, validarTip, 
 import { ATRIBUTOS, FAMILIAS, MAX_PROPUESTA, NO_APLICA, NO_SE, atributosDe, atributosExtra, bulletsDe, cargadosDe, esPalabraPropuesta, insumosDe, opcionesDe, sinTela, type Atributo, type Cargados, type Familia, type OpcionesAtributo } from '@/lib/tn-desc/atributos'
 import { GRUPOS, cuidadosDe } from '@/lib/tn-desc/cuidados.core.js'
 import { familiaDeProducto, listaDe, paraRevisar, paraVolverAMirar, sinFicha, sinMedidas, ultimasTandas, type Filtro } from '@/lib/tn-desc/lista.core'
-import { ESTIRA, TELAS_QUE_ESTIRAN, contestadasDe, medidasDe, tallesDe, type Medida, type Medidas } from '@/lib/tn-medidas/medidas'
+import { TELAS_QUE_ESTIRAN, contestadasDe, medidasDe, tallesDe, type Medida, type Medidas } from '@/lib/tn-medidas/medidas'
 import { fraseDeModelo, modeloDeProducto, resumenDeModelo, type TalleDeModelo } from '@/lib/sesionfotos/modelo'
 
 /**
@@ -66,6 +68,11 @@ export function GenDesc() {
    * todo abierto, todo junto, y un botón.
    */
   const [vista, setVista] = useState<'cargar' | 'revisar'>('cargar')
+  /**
+   * 🆕 **Zattia o Stunned** (Bruno, 11-dic-2026). Stunned es una línea de Zattia y entra acá
+   * SÓLO a cargar las medidas de sus prendas, en orden de importancia: ver `MedidasStunned`.
+   */
+  const [linea, setLinea] = useState<'zattia' | 'stunned'>('zattia')
   /**
    * 🔴 Los que **todavía piden una mirada**: se quedan en la pantalla aunque su estado ya ⛔ no sea
    * de la cola. Ver `paraRevisar` — ahí está el caso que lo escribió.
@@ -211,10 +218,31 @@ export function GenDesc() {
     return err
   }
 
+  const pestanaLinea = marca === 'zattia' && (
+    <Tabs
+      items={[
+        { key: 'zattia', label: 'Zattia' },
+        { key: 'stunned', label: 'Stunned · medidas' },
+      ]}
+      value={linea}
+      onChange={(k) => setLinea(k as 'zattia' | 'stunned')}
+    />
+  )
+
+  if (marca === 'zattia' && linea === 'stunned') {
+    return (
+      <div style={{ display: 'grid', gap: 16 }}>
+        {pestanaLinea}
+        <MedidasStunned />
+      </div>
+    )
+  }
+
   if (error) return <Notice tone="danger">{error}</Notice>
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {pestanaLinea}
       <Notice tone="neutral">
         Primero se carga la <b>ficha</b> de la prenda —tela, calce, escote, manga, largo— eligiendo
         de una lista. De ella salen los <b>cuidados</b> y los tres datos que se leen abajo de la
@@ -971,63 +999,6 @@ function BloqueMedidas({
         </>
       )}
     </div>
-  )
-}
-
-/**
- * Un casillero de medida: un número, o el botón de «estira».
- *
- * ⚠️ El botón sólo aparece donde la medida puede estirar. En el largo ⛔ no existe, y ésa es la
- * regla de Bruno hecha imposible de romper en vez de escrita en un cartel: «si elastiza mucho no se
- * mide la medida que elastiza, pero se mide el largo».
- */
-function CasilleroMedida({
-  valor, puedeEstirar, onGuardar,
-}: {
-  valor: string
-  puedeEstirar: boolean
-  onGuardar: (v: string) => Promise<string | null>
-}) {
-  const esEstira = valor === ESTIRA
-  // Nace con lo que está guardado. Si el guardado falla, el casillero vuelve solo a la verdad del
-  // servidor porque el padre lo remonta con la `key`. Mismo criterio que `CampoAtributo`.
-  const [texto, setTexto] = useState(esEstira ? '' : valor)
-  const [guardando, setGuardando] = useState(false)
-
-  const mandar = async (v: string) => {
-    setGuardando(true)
-    await onGuardar(v)
-    setGuardando(false)
-  }
-
-  return (
-    <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-      <Input
-        value={esEstira ? '' : texto}
-        disabled={guardando || esEstira}
-        inputMode="decimal"
-        placeholder={esEstira ? 'estira' : 'cm'}
-        style={{ width: 64, textAlign: 'center' }}
-        onChange={(e) => setTexto(e.target.value)}
-        onBlur={() => { if (texto.trim() !== valor) void mandar(texto.trim()) }}
-      />
-      {puedeEstirar && (
-        <button
-          type="button"
-          title={esEstira ? 'Volver a medirla' : 'Esta medida estira: no se toma'}
-          onClick={() => void mandar(esEstira ? '' : ESTIRA)}
-          disabled={guardando}
-          style={{
-            border: '1px solid ' + (esEstira ? '#222' : '#ddd'),
-            background: esEstira ? '#222' : 'none',
-            color: esEstira ? '#fff' : '#666',
-            borderRadius: 4, fontSize: 11, padding: '2px 5px', cursor: 'pointer', lineHeight: 1.4,
-          }}
-        >
-          estira
-        </button>
-      )}
-    </span>
   )
 }
 
