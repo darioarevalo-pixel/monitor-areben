@@ -116,7 +116,7 @@ export function MedidasStunned() {
     <div style={{ display: 'grid', gap: 12 }}>
       <Notice tone="neutral">
         Las prendas del <b>Drop 3</b> en orden de importancia: se miden <b>de arriba hacia abajo</b>.
-        Cada número se guarda solo al pasar al siguiente casillero. En cm, con la prenda apoyada y plana.
+        Cada número se guarda solo apenas lo escriben (✓ al lado). En cm, con la prenda apoyada y plana.
       </Notice>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <Badge tone={completas === filas.length ? 'success' : 'neutral'}>{completas} de {filas.length} completas</Badge>
@@ -163,7 +163,8 @@ export function MedidasStunned() {
                           {TALLES_STUNNED.map((t) => (
                             <td key={t} style={{ padding: '2px 4px' }}>
                               <CasilleroMedida
-                                key={t + '|' + (medidas[f.id]?.[t]?.[m.key] || '')}
+                                key={t + '|' + m.key}
+                                autoGuardar
                                 puedeEstirar={m.estira}
                                 valor={medidas[f.id]?.[t]?.[m.key] || ''}
                                 onGuardar={(v) => guardar(f.id, f.nombre, f.familia as Familia, t, m.key, v)}
