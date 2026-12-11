@@ -149,7 +149,7 @@ import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
-import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock } from './_erp-stock.js'
+import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
 import { conFacturacion, enviarFacturaPanel, facturaLibrePanel, facturarPedidoPanel, facturasDeClientePanel, padronDelPanel, partePedidoPanel } from './_erp-factura-mayorista.js'
@@ -2372,6 +2372,10 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && req.query.vista === 'empujes-stock') {
       const r = await empujesDeStock({ marca: String(req.query.marca || '') }, { conMotor })
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+    }
+    if (req.method === 'POST' && body.accion === 'resolver-paquete') {
+      const r = await resolverPaqueteErp({ body, usuario: perfil.name || perfil.user || null }, { conMotor })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (req.method === 'POST' && body.accion === 'mandar-stock') {
       const r = await mandarStock({ marca: String(body.marca || ''), usuario: perfil.name || perfil.user || null }, { conMotor })

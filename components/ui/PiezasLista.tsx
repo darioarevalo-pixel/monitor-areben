@@ -42,12 +42,13 @@ const TILES: Record<TonoTile, { fondo: string; borde: string; titulo: string; va
 /** `tono` para un conteo de cosas a revisar: rojo si hay, verde si no. */
 export const tonoDeConteo = (n: number | null | undefined): TonoTile => (n ? 'revisar' : 'bien')
 
-export function TileResumen({ titulo, valor, oscuro, tono, nota }: { titulo: string; valor: string; /** = `tono="principal"` */ oscuro?: boolean; tono?: TonoTile; nota?: string }) {
+export function TileResumen({ titulo, valor, oscuro, tono, nota, onClick }: { titulo: string; valor: string; /** = `tono="principal"` */ oscuro?: boolean; tono?: TonoTile; nota?: string; /** El cuadro que abre su lista (Stock › «Pedidos cancelados»). */ onClick?: () => void }) {
   // Franja de ~54 px (diseño §9): título arriba, el número (18 px) y su nota en la misma línea.
   const t = TILES[tono ?? (oscuro ? 'principal' : 'neutro')]
+  const abre = onClick ? { role: 'button', tabIndex: 0, onClick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } } : {}
   return (
     // `mo-tile`: en el celular van de a dos por renglón (globals.css).
-    <div className="mo-tile" style={{ flex: '1 1 180px', minWidth: 0, padding: '8px 14px', borderRadius: 12, background: t.fondo, border: `1px solid ${t.borde}`, color: t.valor }}>
+    <div className="mo-tile" {...abre} style={{ flex: '1 1 180px', minWidth: 0, padding: '8px 14px', borderRadius: 12, background: t.fondo, border: `1px solid ${t.borde}`, color: t.valor, cursor: onClick ? 'pointer' : undefined }}>
       <div style={{ fontSize: font.xs, lineHeight: '14px', color: t.titulo }}>{titulo}</div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
         <span style={{ fontSize: 18, lineHeight: '24px', fontWeight: weight.bold, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{valor}</span>

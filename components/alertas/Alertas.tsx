@@ -25,6 +25,8 @@ const TIPO: Record<TipoAlerta, { nombre: string; tono: 'danger' | 'warning' | 'b
   'no-encontrado': { nombre: 'No encontrado', tono: 'danger' },
   'oculto-con-stock': { nombre: 'Oculto con stock', tono: 'warning' },
   'publicado-sin-stock': { nombre: 'Publicado sin stock', tono: 'brand' },
+  // Bruno 11-dic: el pedido cancelado que sigue empaquetado más de 1 día (ERP › Stock › «Pedidos cancelados»).
+  'pedido-cancelado': { nombre: 'Pedido cancelado', tono: 'warning' },
 }
 
 const fecha = (iso?: string | null) => {
@@ -157,7 +159,8 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
   const [verHistorial, setVerHistorial] = useState(false)
   const viva = a.estado === 'abierta' || a.estado === 'reabierta'
   const veces = a.datos.veces ?? 1
-  const base = a.datos.tnId ? adminBaseUrl(a.linea || a.store) : null
+  // El `tnId` de «Pedido cancelado» es el de un PEDIDO: ⛔ es un producto de la tienda.
+  const base = a.datos.tnId && a.tipo !== 'pedido-cancelado' ? adminBaseUrl(a.linea || a.store) : null
   const linkTienda = base ? `${base}/${a.datos.tnId}` : null
   return (
     <div style={{ border: `1px solid ${color.line}`, borderRadius: 10, padding: space[3], display: 'grid', gap: space[1.5] }}>
@@ -181,6 +184,8 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
           <>Está oculto en la tienda y tiene {a.datos.stock ?? '—'} u. Si se tiene que vender, publicalo; si no, tocá «No avisar».</>
         ) : a.tipo === 'publicado-sin-stock' ? (
           <>Está publicado en la tienda y no le queda stock. Ocultalo o cargale stock.</>
+        ) : a.tipo === 'pedido-cancelado' ? (
+          <>Se canceló el {fecha(a.datos.canceladoEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto empaquetado' : 'productos empaquetados'} y nadie dijo qué pasó con el paquete. Resolvelo en ERP › Stock › Pedidos cancelados.</>
         ) : (
           <>El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.</>
         )}
