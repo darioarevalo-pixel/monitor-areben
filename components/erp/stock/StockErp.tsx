@@ -32,6 +32,9 @@ import { diaArgentino } from '@/lib/envios/portal.core.js'
 import { type PrendaAbierta } from './FichaPrenda'
 import { HistorialPrenda } from './HistorialPrenda'
 import { useLineaErp } from '@/lib/erp/linea-erp'
+import { ListaPedidosCancelados, VentanaPedidoCancelado } from './PedidosCancelados'
+import { filtrarPedidos } from '@/lib/erp/pedidos-cancelados.core.js'
+import { type PedidoCancelado } from '@/lib/erp/cliente'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 
 type Prefs = { orden: string[]; visibles: string[] }
@@ -49,7 +52,7 @@ const u = (n: number) => `${n.toLocaleString('es-AR')} u`
 function bajarCsv(filas: FilaStock[], marca: MarcaErp, titulos: Record<string, [string, ...unknown[]]>) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
   const deps = Object.keys(filas[0]?.deps ?? {})
-  const renglones = [['Producto', 'Variante', 'SKU', 'Disponible', 'Físico', ...deps.map((d) => titulos[`dep:${d}`]?.[0] ?? d), 'Reservado', 'En bolsas', 'Marca'].map(c).join(';')]
+  const renglones = [['Producto', 'Variante', 'SKU', 'Disponible', 'Físico', ...deps.map((d) => titulos[`dep:${d}`]?.[0] ?? d), 'Reservado', 'Pedidos cancelados', 'Marca'].map(c).join(';')]
   for (const f of filas) renglones.push([f.nombre, f.talleNombre, f.sku, f.disponible, f.estanteria, ...deps.map((d) => f.deps[d]), f.enPedidos, f.enBolsas, LINEA[f.linea] ?? f.linea].map(c).join(';'))
   const url = URL.createObjectURL(new Blob(['﻿' + renglones.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')
@@ -68,6 +71,8 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   // 10-nov (caminado con «Ver como»): Ajustar, Nuevo ajuste y Mover son `ajustar` (Depósito); Local y Consulta los veían y el servidor
   // los frenaba con 403 al guardar.
   const ajusta = usePuedeErp(marca)('ajustar')
+  // «Pedidos cancelados» (Bruno 11-dic): Desempaquetar / No encontrado lo hace quien desarma (Local y Depósito).
+  const desarma = usePuedeErp(marca)('desarmar')
   const usuario = perfil?.name ?? null
   const lista = `erp-stock-${marca}`
   const [datos, setDatos] = useState<(ListaDeStock & { clave: string }) | null>(null)
@@ -96,6 +101,10 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   const setPrefs = (p: Prefs) => { setPrefsState(p); guardarPrefsDeLista(lista, usuario, p) }
 
   const [vuelta, setVuelta] = useState(0)
+  // «Pedidos cancelados»: por pedido (la nueva, con los botones) o por producto (la lista de siempre).
+  const [porPedido, setPorPedido] = useState(true)
+  const [ventana, setVentana] = useState<{ pedido: PedidoCancelado; accion: 'desempaquetado' | 'no_encontrado' } | null>(null)
+  const [hecho, setHecho] = useState<string | null>(null)
   const clave = `${marca}|${vuelta}`
   useEffect(() => {
     let vivo = true
@@ -115,6 +124,10 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   const enVista = useMemo(() => filtrar(base, { vista }), [base, vista])
   const filas: FilaStock[] = useMemo(() => ordenar(enVista, orden), [enVista, orden])
   const res = useMemo(() => resumen(enVista), [enVista])
+  const pedidosCanc = useMemo(() => filtrarPedidos(datos?.pedidosCancelados ?? [], { q, linea }), [datos, q, linea])
+  const pedidosCancDeLinea = useMemo(() => filtrarPedidos(datos?.pedidosCancelados ?? [], { linea }), [datos, linea])
+  const enCancelados = vista === 'bol'
+  const irACancelados = () => { setVista('bol'); setPorPedido(true); setSeleccion(new Set()) }
   const elegidas = filas.filter((f) => seleccion.has(f.id))
   const mirada = `${vista}|${q}|${linea}|${orden?.col ?? ''}|${orden?.dir ?? ''}`
   const mostrar = tanda.de === mirada ? tanda.n : DE_A
@@ -140,7 +153,7 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
     if (k === 'est') return numero(f.estanteria)
     if (k.startsWith('dep:')) return numero(f.deps[k.slice(4)] ?? 0)
     if (k === 'ped') return f.enPedidos ? <span style={{ color: 'var(--mo-warning-ink)' }} title="Pedidos sin preparar">{f.enPedidos}</span> : <span style={{ color: color.mut2 }}>—</span>
-    if (k === 'bol') return f.enBolsas ? <span style={{ color: color.ink2 }} title="Pedidos cancelados sin desarmar">{f.enBolsas}</span> : <span style={{ color: color.mut2 }}>—</span>
+    if (k === 'bol') return f.enBolsas ? <span style={{ color: color.ink2 }} title="Pedidos empaquetados que después se cancelaron">{f.enBolsas}</span> : <span style={{ color: color.mut2 }}>—</span>
     if (k === 'ult') return f.ultimo ? <span style={{ color: color.mut }} title={f.ultimo.ref ?? undefined}>{(NOMBRE_TIPO as Record<string, string>)[f.ultimo.tipo] ?? f.ultimo.tipo} · {cuandoCorto(f.ultimo.cuando)}</span> : <span style={{ color: color.mut2 }}>—</span>
     if (k === 'linea') return <span style={{ color: color.ink2 }}>{LINEA[f.linea] ?? f.linea}</span>
     return null
@@ -167,12 +180,13 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
       {/* El título «Stock» lo pone el menú del ERP (`Erp.tsx`) arriba de las pestañas. */}
       {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+      {hecho && <Notice tone="success" onClose={() => setHecho(null)}>{hecho}</Notice>}
       {!!sinVarianteAca && <Notice tone="warning">{u(sinVarianteAca)} de pedidos sin pagar con un SKU que no existe: no se reservan.</Notice>}
 
       <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
         <TileResumen titulo="Disponible" valor={u(res.disponible)} oscuro />
         <TileResumen titulo="Físico" valor={u(res.estanteria)} nota={res.enPedidos ? `${res.enPedidos.toLocaleString('es-AR')} reservadas` : undefined} />
-        {res.enBolsas > 0 && <TileResumen titulo="En bolsas" valor={u(res.enBolsas)} nota="para desarmar" />}
+        {(res.enBolsas > 0 || pedidosCancDeLinea.length > 0) && <TileResumen titulo="Pedidos cancelados" valor={u(res.enBolsas)} nota={`${pedidosCancDeLinea.length} ${pedidosCancDeLinea.length === 1 ? 'pedido' : 'pedidos'} ›`} onClick={irACancelados} />}
         {/* Darío 22-nov: «Negativos» y «Productos» ⛔ van en cuadros: repetían las pestañas (que ya tienen su número). */}
         {aCosto && aCosto.unidades > aCosto.sinCosto && <TileResumen titulo="Stock a costo" valor={`$ ${Math.round(aCosto.costo).toLocaleString('es-AR')}`} nota={aCosto.sinCosto ? `${aCosto.sinCosto.toLocaleString('es-AR')} u sin costo` : undefined} />}
       </div>
@@ -180,8 +194,16 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
       <div style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 14, overflow: 'hidden' }}>
         <VistasLista vistas={VISTAS} valor={vista} conteo={conteo} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
-          <BuscadorLista valor={q} onCambio={setQ} etiqueta="Buscar en el stock" placeholder="Nombre, SKU o código de barras" />
-          {!angosta && <PanelColumnas
+          {enCancelados && (
+            <div role="radiogroup" aria-label="Ver" style={{ display: 'flex', background: color.bg2, borderRadius: 10, padding: 3, gap: 2 }}>
+              {([[true, 'Por pedido'], [false, 'Por producto']] as const).map(([k, t]) => (
+                <button key={t} type="button" role="radio" aria-checked={porPedido === k} onClick={() => setPorPedido(k)}
+                  style={{ height: 'auto', border: 0, borderRadius: 8, padding: '5px 12px', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer', background: porPedido === k ? color.surface : 'transparent', color: porPedido === k ? color.ink : color.mut, fontWeight: porPedido === k ? 600 : 500, boxShadow: porPedido === k ? '0 1px 2px rgba(16,24,40,.08)' : 'none' }}>{t}</button>
+              ))}
+            </div>
+          )}
+          <BuscadorLista valor={q} onCambio={setQ} etiqueta="Buscar en el stock" placeholder={enCancelados && porPedido ? 'Pedido, cliente o producto' : 'Nombre, SKU o código de barras'} />
+          {!angosta && !(enCancelados && porPedido) && <PanelColumnas
             columnas={prefs.orden.map((k) => ({ key: k, titulo: COLUMNAS[k][0], visible: prefs.visibles.includes(k), fija: COLUMNAS[k][3] }))}
             onAlternar={(k) => setPrefs(alternarColumna(marca, prefs, k, depositos))}
             onMover={(k, d) => setPrefs(moverColumna(prefs, k, d))}
@@ -195,6 +217,10 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
             </span>
           )}
         </div>
+        {enCancelados && porPedido ? (
+          cargando && !datos ? <div style={{ padding: space[6], color: color.mut }}>Leyendo…</div>
+            : <ListaPedidosCancelados pedidos={pedidosCanc} puede={desarma} onAbrir={(pedido, accion) => setVentana({ pedido, accion })} />
+        ) : <>
         <ListaTrabajo
           columnas={columnas} filas={filas.slice(0, mostrar)} claveDe={(f) => f.id} celda={celda} acciones={acciones} anchoAcciones={72}
           seleccion={seleccion} onSeleccion={setSeleccion} orden={orden} onOrden={setOrden}
@@ -215,12 +241,21 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
           {cargando && !datos ? 'Leyendo…' : `${Math.min(mostrar, filas.length).toLocaleString('es-AR')} de ${filas.length.toLocaleString('es-AR')}`}
           {datos && <> · {datos.pedidos.toLocaleString('es-AR')} pedidos sin pagar{datos.pedidosLeidosEn ? `, leídos ${cuandoCorto(datos.pedidosLeidosEn)}` : ''}</>}
         </div>
+        </>}
       </div>
 
       <BarraSeleccion cuantas={elegidas.length} onSoltar={() => setSeleccion(new Set())}>
         <span style={{ color: '#cbd5e1', fontVariantNumeric: 'tabular-nums' }}>{u(elegidas.reduce((a, f) => a + Math.max(0, f.disponible), 0))} disponibles</span>
         <AccionSeleccion icono="bajar" onClick={() => bajarCsv(elegidas, marca, COLUMNAS)}>Exportar</AccionSeleccion>
       </BarraSeleccion>
+
+      {ventana && datos && (
+        <VentanaPedidoCancelado
+          key={`${ventana.pedido.tienda}/${ventana.pedido.tn_id}/${ventana.accion}`} marca={marca} pedido={ventana.pedido} accion={ventana.accion}
+          filas={datos.filas} depositos={datos.depositos} usuario={usuario} onCerrar={() => setVentana(null)}
+          onHecho={(m) => { setVentana(null); setHecho(m); setVuelta((n) => n + 1) }}
+        />
+      )}
 
       {ficha && (
         // 18-nov (Darío): tocar un producto abre DIRECTO sus movimientos (la ficha del costado repetía la lista).

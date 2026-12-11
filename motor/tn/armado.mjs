@@ -13,7 +13,7 @@
  * el repetido). Por eso ⛔ importa por qué camino llegó el pedido ni si la venta de antes ya bajó el libro: converge.
  * 🔴 Sólo DESPUÉS del corte de la tienda (`erp_corte`): lo de antes va por ajuste (Bruno 15-nov).
  */
-import { LOGISTICA_ARMADO, despuesDelCorteTN, esEnBolsasTN, fueraDelEstanteTN, reservaSinLoArmado, salioDelEstanteTN } from '../venta/pago-tn.mjs'
+import { LOGISTICA_ARMADO, despuesDelCorteTN, enPaqueteTN, esEnBolsasTN, fueraDelEstanteTN, reservaSinLoArmado, salioDelEstanteTN } from '../venta/pago-tn.mjs'
 import { piezasDeLineaTN } from './cruce.mjs'
 import { DEPOSITO_ONLINE } from './venta.mjs'
 import { leerCortes } from '../llave-corte.mjs'
@@ -55,9 +55,13 @@ export function escaneadoDe({ estado, eventos, lineas }) {
  *   indice: any, corte: string | null, ahora: Date }} p
  *   `netos`: tn_id → ('pid:sid' → suma de los movimientos del pedido). `previos`: 'tn_id:pid:sid' → cuántos escribió ya este
  *   conciliador (para el `#n`). `desarmados`: tn_id → el desarme (Logística o la vuelta confirmada).
+ *   `resueltos`: tn_id → ('pid:sid' → lo resuelto en ERP › Stock › «Pedidos cancelados», `tn_paquete_resuelto` sql/098).
+ * 🔑 Bruno 11-dic: por producto de un pedido cancelado empaquetado, **desempaquetado** = vuelve al Físico del depósito elegido
+ * (`desarme` +, ahí); **no encontrado** = queda FUERA del estante para siempre (⛔ vuelve aunque TN lo pase a sin empaquetar).
+ * El desarme de Logística del pedido entero gana: la bolsa apareció y se guardó.
  * @returns {{ movimientos: any[], sin_variante: number[] }}
  */
-export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, escaneados = new Map(), indice, corte, ahora }) {
+export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, escaneados = new Map(), resueltos = new Map(), indice, corte, ahora }) {
   if (corte === undefined) throw new Error('planArmadoTN: falta el corte de la tienda')
   const deposito = DEPOSITO_ONLINE[tienda]
   if (!deposito) throw new Error(`tienda desconocida: ${tienda}`)
@@ -107,6 +111,13 @@ export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, esca
         }
       }
     }
+    const resuelto = desarme ? null : resueltos.get(id) ?? null
+    for (const [k, x] of resuelto ?? []) {
+      const actual = objetivo.get(k)?.n ?? 0
+      const n = x.accion === 'desempaquetado' ? Math.min(0, actual + Number(x.cantidad)) : Math.min(actual, -Number(x.cantidad))
+      if (n) objetivo.set(k, { v: objetivo.get(k)?.v ?? indice.variante?.(...k.split(':').map(Number)) ?? {}, n })
+      else objetivo.delete(k)
+    }
     const neto = netos.get(id) ?? new Map()
     const grupo = grupoTN(tienda, id)
     for (const k of new Set([...objetivo.keys(), ...neto.keys()])) {
@@ -115,13 +126,15 @@ export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, esca
       const [pid, sid] = k.split(':').map(Number)
       const v = objetivo.get(k)?.v ?? indice.variante?.(pid, sid) ?? {}
       const n = (previos.get(`${id}:${k}`) ?? 0) + 1
-      const motivo = diff < 0 ? (salioDelEstanteTN(o) ? 'armado' : 'escaneado') : desarme ? 'desarmado' : salioDelEstanteTN(o) ? 'volvió' : 'sin armar'
+      const res = resuelto?.get(k) ?? null
+      const desempaquetado = diff > 0 && res?.accion === 'desempaquetado'
+      const motivo = diff < 0 ? (salioDelEstanteTN(o) ? 'armado' : 'escaneado') : desarme ? 'desarmado' : desempaquetado ? 'desempaquetado' : salioDelEstanteTN(o) ? 'volvió' : 'sin armar'
       movimientos.push({
-        linea: tienda, product_id: pid, size_id: sid, sku: v.sku ?? null, barcode: v.barcode ?? null, deposito, cantidad: diff,
+        linea: tienda, product_id: pid, size_id: sid, sku: v.sku ?? null, barcode: v.barcode ?? null, deposito: desempaquetado ? res.deposito : deposito, cantidad: diff,
         tipo: diff < 0 ? 'armado' : 'desarme', origen: 'motor', clave: `${grupo}:${k}`, origen_ref: `${grupo}:${k}#${n}`,
         ocurrido_en: new Date(ahora).toISOString(), hora_exacta: true, grupo,
         detalle: { tn: { numero: Number(o.numero), tn_id: Number(o.tn_id) }, motivo, envio_estado: o.envio_estado ?? null, status: o.status, pago: o.payment_status,
-          ...(desarme ? { desarmo: desarme.usuario } : {}) },
+          ...(desarme ? { desarmo: desarme.usuario } : desempaquetado ? { desarmo: res.usuario } : {}) },
       })
     }
   }
@@ -132,20 +145,43 @@ export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, esca
  * Las unidades EN BOLSAS por variante: pedidos cancelados después del corte, todavía armados, con la funda fuera del libro.
  * Suman al DISPONIBLE (⛔ al físico). Puro. @returns {Map<string, number>} 'pid:sid' → unidades
  */
-export function enBolsasDe({ ordenes, netos, corte }) {
+export function enBolsasDe({ ordenes, netos, corte, resueltos = new Map() }) {
   const m = new Map()
   for (const o of ordenes) {
     if (!esEnBolsasTN(o, { corte })) continue
-    for (const [k, n] of netos.get(String(o.tn_id)) ?? []) if (n < 0) m.set(k, (m.get(k) ?? 0) - n)
+    const res = resueltos.get(String(o.tn_id))
+    for (const [k, n] of netos.get(String(o.tn_id)) ?? []) {
+      const u = enPaqueteTN(n, res?.get(k))
+      if (u > 0) m.set(k, (m.get(k) ?? 0) + u)
+    }
+  }
+  return m
+}
+
+/**
+ * Lo resuelto en ERP › Stock › «Pedidos cancelados» (`tn_paquete_resuelto`, sql/098) de esos pedidos: tn_id → ('pid:sid' →
+ * { accion, cantidad, deposito, usuario, en }). Sin la tabla (base sin la 098), vacío: todo sigue como antes.
+ */
+export async function cargarResueltos(db, tienda, ids) {
+  const q = comoMotor(db).q
+  const m = new Map()
+  if (!ids.length) return m
+  // 🔴 Se PREGUNTA si está (⛔ try/catch): dentro de una transacción el error de tabla inexistente la aborta entera (11-dic).
+  const [{ hay }] = await q(`select to_regclass('public.tn_paquete_resuelto') is not null as hay`)
+  if (!hay) return m
+  for (const r of await q(`select tn_id::text as tn_id, product_id, size_id, cantidad, accion, deposito, usuario, en from tn_paquete_resuelto
+      where tienda = $1 and tn_id = any($2::bigint[])`, [tienda, ids])) {
+    if (!m.has(r.tn_id)) m.set(r.tn_id, new Map())
+    m.get(r.tn_id).set(`${r.product_id}:${r.size_id}`, { accion: r.accion, cantidad: Number(r.cantidad), deposito: r.deposito, usuario: r.usuario, en: r.en })
   }
   return m
 }
 
 /** El `{ q }` del motor, de él o de un cliente pg (Logística y el aviso usan el cliente). */
-const comoMotor = (db) => (db.q ? db : { q: async (s, p = []) => (await db.query(s, p)).rows })
+export const comoMotor = (db) => (db.q ? db : { q: async (s, p = []) => (await db.query(s, p)).rows })
 
 /** Los pedidos de la tienda creados después del corte (o esos `tnIds`), con sus renglones. */
-async function cargarPost(q, tienda, corte, tnIds, soloCancelados = false) {
+export async function cargarPost(q, tienda, corte, tnIds, soloCancelados = false) {
   const ordenes = await q(`select * from tn_orden where tienda = $1 and creada_en > $2 ${tnIds ? 'and tn_id = any($3::bigint[])' : ''}
     ${soloCancelados ? "and status = 'cancelled'" : ''} order by numero`, tnIds ? [tienda, corte, tnIds] : [tienda, corte])
   if (!ordenes.length) return []
@@ -157,7 +193,7 @@ async function cargarPost(q, tienda, corte, tnIds, soloCancelados = false) {
 }
 
 /** Lo que el libro ya tiene de cada pedido: sus ventas y este conciliador (la vista `tn_pedido_libro`, sql/086: UNA definición con el monitor). */
-async function cargarNetos(q, tienda, ids) {
+export async function cargarNetos(q, tienda, ids) {
   const netos = new Map()
   const previos = new Map()
   if (!ids.length) return { netos, previos }
@@ -175,7 +211,7 @@ async function cargarNetos(q, tienda, ids) {
  * Lo de LOGÍSTICA de esos pedidos: los desarmados (el evento `disassembled`, o la vuelta de una venta anulada ya confirmada por
  * escaneo o recepción) y lo escaneado (`escaneadoDe`).
  */
-async function cargarLogistica(q, tienda, ids) {
+export async function cargarLogistica(q, tienda, ids) {
   const desarmados = new Map()
   const escaneados = new Map()
   if (!ids.length) return { desarmados, escaneados }
@@ -211,7 +247,8 @@ export async function conciliarArmadoTN(db, tienda, { tnIds = null, escribir = t
   const ids = ordenes.map((o) => String(o.tn_id))
   const { netos, previos } = await cargarNetos(q, tienda, ids)
   const { desarmados, escaneados } = await cargarLogistica(q, tienda, ids)
-  const plan = planArmadoTN({ tienda, ordenes, netos, previos, desarmados, escaneados, indice: indice ?? await cargarIndice(db), corte, ahora })
+  const resueltos = await cargarResueltos(db, tienda, ids)
+  const plan = planArmadoTN({ tienda, ordenes, netos, previos, desarmados, escaneados, resueltos, indice: indice ?? await cargarIndice(db), corte, ahora })
   let escritos = 0
   if (escribir && plan.movimientos.length) {
     const r = await q(`insert into stock_movimiento (linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle)
@@ -230,8 +267,9 @@ export async function cargarEnBolsas(db, tienda) {
   const corte = (await leerCortes(db))[tienda] ?? null
   if (!corte) return new Map()
   const ordenes = await cargarPost(q, tienda, corte, null, true)
-  const { netos } = await cargarNetos(q, tienda, ordenes.map((o) => String(o.tn_id)))
-  return enBolsasDe({ ordenes, netos, corte })
+  const ids = ordenes.map((o) => String(o.tn_id))
+  const { netos } = await cargarNetos(q, tienda, ids)
+  return enBolsasDe({ ordenes, netos, corte, resueltos: await cargarResueltos(db, tienda, ids) })
 }
 
 /**

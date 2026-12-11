@@ -32,6 +32,14 @@ por Bruno el 30-nov) · el contador del menú en `Sidebar.tsx` · tests `alertas
   (`vista=no-encontrados`, con el permiso de Reposición de esa marca: ⛔ es la bandeja).
 - 🔑 **Se cierra sola con el ajuste de stock** (Bruno 30-nov): un ajuste **aplicado** de esa prenda en el Depósito, posterior a la última vez que no se encontró ⇒ «Resuelta · Se corrigió», con el N° de ajuste. ⛔ cierran canje ni consumible. Si al contar el libro coincide (no hay ajuste), se cierra **a mano** («Resuelta»). Lo hace `cierresPorAjuste` en cada lectura.
 
+## Pedido cancelado (11-dic, Bruno)
+
+Un pedido de Tienda Nube cancelado DESPUÉS de empaquetarse que sigue con algo en el paquete hace **más de 1 día** (Bruno eligió 1).
+Sale de la misma lista que ERP › Stock › «Pedidos cancelados» (motor `pedidosCanceladosEnPaquete`, leída por la conexión del motor
+de cada base al abrir la bandeja y en el reloj de las 16 h; ⛔ en el contador del menú). Una por pedido
+(`pedido-cancelado:<tienda>:<tn_id>`); **se cierra sola** («Se corrigió») cuando ya ⛔ está en la lista. Núcleo
+`lib/alertas/pedidos-cancelados.core.js`. Se resuelve en el ERP (Desempaquetar / No encontrado), ⛔ en la bandeja.
+
 ## Oculto con stock y Publicado sin stock (9-dic, la 1ª tanda de Bruno del 28-nov)
 
 - Salen de la **copia de la tienda en la base del ERP de cada marca** (`tn_producto`, `tn_variante`, que el motor relee cada

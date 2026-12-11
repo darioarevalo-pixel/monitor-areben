@@ -177,7 +177,8 @@ describe('listaDeStock (el servidor)', () => {
   let MAYORISTA: Array<Record<string, unknown>> = []
   const pg = {
     query: vi.fn(async (sql: string, p: unknown[] = []) => ({
-      rows: /information_schema/.test(sql) ? [{ hay: true }] : /from pedido_mayorista p join venta/.test(sql) ? MAYORISTA
+      // «Pedidos cancelados» (Bruno 11-dic): sin corte ni nada resuelto, la lista por pedido viene vacía.
+      rows: /from erp_corte|from tn_paquete_resuelto/.test(sql) ? [] : /information_schema/.test(sql) ? [{ hay: true }] : /from pedido_mayorista p join venta/.test(sql) ? MAYORISTA
         : /from deposito d/.test(sql) ? DEPOSITO_FILAS[String(p[0])] ?? []
         : /group by/.test(sql) ? NIVELES : /distinct on/.test(sql) ? [] : [{ hasta: new Date('2026-10-19T16:00:00Z') }],
     })),

@@ -78,6 +78,14 @@ export const fueraDelEstanteTN = (o, { corte, desarmado } = {}) => despuesDelCor
 export const esEnBolsasTN = (o, { corte } = {}) => despuesDelCorteTN(o, corte) && o.status === 'cancelled' && !['DISPATCHED', 'DELIVERED'].includes(envio(o))
 
 /**
+ * Las unidades de UNA variante que siguen en el paquete de un pedido cancelado: lo que su libro tiene fuera del estante
+ * (`neto` de `tn_pedido_libro`, negativo = fuera) MENOS lo que ya se resolvió en ERP › Stock › «Pedidos cancelados»
+ * (`resuelto`, una fila de `tn_paquete_resuelto`, motor sql/098): desempaquetado (vuelve al Físico) o no encontrado (deja de
+ * contarse). Bruno 11-dic. Puro. @param {number} neto @param {{ cantidad: number } | null | undefined} resuelto
+ */
+export const enPaqueteTN = (neto, resuelto) => Math.max(0, -Number(neto || 0) - (resuelto ? Number(resuelto.cantidad || 0) : 0))
+
+/**
  * Lo que un pedido de DESPUÉS del corte sigue reservando: lo que lleva MENOS lo que ya salió del estante (Bruno 9-dic: el
  * escaneo de Logística también saca del estante, renglón por renglón). `piezas`: 'pid:sid' → unidades del pedido · `fuera`:
  * 'pid:sid' → el libro del pedido (`tn_pedido_libro`, negativo = fuera del estante). Puro. @returns {Map<string, number>}

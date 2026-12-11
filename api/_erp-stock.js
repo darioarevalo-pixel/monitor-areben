@@ -7,6 +7,7 @@
  *   GET ?recurso=erp&vista=movimientos&…                  cada fila del libro de un período (abajo, `listaDeMovimientos`)
  *   GET ?recurso=erp&vista=transferencias&marca=…           cada transferencia con su paso (abajo, `listaDeTransferencias`)
  *   GET ?recurso=erp&vista=comparacion&marca=…              el ERP contra lo publicado en Tienda Nube (abajo, `comparacionConTiendas`)
+ *   POST {recurso:'erp', accion:'resolver-paquete', marca, tienda, tnId, lineas}   «Pedidos cancelados»: Desempaquetar / No encontrado
  *
  * 🔑 El libro se SUMA en la base, por pg con la conexión del motor (`conMotor`): supabase-js ⛔ agrupa y el libro tiene
  * una fila por movimiento. Sin la conexión contesta 409 y la pantalla lo dice (⛔ una lista vacía que parece «sin stock»).
@@ -18,6 +19,8 @@ import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { armarFilasStock, conApartadoMayorista, depositosALaVista, reservaDePedidos } from '../lib/erp/stock-lista.core.js'
 import { depositosDe } from '../motor/stock/deposito.mjs'
 import { apartadoMayoristaDe } from '../motor/pedido/apartado.mjs'
+// Se carga al usarse: el motor de armado toca `pg.types` al importarse y los tests del resto del ERP simulan `pg` sin eso.
+const paquete = () => import('../motor/tn/paquete.mjs')
 import { armarComparacion } from '../lib/erp/comparacion.core.js'
 import { SQL_CORTES, cortesDeFilas } from '../lib/erp/corte.core.js'
 import { armarMovimiento } from '../lib/erp/movimientos.core.js'
@@ -39,7 +42,23 @@ async function libroSumado(pg, marca) {
   const ubicaciones = (await Promise.all(LINEAS_DE[marca].map((linea) => depositosDe(pg, { linea })))).flat()
   // 🔑 Darío/Bruno 9-dic (ítem 847): el pedido mayorista APARTA hasta quedar preparado (la regla es la del motor).
   const mayorista = await apartadoMayoristaDe(pg, marca, null)
-  return { niveles, ultimos, hasta: hasta ? new Date(hasta).toISOString() : null, ubicaciones, mayorista }
+  // 🔑 Bruno 11-dic: «Pedidos cancelados». Lo resuelto (Desempaquetar / No encontrado) deja de contarse en el paquete, y la
+  // lista por pedido sale del motor (la misma regla que el empuje a TN y Logística).
+  const { resueltos, pedidosCancelados } = await paquetesDe(pg, marca)
+  return { niveles, ultimos, hasta: hasta ? new Date(hasta).toISOString() : null, ubicaciones, mayorista, resueltos, pedidosCancelados }
+}
+
+/** Lo resuelto (motor sql/098) y los pedidos cancelados con algo en el paquete, de las tiendas de la base. Sin la 098, como antes. */
+async function paquetesDe(pg, marca) {
+  let resueltos = []
+  try {
+    resueltos = (await pg.query('select tienda, tn_id::text as tn_id, product_id, size_id, cantidad from tn_paquete_resuelto')).rows
+  } catch (e) {
+    if (e?.code !== '42P01') throw e
+  }
+  const pedidosCancelados = []
+  for (const tienda of LINEAS_DE[marca]) for (const p of await (await paquete()).pedidosCanceladosEnPaquete(pg, tienda)) pedidosCancelados.push({ ...p, tienda })
+  return { resueltos, pedidosCancelados }
 }
 
 /** El espejo de GN de la marca: nombre, SKU, código y lo que dice GN por depósito. */
@@ -103,12 +122,13 @@ export async function listaDeStock({ marca }, deps) {
     deps.pedidosParaStock({ marca }),
   ])
   if (libro.status) return libro
-  const tn = reservaDePedidos({ ...pedidos, inventario })
+  const tn = reservaDePedidos({ ...pedidos, inventario, resueltos: libro.resueltos })
   const { enBolsas, sinVariante, sinVariantePorTienda } = tn
   const reservado = conApartadoMayorista(tn.reservado, libro.mayorista)
   const depositos = depositosALaVista(marca, libro.ubicaciones)
   return {
     filas: armarFilasStock({ marca, depositos, niveles: libro.niveles, ultimos: libro.ultimos, inventario, reservado, enBolsas }),
+    pedidosCancelados: conNombres(libro.pedidosCancelados, inventario),
     depositos,
     libroHasta: libro.hasta,
     pedidosLeidosEn: pedidos.leidaEn ?? null,
@@ -118,6 +138,44 @@ export async function listaDeStock({ marca }, deps) {
     sinVariantePorTienda,
     ...(pedidos.sinBolsas ? { sinBolsas: true } : {}),
   }
+}
+
+/** Los productos de cada pedido cancelado, con el nombre y la variante del espejo de GN (como la lista). */
+function conNombres(pedidos, inventario) {
+  const nombre = new Map()
+  for (const r of inventario) {
+    const k = `${r.product_id}/${r.size_id}`
+    if (!nombre.has(k)) nombre.set(k, { nombre: r.product_name ?? null, talleNombre: r.size_name ?? null })
+  }
+  return (pedidos || []).map((p) => ({
+    ...p,
+    lineas: p.lineas.map((l) => {
+      const id = `${l.product_id}/${l.size_id}`
+      const n = nombre.get(id)
+      return { ...l, id, nombre: n?.nombre ?? l.sku ?? `Producto ${l.product_id}`, talleNombre: n?.talleNombre ?? `Variante ${l.size_id}` }
+    }),
+  }))
+}
+
+const AL_RESOLVER = {
+  YA_RESUELTO: 409, NO_EMPAQUETADO: 409, NO_ENCONTRADO: 404, ENTRADA_INVALIDA: 400, NO_CONCILIO: 409, SIN_TABLA: 409,
+}
+
+/**
+ * «Pedidos cancelados» (Bruno 11-dic): Desempaquetar / No encontrado, por producto de UN pedido cancelado empaquetado. Lo hace
+ * el motor (`resolverPaqueteTN`) en una transacción y queda quién y cuándo. El permiso (`desarmar`: Local y Depósito) lo frena `api/_erp.js`.
+ * @param {{ body: any, usuario: string | null }} p @param {{ conMotor: Function }} deps
+ */
+export async function resolverPaqueteErp({ body, usuario }, deps) {
+  const marca = String(body?.marca || '')
+  const tienda = String(body?.tienda || '')
+  if (!MARCAS.includes(marca) || !LINEAS_DE[marca].includes(tienda)) return { status: 400, error: 'Tienda inválida.' }
+  if (!usuario) return { status: 400, error: 'Falta quién lo hace.' }
+  return deps.conMotor(marca, 'Pedidos cancelados', async (pg) => {
+    const r = await (await paquete()).resolverPaqueteTN(pg, { tienda, tn_id: String(body?.tnId ?? ''), lineas: body?.lineas, usuario })
+    if (!r.ok) return { status: AL_RESOLVER[r.error.codigo] ?? 409, error: r.error.codigo === 'SIN_TABLA' ? 'Todavía no disponible.' : r.error.mensaje }
+    return r
+  })
 }
 
 /**

@@ -50,6 +50,8 @@ export function filaDeOrden(tienda, o, opciones = {}) {
     cancel_reason: texto(o.cancel_reason),
     envio_estado: envioEstado(o),
     envio_tipo: texto(o.shipping_pickup_type),
+    // sql/097: la provincia del ENVÍO (Convenio Multilateral: destino). También en «pickup»: puede ser una sucursal del correo de otra provincia.
+    envio_provincia: texto(o.shipping_address?.province),
     ubicacion: texto((o.fulfillments || [])[0]?.assigned_location?.name),
     estado: estadoPedido(o, opciones),
   }
