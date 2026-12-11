@@ -47,7 +47,9 @@ export function MedidasStunned() {
   // Las fotos son adorno para reconocer la prenda: si la tienda no contesta, la lista abre igual.
   const leerFotos = useCallback(async () => {
     try {
-      const r = await apiFetch(`${AUDIT}?store=stunned`)
+      // 🔴 Las fotos sólo vienen con `variantes=1` (bdi-catalogo arma `imagenes` en ese modo).
+      // `refresh=1`: el Drop 3 suma fotos reales en la sesión, y la copia guardada traería las viejas.
+      const r = await apiFetch(`${AUDIT}?store=stunned&variantes=1&refresh=1&nc=${Date.now()}`)
       const d = await r.json()
       const out: Record<string, string> = {}
       /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
