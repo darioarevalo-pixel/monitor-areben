@@ -39,6 +39,8 @@ export async function guardarLote(db, tienda, filas, lineas, leidoHasta, comprad
   if (await tieneColumna(db, 'tn_orden', 'cuotas')) cols.push('cuotas')
   // sql/067: lo que le cuesta el envío a la tienda. Sin la migración se guarda como antes.
   if (await tieneColumna(db, 'tn_orden', 'envio_costo')) cols.push('envio_costo')
+  // sql/097: la provincia del envío. Sin la migración se guarda como antes.
+  if (await tieneColumna(db, 'tn_orden', 'envio_provincia')) cols.push('envio_provincia')
   const conComprador = !!compradores && (await tieneColumna(db, 'tn_orden', 'cliente_id'))
   for (const f of filas) {
     const vals = cols.map((c) => f[c])
