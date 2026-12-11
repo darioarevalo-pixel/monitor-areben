@@ -4,14 +4,16 @@
  * ERP › Stock › «Pedidos cancelados», vista POR PEDIDO, y la VENTANA de cada pedido (Bruno 11-dic, maqueta aprobada
  * https://claude.ai/artifact/YKagzjHydC5L26Nqws8yPt). Núcleo puro: `lib/erp/pedidos-cancelados.core.js`; la lista y el
  * verbo (`resolver-paquete`) salen del motor (`lib/tn/paquete.mjs`).
- *   · Desempaquetar = vuelve al Físico del depósito de «Vuelve a» (el disponible ⛔ cambia).
+ *   · Desempaquetar = se ESCANEA cada producto contra el pedido (Bruno 11-dic); lo escaneado vuelve al Físico de «Vuelve a»
+ *     (el disponible ⛔ cambia) y lo que no, pasa a No encontrado.
  *   · No encontrado = deja de contarse en el paquete y ⛔ vuelve al Físico (baja el disponible).
  */
 
-import { useState } from 'react'
-import { Button, EmptyState, Modal, Notice, Select, color, font, space, weight } from '@/components/ui'
+import { useMemo, useRef, useState } from 'react'
+import { Button, EmptyState, Modal, Notice, Select, useConfirmar, color, font, space, weight } from '@/components/ui'
 import { resolverPaquete, type FilaStock, type MarcaErp, type PedidoCancelado, type ResolucionPaquete } from '@/lib/erp/cliente'
-import { EMPAQUETADO_EN, cambioDe, haceDias, lineasIniciales, mensajeResuelto, nombreDePedido, paraMandar, resumenPedidos, textoAviso, textoPie } from '@/lib/erp/pedidos-cancelados.core.js'
+import { AVISO_ESCANEO, EMPAQUETADO_EN, cambioEscaneado, haceDias, lineasIniciales, mensajeResuelto, nombreDePedido, paraMandar, preguntaFaltantes, prendasDelPaquete, resolucionEscaneada, resumenPedidos, textoAviso, textoEscaneo, textoPie } from '@/lib/erp/pedidos-cancelados.core.js'
+import { escanear, faltanEscanear } from '@/lib/erp/desarme.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 
 type Accion = ResolucionPaquete['accion']
@@ -68,23 +70,54 @@ function Cambio({ a, b }: { a: number; b: number }) {
   return <>{a}<span style={{ color: color.mut2, margin: '0 4px' }}>→</span><b style={{ color: b < a ? 'var(--mo-danger-ink)' : 'var(--mo-success-ink)' }}>{b}</b></>
 }
 
-/** La ventana: por producto, Desempaquetar / No encontrado, «Vuelve a» y el antes → después. Queda registrado quién y cuándo. */
+/**
+ * La ventana del pedido (maqueta aprobada https://claude.ai/artifact/Sj7xjAfT9iLeKMk3fKALdV, Bruno 11-dic).
+ *   · «Desempaquetar»: se abre el paquete y se ESCANEA cada producto contra el pedido (el escaneo de Ventas › anular,
+ *     `escanear` de `lib/erp/desarme.core.js`; ⛔ «+1» a mano). «Vuelve a» se elige, uno por pedido. Lo escaneado vuelve al
+ *     Físico; lo que no, pasa a No encontrado, preguntando antes.
+ *   · «No encontrado»: el paquete no está; todo deja de contarse, sin escaneo.
+ * Queda registrado quién y cuándo.
+ */
 export function VentanaPedidoCancelado({ marca, pedido, accion, filas, depositos, usuario, onCerrar, onHecho }: {
   marca: MarcaErp; pedido: PedidoCancelado; accion: Accion; filas: FilaStock[]; depositos: string[]; usuario: string | null
   onCerrar: () => void; onHecho: (mensaje: string) => void
 }) {
-  const [lineas, setLineas] = useState(() => lineasIniciales(pedido, accion) as ResolucionPaquete[])
+  const escanea = accion === 'desempaquetado'
+  const { confirmar: preguntar } = useConfirmar()
+  const fila = (id: string) => filas.find((f) => f.id === id) ?? null
+  const prendas = useMemo(() => prendasDelPaquete(pedido, fila), [pedido, filas]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [contados, setContados] = useState<Record<string, number>>({})
+  const [codigo, setCodigo] = useState('')
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [deposito, setDeposito] = useState(pedido.deposito)
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
-  const fila = (id: string) => filas.find((f) => f.id === id) ?? null
-  const cambiar = (j: number, x: Partial<ResolucionPaquete>) => setLineas((ls) => ls.map((l, i) => (i === j ? { ...l, ...x } : l)))
+  const caja = useRef<HTMLInputElement>(null)
   // «Vuelve a»: los depósitos activos de la base; el de salida va siempre (aunque ya no esté activo, el motor lo frena).
   const opciones = depositos.includes(pedido.deposito) ? depositos : [pedido.deposito, ...depositos]
+  const total = pedido.lineas.reduce((a, l) => a + l.unidades, 0)
+  const faltan = escanea ? faltanEscanear(prendas, contados) : total
+  const escaneadas = total - faltan
+
+  const leer = (e: React.FormEvent) => {
+    e.preventDefault()
+    const r = escanear(prendas, contados, codigo)
+    setContados(r.contados)
+    setAviso(r.resultado === 'ok' ? null : AVISO_ESCANEO[r.resultado as keyof typeof AVISO_ESCANEO])
+    setCodigo('')
+    caja.current?.focus()
+  }
   const confirmar = async () => {
+    if (escanea && faltan) {
+      const nombres = pedido.lineas.filter((l) => (contados[l.id] || 0) < l.unidades).map((l) => `${l.nombre} · ${l.talleNombre}`)
+      const ok = await preguntar({ ...preguntaFaltantes(faltan, nombres), tono: 'warning' })
+      if (!ok) { caja.current?.focus(); return }
+    }
     setGuardando(true)
     setError(null)
     try {
-      const r = await resolverPaquete({ marca, tienda: pedido.tienda, tnId: pedido.tn_id, lineas: paraMandar(lineas) as ResolucionPaquete[] })
+      const lineas = (escanea ? resolucionEscaneada(pedido, contados, deposito) : paraMandar(lineasIniciales(pedido, 'no_encontrado'))) as ResolucionPaquete[]
+      const r = await resolverPaquete({ marca, tienda: pedido.tienda, tnId: pedido.tn_id, lineas })
       onHecho(mensajeResuelto(r))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar.')
@@ -93,42 +126,47 @@ export function VentanaPedidoCancelado({ marca, pedido, accion, filas, depositos
   }
   const titulo = (
     <div>
-      <div style={{ fontSize: 11, fontWeight: weight.semibold, color: color.mut, letterSpacing: '.04em', textTransform: 'uppercase' }}>Pedido cancelado · Pedidos cancelados</div>
+      <div style={{ fontSize: 11, fontWeight: weight.semibold, color: color.mut, letterSpacing: '.04em', textTransform: 'uppercase' }}>{escanea ? 'Desempaquetar' : 'No encontrado'} · Pedidos cancelados</div>
       <div>{nombreDePedido(pedido)}{pedido.cliente ? ` · ${pedido.cliente}` : ''}</div>
       <div style={{ fontSize: 12, fontWeight: 400, color: color.mut }}>Cancelado el {fecha(pedido.cancelado_en)}, {haceDias(pedido.dias)} · empaquetado en {EMPAQUETADO_EN[pedido.empaquetado_en]}</div>
     </div>
   )
   return (
     <Modal abierto onCerrar={onCerrar} titulo={titulo} ancho="ancho" variante="pos" pie={<>
-      <span style={{ marginRight: 'auto', fontSize: 12, color: color.mut }}>Queda registrado: {usuario ?? '—'} · {new Date().toLocaleDateString('es-AR')}</span>
+      <span style={{ marginRight: 'auto', fontSize: 12, color: color.mut }}>
+        {escanea && <span style={{ display: 'block', color: faltan ? color.ink2 : 'var(--mo-success-ink)', fontWeight: faltan ? 400 : 600 }}>{textoEscaneo({ escaneadas, faltan, deposito: nombreDep(deposito) })}</span>}
+        Queda registrado: {usuario ?? '—'} · {new Date().toLocaleDateString('es-AR')}
+      </span>
       <Button variant="outline" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
-      <Button variant="solid" tone="brand" onClick={confirmar} disabled={guardando}>{guardando ? 'Guardando…' : 'Confirmar'}</Button>
+      <Button variant="solid" tone="brand" onClick={() => void confirmar()} disabled={guardando || (escanea && !escaneadas)}>{guardando ? 'Guardando…' : 'Confirmar'}</Button>
     </>}>
       {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+      {escanea ? (
+        <form onSubmit={leer} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: '10px 14px', alignItems: 'end', padding: 14, border: '1px solid var(--mo-brand-border)', background: 'var(--mo-brand-bg)', borderRadius: 12, marginBottom: 12 }}>
+          <label style={{ display: 'block', minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: 12, fontWeight: weight.semibold, color: 'var(--mo-brand)', marginBottom: 5 }}>Abrí el paquete y escaneá cada producto</span>
+            <input ref={caja} className="mo-input" style={{ width: '100%' }} autoFocus autoComplete="off" value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Escaneá o escribí el código" aria-label="Código del producto" />
+          </label>
+          <label style={{ display: 'block' }}>
+            <span style={{ display: 'block', fontSize: 12, fontWeight: weight.semibold, color: 'var(--mo-brand)', marginBottom: 5 }}>Vuelve a</span>
+            <Select aria-label="Vuelve a" value={deposito} onChange={(e) => setDeposito(e.target.value)}>{opciones.map((d) => <option key={d} value={d}>{nombreDep(d)}</option>)}</Select>
+          </label>
+        </form>
+      ) : <div style={{ marginBottom: 12 }}><Notice tone="warning">El paquete no está. Estos productos dejan de contarse en el pedido y no vuelven al stock.</Notice></div>}
+      {aviso && <div style={{ marginBottom: 12 }}><Notice tone="danger" onClose={() => setAviso(null)}>{aviso}</Notice></div>}
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={th}>Producto</th><th style={th}>Qué pasó</th><th style={th}>Vuelve a</th><th style={{ ...th, textAlign: 'right' }}>Físico</th><th style={{ ...th, textAlign: 'right' }}>Pedidos cancelados</th><th style={{ ...th, textAlign: 'right' }}>Disponible</th></tr></thead>
+          <thead><tr><th style={th}>Producto</th><th style={th}>{escanea ? 'Escaneo' : 'Qué pasó'}</th><th style={{ ...th, textAlign: 'right' }}>Físico</th><th style={{ ...th, textAlign: 'right' }}>Pedidos cancelados</th><th style={{ ...th, textAlign: 'right' }}>Disponible</th></tr></thead>
           <tbody>
-            {pedido.lineas.map((l, j) => {
-              const x = lineas[j]
-              const vuelve = x.accion === 'desempaquetado'
-              const c = cambioDe(fila(l.id), x.accion, l.unidades)
-              const boton = (on: boolean, tono: 'success' | 'danger'): React.CSSProperties => ({
-                height: 30, border: `1px solid ${on ? `var(--mo-${tono}-border)` : color.line2}`, background: on ? `var(--mo-${tono}-bg)` : color.surface,
-                color: on ? `var(--mo-${tono}-ink)` : color.ink2, borderRadius: 8, padding: '0 10px', fontSize: 12.5, fontWeight: on ? weight.semibold : 500, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit',
-              })
+            {pedido.lineas.map((l) => {
+              const n = escanea ? Math.min(l.unidades, contados[l.id] || 0) : 0
+              const c = cambioEscaneado(fila(l.id), n, l.unidades)
+              const estado = !escanea ? ['danger', 'No encontrado'] : n >= l.unidades ? ['success', '✓ Escaneado'] : ['gris', l.unidades > 1 ? `${n} de ${l.unidades}` : 'Sin escanear']
+              const tono = estado[0] === 'gris' ? { bg: color.bg2, ink: color.mut, bd: color.line } : { bg: `var(--mo-${estado[0]}-bg)`, ink: `var(--mo-${estado[0]}-ink)`, bd: `var(--mo-${estado[0]}-border)` }
               return (
                 <tr key={l.id}>
-                  <td style={td}><span style={prod}>{l.nombre}</span><div style={{ fontSize: 12, color: color.mut }}>{l.talleNombre}{l.unidades > 1 ? ` · ${l.unidades} u` : ''}</div></td>
-                  <td style={td}>
-                    <div role="radiogroup" aria-label={`Qué pasó con ${l.nombre} ${l.talleNombre}`} style={{ display: 'flex', gap: 4 }}>
-                      <button type="button" role="radio" aria-checked={vuelve} style={boton(vuelve, 'success')} onClick={() => cambiar(j, { accion: 'desempaquetado' })}>Desempaquetar</button>
-                      <button type="button" role="radio" aria-checked={!vuelve} style={boton(!vuelve, 'danger')} onClick={() => cambiar(j, { accion: 'no_encontrado' })}>No encontrado</button>
-                    </div>
-                  </td>
-                  <td style={td}>{vuelve
-                    ? <Select aria-label="Vuelve a" value={x.deposito ?? pedido.deposito} onChange={(e) => cambiar(j, { deposito: e.target.value })} style={{ height: 30, fontSize: 12.5 }}>{opciones.map((d) => <option key={d} value={d}>{nombreDep(d)}</option>)}</Select>
-                    : <span style={{ color: color.mut2 }}>—</span>}</td>
+                  <td style={td}><span style={prod}>{l.nombre}</span><div style={{ fontSize: 12, color: color.mut }}>{l.talleNombre}{l.unidades > 1 ? ` · ${l.unidades} u` : ''}{l.sku ? ` · ${l.sku}` : ''}</div></td>
+                  <td style={td}><span style={{ display: 'inline-block', fontSize: 12.5, fontWeight: weight.semibold, borderRadius: 8, padding: '4px 10px', whiteSpace: 'nowrap', background: tono.bg, color: tono.ink, border: `1px solid ${tono.bd}` }}>{estado[1]}</span></td>
                   <td style={{ ...td, textAlign: 'right' }}><Cambio a={c.antes.fisico} b={c.despues.fisico} /></td>
                   <td style={{ ...td, textAlign: 'right' }}><Cambio a={c.antes.paquete} b={c.despues.paquete} /></td>
                   <td style={{ ...td, textAlign: 'right' }}><Cambio a={c.antes.disponible} b={c.despues.disponible} /></td>
