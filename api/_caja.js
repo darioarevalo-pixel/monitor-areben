@@ -116,7 +116,7 @@ import { exigirConjuntos, marcaDe as marcaDeConjunto } from '../lib/caja/conjunt
 import { anotarEnMotor, autorizarPinDeVenta, avisoDelMotor, conjuntosDeCaja, eventoActivo, faltanEnElLibro, preciosLocalStunned, registrarEnErp, repasarMotor, stockDelProductoLibro, stockDelLibro } from './_caja-motor.js'
 import { pidePinDeVenta } from '../lib/caja/pin-venta.core.js'
 import { errorDelPuesto, faltaColumnaDeposito, puestoDe } from '../lib/caja/puesto.core.js'
-import { ANTES_MANUAL_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce, intentoDeCruce, sumarIntento } from '../lib/caja/cruce.core.js'
+import { ANTES_MANUAL_MS, AVISO_SIN_PAGO_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce, intentoDeCruce, sumarIntento } from '../lib/caja/cruce.core.js'
 import { reglasDeHoy as reglasDeHoyDe } from './_caja-reglas.js'
 import { aplicarFormasDePago, cuentasDeReglas } from '../lib/caja/formas-pago.core.js'
 import { indicePorSku, ordenesSinLeer, pedidosSinArmar } from '../lib/caja/pedidos-web.core.js'
@@ -1599,9 +1599,11 @@ export default async function handler(req, res) {
           .gte('creada_en', new Date(Date.now() - COMPETIDORAS_MS).toISOString())
         if (competidoras.error) throw new Error(competidoras.error.message)
         // Las cobradas con comprobante (4-dic) también esperan su pago: ⛔ se lo lleva sola una venta nueva del mismo monto.
+        // 🔴 Sólo la primera hora (`AVISO_SIN_PAGO_MS`, 10-dic): después ya ⛔ busca su pago (`atarPendientes`) y una vieja
+        // trababa todo el día el cruce automático de las nuevas del mismo monto (la de Camila de las 12:11, $45.000).
         const conComprobante = await sb.from('caja_venta').select('id').eq('store', store).eq('mp_cruce', 'comprobante').is('mp_pago_id', null)
           .gte('espera_monto', espera - TOLERANCIA_TRANSFERENCIA).lte('espera_monto', espera + TOLERANCIA_TRANSFERENCIA).neq('id', id)
-          .gte('creada_en', new Date(Date.now() - COMPETIDORAS_MS).toISOString())
+          .gte('creada_en', new Date(Date.now() - AVISO_SIN_PAGO_MS).toISOString())
         if (conComprobante.error) throw new Error(conComprobante.error.message)
         const d = cruzarTransferencia({
           monto: espera, desde: v.data.creada_en, pagos, antesManual: ANTES_MANUAL_MS,
