@@ -186,8 +186,14 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const lineaArmDev = useMemo(() => new Map((armDev?.pedido ?? []).map((l) => [l.vid, l])), [armDev])
   const enPropuesta = useMemo(() => new Set(propuestaDev.flatMap((g) => g.variantes.map((v) => v.f.it.vid))), [propuestaDev])
   const gruposDev = useMemo(() => (armDev ? propuestaDev.map((g) => ({ ...g, variantes: g.variantes.filter((v) => lineaArmDev.has(v.f.it.vid)) })).filter((g) => g.variantes.length) : propuestaDev), [armDev, propuestaDev, lineaArmDev])
+  // Con la preparación abierta, lo que ⛔ está en el cálculo de hoy: lo agregado a mano va a Manual; lo demás (la
+  // devolución grande de BDI, una solicitud vieja, lo que dejó de sobrar) sigue en Devolución, ⛔ «Agregado a mano».
+  const fueraDev: FilaVentas[] = useMemo(
+    () => (armDev ? armDev.pedido.filter((l) => !enPropuesta.has(l.vid) && !l.manual).flatMap((l) => (filaDe.get(l.vid) ? [filaDe.get(l.vid)!] : [])) : []),
+    [armDev, enPropuesta, filaDe],
+  )
   const manualDev: FilaVentas[] = useMemo(
-    () => (armDev ? armDev.pedido.filter((l) => !enPropuesta.has(l.vid)).flatMap((l) => (filaDe.get(l.vid) ? [filaDe.get(l.vid)!] : [])) : filas.filter((f) => (agregados.devolver[f.it.vid] || 0) > 0 && !enPropuesta.has(f.it.vid))),
+    () => (armDev ? armDev.pedido.filter((l) => !enPropuesta.has(l.vid) && l.manual).flatMap((l) => (filaDe.get(l.vid) ? [filaDe.get(l.vid)!] : [])) : filas.filter((f) => (agregados.devolver[f.it.vid] || 0) > 0 && !enPropuesta.has(f.it.vid))),
     [armDev, enPropuesta, filaDe, filas, agregados.devolver],
   )
   const cantDev = (vid: string, sobra: number) => (armDev ? (lineaArmDev.get(vid)?.cant ?? 0) : (corregidas.devolver[vid] ?? sobra))
@@ -538,7 +544,16 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
       vars: g.variantes.map((v) => varDev(v.f, v.sobra, false)),
     }
   }
-  const gruposDevLista: GrupoLista[] = gruposDev.length ? [{ clave: 'devolucion', titulo: 'Devolución', ayuda: 'Lo que supera el stock ideal en el local', prods: gruposDev.map(prodDev) }] : []
+  const prodsFueraDev = prodsDe(
+    fueraDev,
+    (f) => f,
+    (f) => varDev(f, Math.max(0, f.it.local - (f.d.objetivo ?? 0)), false),
+    (f) => ({ bolsa: bolsaDe(f.it) }),
+  )
+  const gruposDevLista: GrupoLista[] =
+    gruposDev.length || prodsFueraDev.length
+      ? [{ clave: 'devolucion', titulo: 'Devolución', ayuda: 'Lo que supera el stock ideal en el local', prods: [...gruposDev.map(prodDev), ...prodsFueraDev] }]
+      : []
 
   const manuales = sentido === 'llevar' ? manualLlevar : manualDev
   const prodsManual = prodsDe(
