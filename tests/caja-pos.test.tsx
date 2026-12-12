@@ -250,6 +250,10 @@ const borrador = () => JSON.parse(disco.get('caja:borrador:zattia') || 'null') a
 const PRENDA = { variante: { product_id: 1, size_id: 1, product_name: 'PRENDA 1', size_name: 'M', sku: null, barcode: null }, stock: { local: 3, deposito: 0, fuente: 'vivo' }, cantidad: 1, precio: 10000, fueraDeTn: false, foto: null, rebaja: null }
 
 describe('POS · auditoría 11-oct', () => {
+  afterEach(async () => {
+    const { leerConfig } = await import('@/lib/caja/cliente')
+    vi.mocked(leerConfig).mockImplementation(async () => ({ reglas: { redondeo: 100, cuentas: {} }, politica_cambio: null }) as never)
+  })
   it('🔑 A1: «Vaciar pedido» renueva el id sólo si con él ⛔ se mandó nada', async () => {
     vi.stubGlobal('confirm', () => true)
     disco.set('caja:borrador:zattia', JSON.stringify({ id: 'sin-mandar', renglones: [PRENDA], email: '' }))
@@ -266,6 +270,51 @@ describe('POS · auditoría 11-oct', () => {
     await act(async () => boton('Vaciar pedido').click())
     expect(borrador().renglones).toEqual([])
     expect(borrador().id).toBe('mandada')
+  })
+
+  it('🔴 11-dic: un borrador con el id de una venta que ESTA computadora ya cobró ⇒ al recargar nace otro id', async () => {
+    disco.set('caja:cobradas:zattia', JSON.stringify(['8d68f07e-vieja']))
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: '8d68f07e-vieja', renglones: [PRENDA], email: '', enviado: true }))
+    await montar(<CajaPOS />)
+    expect(borrador().id).not.toBe('8d68f07e-vieja')
+    expect(borrador().renglones).toHaveLength(1)
+  })
+
+  it('🔴 11-dic: otra pestaña cobró con este id ⇒ cobrar manda un id NUEVO (⛔ el 409 «ya se cobró la venta provisoria»)', async () => {
+    const { leerConfig, confirmarVenta } = await import('@/lib/caja/cliente')
+    const { REGLAS_INICIALES } = await import('@/lib/caja/core.core.js')
+    vi.mocked(leerConfig).mockResolvedValue({ reglas: REGLAS_INICIALES, politica_cambio: null } as never)
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-otra-pestana', renglones: [PRENDA], email: '' }))
+    await montar(<CajaPOS />)
+    disco.set('caja:cobradas:zattia', JSON.stringify(['b-otra-pestana']))
+    await act(async () => boton('Continuar al cobro Alt+C').click())
+    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tarjeta de débito')) as HTMLButtonElement
+    await act(async () => debito.click())
+    const fin = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Finalizar venta')) as HTMLButtonElement
+    vi.mocked(confirmarVenta).mockClear()
+    await act(async () => fin.click())
+    await act(async () => {})
+    expect(vi.mocked(confirmarVenta)).toHaveBeenCalledTimes(1)
+    const enviado = (vi.mocked(confirmarVenta).mock.calls[0] as unknown as [{ id: string }])[0]
+    expect(enviado.id).not.toBe('b-otra-pestana')
+    expect(borrador().id).toBe(enviado.id)
+  })
+
+  it('🔑 una venta cobrada queda anotada: su id ⛔ se vuelve a mandar', async () => {
+    const { leerConfig, confirmarVenta } = await import('@/lib/caja/cliente')
+    const { REGLAS_INICIALES } = await import('@/lib/caja/core.core.js')
+    vi.mocked(leerConfig).mockResolvedValue({ reglas: REGLAS_INICIALES, politica_cambio: null } as never)
+    vi.mocked(confirmarVenta).mockResolvedValueOnce({ venta: { id: 'b-cobrada', estado: 'en_erp', renglones: [], pagos: [], total: 10000, subtotal: 10000 } } as never)
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-cobrada', renglones: [PRENDA], email: '' }))
+    await montar(<CajaPOS />)
+    await act(async () => boton('Continuar al cobro Alt+C').click())
+    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tarjeta de débito')) as HTMLButtonElement
+    await act(async () => debito.click())
+    const fin = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Finalizar venta')) as HTMLButtonElement
+    await act(async () => fin.click())
+    await act(async () => {})
+    expect(JSON.parse(disco.get('caja:cobradas:zattia') || '[]')).toContain('b-cobrada')
+    expect(borrador().id).not.toBe('b-cobrada')
   })
 
   it('B1: «Ventas del turno» está en la cabecera del POS', async () => {

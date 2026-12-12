@@ -38,7 +38,10 @@ export function ModalRegalo({ regalo, fotoDe, onAgregar, onNoQuiere, onCerrar }:
       regalo.productos.map(async (p): Promise<Opcion> => {
         try {
           const { variantes } = await stockEnVivo(p.id)
-          const v = [...variantes].sort((a, b) => (b.local ?? 0) - (a.local ?? 0))[0] ?? null
+          // 🔴 `stock-producto` devuelve sólo talle y stock, ⛔ el producto: sin `product_id`, «Agregar al ticket» pedía
+          // `product_id=undefined` y el servidor contestaba «Falta el código.» (11-dic, la tote en el local). El producto es `p.id`.
+          const top = [...variantes].sort((a, b) => (b.local ?? 0) - (a.local ?? 0))[0]
+          const v: Candidato | null = top ? { ...top, sku: top.sku ?? null, barcode: top.barcode ?? null, product_id: p.id, product_name: top.product_name || p.nombre, size_name: top.size_name ?? '' } : null
           return { id: p.id, nombre: v?.product_name || p.nombre, variante: v, local: Math.max(0, v?.local ?? 0), error: false }
         } catch {
           return { id: p.id, nombre: p.nombre, variante: null, local: 0, error: true }

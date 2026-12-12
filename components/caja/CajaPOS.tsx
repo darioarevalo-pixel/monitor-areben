@@ -149,6 +149,30 @@ type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota d
 const claveCarrito = () => `caja:borrador:${storeCaja()}`
 
 const nuevoId = () => crypto.randomUUID()
+
+/**
+ * 🔴 Los ids que esta computadora YA cobró (11-dic: «Con este número ya se cobró la venta provisoria 8D68F07E», tres
+ * horas y 30 ventas después de cobrarla). Un borrador viejo —otra pestaña del POS que lo vuelve a guardar, o la
+ * recarga que lo lee— traía el id de una venta cobrada. Un id que llegó a cobrarse ⛔ se reusa nunca: el 409 `yaCobrada`
+ * queda para lo que es (la respuesta se perdió y el pedido cambió).
+ */
+const claveCobradas = () => `caja:cobradas:${storeCaja()}`
+function cobradasAca(): string[] {
+  try {
+    const l = JSON.parse(localStorage.getItem(claveCobradas()) || '[]')
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+function anotarCobrada(id: string) {
+  try {
+    localStorage.setItem(claveCobradas(), JSON.stringify([id, ...cobradasAca().filter((x) => x !== id)].slice(0, 200)))
+  } catch {
+    /* sin localStorage: queda el 409 del servidor */
+  }
+}
+const yaSeCobroAca = (id: string) => cobradasAca().includes(id)
 /** Un número al texto que lee `aNumero`: el punto es de miles, la coma es decimal. */
 const aTexto = (n: number) => String(n).replace('.', ',')
 /** Los billetes redondos con que suele pagar, arriba de lo que va en efectivo (hasta tres). */
@@ -159,7 +183,7 @@ const ahora = () => Date.now()
 function leerBorrador(): Borrador {
   try {
     const d = JSON.parse(localStorage.getItem(claveCarrito()) || 'null') as Borrador | null
-    if (d && typeof d.id === 'string' && Array.isArray(d.renglones)) return { id: d.id, renglones: d.renglones, email: d.email || '', descuentoVenta: d.descuentoVenta ?? null, enviado: d.enviado === true, falla: d.falla === true, publicidad: d.publicidad && typeof d.publicidad === 'object' ? { persona: String(d.publicidad.persona ?? ''), aFavor: String(d.publicidad.aFavor ?? ''), canje: d.publicidad.canje && typeof d.publicidad.canje === 'object' && Number.isInteger(d.publicidad.canje.id) ? d.publicidad.canje : null } : null }
+    if (d && typeof d.id === 'string' && Array.isArray(d.renglones)) return { id: yaSeCobroAca(d.id) ? nuevoId() : d.id, renglones: d.renglones, email: d.email || '', descuentoVenta: d.descuentoVenta ?? null, enviado: d.enviado === true && !yaSeCobroAca(d.id), falla: d.falla === true, publicidad: d.publicidad && typeof d.publicidad === 'object' ? { persona: String(d.publicidad.persona ?? ''), aFavor: String(d.publicidad.aFavor ?? ''), canje: d.publicidad.canje && typeof d.publicidad.canje === 'object' && Number.isInteger(d.publicidad.canje.id) ? d.publicidad.canje : null } : null }
   } catch {
     /* sin localStorage: el carrito vive en memoria */
   }
@@ -1024,12 +1048,14 @@ function POS() {
     if (!c && !publicidadCubre) return
     setEnviando(true)
     setAviso(null)
-    setBor((b) => (b.enviado ? b : { ...b, enviado: true }))
+    // Un id que esta computadora ya cobró ⛔ se manda: el pedido de ahora es otra venta.
+    const id = yaSeCobroAca(bor.id) ? nuevoId() : bor.id
+    setBor((b) => (b.enviado && b.id === id ? b : { ...b, id, enviado: true }))
     const conRegalo = regalo
     let ventanaPin = false
     try {
       const r = await confirmarVenta({
-        id: bor.id,
+        id,
         // El nombre, el talle y la foto van para el ticket por mail; la plata ⛔ los mira.
         items: bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name, sku: r.variante.sku ?? null, linea: esStunnedVariante(r.variante) ? 'stunned' : 'zattia', foto: r.foto, precioLista: r.precioLista ?? null, repetida: r.repetida ?? null })),
         pagos: publicidadCubre ? [] : pedidos,
@@ -1041,6 +1067,7 @@ function POS() {
         pagaCon: enEfectivo > 0 ? pagaConN : null,
         ...(encargada ? { encargada } : {}),
       })
+      anotarCobrada(r.venta.id)
       setSinStock(null)
       // La venta quedó guardada (en GN, pendiente o esperando la transferencia): el carrito se cierra y nace otro id.
       setBor({ id: nuevoId(), renglones: [], email: '', descuentoVenta: null })
@@ -1080,6 +1107,7 @@ function POS() {
       // «Última venta» para reimprimir, y el carrito de ahora queda con un id nuevo: si es otra venta, se cobra.
       const yaCobrada = (e as { datos?: { yaCobrada?: boolean; venta?: Venta } }).datos
       if (yaCobrada?.yaCobrada && yaCobrada.venta) {
+        anotarCobrada(yaCobrada.venta.id)
         setUltima({ venta: yaCobrada.venta, ticket: ticketGuardado(yaCobrada.venta) })
         setBor((b) => ({ ...b, id: nuevoId(), enviado: false }))
         setEnCobro(false)
