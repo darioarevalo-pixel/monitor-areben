@@ -92,7 +92,7 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
           type="button"
           onClick={() => setAbierto((x) => !x)}
           aria-expanded={abierto}
-          style={{ height: 'auto', flex: '1 1 200px', minWidth: 0, textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: color.ink }}
+          style={{ height: 'auto', flex: '0 1 260px', minWidth: 180, textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: color.ink }}
         >
           <span style={{ color: color.mut2, marginRight: 4 }}>{abierto ? '▾' : '▸'}</span>
           <b style={{ fontWeight: weight.bold }}>{p.name}</b>
@@ -101,7 +101,8 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
             {p.nuevo && <span style={{ marginLeft: 6, color: color.brand, fontWeight: weight.semibold }}>nuevo</span>}
           </span>
         </button>
-        <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center' }}>
+        {/* Los talles pegados al nombre y en su propia columna (prototipo): con muchos, bajan adentro de ella y el total ⛔ se suelta. */}
+        <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', flex: '1 1 300px', minWidth: 0 }}>
           {p.vars.map((v) => (
             <PastillaVariante key={v.vid} v={v} onCant={onCant} />
           ))}

@@ -42,7 +42,7 @@ import { HistorialArmados } from './HistorialArmados'
 import { ConfigRepo } from './ConfigRepo'
 import { ModalImprimirRepo } from './ModalImprimirRepo'
 import { BuscadorManual, ListaRepo, type GrupoLista, type ProdLista, type VarLista } from './ListaRepo'
-import { BarraRepo, ChipMarca, IconoInfo, type Marca } from './partes'
+import { BarraRepo, ChipMarca, IconoInfo, IconoMarca, PALABRA_MARCA, Pastilla, type Marca } from './partes'
 import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion'
 import { descontarReservas, grupoDe, GRUPOS_REPOSICION, paraPedidoFila, reservadasEnPedidos, separarNegativos, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
 import { abrirArmado, cambiarCantidadesArmado, leerArmadoHoy, leerPedidosSinArmar, pedidoDesde, resolverArmado, resumenArmado, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
@@ -586,6 +586,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const cuenta = (m: Marca) => todas.filter((v) => v.cant > 0 && v.marcas.some((x) => x.m === m)).length
   const totalPedidos = sentido === 'llevar' ? baseLlevar.reduce((s, f) => s + paraPedido(f), 0) : 0
   const pedidoParaImprimir = imprimirOpen ? pedidoActual(sentido) : []
+  const nEmpaquetados = sentido === 'devolver' && !bdi ? empaquetados(pedidoActual('devolver')) : 0
 
   const a = abierto(sentido)
   const escaneo = escaneoDe(cfg, linea, sentido)
@@ -672,6 +673,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             {totalPedidos > 0 && <ChipMarca m="pedido" texto={`${totalPedidos} para pedido`} title="Van a la bolsa de pedidos, no al local" />}
             {cuenta('exhibir') > 0 && <ChipMarca m="exhibir" texto={`${cuenta('exhibir')} para exhibir`} title="La primera va con alarma, etiqueta de precio y etiqueta de formas de pago" />}
             {cuenta('alarma') > 0 && <ChipMarca m="alarma" texto={`${cuenta('alarma')} con alarma, sin precio`} title="Todas con alarma, ninguna con etiqueta de precio" />}
+            {sentido === 'devolver' && !bdi && nEmpaquetados > 0 && <Pastilla tono="dev">{nEmpaquetados} {nEmpaquetados === 1 ? 'empaquetado' : 'empaquetados'}</Pastilla>}
             {hayCorregidas && (
               <Button size="sm" variant="ghost" onClick={() => limpiar(sentido)}>
                 ↺ Restablecer cantidades
@@ -696,6 +698,17 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
               )}
             </span>
           </div>
+
+          {sentido === 'llevar' && grupos.length > 0 && (
+            <div aria-label="Qué dice cada ícono" style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap', marginBottom: space[3], fontSize: font.sm, color: color.mut }}>
+              {(bdi ? (['pedido', 'noEncontrado'] as Marca[]) : (['pedido', 'exhibir', 'alarma', 'noEncontrado'] as Marca[])).map((m) => (
+                <span key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <IconoMarca m={m} />
+                  {PALABRA_MARCA[m]}
+                </span>
+              ))}
+            </div>
+          )}
 
           {!grupos.length ? (
             <EmptyState
