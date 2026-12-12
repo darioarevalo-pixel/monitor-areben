@@ -2,8 +2,7 @@
 //
 //   GET  ?recurso=repo-armado&store=zattia&action=hoy&linea=zattia&sentido=llevar → el armado de hoy (o null)
 //   GET  ?recurso=repo-armado&store=zattia&action=historial&linea=zattia&limit=60   → los últimos armados, del más nuevo
-//   GET  ?recurso=repo-armado&store=zattia&action=confirmados&linea=zattia                → la solicitud de devolución sin enviar (o null)
-//   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cantidades'|'de-mas'|'cancelar'|'transferir'|'resolver'|'confirmados'|'enviar', store, … }
+//   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cantidades'|'de-mas'|'cancelar'|'transferir'|'resolver', store, … }
 //        'de-mas' { id, prenda, persona, pin }: suma una prenda que sobra o no estaba pedida con el PIN de la encargada (Bruno 30-nov)
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js` (12 funciones en Hobby).
@@ -34,7 +33,6 @@ import { conMotor } from './_motor-pg.js'
 import {
   SIN_ENVIAR,
   SENTIDOS,
-  esAprobador,
   codigoArmado,
   trabado,
   fechaAR,
@@ -118,12 +116,6 @@ export default async function handler(req, res) {
         if (error) throw new Error(error.message)
         return res.status(200).json({ ok: true, armados: data || [] })
       }
-      if (accion === 'confirmados') {
-        const linea = LINEAS.includes(req.query.linea) ? req.query.linea : LINEAS[0]
-        const { data, error } = await sb.from('repo_armado').select(COLUMNAS).eq('store', store).eq('linea', linea).eq('sentido', 'devolver').eq('estado', SIN_ENVIAR).order('creado_en', { ascending: false }).limit(1)
-        if (error) throw new Error(error.message)
-        return res.status(200).json({ ok: true, borrador: (data && data[0]) || null })
-      }
       if (accion === 'pedidos-web') {
         // Lo que necesita la alerta «Pedido» del armado: sólo la prenda, ni clienta ni plata. Va por acá porque
         // quien arma puede no tener la Caja. La lectura y su caché son las de la Caja.
@@ -177,60 +169,11 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, armado: await leer(id) })
     }
 
-    if (accion === 'confirmados') {
-      // Guardar lo confirmado (entero: el último guardado gana). Vacío = se descarta.
-      if (!esAprobador(perfil)) return res.status(403).json({ error: 'La devolución la deciden Darío o Bruno.' })
-      const linea = LINEAS.includes(b.linea) ? b.linea : null
-      if (!linea) return res.status(400).json({ error: 'falta la línea' })
-      const pedido = sanearPedido(b.pedido)
-      const prev = await sb.from('repo_armado').select('id').eq('store', store).eq('linea', linea).eq('sentido', 'devolver').eq('estado', SIN_ENVIAR).limit(1)
-      if (prev.error) throw new Error(prev.error.message)
-      const ahora = new Date().toISOString()
-      const previo = prev.data && prev.data[0]
-      if (!pedido.length) {
-        if (previo) {
-          const { error } = await sb.from('repo_armado').update({ estado: 'cancelado', cerrado_en: ahora, actualizado_en: ahora }).eq('id', previo.id).eq('estado', SIN_ENVIAR)
-          if (error) throw new Error(error.message)
-        }
-        return res.status(200).json({ ok: true, borrador: null })
-      }
-      if (previo) {
-        const { error } = await sb.from('repo_armado').update({ pedido, actualizado_en: ahora }).eq('id', previo.id).eq('estado', SIN_ENVIAR)
-        if (error) throw new Error(error.message)
-        return res.status(200).json({ ok: true, borrador: await leer(previo.id) })
-      }
-      const id = String(b.id || '').trim()
-      if (!id) return res.status(400).json({ error: 'falta el id' })
-      const { error } = await sb.from('repo_armado').insert({ id, store, linea, sentido: 'devolver', fecha: fechaAR(), persona: null, estado: SIN_ENVIAR, pedido })
-      if (error) throw new Error(error.message)
-      return res.status(200).json({ ok: true, borrador: await leer(id) })
-    }
-
     const armado = await leer(String(b.id || ''))
-    if (!armado) return res.status(404).json({ error: 'Ese armado no está.' })
-
-    if (accion === 'enviar') {
-      // La solicitud pasa al local: desde acá es un armado de devolución como cualquiera.
-      if (!esAprobador(perfil)) return res.status(403).json({ error: 'La devolución la deciden Darío o Bruno.' })
-      if (armado.estado !== SIN_ENVIAR) return res.status(409).json({ error: 'Esta solicitud ya se envió.' })
-      const ahora = new Date().toISOString()
-      const { data, error } = await sb
-        .from('repo_armado')
-        .update({ estado: 'en_curso', fecha: fechaAR(), creado_en: ahora, actualizado_en: ahora, persona: null, transfer: { solicitud: { por: perfil.name || null, hora: ahora } } })
-        .eq('id', armado.id)
-        .eq('estado', SIN_ENVIAR)
-        .select('id')
-      if (error) {
-        // 🔴 Uno abierto por lista: el local todavía no terminó la solicitud anterior.
-        if (error.code === '23505') return res.status(409).json({ error: 'El local todavía no terminó la solicitud anterior. Esta queda guardada para enviarla después.' })
-        throw new Error(error.message)
-      }
-      if (!data || !data.length) return res.status(409).json({ error: 'Esta solicitud ya se envió.' })
-      return res.status(200).json({ ok: true, armado: await leer(armado.id) })
-    }
+    if (!armado) return res.status(404).json({ error: 'Esa preparación no está.' })
 
     if (accion === 'guardar') {
-      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Este armado ya se cerró.', armado })
+      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado })
       const cambios = {
         // Lo ya transferido en una tanda anterior no puede volver atrás (ya está en el otro depósito).
         escaneos: conTransferido(sanearEscaneos(b.escaneos, armado.pedido), transferidoDe(armado.transfer)),
@@ -246,37 +189,37 @@ export default async function handler(req, res) {
 
     if (accion === 'cantidades') {
       // Cambiar cantidades con el armado empezado (Darío, 17-oct-2026): se guarda en el armado para
-      // que lo vea cualquier compu, no sólo la pantalla donde se cambió.
-      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Este armado ya se cerró.', armado })
-      if (armado.sentido !== 'llevar') return res.status(400).json({ error: 'Las cantidades de una devolución se cambian en la solicitud.' })
+      // que lo vea cualquier compu, no sólo la pantalla donde se cambió. Desde el 12-dic-2026 también la Devolución (sin
+      // solicitud, es la Reposición al revés): la cantidad, «Agregar productos» y Empaquetado / Libre.
+      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado })
       const { pedido, topes } = cambiarCantidades(armado.pedido, b.cambios, armado.escaneos, transferidoDe(armado.transfer))
-      if (!pedido.length) return res.status(400).json({ error: 'La lista no puede quedar vacía: si no va nada, descartá el armado.' })
+      if (!pedido.length) return res.status(400).json({ error: 'La lista no puede quedar vacía: si no va nada, descartá la preparación.' })
       // 🔴 Sólo si nadie lo cerró en el medio (el lector puede estar transfiriendo en la otra compu).
       const { data, error } = await sb.from('repo_armado').update({ pedido, actualizado_en: new Date().toISOString() }).eq('id', armado.id).eq('estado', 'en_curso').select('id')
       if (error) throw new Error(error.message)
-      if (!data || !data.length) return res.status(409).json({ error: 'Este armado ya se cerró.', armado: await leer(armado.id) })
+      if (!data || !data.length) return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado: await leer(armado.id) })
       return res.status(200).json({ ok: true, armado: await leer(armado.id), topes })
     }
 
     if (accion === 'de-mas') {
       // 🔑 Una prenda DE MÁS (sobra o no estaba pedida) con el PIN de la encargada (Bruno 30-nov). El PIN se verifica ACÁ:
       // la pantalla sólo lo pide. Sólo la reposición: lo que vuelve se decide en la solicitud.
-      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Este armado ya se cerró.', armado })
-      if (armado.sentido !== 'llevar') return res.status(400).json({ error: 'En la devolución lo que vuelve se decide en la solicitud.' })
+      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado })
+      if (armado.sentido !== 'llevar') return res.status(400).json({ error: 'En la devolución no se lleva nada de más: lo que vuelve sale de la lista.' })
       const a = await autorizarConPin({ marca: armado.store, persona: b.persona, pin: b.pin }, { conMotor })
       if (!a.autoriza) return res.status(a.status || 409).json({ error: a.error || 'No se pudo verificar el PIN.' })
       const pedido = sumarDeMas(armado.pedido, b.prenda, a.autoriza.usuario)
-      if (!pedido) return res.status(400).json({ error: 'No se pudo sumar esa prenda.' })
+      if (!pedido) return res.status(400).json({ error: 'No se pudo agregar ese producto.' })
       const { data, error } = await sb.from('repo_armado').update({ pedido, actualizado_en: new Date().toISOString() }).eq('id', armado.id).eq('estado', 'en_curso').select('id')
       if (error) throw new Error(error.message)
-      if (!data || !data.length) return res.status(409).json({ error: 'Este armado ya se cerró.', armado: await leer(armado.id) })
+      if (!data || !data.length) return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado: await leer(armado.id) })
       return res.status(200).json({ ok: true, armado: await leer(armado.id), autorizo: a.autoriza.usuario })
     }
 
     if (accion === 'cancelar') {
-      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Sólo se puede descartar un armado en curso.', armado })
+      if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Sólo se puede descartar una preparación en curso.', armado })
       // Con tandas ya transferidas, esas prendas cambiaron de depósito: descartarlo las escondería del historial.
-      if (Object.keys(transferidoDe(armado.transfer)).length) return res.status(409).json({ error: 'Ya hay prendas transferidas: finalizá el armado.' })
+      if (Object.keys(transferidoDe(armado.transfer)).length) return res.status(409).json({ error: 'Ya hay productos transferidos: finalizá la preparación.' })
       const { error } = await sb.from('repo_armado').update({ estado: 'cancelado', cerrado_en: new Date().toISOString() }).eq('id', armado.id).eq('estado', 'en_curso')
       if (error) throw new Error(error.message)
       return res.status(200).json({ ok: true })
@@ -290,7 +233,7 @@ export default async function handler(req, res) {
       // transferir de nuevo. Si esa tanda era un «Transferir y continuar», el armado sigue abierto.
       // 🔑 Uno TRABADO en `transfiriendo` (el servidor se cortó o no pudo anotar la respuesta de GN) se
       // resuelve igual: nadie lo está transfiriendo y no se sabe si salió.
-      if (armado.estado !== 'revisar' && !trabado(armado)) return res.status(409).json({ error: 'Este armado no está para revisar.', armado })
+      if (armado.estado !== 'revisar' && !trabado(armado)) return res.status(409).json({ error: 'Esta preparación no está para revisar.', armado })
       // 🔑 Línea con la transferencia en el ERP: ⛔ hay «¿está en GN?» que contestar. Siempre vuelve a `en_curso` y el próximo
       // «Transferir» retoma el MISMO documento (`origen_ref` = armado + tanda), sin duplicarlo ni anotar depósitos de GN.
       const hecha = b.hecha === true && !(await transferenciaEnErp(armado.linea))
@@ -324,7 +267,7 @@ export default async function handler(req, res) {
  * 🔴 una prenda nunca viaja dos veces, porque cada tanda manda sólo la diferencia.
  */
 async function transferir(sb, res, armado, b, perfil) {
-  if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Este armado ya se cerró.', armado })
+  if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado })
   const enErp = await transferenciaEnErp(armado.linea)
   const token = GN_TOKENS[armado.store]
   const dep = DEPOSITOS_GN[armado.store]
@@ -374,7 +317,7 @@ async function transferir(sb, res, armado, b, perfil) {
     .eq('estado', 'en_curso')
     .select('id')
   if (tomado.error) throw new Error(tomado.error.message)
-  if (!tomado.data || !tomado.data.length) return res.status(409).json({ error: 'Este armado ya se está transfiriendo.' })
+  if (!tomado.data || !tomado.data.length) return res.status(409).json({ error: 'Esta preparación ya se está transfiriendo.' })
 
   // 🔴 Anotar cómo salió, con dos reintentos: si la base no contesta, el armado queda en
   // `transfiriendo` y a los 90 s se puede resolver desde la pantalla (`trabado`). Nunca tira: la
@@ -467,7 +410,7 @@ async function transferir(sb, res, armado, b, perfil) {
       if (it && it.status === 'error' && items[i]) rechazados.push({ vid: items[i].vid, reason: it.reason || null })
     })
     await marcar({ estado: 'en_curso', error: null, transfer: sinTanda })
-    return res.status(422).json({ error: 'Gestión Nube rechazó estas prendas. No se transfirió nada.', rechazados })
+    return res.status(422).json({ error: 'Gestión Nube rechazó estos productos. No se transfirió nada.', rechazados })
   }
 
   if (resp.status === 429) {

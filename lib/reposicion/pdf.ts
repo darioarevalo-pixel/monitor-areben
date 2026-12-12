@@ -71,27 +71,27 @@ export type FilaA4 = {
  * La lista de Zattia para Lorena («Llevar al local»): la misma hoja, con el porqué de cada cantidad.
  * El orden lo trae la lista (`listaLlevar`).
  */
-export async function reposicionPDFFilas(filas: FilaA4[], marca: string, sincronizado?: Date | null): Promise<boolean> {
+export async function reposicionPDFFilas(filas: FilaA4[], marca: string, sincronizado?: Date | null, titulo = 'Reposición del local'): Promise<boolean> {
   const conMover = filas.filter((f) => f.mover > 0)
   if (!conMover.length) return false
-  await hojaA4(conMover, marca, sincronizado)
+  await hojaA4(conMover, marca, sincronizado, titulo)
   return true
 }
 
 /** El dibujo de la hoja. Compartido por BDI (mínimos) y Zattia (según ventas). */
-async function hojaA4(filas: FilaA4[], marca: string, sincronizado?: Date | null): Promise<void> {
+async function hojaA4(filas: FilaA4[], marca: string, sincronizado?: Date | null, titulo = 'Reposición del local'): Promise<void> {
   const { jsPDF } = await import('jspdf')
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' })
   const M = 12, RIGHT = 198
   let y = 16
   const fecha = new Date().toLocaleString('es-AR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   const totalMover = filas.reduce((s, it) => s + it.mover, 0)
-  // BDI repone fundas (con stock en el papel); Zattia, prendas.
+  // BDI repone fundas (con stock en el papel); Zattia, productos (§5: ⛔ «prendas»).
   const conStock = filas.some((f) => f.local != null)
-  const unidad = conStock ? 'unidades' : 'prendas'
+  const unidad = conStock ? 'unidades' : 'productos'
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(15)
-  pdf.text('Reposición del local · ' + marca.toUpperCase(), M, y)
+  pdf.text(titulo + ' · ' + marca.toUpperCase(), M, y)
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(9)
   pdf.setTextColor(120)
@@ -125,7 +125,7 @@ async function hojaA4(filas: FilaA4[], marca: string, sincronizado?: Date | null
       pdf.text('Local', X.loc, y)
       pdf.text('Depósito', X.dep, y)
     }
-    pdf.text('Reponer', X.rep, y)
+    pdf.text('Cantidad', X.rep, y)
     if (conStock) {
       pdf.text('Preparado', X.pick, y)
       pdf.text('No encontrado', X.nf, y)
