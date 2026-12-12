@@ -173,9 +173,12 @@ export function frase(l: Extract<Lectura, { tipo: 'suma' }>): string | undefined
 
 /** La base de cada línea: Stunned vive en la de Zattia (`docs/lineas.md`), BDI en la suya. */
 export const storeDeLinea = (linea: LineaZ): 'bdi' | 'zattia' => (linea === 'bdi' ? 'bdi' : 'zattia')
-/** Cómo se llama lo que se arma: unidades en BDI (fundas, vidrios y accesorios), prendas en Zattia. */
-export function articuloDe(linea: LineaZ): { singular: string; plural: string; ninguna: string } {
-  return linea === 'bdi' ? { singular: 'unidad', plural: 'unidades', ninguna: 'ningún producto' } : { singular: 'prenda', plural: 'prendas', ninguna: 'ninguna prenda' }
+/**
+ * Cómo se llama lo que se prepara: **productos** en las tres líneas (§5, Bruno 11-dic-2026: ⛔ «prendas»; BDI decía «unidades»).
+ * La línea queda en la firma por si una vuelve a necesitar su palabra.
+ */
+export function articuloDe(_linea: LineaZ): { singular: string; plural: string; ninguna: string } {
+  return { singular: 'producto', plural: 'productos', ninguna: 'ningún producto' }
 }
 const API = (linea: LineaZ) => `/api/datos?recurso=repo-armado&store=${storeDeLinea(linea)}`
 
@@ -267,27 +270,6 @@ export function masNoEncontradas(armados: Armado[], tope = 10, vivas?: Record<st
 export async function abrirArmado(linea: LineaZ, sentido: Sentido, pedido: LineaPedido[]): Promise<{ armado: Armado; yaHabia?: boolean }> {
   const id = `ra${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   return escribir(linea, 'abrir', { id, linea, sentido, pedido })
-}
-
-// ─── La solicitud de devolución (Darío, 15-oct-2026) ───────────────────────────────────────────
-
-/** Lo confirmado por Darío o Bruno y todavía sin enviar al local. `null` si no hay nada. */
-export async function leerConfirmados(linea: LineaZ): Promise<Armado | null> {
-  const d = await pedir<{ borrador: Armado | null }>(`${API(linea)}&action=confirmados&linea=${linea}&nc=${Date.now()}`)
-  return d.borrador
-}
-
-/** Guarda lo confirmado ENTERO (el último guardado gana). Una lista vacía lo descarta. */
-export async function guardarConfirmados(linea: LineaZ, pedido: LineaPedido[]): Promise<Armado | null> {
-  const id = `ra${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  const d = await escribir<{ ok: true; borrador: Armado | null }>(linea, 'confirmados', { id, linea, pedido })
-  return d.borrador
-}
-
-/** Manda la solicitud al local: desde ahí es un armado de devolución. */
-export async function enviarSolicitud(linea: LineaZ, id: string): Promise<Armado> {
-  const d = await escribir<{ ok: true; armado: Armado }>(linea, 'enviar', { id })
-  return d.armado
 }
 
 /** La prenda que se suma de más: lo que identifica la variante. */

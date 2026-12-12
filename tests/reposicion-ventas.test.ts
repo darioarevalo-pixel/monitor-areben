@@ -349,7 +349,7 @@ describe('BDI: el depósito guarda lo de los pedidos web sin armar (30-nov)', ()
   it('con 2 en pedidos sin armar y 2 en el depósito, no se lleva nada y dice por qué', () => {
     const r = uno(funda({ reservadoPedidos: 2 }))
     expect(r.llevar).toBe(0)
-    expect(r.porque).toContain('2 en pedidos web sin armar')
+    expect(r.porque).toContain('2 en pedidos web sin preparar')
   })
   it('se lleva lo que sobra de los pedidos', () => {
     expect(uno(funda({ deposito: 5, reservadoPedidos: 2 })).llevar).toBe(1) // objetivo 1, sobran 3

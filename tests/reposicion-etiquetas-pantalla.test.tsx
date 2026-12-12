@@ -72,7 +72,7 @@ async function montar() {
   await act(async () => {
     createRoot(host).render(
       <ToastProvider>
-        <ArmadoLector armado={armado} inv={inv} allProductos={[]} campaniaEtiqueta="l1" onSalir={() => {}} onTerminado={() => {}} />
+        <ArmadoLector armado={armado} inv={inv} allProductos={[]} campaniaEtiqueta="l1" escaneo="origen" fotoDe={() => null} onSalir={() => {}} onTerminado={() => {}} />
       </ToastProvider>,
     )
   })
@@ -118,7 +118,7 @@ describe('etiquetas de las «para exhibir»', () => {
 
   it('la regular, desde su renglón: precio + formas de pago', async () => {
     await montar()
-    const fila = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('TOP ZOE'))!
+    const fila = [...host.querySelectorAll('[data-renglon]')].find((tr) => tr.textContent?.includes('TOP ZOE'))!
     await clic([...fila.querySelectorAll('button')].find((b) => b.textContent === 'Etiquetas') as HTMLButtonElement)
     const [labels, modo] = pdf.buildEtiquetasPdf.mock.calls[0] as [unknown[], string]
     expect(modo).toBe('loc')
@@ -127,7 +127,7 @@ describe('etiquetas de las «para exhibir»', () => {
 
   it('la que no es para exhibir no tiene botón de etiquetas', async () => {
     await montar()
-    const fila = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('BODY LIA'))!
+    const fila = [...host.querySelectorAll('[data-renglon]')].find((tr) => tr.textContent?.includes('BODY LIA'))!
     expect([...fila.querySelectorAll('button')].some((b) => b.textContent === 'Etiquetas')).toBe(false)
   })
 })
@@ -137,7 +137,7 @@ describe('impresión rápida', () => {
     await montar()
     await clic(boton('Impresión rápida'))
     // Se abre en una ventana aparte (Darío, 12-oct): vive fuera de la hoja, en el `body`.
-    const buscar = document.body.querySelector('input[aria-label="Buscar prenda para imprimir"]') as HTMLInputElement
+    const buscar = document.body.querySelector('input[aria-label="Buscar producto para imprimir"]') as HTMLInputElement
     await escribir(buscar, 'mini blush m')
     const ventana = document.body.querySelector('[role="dialog"]') as HTMLElement
     expect(ventana.textContent).toContain('RMI-0009-M')
