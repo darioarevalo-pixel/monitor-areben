@@ -42,7 +42,7 @@ const cliente = (store) => {
 async function sincronizarNoEncontrados(sb) {
   const armados = []
   for (const store of STORES) {
-    const { data, error } = await cliente(store).from('repo_armado').select('id, store, linea, sentido, fecha, persona, pedido, faltantes, cerrado_en').eq('estado', 'transferido').eq('sentido', 'llevar').gte('cerrado_en', DESDE_NO_ENCONTRADO).limit(500)
+    const { data, error } = await cliente(store).from('repo_armado').select('id, store, linea, sentido, fecha, persona, pedido, faltantes, escaneos, cerrado_en').eq('estado', 'transferido').eq('sentido', 'llevar').gte('cerrado_en', DESDE_NO_ENCONTRADO).limit(500)
     if (error) throw new Error(`${store}: ${error.message}`)
     armados.push(...(data || []))
   }

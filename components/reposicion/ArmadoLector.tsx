@@ -614,7 +614,7 @@ function UltimaLectura({ l, et, art, bolsa }: { l: Extract<Lectura, { tipo: 'sum
 
 /** El grupo del renglón, con el mismo orden y los mismos títulos que la lista. Sólo la reposición los tiene. */
 function tituloGrupo(l: LineaPedido): string {
-  const clave = grupoDe(l.exhibir && l.cant > (l.paraPedido || 0), l.paraPedido || 0)
+  const clave = grupoDe(l.paraPedido || 0)
   return GRUPOS_REPOSICION.find((g) => g.clave === clave)!.titulo
 }
 

@@ -160,8 +160,8 @@ export default async function handler(req, res) {
       const linea = LINEAS.includes(b.linea) ? b.linea : null
       const sentido = SENTIDOS.includes(b.sentido) ? b.sentido : null
       if (!id || !linea || !sentido) return res.status(400).json({ error: 'faltan id, línea o sentido' })
-      // La devolución se arma sólo desde una solicitud enviada (`enviar`), nunca de una lista suelta.
-      if (sentido === 'devolver') return res.status(400).json({ error: 'La devolución se arma desde una solicitud.' })
+      // Devolución = Reposición al revés (Darío y Bruno, 12-dic-2026): la lista sale sola y se abre igual que la de llevar.
+      // Antes salía sólo de una solicitud enviada (`enviar`, 15-oct-2026), que queda para lo que ya estaba en curso.
       const pedido = sanearPedido(b.pedido)
       if (!pedido.length) return res.status(400).json({ error: 'La lista está vacía.' })
       const row = { id, store, linea, sentido, fecha: fechaAR(), persona: perfil.name || null, estado: 'en_curso', pedido }

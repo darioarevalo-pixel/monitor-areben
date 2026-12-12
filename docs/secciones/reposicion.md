@@ -27,6 +27,29 @@ contra las ventas reales; la conversación entera está en la nota viva de Darí
   ZATTIA (`sql/migrate-repo-armado.sql`, se corre en el SQL Editor: no hay `DATABASE_URL` en `.env`).
 - Tests: `reposicion-ventas` (Zattia) · `reposicion-core` (BDI) · `reposicion-erp` (la lectura directa) · `reposicion-sync-reloj` · `repo-armado`.
 
+## Con la forma del POS (Bruno y Darío, 12-dic-2026)
+
+Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg · decisiones en `~/Documents/red/RED.md`
+(«Pantallas de operación con la forma del POS»). PR 1 = las reglas (esto); PR 2 = las pantallas y las palabras de la §5.
+
+- **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
+  🔑 **Pedido es SÓLO del Exclusivo online** (`paraPedidoFila`): lo que no lo es va al local y el pedido se arma allá.
+  En Pedidos la cantidad es **fija** (`cantidadFija`).
+- **Agregar productos** (`manual.ts`): el buscador del ERP (`buscar-prenda.core.js`; en BDI también `buscar-modelo.core.js`)
+  sobre el inventario de la pantalla. Arma el grupo **Manual**, que existe sólo en la lista: en la preparación ⛔ se dice
+  (`LineaPedido.manual`, sólo para el Historial). Las marcas (para exhibir, alarma) salen de Configurar, ⛔ a mano.
+- **Devolución = Reposición al revés**: la lista sale sola (`pedidoDevolucion`: todo lo que sobra + lo agregado) y `abrir`
+  acepta `sentido: 'devolver'`. Empaquetado / Libre igual que antes (`conBolsa`). La solicitud (`confirmados`/`enviar`) queda
+  en el servidor sólo para lo que ya estaba en curso.
+- **«Sin reponer» se prende solo** (`quedanEnCero` + `apagarProductos`): si la devolución deja el local en 0 de un producto,
+  ⛔ se vuelve a mandar; se prende en Configurar. Lo aplica la pantalla al transferir (como antes al confirmar).
+- **Escaneo: Origen / Destino** (`escaneo.ts`, `cfg.escaneo`, viaja en `leerRepoConfig`), por línea y sentido. Por defecto
+  Origen, salvo la Devolución de BDI (Destino: la escanea Lorena en el depósito). Botón: Preparar / Seguir preparando ·
+  Recibir / Seguir recibiendo.
+- **No encontradas**: una preparación POSTERIOR que escanea completa la variante cierra la alerta (`alertasDeArmados`,
+  nota «Se encontró en la preparación del …»); con un ajuste de stock ya se cerraba. «Más veces no encontradas» recibe las
+  vivas (`masNoEncontradas(…, vivas)`).
+
 ## ⛔ Lo que comparte con otras secciones
 
 - **La config la leen también Conteo (`catsOff`) y Sesión de fotos / Solicitudes (`prioridadRetiro`)**

@@ -134,6 +134,12 @@ describe('historial', () => {
       ['3_1', 1, 1],
     ])
   })
+
+  it('con las alertas vivas, sólo las que siguen sin encontrarse (Bruno 12-dic-2026)', () => {
+    const a1 = arm({ pedido: p, faltantes: { '2_1': 'no-estaba', '3_1': 'no-estaba' } })
+    expect(masNoEncontradas([a1], 10, { '3_1': { veces: 1 } }).map((x) => x.vid)).toEqual(['3_1'])
+    expect(masNoEncontradas([a1], 10, {})).toEqual([])
+  })
 })
 
 // ─── El handler ────────────────────────────────────────────────────────────────────────────────
@@ -423,8 +429,10 @@ describe('api/_repo-armado.js', () => {
 
   // ── La devolución como solicitud (Darío, 15-oct-2026) ─────────────────────────────────────────
 
-  it('la devolución no se abre suelta, y la solicitud la deciden sólo Darío o Bruno', async () => {
-    expect((await correr({ action: 'abrir', id: 'rd1', linea: 'zattia', sentido: 'devolver', pedido: PEDIDO })).code).toBe(400)
+  it('🔑 la devolución se abre como la reposición (12-dic-2026), y la solicitud la deciden sólo Darío o Bruno', async () => {
+    expect((await correr({ action: 'abrir', id: 'rd0', linea: 'zattia', sentido: 'devolver', pedido: PEDIDO })).code).toBe(200)
+    expect(tabla[0]).toMatchObject({ id: 'rd0', sentido: 'devolver', estado: 'en_curso' })
+    tabla.length = 0
     expect((await correr({ action: 'confirmados', id: 'rd1', linea: 'zattia', pedido: PEDIDO })).code).toBe(403)
     perfil = { ...DARIO, admin: false }
     expect((await correr({ action: 'confirmados', id: 'rd1', linea: 'zattia', pedido: PEDIDO })).code).toBe(403)

@@ -8,6 +8,21 @@ const armado = (id: string, fecha: string, faltantes: Record<string, string> = {
   ({ id, store: 'zattia', linea: 'zattia', sentido: 'llevar', fecha, cerrado_en: `${fecha}T13:00:00.000Z`, pedido: [linea], faltantes, ...extra })
 
 describe('alertas · No encontrado', () => {
+  it('🔑 una preparación POSTERIOR que la escanea completa la cierra (Bruno 12-dic-2026)', () => {
+    const [a] = alertasDeArmados([armado('a1', '2026-12-01')], [], AHORA)
+    const [b] = alertasDeArmados([armado('a2', '2026-12-03', {}, { escaneos: { '7_1': 1 }, persona: 'Lorena' })], [a], AHORA)
+    expect(b).toMatchObject({ estado: 'resuelta', como: 'se_corrigio', resuelta_por: 'Lorena', nota: 'Se encontró en la preparación del 2026-12-03' })
+  })
+  it('escaneada a medias, o en una preparación ANTERIOR, ⛔ la cierra; y releer no cierra una reabierta después', () => {
+    const [a] = alertasDeArmados([armado('a1', '2026-12-02')], [], AHORA)
+    const dos = { ...linea, cant: 2 }
+    expect(alertasDeArmados([armado('a0', '2026-12-03', {}, { pedido: [dos], escaneos: { '7_1': 1 } })], [a], AHORA)).toEqual([])
+    expect(alertasDeArmados([armado('a0', '2026-12-01', {}, { escaneos: { '7_1': 1 } })], [a], AHORA)).toEqual([])
+    const todos = [armado('a1', '2026-12-02'), armado('a2', '2026-12-03', {}, { escaneos: { '7_1': 1 } }), armado('a3', '2026-12-04')]
+    const [fin] = alertasDeArmados(todos, [], AHORA)
+    expect(fin).toMatchObject({ estado: 'reabierta' })
+    expect(alertasDeArmados(todos, [fin], AHORA)).toEqual([])
+  })
   it('🔑 la prenda «No encontrada» en un armado transferido abre una alerta, una por producto y talle', () => {
     const [a] = alertasDeArmados([armado('a1', '2026-12-01')], [], AHORA)
     expect(a).toMatchObject({ clave: claveNoEncontrado('zattia', '7_1'), tipo: 'no-encontrado', estado: 'abierta', titulo: 'BLUSA CIARA · NEGRO', datos: { veces: 1, primera: '2026-12-01', ultima: '2026-12-01', armados: ['a1'] } })

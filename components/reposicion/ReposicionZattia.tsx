@@ -44,7 +44,7 @@ import { ArmadoLector } from './ArmadoLector'
 import { OpcionesBdi } from './OpcionesBdi'
 import { HistorialArmados } from './HistorialArmados'
 import { SolicitudDevolucion, type DatoTn } from './SolicitudDevolucion'
-import { agruparLista, descontarReservas, paraPedidoDe, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
+import { agruparLista, descontarReservas, paraPedidoFila, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
 import { abrirArmado, articuloDe, cambiarCantidadesArmado, codigoArmado, leerArmadoHoy, leerPedidosSinArmar, pedidoDesde, resolverArmado, resumenArmado, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Badge, Button, EmptyState, Esqueleto, Modal, Notice, Select, SelectorLinea, Tabs, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
@@ -161,7 +161,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const cantArmado = useMemo(() => (enCurso ? Object.fromEntries(enCurso.pedido.map((l) => [l.vid, l.cant])) : null), [enCurso])
   const cantLlevar = (f: FilaVentas) => (cantArmado ? (cantArmado[f.it.vid] ?? 0) : (manual[f.it.vid] ?? f.d.llevar))
   const totalLlevar = llevar.reduce((s, f) => s + cantLlevar(f), 0)
-  const paraPedido = (f: FilaVentas) => paraPedidoDe(f.it.local, enPedidos[f.it.vid] || 0, cantLlevar(f))
+  const paraPedido = (f: FilaVentas) => paraPedidoFila(f, enPedidos, cantLlevar(f))
   const totalPedidos = llevar.reduce((s, f) => s + paraPedido(f), 0)
   const secciones = agruparLista(llevar, enPedidos, cantLlevar)
   const exclusivos = useMemo(() => filas.filter((f) => f.d.modo.modo === 'online'), [filas])

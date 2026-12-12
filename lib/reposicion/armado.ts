@@ -8,7 +8,8 @@
 
 import { apiFetch } from '@/lib/api-fetch'
 import { normCode } from '@/lib/exhib/core'
-import { agruparLista, paraPedidoDe, type PrendaPedido } from './paraPedido'
+import { agruparLista, paraPedidoFila, type PrendaPedido } from './paraPedido'
+import type { FilaManual } from './manual'
 import type { FilaVentas, LineaZ } from './porVentas'
 import type { RepoItem } from './tipos'
 
@@ -37,6 +38,8 @@ export type LineaPedido = {
   /** Cuántas se sumaron DE MÁS con el PIN de la encargada, y quién autorizó cada una (Bruno 30-nov). */
   deMas?: number
   autorizo?: string[]
+  /** Agregado con «Agregar productos» (grupo Manual, Bruno 12-dic-2026). Sólo para el Historial: la preparación ⛔ lo dice. */
+  manual?: boolean
 }
 export type MotivoFaltante = 'no-estaba' | 'despues' | 'rechazada'
 export type EstadoArmado = 'sin_enviar' | 'en_curso' | 'transfiriendo' | 'transferido' | 'revisar' | 'cancelado'
@@ -78,14 +81,14 @@ export type Armado = {
   cerrado_en: string | null
 }
 
-/** Lo que se congela al empezar: la lista de «Llevar» tal como está en pantalla (con lo corregido a mano). */
-export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => number, conCaja = false, enPedidos: Record<string, number> = {}): LineaPedido[] {
-  // El armado se congela en el orden de los grupos: lo de los pedidos arriba.
-  return agruparLista(filas, enPedidos, cantidad)
-    .flatMap((g) => g.filas)
-    .map((f) => {
-      const paraPedido = paraPedidoDe(f.it.local, enPedidos[f.it.vid] || 0, cantidad(f))
-      return {
+/**
+ * Lo que se congela al empezar: la lista de «Llevar» tal como está en pantalla (con lo corregido a mano). Primero Pedidos,
+ * después Reposición; lo agregado a mano (`manual`) entra con la Reposición: en la preparación ⛔ hay grupo Manual.
+ */
+export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => number, conCaja = false, enPedidos: Record<string, number> = {}, manual: FilaManual[] = []): LineaPedido[] {
+  const linea = (f: FilaVentas, cant: number, esManual: boolean): LineaPedido => {
+    const paraPedido = esManual ? 0 : paraPedidoFila(f, enPedidos, cant)
+    return {
       vid: f.it.vid,
       pid: f.it.pid,
       sid: f.it.sid,
@@ -93,14 +96,18 @@ export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => nu
       barcode: f.it.barcode || '',
       name: f.it.name,
       size: f.it.size,
-      cant: cantidad(f),
+      cant,
       exhibir: f.d.exhibir,
       soloAlarma: f.d.soloAlarma,
       ...(paraPedido > 0 ? { paraPedido } : {}),
       ...(conCaja && f.d.caja ? { caja: f.d.caja } : {}),
-      }
-    })
-    .filter((l) => l.cant > 0)
+      ...(esManual ? { manual: true } : {}),
+    }
+  }
+  const calculadas = agruparLista(filas, enPedidos, cantidad).flatMap((g) => g.filas.map((f) => linea(f, cantidad(f), false)))
+  const ya = new Set(calculadas.map((l) => l.vid))
+  const agregadas = manual.filter((f) => !ya.has(f.it.vid)).map((f) => linea(f, f.d.llevar, true))
+  return [...calculadas, ...agregadas].filter((l) => l.cant > 0)
 }
 
 /** Qué pasó con un código que pasó por el lector. */
@@ -236,13 +243,16 @@ export function noEncontradas(a: Pick<Armado, 'pedido' | 'escaneos' | 'faltantes
 
 /**
  * Las variantes que más veces aparecieron como no encontradas: la señal de un stock mal cargado
- * (el sistema dice que hay y en el estante no).
+ * (el sistema dice que hay y en el estante no). Con `vivas`, sólo las que siguen sin encontrarse.
  */
-export function masNoEncontradas(armados: Armado[], tope = 10): { vid: string; name: string; size: string; sku: string; veces: number; unidades: number }[] {
+export function masNoEncontradas(armados: Armado[], tope = 10, vivas?: Record<string, unknown>): { vid: string; name: string; size: string; sku: string; veces: number; unidades: number }[] {
   const m = new Map<string, { vid: string; name: string; size: string; sku: string; veces: number; unidades: number }>()
   for (const a of armados) {
     if (a.estado !== 'transferido') continue
     for (const l of a.pedido) {
+      // 🔑 Sólo las que siguen sin encontrarse (Bruno 12-dic-2026): la que se encontró en una preparación posterior o se
+      // corrigió con un ajuste de stock ya ⛔ está. `vivas` = las alertas «No encontrado» vivas (`noEncontradosVivos`).
+      if (vivas && !(l.vid in vivas)) continue
       const f = a.faltantes?.[l.vid]
       if (f !== 'no-estaba' && f !== 'rechazada') continue
       const x = m.get(l.vid) ?? { vid: l.vid, name: l.name, size: l.size, sku: l.sku, veces: 0, unidades: 0 }

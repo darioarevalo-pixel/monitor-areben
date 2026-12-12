@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agruparLista, descontarReservas, grupoDe, paraPedidoDe, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos } from '@/lib/reposicion/paraPedido'
+import { agruparLista, cantidadFija, descontarReservas, grupoDe, paraPedidoDe, paraPedidoFila, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos } from '@/lib/reposicion/paraPedido'
 import { decidir, cfgVentas } from '@/lib/reposicion/porVentas'
 import { repoCfgDefault, type RepoItem } from '@/lib/reposicion/tipos'
 import type { FilaVentas } from '@/lib/reposicion/porVentas'
@@ -50,22 +50,34 @@ describe('unidadesEnPedidos', () => {
   })
 })
 
-describe('los grupos de la lista', () => {
-  const F = (vid: string, local: number, llevar: number, exhibir = false, deposito = 5, pid = vid) => ({ it: { vid, pid, local, deposito }, d: { llevar, exhibir } }) as unknown as FilaVentas
+describe('los grupos de la lista: Pedidos y Reposición (Bruno y Darío, 12-dic-2026)', () => {
+  const F = (vid: string, local: number, llevar: number, exhibir = false, deposito = 5, pid = vid, modo = 'ventas') => ({ it: { vid, pid, local, deposito }, d: { llevar, exhibir, modo: { modo } } }) as unknown as FilaVentas
   const cant = (f: FilaVentas) => f.d.llevar
 
-  it('pedido gana a exhibir, y exhibir a reposición', () => {
-    expect(grupoDe(true, 1)).toBe('pedidos')
-    expect(grupoDe(true, 0)).toBe('exhibir')
-    expect(grupoDe(false, 0)).toBe('reposicion')
+  it('dos grupos: «Para exhibir» ya ⛔ es un grupo', () => {
+    expect(grupoDe(1)).toBe('pedidos')
+    expect(grupoDe(0)).toBe('reposicion')
   })
-  it('ordena Pedidos, Para exhibir, Reposición, y saca los vacíos', () => {
-    const g = agruparLista([F('r', 1, 1), F('e', 0, 2, true), F('p', -1, 3, true)], { p: 1 }, cant)
-    expect(g.map((x) => [x.clave, x.filas.map((f) => f.it.vid)])).toEqual([['pedidos', ['p']], ['exhibir', ['e']], ['reposicion', ['r']]])
+  it('Pedidos sólo para Exclusivo online; lo para exhibir queda en Reposición con su marca', () => {
+    const g = agruparLista([F('r', 1, 1), F('e', 0, 2, true), F('p', -1, 1, false, 5, 'p', 'online')], { p: 1 }, cant)
+    expect(g.map((x) => [x.clave, x.filas.map((f) => f.it.vid)])).toEqual([['pedidos', ['p']], ['reposicion', ['r', 'e']]])
     expect(agruparLista([F('r', 1, 1)], {}, cant).map((x) => x.clave)).toEqual(['reposicion'])
   })
+  it('un producto que NO es Exclusivo online con un pedido va a Reposición: se repone y el pedido se arma en el local (11-dic)', () => {
+    const f = F('b', -1, 3, true)
+    expect(paraPedidoFila(f, { b: 1 }, 3)).toBe(0)
+    expect(agruparLista([f], { b: 1 }, cant)[0].clave).toBe('reposicion')
+  })
+  it('Exclusivo online: lo del pedido, la menor entre el negativo y los pedidos', () => {
+    expect(paraPedidoFila(F('p', -2, 2, false, 5, 'p', 'online'), { p: 1 }, 2)).toBe(1)
+  })
   it('negativo sin pedido no va a Pedidos', () => {
-    expect(agruparLista([F('n', -1, 3)], {}, cant)[0].clave).toBe('reposicion')
+    expect(agruparLista([F('n', -1, 3, false, 5, 'n', 'online')], {}, cant)[0].clave).toBe('reposicion')
+  })
+  it('en Pedidos la cantidad es fija; en Reposición y Manual se corrige', () => {
+    expect(cantidadFija('pedidos')).toBe(true)
+    expect(cantidadFija('reposicion')).toBe(false)
+    expect(cantidadFija('manual')).toBe(false)
   })
   it('candidatos a Exclusivo online: nada en el local entre todas sus variantes, algo en el depósito', () => {
     const f = [F('a1', 0, 0, false, 3, 'a'), F('a2', -1, 0, false, 0, 'a'), F('b1', 1, 0, false, 3, 'b'), F('b2', 0, 0, false, 3, 'b'), F('c1', 0, 0, false, 0, 'c')]
