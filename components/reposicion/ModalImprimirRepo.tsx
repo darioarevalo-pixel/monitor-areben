@@ -106,25 +106,24 @@ function VistaRollo({ papel }: { papel: PapelRollo }) {
           {total} productos · {papel.filas.length} renglones
         </div>
         <div style={{ borderTop: '1px dashed #000', margin: '8px 0' }} />
-        <div style={{ fontWeight: 700, fontSize: 11 }}>CANTIDAD · PRODUCTO</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 11 }}>
+          <span>PRODUCTO</span>
+          <span>CANTIDAD</span>
+        </div>
         {papel.filas.map((f, i) => (
           <div key={i} style={{ borderTop: '1px dotted #999', padding: '5px 0' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '34px 1fr 18px', gap: 4, alignItems: 'start' }}>
-              <span style={{ fontSize: 18, fontWeight: 700, lineHeight: 1 }}>{f.cant}</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 40px', gap: 6, alignItems: 'start' }}>
               <span>
                 <span style={{ display: 'block', fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>{f.nombre}</span>
-                <span style={{ display: 'block', marginTop: 2, wordBreak: 'break-all' }}>
-                  {f.posicion && <b>{f.posicion}</b>}
-                  {f.posicion ? ' · ' : ''}
+                <span style={{ display: 'block', marginTop: 2, fontSize: 13, fontWeight: 700, wordBreak: 'break-all' }}>
                   {f.sku || '(sin SKU)'}
+                  {f.posicion ? ` · ${f.posicion}` : ''}
                 </span>
               </span>
-              <span style={{ width: 12, height: 12, border: '1.5px solid #000', display: 'inline-block' }} />
+              <span style={{ fontSize: 22, fontWeight: 700, lineHeight: 1, textAlign: 'right' }}>{f.cant}</span>
             </div>
             {f.marcas.map((m) => (
-              <div key={m} style={{ paddingLeft: 38 }}>
-                » {m}
-              </div>
+              <div key={m}>» {m}</div>
             ))}
           </div>
         ))}

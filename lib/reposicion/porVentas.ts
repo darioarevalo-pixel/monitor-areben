@@ -37,7 +37,7 @@
  */
 
 import { enPreparacion } from './enPreparacion'
-import { ubicCmp } from './core'
+import { cmpRecorrido } from './orden'
 import { tipoBdi as tipoBdiJs } from './tipo-bdi.core.js'
 import type { RepoCfg, RepoItem } from './tipos'
 
@@ -453,11 +453,11 @@ export function decidirTodo(inv: RepoItem[], cfg: RepoCfg, hoy: string, linea: L
 }
 
 /**
- * Lo que va del depósito al local (lista de Lorena): por la ubicación en el depósito (la
- * observación de GN, cuando esté cargada) y, sin ubicación, por SKU.
+ * Lo que va del depósito al local: por la posición en el depósito y, dentro, las dos piezas de cada bikini seguidas
+ * (`orden.ts`, Bruno 12-dic-2026); lo demás por SKU.
  */
 export function listaLlevar(filas: FilaVentas[]): FilaVentas[] {
-  return filas.filter((f) => f.d.llevar > 0).sort((a, b) => ubicCmp(a.it.ubic, b.it.ubic) || porSku(a, b))
+  return filas.filter((f) => f.d.llevar > 0).sort((a, b) => cmpRecorrido(a.it, b.it) || porSku(a, b))
 }
 
 /**

@@ -43,6 +43,7 @@ import {
   type Prenda,
   type Rechazado,
 } from '@/lib/reposicion/armado'
+import { cmpRecorrido } from '@/lib/reposicion/orden'
 import { leerEncargadas } from '@/lib/erp/cliente'
 import { avisar, prepararSonido } from '@/lib/sonido'
 import { bolsaDeLectura } from '@/lib/reposicion/solicitud'
@@ -351,7 +352,8 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
       titulo: '¿Descartar esta preparación?',
       tono: 'danger',
       ok: 'Descartar preparación',
-      mensaje: 'Se pierde lo escaneado y no se transfiere nada.',
+      // Salió de un pedido: vuelve a «Para preparar» como se mandó (Bruno 12-dic-2026).
+      mensaje: armado.enviado ? 'Se pierde lo escaneado y no se transfiere nada. El pedido vuelve a «Para preparar».' : 'Se pierde lo escaneado y no se transfiere nada.',
     })
     if (!ok) return
     try {
@@ -369,7 +371,8 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
 
   const titulo = devolucion ? 'Devolución' : escaneo === 'destino' ? 'Recibir' : 'Preparación'
   const camino = devolucion ? 'Local → Depósito' : 'Depósito → Local'
-  const ordenar = (ls: LineaPedido[]) => (devolucion ? ls : [...ls].sort((a, b) => (ubicDe[a.vid] ? 0 : 1) - (ubicDe[b.vid] ? 0 : 1) || (ubicDe[a.vid] || '').localeCompare(ubicDe[b.vid] || '', 'es', { numeric: true })))
+  // Como se recorre el depósito: por posición y, dentro, las dos piezas de cada bikini seguidas (`orden.ts`, Bruno 12-dic-2026).
+  const ordenar = (ls: LineaPedido[]) => (devolucion ? ls : [...ls].sort((a, b) => cmpRecorrido({ ...a, ubic: ubicDe[a.vid] || a.ubic }, { ...b, ubic: ubicDe[b.vid] || b.ubic })))
   const grupos = devolucion ? [] : GRUPOS_REPOSICION.map((g) => ({ titulo: g.titulo, lineas: pedido.filter((l) => tituloGrupo(l) === g.titulo) })).filter((g) => g.lineas.length)
   const cuenta = (ls: LineaPedido[]) => ({ e: ls.reduce((s, l) => s + Math.min(l.cant, escaneos[l.vid] || 0), 0), p: ls.reduce((s, l) => s + l.cant, 0) })
   const [verCompletas, setVerCompletas] = useState(false)

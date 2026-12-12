@@ -40,9 +40,11 @@ export type LineaPedido = {
   autorizo?: string[]
   /** Agregado con «Agregar productos» (grupo Manual, Bruno 12-dic-2026). Sólo para el Historial: la preparación ⛔ lo dice. */
   manual?: boolean
+  /** La posición en el depósito, congelada al mandar el pedido (el papel de «Para preparar» la imprime aunque se mire desde otra línea). */
+  ubic?: string
 }
 export type MotivoFaltante = 'no-estaba' | 'despues' | 'rechazada'
-export type EstadoArmado = 'sin_enviar' | 'en_curso' | 'transfiriendo' | 'transferido' | 'revisar' | 'cancelado'
+export type EstadoArmado = 'sin_enviar' | 'para_preparar' | 'en_curso' | 'transfiriendo' | 'transferido' | 'revisar' | 'cancelado'
 export type Sentido = 'llevar' | 'devolver'
 
 export type Armado = {
@@ -79,6 +81,11 @@ export type Armado = {
   creado_en: string
   actualizado_en: string
   cerrado_en: string | null
+  /**
+   * Salió de un pedido «Para preparar» (Bruno 12-dic-2026): quién lo mandó, cuándo y la lista como se mandó. `null` o
+   * ausente = la preparación se abrió sin pedido (como hasta el 12-dic), o falta la migración.
+   */
+  enviado?: { por: string | null; en: string; pedido: LineaPedido[] } | null
 }
 
 /**
@@ -102,6 +109,7 @@ export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => nu
       ...(paraPedido > 0 ? { paraPedido } : {}),
       ...(conCaja && f.d.caja ? { caja: f.d.caja } : {}),
       ...(esManual ? { manual: true } : {}),
+      ...(f.it.ubic ? { ubic: f.it.ubic } : {}),
     }
   }
   const calculadas = agruparLista(filas, enPedidos, cantidad).flatMap((g) => g.filas.map((f) => linea(f, cantidad(f), false)))
@@ -211,9 +219,29 @@ const escribir = <T = { ok: true }>(linea: LineaZ, action: string, datos: Record
 
 /** El armado abierto (de cualquier día) o, si no hay, el último de hoy. `null` si no hay ninguno. */
 export async function leerArmadoHoy(linea: LineaZ, sentido: Sentido): Promise<Armado | null> {
-  const d = await pedir<{ armado: Armado | null }>(`${API(linea)}&action=hoy&linea=${linea}&sentido=${sentido}&nc=${Date.now()}`)
-  return d.armado
+  return (await leerHoy(linea, sentido)).armado
 }
+
+/** Lo de hoy de una lista: la preparación (abierta o la última) y el pedido «Para preparar» sin empezar. */
+export async function leerHoy(linea: LineaZ, sentido: Sentido): Promise<{ armado: Armado | null; pedido: Armado | null }> {
+  const d = await pedir<{ armado: Armado | null; pedido?: Armado | null }>(`${API(linea)}&action=hoy&linea=${linea}&sentido=${sentido}&nc=${Date.now()}`)
+  return { armado: d.armado, pedido: d.pedido ?? null }
+}
+
+/** «Para preparar» (Bruno 12-dic-2026): los pedidos de una base (Zattia trae también Stunned), sin empezar, abiertos o preparados hoy. */
+export async function leerParaPreparar(store: 'zattia' | 'bdi'): Promise<Armado[]> {
+  const d = await pedir<{ pedidos: Armado[] }>(`/api/datos?recurso=repo-armado&store=${store}&action=para-preparar&nc=${Date.now()}`)
+  return d.pedidos || []
+}
+
+/** «Enviar a preparar»: la lista queda fija en un pedido; reemplaza al que no se empezó. */
+export async function enviarAPreparar(linea: LineaZ, sentido: Sentido, pedido: LineaPedido[]): Promise<{ pedido: Armado; reemplazo: boolean }> {
+  const id = `ra${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  return escribir(linea, 'enviar', { id, linea, sentido, pedido })
+}
+
+/** Preparar desde «Para preparar»: el pedido pasa a ser la preparación de siempre. */
+export const prepararPedido = (linea: LineaZ, id: string) => escribir<{ armado: Armado; yaHabia?: boolean }>(linea, 'preparar', { id })
 
 /** Las prendas de los pedidos web sin armar, y cuántas órdenes no se pudieron leer. Tira error si Tienda Nube no contesta. */
 export async function leerPedidosSinArmar(linea: LineaZ): Promise<{ prendas: PrendaPedido[]; noLeidas: number }> {

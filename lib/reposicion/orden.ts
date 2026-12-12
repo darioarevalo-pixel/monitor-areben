@@ -1,0 +1,65 @@
+/**
+ * El orden en que se recorre el depósito: la lista, el papel de 80 mm, la hoja A4 y la preparación. Puro.
+ *
+ * 1. **Por posición** (la ubicación del ERP, «5-2»); lo que no tiene posición, al final.
+ * 2. 🔑 **Bikinis juntas** (Bruno 12-dic-2026: «son un conjunto que se venden unificadas pero tienen dos partes … en
+ *    posicion, estan las bikinis y los corpinos en la misma bolsa, entonces tienen que estar al lado en la lista»): dentro
+ *    de la posición, la BOMBACHA y el CORPIÑO del mismo conjunto van seguidos, bombacha primero, cada uno por talle. Hasta
+ *    acá salían por SKU: todas las BKB-… y después todas las BKC-….
+ * 3. Lo demás, por SKU, como siempre.
+ *
+ * 📏 **El conjunto sale del NOMBRE** (sin la primera palabra: «BOMBACHA JULIET RIVIERA» ↔ «CORPIÑO JULIET RIVIERA»), ⛔ del
+ * SKU. Medido el 12-dic-2026 en Zattia (68 productos): por nombre se emparejan 29 conjuntos y los sueltos son colores que
+ * tienen una sola pieza; por SKU hay 7 números mal cargados (CORPIÑO TAYRA NEGRO con SKU BKB-0002, BKB-0030 WATERMELON contra
+ * BKC-0030 HONEY). Bombacha y corpiño del mismo conjunto tienen la MISMA posición (salvo SERENA BLOSSOM, 6-2 y 5-3).
+ */
+
+import { ubicCmp } from './core'
+
+const PIEZA = /^(BOMBACHA|CORPIÑO|CORPINO)\s+(.+)$/
+
+const normal = (t: string) =>
+  t
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** El conjunto de una pieza de bikini («JULIET RIVIERA») y cuál es (0 bombacha, 1 corpiño); `null` si no es una pieza. */
+export function conjuntoDe(nombre: string): { clave: string; pieza: 0 | 1 } | null {
+  const m = PIEZA.exec(String(nombre || '').trim().toUpperCase())
+  if (!m) return null
+  return { clave: normal(m[2]), pieza: m[1] === 'BOMBACHA' ? 0 : 1 }
+}
+
+const ORDEN_TALLE = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL']
+const pesoTalle = (t: string) => {
+  const i = ORDEN_TALLE.indexOf(normal(t))
+  return i < 0 ? ORDEN_TALLE.length : i
+}
+
+export type Recorrible = { ubic?: string | null; name: string; sku?: string | null; size?: string | null }
+
+const cmpTexto = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' })
+
+/** Dentro de una misma posición: las dos piezas de un conjunto seguidas; lo demás, por SKU. */
+export function cmpDentroDePosicion(a: Recorrible, b: Recorrible): number {
+  const ca = conjuntoDe(a.name)
+  const cb = conjuntoDe(b.name)
+  // La pieza de bikini se ordena por su conjunto, en el lugar de los SKU «BK…»: así queda donde estaban las bikinis.
+  const ka = ca ? `BK ${ca.clave}` : String(a.sku || '~')
+  const kb = cb ? `BK ${cb.clave}` : String(b.sku || '~')
+  return (
+    cmpTexto(ka, kb) ||
+    (ca && cb ? ca.pieza - cb.pieza || pesoTalle(a.size || '') - pesoTalle(b.size || '') : 0) ||
+    cmpTexto(String(a.sku || '~'), String(b.sku || '~')) ||
+    cmpTexto(a.name, b.name) ||
+    pesoTalle(a.size || '') - pesoTalle(b.size || '')
+  )
+}
+
+/** El orden del recorrido: posición y, dentro, `cmpDentroDePosicion`. */
+export function cmpRecorrido(a: Recorrible, b: Recorrible): number {
+  return ubicCmp(a.ubic || '', b.ubic || '') || cmpDentroDePosicion(a, b)
+}

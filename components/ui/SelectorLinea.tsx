@@ -27,13 +27,15 @@ export type SelectorLineaProps = {
   onChange: (linea: Linea) => void
   /** En una barra oscura (Reposición, como el POS): botones en segmento, ⛔ pestañas. */
   oscuro?: boolean
+  /** Se ve pero ⛔ se toca (Reposición › «Para preparar», que muestra todas las marcas: la barra ⛔ cambia de forma). */
+  bloqueado?: boolean
 }
 
-export function SelectorLinea({ linea, lineas, onChange, oscuro }: SelectorLineaProps) {
+export function SelectorLinea({ linea, lineas, onChange, oscuro, bloqueado }: SelectorLineaProps) {
   if (lineas.length < 2) return null
   if (oscuro)
     return (
-      <div role="group" aria-label="Marca" style={{ display: 'flex', gap: 4, background: 'rgba(255,255,255,.06)', padding: 3, borderRadius: 9 }}>
+      <div role="group" aria-label="Marca" aria-disabled={bloqueado || undefined} title={bloqueado ? 'Acá se ven todas las marcas' : undefined} style={{ display: 'flex', gap: 4, background: 'rgba(255,255,255,.06)', padding: 3, borderRadius: 9, opacity: bloqueado ? 0.45 : 1, pointerEvents: bloqueado ? 'none' : undefined }}>
         {lineas.map((l) => (
           <button
             key={l}

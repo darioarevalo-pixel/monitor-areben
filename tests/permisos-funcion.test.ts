@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ACCESO_POR_FUNCION, estaExcluido, funcionQueDa, marcaExcluir, puedeSub, puedeVer, seccionesDeFuncion, veVentasHistoricas, type Perfil } from '@/lib/permisos'
+import { ACCESO_POR_FUNCION, estaExcluido, soloParaPreparar, funcionQueDa, marcaExcluir, puedeSub, puedeVer, seccionesDeFuncion, veVentasHistoricas, type Perfil } from '@/lib/permisos'
 import { categoriasDe, keysDeCat, NAV_CATS, PERM_CAT, sectorVisible } from '@/lib/nav'
 
 const perfil = (over: Partial<Perfil> = {}): Perfil => ({
@@ -161,7 +161,22 @@ describe('permisos — qué da cada función', () => {
     expect(seccionesDeFuncion('local')).toContain('etiquetas')
     expect(seccionesDeFuncion('administracion')).toContain('reposicion')
     expect(seccionesDeFuncion('administracion')).toContain('caducados')
-    expect(seccionesDeFuncion('local')).not.toContain('reposicion')
+    // Desde el 12-dic-2026 el Local y el Depósito entran a Reposición, pero sólo a «Para preparar».
+    expect(seccionesDeFuncion('local')).toContain('reposicion')
+    expect(seccionesDeFuncion('deposito')).toContain('reposicion')
+  })
+
+  it('Reposición: Depósito y Local por la función ven sólo «Para preparar»; quien ya la veía, todo', () => {
+    const p = (x: Partial<Perfil>): Perfil => ({ name: 'x', admin: false, cuenta: null, acceso: {}, ...x })
+    expect(soloParaPreparar(p({ funcion: ['deposito'] }), 'zattia')).toBe(true)
+    expect(soloParaPreparar(p({ funcion: ['local'] }), 'bdi')).toBe(true)
+    // Lorena: Administración (y también Depósito y Local).
+    expect(soloParaPreparar(p({ funcion: ['administracion', 'deposito', 'local'] }), 'zattia')).toBe(false)
+    // Karen: Local con Reposición tildada en BDI ⇒ sigue viendo todo en BDI.
+    expect(soloParaPreparar(p({ funcion: ['local'], acceso: { bdi: { reposicion: true } } }), 'bdi')).toBe(false)
+    expect(soloParaPreparar(p({ funcion: ['local'], acceso: { bdi: { reposicion: true } } }), 'zattia')).toBe(true)
+    expect(soloParaPreparar(p({ admin: true, funcion: ['direccion'] }), 'zattia')).toBe(false)
+    expect(soloParaPreparar(null, 'zattia')).toBe(false)
   })
 
   /**

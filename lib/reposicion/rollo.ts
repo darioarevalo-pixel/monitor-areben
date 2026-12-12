@@ -1,19 +1,20 @@
 /**
  * El papel de 80 mm de Reposición y de Devolución (la térmica): «Imprimir → 80 mm» (Darío y Bruno, 12-dic-2026).
  *
- * Una fila por variante, en el orden en que se recorre el depósito (por posición). Cada renglón (Bruno 12-dic: «para ir a
- * buscar el producto, primero hay que encontrarlo»):
- * - a la izquierda, la **cantidad** grande;
- * - al lado, **el producto** grande (nombre · variante), y debajo **la posición y el SKU**;
- * - debajo, las marcas que el papel tiene que decir: «Pedido», «No encontrado N veces», «Caja cerrada», «Empaquetado».
+ * Una fila por variante, en el orden en que se recorre el depósito (por posición, las bikinis juntas: `orden.ts`). Cada
+ * renglón (Bruno 12-dic, con la foto del papel: «a la izquierda el nombre y el sku con fuerza y a la derecha la cantidad»):
+ * - a la izquierda, **el producto** (nombre · variante) y debajo **el SKU y la posición**, los dos en negrita;
+ * - a la derecha, la **cantidad** grande;
+ * - debajo, las marcas que el papel tiene que decir: «Pedido», «No encontrado N veces», «Caja cerrada», «En bolsa».
  *   ⛔ Alarma ni «para exhibir»: las avisa el escaneo, por voz.
- * - a la derecha, una casilla para tildar.
+ * - ⛔ casilla ni columna «Listo» (Bruno: «el listo no tiene sentido pq no salen con birome, asi que ese casillero borralo»).
  *
  * Arriba el título, la fecha y el total; al pie lo que hace falta contar y la firma. ⛔ Stock ni ventas: al papel va sólo lo
  * que se hace (Darío, 11-oct).
  *
  * 🔴 Una lista larga sale en **partes** de hasta `ALTO_MAX` (19-oct-2026: la Epson imprimía sólo el principio, lo mismo que
- * le pasó al chequeo de exhibición el 14-oct).
+ * le pasó al chequeo de exhibición el 14-oct). Bruno (12-dic) ve el corte («la lista sale cortada en un espacio») y la salida
+ * es subir el largo de hoja en el driver de la Epson: ⛔ sacar las partes hasta que esa impresora esté configurada y probada.
  */
 
 import { abrirRollo, ALTO_MAX, ANCHO, COLA, M, MIN, W, type Medidor, type OpBase, type Pagina } from '../rollo80'
@@ -23,24 +24,21 @@ import { selloDeImpresion } from '../envios/recibo'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pdf = any
 
-/** La casilla para tildar, pegada al borde derecho. */
-export type OpCasilla = { k: 'casilla'; y: number }
-/** Un texto que arranca en `x` (la cantidad a la izquierda, el producto corrido a su derecha). */
+/** Un texto que arranca en `x` (el producto, cortado al ancho de su columna). */
 export type OpEn = { k: 'en'; x: number; y: number; txt: string; tam: number; bold: boolean; gris?: number }
-export type Op = OpBase | OpCasilla | OpEn
+export type Op = OpBase | OpEn
 
-/** Casilla de 5 mm contra el margen derecho; el producto, entre la cantidad y la casilla. */
-const CASILLA = 5
-const X_CASILLA = W - M - CASILLA
-const X_PRODUCTO = M + 11
-const ANCHO_PRODUCTO = X_CASILLA - 2 - X_PRODUCTO
+/** El producto va del margen izquierdo hasta la columna de la cantidad (13 mm contra el margen derecho). */
+const ANCHO_CANTIDAD = 13
+const X_PRODUCTO = M
+const ANCHO_PRODUCTO = W - M - ANCHO_CANTIDAD - X_PRODUCTO
 
 /** Un renglón del papel, ya decidido: el orden es el de la lista. */
 export type FilaRollo = {
   cant: number
   /** «TOP AMOK · Negro · U». */
   nombre: string
-  /** La posición en el depósito («02-1»), o vacío. */
+  /** La posición en el depósito («5-2»), o vacío. */
   posicion: string
   sku: string
   /** Lo que el papel dice debajo del producto: «Pedido: a la bolsa», «No encontrado 2 veces», «Caja cerrada de 10»… */
@@ -62,7 +60,7 @@ const RENGLON_MAX = 24
  * Dónde va cada cosa y cuánto mide el papel, sin jsPDF (testeable). `partir` corta a 72 mm: para el ancho del producto
  * (más angosto) se le pide el corte con la letra agrandada en la misma proporción.
  */
-export function armarRollo(papel: PapelRollo, ahoraMs: number, partir: Medidor): Pagina<OpCasilla | OpEn>[] {
+export function armarRollo(papel: PapelRollo, ahoraMs: number, partir: Medidor): Pagina<OpEn>[] {
   const paginas: { ops: Op[]; alto: number }[] = []
   let ops: Op[] = []
   let y = M
@@ -95,8 +93,8 @@ export function armarRollo(papel: PapelRollo, ahoraMs: number, partir: Medidor):
     y += 9 * 0.38
   }
   const columnas = () => {
-    ops.push({ k: 'txt', txt: 'Cantidad · Producto', y, tam: 8, bold: true, align: 'izq', gris: 90 })
-    ops.push({ k: 'txt', txt: 'Listo', y, tam: 8, bold: true, align: 'der', gris: 90 })
+    ops.push({ k: 'txt', txt: 'Producto', y, tam: 8, bold: true, align: 'izq', gris: 90 })
+    ops.push({ k: 'txt', txt: 'Cantidad', y, tam: 8, bold: true, align: 'der', gris: 90 })
     y += 3.5
   }
   /** Si lo que viene (`mm`) no entra en lo que queda de esta parte, la cierra y abre la siguiente. */
@@ -130,15 +128,15 @@ export function armarRollo(papel: PapelRollo, ahoraMs: number, partir: Medidor):
       ops.push({ k: 'regla', y })
       y += 2.4
     }
-    // A la izquierda la cantidad, grande; a la derecha la casilla, a la altura del producto.
-    ops.push({ k: 'en', x: M, y: y - 0.4, txt: String(f.cant), tam: 16, bold: true })
-    ops.push({ k: 'casilla', y: y + 0.2 })
+    // A la izquierda el producto y el SKU, en negrita; a la derecha la cantidad, grande, a la altura del nombre.
+    const yCant = y - 0.4
+    ops.push({ k: 'txt', txt: String(f.cant), y: yCant, tam: 16, bold: true, align: 'der' })
     enProducto(f.nombre, 11, true)
     y += 0.4
-    enProducto([f.posicion, f.sku || '(sin SKU)'].filter(Boolean).join(' · '), 9, false)
+    enProducto([f.sku || '(sin SKU)', f.posicion].filter(Boolean).join(' · '), 10, true)
     for (const m of f.marcas) enProducto(`» ${m}`, 9, true)
     // La cantidad mide más que un renglón corto: el siguiente no la pisa.
-    y = Math.max(y, ops.filter((o) => o.k === 'en' && o.x === M).at(-1)!.y + 7)
+    y = Math.max(y, yCant + 7)
   })
 
   lugar(15 + papel.pie.length * 4)
@@ -158,13 +156,7 @@ export function armarRollo(papel: PapelRollo, ahoraMs: number, partir: Medidor):
   return paginas
 }
 
-export function pintarRollo(pdf: Pdf, op: OpCasilla | OpEn): boolean {
-  if (op.k === 'casilla') {
-    pdf.setDrawColor(0, 0, 0)
-    pdf.setLineWidth(0.3)
-    pdf.rect(X_CASILLA, op.y, CASILLA, CASILLA)
-    return true
-  }
+export function pintarRollo(pdf: Pdf, op: OpEn): boolean {
   if (op.k === 'en') {
     pdf.setFont('helvetica', op.bold ? 'bold' : 'normal')
     pdf.setFontSize(op.tam)
@@ -178,5 +170,5 @@ export function pintarRollo(pdf: Pdf, op: OpCasilla | OpEn): boolean {
 
 export async function imprimirRollo(papel: PapelRollo, ahoraMs = Date.now()): Promise<void> {
   const rollo = await abrirRollo()
-  imprimirPdf(rollo.documento<OpCasilla | OpEn>(armarRollo(papel, ahoraMs, rollo.medir), pintarRollo))
+  imprimirPdf(rollo.documento<OpEn>(armarRollo(papel, ahoraMs, rollo.medir), pintarRollo))
 }

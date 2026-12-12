@@ -32,6 +32,8 @@ const ESTADO: Record<Armado['estado'], { txt: string; tono: 'ok' | 'br' | 'da' |
   cancelado: { txt: 'Descartada', tono: 'ne' },
   // No llega nunca: el servidor no manda borradores al historial.
   sin_enviar: { txt: 'Sin enviar', tono: 'ne' },
+  // Tampoco: el pedido sin empezar se ve en «Para preparar».
+  para_preparar: { txt: 'Para preparar', tono: 'ne' },
 }
 
 const RESULTADO: Record<EstadoRenglon, { txt: string; tono: 'ok' | 'wa' | 'da' | 'ne' } | null> = {

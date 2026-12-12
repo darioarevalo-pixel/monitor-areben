@@ -9,8 +9,11 @@
  * - **Devolución** (local → depósito) = la Reposición al revés (Bruno 12-dic: ⛔ solicitud): la lista sale sola con lo que
  *   supera el stock ideal en el local (`propuesta`), más «Agregar productos». Cada producto va En bolsa o Libre (Bruno 12-dic: «tiene que ser en bolsa»; era Empaquetado).
  *   🔑 Si una devolución deja un producto con el local en 0, pasa solo a «Sin reponer» (`quedanEnCero`).
- * - **Preparar / Recibir** (Configurar › Escaneo: Origen o Destino) abre la preparación con el lector (`ArmadoLector.tsx`),
- *   que transfiere en Areben Gestión (`api/_repo-armado.js`).
+ * - 🔑 **Enviar a preparar** (Bruno 12-dic-2026: «administracion define la reposicion»): la lista queda fija en un pedido
+ *   «Para preparar» (uno por línea y sentido; uno nuevo reemplaza al que no se empezó). En la pestaña **Para preparar** (el
+ *   espacio de todos, las tres marcas) quien prepara aprieta **Preparar / Recibir** (Configurar › Escaneo: Origen o Destino) y
+ *   abre la preparación con el lector (`ArmadoLector.tsx`), que transfiere en Areben Gestión (`api/_repo-armado.js`).
+ *   Depósito y Local ven SÓLO esa pestaña (`soloParaPreparar`).
  * - **Imprimir** (el ícono): 80 mm, A4 y, en la Devolución, las etiquetas de 10 × 15 (`ModalImprimirRepo.tsx`).
  *
  * En BDI no hay selector de línea, ni «para exhibir», ni etiquetas, ni En bolsa / Libre: son de la ropa.
@@ -19,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSesion } from '@/components/SesionProvider'
-import { puedeVer } from '@/lib/permisos'
+import { puedeVer, soloParaPreparar } from '@/lib/permisos'
 import { leerNoEncontrados } from '@/lib/alertas/cliente'
 import { useTnPromo } from '@/components/productos/useTnImages'
 import { useRecargarDatos } from '@/components/productos/BotonRecargar'
@@ -33,7 +36,8 @@ import { apagarProductos, localPorProducto, quedanEnCero } from '@/lib/reposicio
 import { DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, type FilaPreparacion } from '@/lib/reposicion/enPreparacion'
 import { filasDevolucionBdi, grupoBdi } from '@/lib/reposicion/devolucionBdi'
 import { reposicionPDFFilas } from '@/lib/reposicion/pdf'
-import { botonEscaneo, escaneoDe } from '@/lib/reposicion/escaneo'
+import { escaneoDe, escaneoPorDefecto } from '@/lib/reposicion/escaneo'
+import { cmpRecorrido } from '@/lib/reposicion/orden'
 import { agregar, buscarParaAgregar, filasManual, maximoAgregar, type Agregados } from '@/lib/reposicion/manual'
 import { conBolsa, pedidoDevolucion, propuesta, ROTULO_PRIORIDAD, vendidasPorProducto, type GrupoPropuesta } from '@/lib/reposicion/solicitud'
 import type { Producto } from '@/lib/etl/tipos'
@@ -41,17 +45,18 @@ import type { PapelRollo } from '@/lib/reposicion/rollo'
 import { useReposicion } from './useReposicion'
 import { ArmadoLector } from './ArmadoLector'
 import { HistorialArmados } from './HistorialArmados'
+import { ParaPreparar, useParaPreparar } from './ParaPreparar'
 import { ConfigRepo } from './ConfigRepo'
 import { ModalImprimirRepo } from './ModalImprimirRepo'
 import { BuscadorManual, ListaRepo, type GrupoLista, type ProdLista, type VarLista } from './ListaRepo'
 import { BarraRepo, ChipMarca, IconoInfo, IconoMarca, PALABRA_MARCA, Pastilla, type Marca } from './partes'
 import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion'
 import { descontarReservas, grupoDe, GRUPOS_REPOSICION, paraPedidoFila, reservadasEnPedidos, separarNegativos, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
-import { abrirArmado, cambiarCantidadesArmado, leerArmadoHoy, leerPedidosSinArmar, pedidoDesde, resolverArmado, resumenArmado, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
+import { cambiarCantidadesArmado, enviarAPreparar, leerHoy, leerPedidosSinArmar, pedidoDesde, prepararPedido, resolverArmado, resumenArmado, storeDeLinea, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
 
-type Pestana = Sentido | 'historial'
+type Pestana = Sentido | 'preparar' | 'historial'
 
 const SIN_PEDIDOS = { prendas: [] as PrendaPedido[], noLeidas: 0 }
 const VACIO: Record<Sentido, Record<string, number>> = { llevar: {}, devolver: {} }
@@ -68,6 +73,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const puedeMarcar = puedeEliminarTn(perfil)
 
   const bdi = marca === 'bdi'
+  // Depósito y Local: sólo «Para preparar» (Bruno 12-dic-2026: «no necesitan ver que tiene que reponer»).
+  const solo = soloParaPreparar(perfil, bdi ? 'bdi' : 'zattia')
   // Stunned desde BDI cambia la marca y la pantalla se vuelve a montar: la línea elegida se pasa por la pestaña del navegador.
   const [linea, setLinea] = useState<LineaZ>(() => {
     if (bdi) return 'bdi'
@@ -78,6 +85,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // Zattia · Stunned · BDI en un solo selector de la barra (12-dic-2026), sólo con las marcas que la cuenta ve.
   const lineasBarra = (['zattia', 'stunned', 'bdi'] as const).filter((l) => !!perfil && puedeVer(perfil, l === 'bdi' ? 'bdi' : 'zattia', 'reposicion'))
   const elegirLinea = (l: string) => {
+    // La pestaña sigue al cambiar de marca (la pantalla se vuelve a montar).
+    if (l === 'bdi' || bdi) window.sessionStorage.setItem('repo-tab', tab)
     if (l === 'bdi') return setMarca('bdi')
     if (bdi) {
       window.sessionStorage.setItem('repo-linea', l)
@@ -152,7 +161,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const exhibidos = useMemo(() => filas.filter((f) => f.d.modo.modo === 'exhibido'), [filas])
   const exclusivos = useMemo(() => filas.filter((f) => f.d.modo.modo === 'online'), [filas])
 
-  const [tab, setTab] = useState<Pestana>('llevar')
+  const [tabElegida, setTab] = useState<Pestana>(() => {
+    const t = typeof window !== 'undefined' ? window.sessionStorage.getItem('repo-tab') : null
+    if (t) window.sessionStorage.removeItem('repo-tab')
+    return t === 'devolver' || t === 'preparar' || t === 'historial' ? t : 'llevar'
+  })
+  const tab: Pestana = solo ? 'preparar' : tabElegida
   const sentido: Sentido = tab === 'devolver' ? 'devolver' : 'llevar'
   // Lo cambiado a mano sin la preparación abierta; abierta, manda la preparación (Darío, 17-oct-2026).
   const [corregidas, setCorregidas] = useState<Record<Sentido, Record<string, number>>>(VACIO)
@@ -160,7 +174,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const [buscando, setBuscando] = useState(false)
   const [configOpen, setConfigOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
-  const [imprimirOpen, setImprimirOpen] = useState(false)
+  /** Qué se imprime: la lista de la pestaña o un pedido de «Para preparar» (de cualquier línea). */
+  const [imprimir, setImprimir] = useState<{ linea: LineaZ; sentido: Sentido; pedido: LineaPedido[] } | null>(null)
   const [syncing, setSyncing] = useState(false)
   const limpiar = (s?: Sentido) => {
     setCorregidas((x) => (s ? { ...x, [s]: {} } : VACIO))
@@ -168,6 +183,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   }
 
   const [armados, setArmados] = useState<Record<Sentido, Armado | null>>({ llevar: null, devolver: null })
+  /** El pedido «Para preparar» sin empezar de cada sentido (de esta línea). */
+  const [pedidosEnv, setPedidosEnv] = useState<Record<Sentido, Armado | null>>({ llevar: null, devolver: null })
   const abierto = (s: Sentido) => (armados[s]?.estado === 'en_curso' ? armados[s] : null)
   const armLlevar = abierto('llevar')
   const armDev = abierto('devolver')
@@ -259,16 +276,41 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // ── La preparación ─────────────────────────────────────────────────────────────────────────
   const [preparando, setPreparando] = useState<Sentido | null>(null)
   const [abriendo, setAbriendo] = useState(false)
+  const VACIOS = { armado: null, pedido: null }
   const traerArmados = async (l: LineaZ = linea) => {
-    const [a, b] = await Promise.all([leerArmadoHoy(l, 'llevar').catch(() => null), leerArmadoHoy(l, 'devolver').catch(() => null)])
-    setArmados({ llevar: a, devolver: b })
+    const [a, b] = await Promise.all([leerHoy(l, 'llevar').catch(() => VACIOS), leerHoy(l, 'devolver').catch(() => VACIOS)])
+    setArmados({ llevar: a.armado, devolver: b.armado })
+    setPedidosEnv({ llevar: a.pedido, devolver: b.pedido })
+    return { llevar: a.armado, devolver: b.armado }
   }
+  // Preparar un pedido de otra línea cambia la línea (y con BDI la marca, que vuelve a montar la pantalla): al llegar, se abre.
+  const [alMontar] = useState<{ linea: string; sentido: Sentido } | null>(() => {
+    const x = typeof window !== 'undefined' ? window.sessionStorage.getItem('repo-preparar') : null
+    if (!x) return null
+    window.sessionStorage.removeItem('repo-preparar')
+    try {
+      return JSON.parse(x)
+    } catch {
+      return null
+    }
+  })
+  const abrirAlLlegar = useRef<{ linea: string; sentido: Sentido } | null>(alMontar)
   useEffect(() => {
     void (async () => {
-      await traerArmados(linea)
+      const a = await traerArmados(linea)
+      const ir = abrirAlLlegar.current
+      if (ir && ir.linea === linea) {
+        abrirAlLlegar.current = null
+        if (a[ir.sentido]?.estado === 'en_curso') setPreparando(ir.sentido)
+      }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linea])
+  // «Para preparar»: los pedidos de las bases que la cuenta ve.
+  const [vuelta, setVuelta] = useState(0)
+  const storesVistas = [...new Set(lineasBarra.map(storeDeLinea))]
+  const pp = useParaPreparar(storesVistas.length ? storesVistas : [bdi ? 'bdi' : 'zattia'], vuelta)
+  const [ocupado, setOcupado] = useState<string | null>(null)
 
   // ── Cambiar cantidades con la preparación abierta: se guardan en ella (Darío, 17-oct-2026) ──
   const cambiosCant = useRef<Record<Sentido, Record<string, LineaPedido>>>({ llevar: {}, devolver: {} })
@@ -348,13 +390,14 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const edadMin = rep.lastUpdate ? Math.max(0, Math.round((ahora - rep.lastUpdate.getTime()) / 60000)) : null
   const antiguedad = edadMin == null ? '' : edadMin < 60 ? `hace ${edadMin} min` : edadMin < 1440 ? `hace ${Math.floor(edadMin / 60)} h` : `hace ${Math.floor(edadMin / 1440)} d`
 
-  const onPreparar = async (s: Sentido) => {
-    if (abierto(s)) return setPreparando(s)
+  /** «Enviar a preparar» (Bruno 12-dic-2026): la lista queda fija en un pedido; uno nuevo reemplaza al que no se empezó. */
+  const onEnviar = async (s: Sentido) => {
+    if (abierto(s)) return
     let enPedidosAhora: Record<string, number> = {}
     if (s === 'llevar') {
       // La lista sale de los pedidos: hasta leerlos no se sabe qué negativo se lleva.
       if (pedidosLeidos === undefined) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')
-      // «Pedido» (Zattia 1-nov-2026, Stunned 12-nov): al preparar se vuelven a leer, para congelar lo último.
+      // «Pedido» (Zattia 1-nov-2026, Stunned 12-nov): al mandar se vuelven a leer, para congelar lo último.
       if (!bdi) {
         let aviso = ''
         try {
@@ -364,34 +407,67 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         } catch {
           aviso = 'No se pudieron leer los pedidos web: ningún producto va a avisar «Pedido». Conviene reintentar.'
         }
-        if (aviso && !(await confirmar({ titulo: 'Pedidos web sin leer', tono: 'warning', ok: 'Preparar igual', mensaje: aviso }))) return
+        if (aviso && !(await confirmar({ titulo: 'Pedidos web sin leer', tono: 'warning', ok: 'Enviar igual', mensaje: aviso }))) return
       }
     }
     const pedido = s === 'llevar' ? pedidoLlevar(enPedidosAhora) : pedidoDev()
     if (!pedido.length) return toast.aviso(s === 'llevar' ? 'No hay productos para reponer.' : 'No hay productos para devolver.')
     // Una lista con stock viejo pide lo que ya se movió ayer.
-    if (edadMin != null && edadMin >= 360 && !(await confirmar({ titulo: `Stock desactualizado (${antiguedad})`, tono: 'warning', ok: 'Preparar igual', mensaje: 'Conviene actualizar el stock antes de preparar.' }))) return
+    if (edadMin != null && edadMin >= 360 && !(await confirmar({ titulo: `Stock desactualizado (${antiguedad})`, tono: 'warning', ok: 'Enviar igual', mensaje: 'Conviene actualizar el stock antes de enviar.' }))) return
+    const ant = pedidosEnv[s]
+    if (ant && !(await confirmar({ titulo: `¿Reemplazar el pedido de las ${hhmm(ant.enviado?.en ?? ant.creado_en)}?`, tono: 'brand', ok: 'Enviar de nuevo', mensaje: 'Todavía no se empezó a preparar. El nuevo lo reemplaza, con la lista de ahora.' }))) return
     setAbriendo(true)
     try {
-      const d = await abrirArmado(linea, s, pedido)
-      setArmados((x) => ({ ...x, [s]: d.armado }))
-      // Lo cambiado a mano ya quedó en la preparación: desde acá manda ella.
+      const d = await enviarAPreparar(linea, s, pedido)
+      setPedidosEnv((x) => ({ ...x, [s]: d.pedido }))
+      // Lo cambiado a mano ya quedó en el pedido.
       limpiar(s)
       setBuscando(false)
-      if (d.yaHabia && d.armado.estado !== 'en_curso') return toast.aviso('Hay una transferencia sin confirmar: resolvela antes de preparar otra.')
-      if (d.yaHabia) toast.aviso('Ya había una preparación en curso: se sigue esa.')
-      setPreparando(s)
+      setVuelta((v) => v + 1)
+      const n = pedido.reduce((x, l) => x + l.cant, 0)
+      toast.ok(`Enviado a preparar: ${n} ${n === 1 ? 'producto' : 'productos'}.`)
     } catch (e) {
       toast.error((e as Error).message)
+      void traerArmados()
     } finally {
       setAbriendo(false)
+    }
+  }
+
+  /** Preparar desde «Para preparar»: el pedido pasa a ser la preparación de siempre, en su línea. */
+  const onPrepararPedido = async (a: Armado) => {
+    setOcupado(a.id)
+    try {
+      const abierta = a.estado === 'para_preparar' ? (await prepararPedido(a.linea, a.id)).armado : a
+      setVuelta((v) => v + 1)
+      if (a.linea === linea) {
+        setArmados((x) => ({ ...x, [a.sentido]: abierta }))
+        setPedidosEnv((x) => ({ ...x, [a.sentido]: null }))
+        return setPreparando(a.sentido)
+      }
+      // Otra línea: se cambia y se abre al llegar.
+      abrirAlLlegar.current = { linea: a.linea, sentido: a.sentido }
+      if (storeDeLinea(a.linea) !== storeDeLinea(linea)) {
+        window.sessionStorage.setItem('repo-preparar', JSON.stringify({ linea: a.linea, sentido: a.sentido }))
+        window.sessionStorage.setItem('repo-tab', 'preparar')
+        if (a.linea !== 'bdi') window.sessionStorage.setItem('repo-linea', a.linea)
+        return setMarca(a.linea === 'bdi' ? 'bdi' : 'zattia')
+      }
+      setLinea(a.linea)
+      limpiar()
+    } catch (e) {
+      toast.error((e as Error).message)
+      setVuelta((v) => v + 1)
+    } finally {
+      setOcupado(null)
     }
   }
 
   const onResolver = async (a: Armado) => {
     try {
       await resolverArmado(a.linea, a.id, false)
-      await traerArmados()
+      setVuelta((v) => v + 1)
+      if (a.linea === linea) await traerArmados()
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -407,39 +483,42 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   }
 
   // ── Imprimir ───────────────────────────────────────────────────────────────────────────────
-  const papelDe = (s: Sentido, pedido: LineaPedido[]): PapelRollo => {
-    const filasP = pedido.map((l) => {
+  /** La posición de un renglón: la de hoy si es de esta línea; si no, la que quedó en el pedido al mandarlo. */
+  const posDe = (lin: LineaZ, l: LineaPedido) => (lin === linea ? ubicDe[l.vid] : '') || l.ubic || ''
+  /** Reposición: como se recorre el depósito (por posición, las bikinis juntas: `orden.ts`). La Devolución, como viene. */
+  const enRecorrido = (s: Sentido, lin: LineaZ, pedido: LineaPedido[]) => (s === 'llevar' ? [...pedido].sort((a, b) => cmpRecorrido({ ...a, ubic: posDe(lin, a) }, { ...b, ubic: posDe(lin, b) })) : pedido)
+  const papelDe = (s: Sentido, pedido: LineaPedido[], lin: LineaZ = linea): PapelRollo => {
+    const sinBolsa = lin === 'bdi'
+    const filasP = enRecorrido(s, lin, pedido).map((l) => {
       const marcas: string[] = []
       if (s === 'llevar') {
         if (l.paraPedido) marcas.push('Pedido: a la bolsa')
-        const ne = noEncontrados[l.vid]
+        const ne = lin === linea ? noEncontrados[l.vid] : undefined
         if (ne) marcas.push(`No encontrado ${veces(ne.veces)}`)
         if (l.caja) marcas.push(`Caja cerrada de ${l.caja}`)
-      } else if (!bdi) marcas.push(l.bolsa ? 'En bolsa' : 'Libre')
-      return { cant: l.cant, nombre: `${l.name} · ${talle(l.size) || 'Única'}`, posicion: s === 'llevar' ? ubicDe[l.vid] || '' : '', sku: l.sku, marcas }
+      } else if (!sinBolsa) marcas.push(l.bolsa ? 'En bolsa' : 'Libre')
+      return { cant: l.cant, nombre: `${l.name} · ${talle(l.size) || 'Única'}`, posicion: s === 'llevar' ? posDe(lin, l) : '', sku: l.sku, marcas }
     })
-    // Reposición: como se recorre el depósito, por posición (lo sin posición, al final).
-    if (s === 'llevar') filasP.sort((a, b) => (a.posicion ? 0 : 1) - (b.posicion ? 0 : 1) || a.posicion.localeCompare(b.posicion, 'es', { numeric: true }))
     const suma = (fn: (l: LineaPedido) => number) => pedido.reduce((x, l) => x + fn(l), 0)
     const pie =
       s === 'llevar'
         ? suma((l) => l.paraPedido || 0) > 0
           ? [{ k: 'Pedidos', v: suma((l) => l.paraPedido || 0) }]
           : []
-        : bdi
+        : sinBolsa
           ? []
           : [
               { k: 'En bolsa', v: suma((l) => (l.bolsa ? l.cant : 0)) },
               { k: 'Libres', v: suma((l) => (l.bolsa ? 0 : l.cant)) },
             ]
-    return { titulo: `${s === 'llevar' ? 'REPOSICIÓN' : 'DEVOLUCIÓN'} ${ETIQUETA_LINEA[linea].toUpperCase()}`, filas: filasP, pie }
+    return { titulo: `${s === 'llevar' ? 'REPOSICIÓN' : 'DEVOLUCIÓN'} ${ETIQUETA_LINEA[lin].toUpperCase()}`, filas: filasP, pie }
   }
-  const imprimirA4 = (s: Sentido, pedido: LineaPedido[]) =>
+  const imprimirA4 = (s: Sentido, pedido: LineaPedido[], lin: LineaZ = linea) =>
     reposicionPDFFilas(
       // Al papel va sólo lo que se hace (Darío, 11-oct): ni stock ni ventas, ni «para exhibir» (lo avisa el escaneo).
-      pedido.map((l) => ({ ubic: s === 'llevar' ? ubicDe[l.vid] || '' : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (l.paraPedido ? 'Pedidos' : 'Reposición') : bdi ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
-      linea,
-      rep.lastUpdate,
+      enRecorrido(s, lin, pedido).map((l) => ({ ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (l.paraPedido ? 'Pedidos' : 'Reposición') : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
+      lin,
+      lin === linea ? rep.lastUpdate : null,
       s === 'llevar' ? 'Reposición del local' : 'Devolución al depósito',
     )
 
@@ -466,10 +545,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         fotoDe={fotoDe}
         onSalir={() => {
           setPreparando(null)
+          setVuelta((v) => v + 1)
           void traerArmados()
         }}
         onTerminado={(transferido, fin) => {
           setPreparando(null)
+          setVuelta((v) => v + 1)
           void traerArmados()
           if (transferido && fin) sinReponerAlTransferir(fin)
           // La transferencia ya está en Areben Gestión: el stock se lee de nuevo.
@@ -605,21 +686,23 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const variantes = todas.filter((v) => v.cant > 0).length
   const cuenta = (m: Marca) => todas.filter((v) => v.cant > 0 && v.marcas.some((x) => x.m === m)).length
   const totalPedidos = sentido === 'llevar' ? baseLlevar.reduce((s, f) => s + paraPedido(f), 0) : 0
-  const pedidoParaImprimir = imprimirOpen ? pedidoActual(sentido) : []
   const nEmpaquetados = sentido === 'devolver' && !bdi ? empaquetados(pedidoActual('devolver')) : 0
 
   const a = abierto(sentido)
-  const escaneo = escaneoDe(cfg, linea, sentido)
   const trabada = armados[sentido]?.estado === 'revisar' || armados[sentido]?.estado === 'transfiriendo'
   const hayCorregidas = !a && (Object.keys(corregidas[sentido]).length > 0 || Object.keys(agregados[sentido]).length > 0)
-  const nombreLinea = ETIQUETA_LINEA[linea]
-  const titulo = sentido === 'llevar' ? 'Reposición' : 'Devolución'
 
+  const pendientesPreparar = (pp.pedidos ?? []).filter((x) => x.estado !== 'transferido').length
   const pestanas: { key: Pestana; label: string; badge?: number }[] = [
-    { key: 'llevar', label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) },
-    { key: 'devolver', label: 'Devolución', badge: armDev ? resumenArmado(armDev.pedido, {}).pedidas : propuestaDev.reduce((s, g) => s + g.variantes.reduce((x, v) => x + cantDev(v.f.it.vid, v.sobra), 0), 0) },
-    { key: 'historial', label: 'Historial' },
-  ]
+    { key: 'llevar' as Pestana, label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) },
+    { key: 'devolver' as Pestana, label: 'Devolución', badge: armDev ? resumenArmado(armDev.pedido, {}).pedidas : propuestaDev.reduce((s, g) => s + g.variantes.reduce((x, v) => x + cantDev(v.f.it.vid, v.sobra), 0), 0) },
+    { key: 'preparar' as Pestana, label: 'Para preparar', badge: pendientesPreparar },
+    { key: 'historial' as Pestana, label: 'Historial' },
+  ].filter((t) => !solo || t.key === 'preparar')
+  const pedidoEnv = pedidosEnv[sentido]
+  const botonEnviar = a ? 'En preparación' : pedidoEnv ? 'Enviar de nuevo' : 'Enviar a preparar'
+  /** El botón Preparar / Recibir de un pedido: el escaneo de su línea (la config de la otra marca no está leída: va por defecto). */
+  const escaneoDePedido = (x: Armado) => (storeDeLinea(x.linea) === storeDeLinea(linea) ? escaneoDe(cfg, x.linea, x.sentido) : escaneoPorDefecto(x.linea, x.sentido))
 
   return (
     <>
@@ -635,7 +718,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
                 {rep.lastUpdate ? `Stock ${antiguedad} · ${rep.lastUpdate.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : 'Stock sin fecha de actualización'}
               </div>
             </div>
-            <SelectorLinea oscuro linea={linea} lineas={[...lineasBarra]} onChange={elegirLinea} />
+            {/* En «Para preparar» se ven las tres marcas: la barra queda igual, bloqueada (Bruno 12-dic: «la vista no puede cambiar tanto»). */}
+            <SelectorLinea oscuro linea={linea} lineas={[...lineasBarra]} onChange={elegirLinea} bloqueado={tab === 'preparar'} />
             <nav className="repo-tabs" aria-label="Pestañas">
               {pestanas.map((t) => (
                 <button key={t.key} type="button" aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setTab(t.key); setBuscando(false) }}>
@@ -648,9 +732,11 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         }
         derecha={
           <>
-            <button type="button" className="repo-tbtn icono" onClick={() => setInfoOpen(true)} aria-label="Cómo se calcula" title="Cómo se calcula">
-              <IconoInfo />
-            </button>
+            {!solo && (
+              <button type="button" className="repo-tbtn icono" onClick={() => setInfoOpen(true)} aria-label="Cómo se calcula" title="Cómo se calcula">
+                <IconoInfo />
+              </button>
+            )}
             {/* Configurar, sólo Darío y Bruno (Darío, 12-oct-2026). */}
             {puedeMarcar && (
               <button type="button" className="repo-tbtn" onClick={() => setConfigOpen(true)}>
@@ -664,11 +750,29 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         }
       />
 
-      {tab === 'historial' ? (
+      {tab === 'preparar' ? (
+        <ParaPreparar
+          pedidos={pp.pedidos}
+          error={pp.error}
+          escaneoDe={escaneoDePedido}
+          ocupado={ocupado}
+          onPreparar={(x) => void onPrepararPedido(x)}
+          onImprimir={(x) => setImprimir({ linea: x.linea, sentido: x.sentido, pedido: x.pedido })}
+          onResolver={onResolver}
+        />
+      ) : tab === 'historial' ? (
         <HistorialArmados linea={linea} fotoDe={fotoDe} />
       ) : (
         <>
           <EstadoPreparacion armado={armados[sentido]} onResolver={(x) => void onResolver(x)} />
+          {pedidoEnv && !a && (
+            <div style={{ marginBottom: space[3] }}>
+              <Notice tone="warning">
+                <b>Para preparar</b> · enviado a las {hhmm(pedidoEnv.enviado?.en ?? pedidoEnv.creado_en)}
+                {pedidoEnv.enviado?.por ? ` por ${pedidoEnv.enviado.por}` : ''} · {resumenArmado(pedidoEnv.pedido, {}).pedidas} productos.
+              </Notice>
+            </div>
+          )}
           {sentido === 'llevar' && enPrep.length > 0 && <EnPreparacionCartel filas={enPrep} puede={puedeMarcar} listo={(pid) => rep.guardarCfg(listoParaLocal(cfg, [pid]))} />}
           {sentido === 'llevar' && pedidosLeidos === null && (
             <div style={{ marginBottom: space[3] }}>
@@ -692,7 +796,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
               </Button>
             )}
             <span style={{ marginLeft: 'auto', display: 'flex', gap: space[2], alignItems: 'center' }}>
-              <Button variant="outline" aria-label="Imprimir" title="Imprimir" disabled={!total} onClick={() => setImprimirOpen(true)} style={{ height: 44, width: 44, padding: 0 }}>
+              <Button variant="outline" aria-label="Imprimir" title="Imprimir" disabled={!total} onClick={() => setImprimir({ linea, sentido, pedido: pedidoActual(sentido) })} style={{ height: 44, width: 44, padding: 0 }}>
                 <Icono nombre="impresora" size={20} />
               </Button>
               {!trabada && (
@@ -700,12 +804,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
                   variant="solid"
                   tone="brand"
                   loading={abriendo}
-                  onClick={() => void onPreparar(sentido)}
-                  disabled={!a && (!total || esperandoStock)}
-                  title={esperandoStock && !a ? 'Actualizá el stock: la lista todavía no descuenta lo transferido' : undefined}
-                  style={{ height: 44, minWidth: 150, fontSize: font.lg }}
+                  onClick={() => void onEnviar(sentido)}
+                  disabled={!!a || !total || esperandoStock}
+                  title={a ? `${a.persona || 'Alguien'} la está preparando: se sigue desde «Para preparar»` : esperandoStock ? 'Actualizá el stock: la lista todavía no descuenta lo transferido' : undefined}
+                  style={{ height: 44, minWidth: 170, fontSize: font.lg }}
                 >
-                  {botonEscaneo(escaneo, !!a)}
+                  {botonEnviar}
                 </Button>
               )}
             </span>
@@ -764,14 +868,14 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         </>
       )}
 
-      {imprimirOpen && (
+      {imprimir && (
         <ModalImprimirRepo
-          titulo={`${titulo} ${nombreLinea}`}
-          devolucion={sentido === 'devolver'}
-          papel={papelDe(sentido, pedidoParaImprimir)}
-          onA4={() => imprimirA4(sentido, pedidoParaImprimir)}
-          etiquetas={sentido === 'devolver' && !bdi ? { n: empaquetados(pedidoParaImprimir), imprimir: () => imprimirEtiquetasDevolucion(pedidoParaImprimir, linea) } : null}
-          onCerrar={() => setImprimirOpen(false)}
+          titulo={`${imprimir.sentido === 'devolver' ? 'Devolución' : 'Reposición'} ${ETIQUETA_LINEA[imprimir.linea]}`}
+          devolucion={imprimir.sentido === 'devolver'}
+          papel={papelDe(imprimir.sentido, imprimir.pedido, imprimir.linea)}
+          onA4={() => imprimirA4(imprimir.sentido, imprimir.pedido, imprimir.linea)}
+          etiquetas={imprimir.sentido === 'devolver' && imprimir.linea !== 'bdi' ? { n: empaquetados(imprimir.pedido), imprimir: () => imprimirEtiquetasDevolucion(imprimir.pedido, imprimir.linea) } : null}
+          onCerrar={() => setImprimir(null)}
         />
       )}
 

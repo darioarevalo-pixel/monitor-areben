@@ -2,7 +2,10 @@
 //
 //   GET  ?recurso=repo-armado&store=zattia&action=hoy&linea=zattia&sentido=llevar → el armado de hoy (o null)
 //   GET  ?recurso=repo-armado&store=zattia&action=historial&linea=zattia&limit=60   → los últimos armados, del más nuevo
+//   GET  ?recurso=repo-armado&store=zattia&action=para-preparar                      → los pedidos de las líneas de la base (12-dic-2026)
 //   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cantidades'|'de-mas'|'cancelar'|'transferir'|'resolver', store, … }
+//        'enviar' { id, linea, sentido, pedido }: Administración manda la lista a preparar (reemplaza al que no se empezó)
+//        'preparar' { id }: quien prepara toma el pedido y empieza la preparación (la misma fila pasa a `en_curso`)
 //        'de-mas' { id, prenda, persona, pin }: suma una prenda que sobra o no estaba pedida con el PIN de la encargada (Bruno 30-nov)
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js` (12 funciones en Hobby).
@@ -21,7 +24,7 @@
 //   fila queda en `revisar` y la pantalla dice que hay que mirarla en GN antes de tocar nada.
 import { createClient } from '@supabase/supabase-js'
 import { exigirUsuario } from './_auth.js'
-import { puedeVerAlguna } from '../lib/permisos.core.js'
+import { puedeVerAlguna, soloParaPreparar } from '../lib/permisos.core.js'
 import { documentarTanda, transferirEnErp, transferenciaEnErp } from './_repo-documento.js'
 import { leerPedidosWeb } from './_caja.js'
 import { recibirDe } from '../lib/erp/transferencia-doc.core.js'
@@ -31,6 +34,7 @@ import { autorizarConPin } from './_erp-pin.js'
 import { conMotor } from './_motor-pg.js'
 
 import {
+  PARA_PREPARAR,
   SIN_ENVIAR,
   SENTIDOS,
   codigoArmado,
@@ -73,8 +77,15 @@ const LINEAS_DE = { zattia: ['zattia', 'stunned'], bdi: ['bdi'] }
 const PLAZO_GN_MS = 20_000
 const ABIERTOS = ['en_curso', 'transfiriendo', 'revisar']
 
-/** Lo que la pantalla necesita de una fila (todo menos lo que no usa). */
-const COLUMNAS = 'id, store, linea, sentido, fecha, persona, estado, pedido, escaneos, faltantes, transfer, error, creado_en, actualizado_en, cerrado_en'
+/**
+ * Lo que la pantalla necesita de una fila: todas. 🔑 `*` y ⛔ la lista de columnas: `enviado` (el pedido «Para preparar»,
+ * `sql/migrate-repo-armado-para-preparar.sql`) puede no estar todavía en una base, y nombrarla haría fallar TODAS las lecturas.
+ */
+const COLUMNAS = '*'
+/** Lo que ⛔ es un armado para el historial ni para «el de hoy»: lo descartado, la solicitud vieja sin enviar y el pedido sin empezar. */
+const NO_ARMADOS = `(cancelado,${SIN_ENVIAR},${PARA_PREPARAR})`
+/** Sin la columna `enviado` (falta la migración): Postgres 42703 · PostgREST PGRST204. */
+const sinColumna = (e) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /enviado/.test(String(e.message || '')))
 
 export default async function handler(req, res) {
   const perfil = await exigirUsuario(req, res)
@@ -110,7 +121,7 @@ export default async function handler(req, res) {
           .select(COLUMNAS)
           .eq('store', store)
           .eq('linea', linea)
-          .not('estado', 'in', `(cancelado,${SIN_ENVIAR})`)
+          .not('estado', 'in', NO_ARMADOS)
           .order('creado_en', { ascending: false })
           .limit(limit)
         if (error) throw new Error(error.message)
@@ -129,7 +140,19 @@ export default async function handler(req, res) {
           return res.status(502).json({ error: 'No se pudieron leer los pedidos de Tienda Nube.' })
         }
       }
-      if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, pedidos-web o borrador)' })
+      if (accion === 'para-preparar') {
+        // «Para preparar» (Bruno 12-dic-2026): el espacio de todos. Los pedidos sin empezar, las preparaciones abiertas y lo
+        // preparado HOY que salió de un pedido, de todas las líneas de esta base.
+        const [pend, hoy] = await Promise.all([
+          sb.from('repo_armado').select(COLUMNAS).eq('store', store).in('estado', [PARA_PREPARAR, ...ABIERTOS]).order('creado_en', { ascending: false }).limit(20),
+          sb.from('repo_armado').select(COLUMNAS).eq('store', store).eq('estado', 'transferido').eq('fecha', fechaAR()).order('cerrado_en', { ascending: false }).limit(20),
+        ])
+        if (pend.error) throw new Error(pend.error.message)
+        if (hoy.error) throw new Error(hoy.error.message)
+        const pedidos = [...(pend.data || []), ...(hoy.data || []).filter((a) => a.enviado)]
+        return res.status(200).json({ ok: true, pedidos })
+      }
+      if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, para-preparar o pedidos-web)' })
       const linea = LINEAS.includes(req.query.linea) ? req.query.linea : LINEAS[0]
       const sentido = SENTIDOS.includes(req.query.sentido) ? req.query.sentido : 'llevar'
       // Primero uno abierto (de cualquier día: uno que quedó de ayer sin cerrar tiene que verse), y
@@ -140,14 +163,22 @@ export default async function handler(req, res) {
       // `en_erp` es sólo para el texto de la pantalla: sin poder leer el corte, el texto prudente (⛔ frena la lectura). Transferir sí frena.
       const conCorte = async (a) => ({ ...a, en_erp: await transferenciaEnErp(a.linea).catch((e) => { console.error(`[repo-armado] erp_corte: ${e && e.message}`); return false }) })
       if (abierto.data && abierto.data[0]) return res.status(200).json({ ok: true, armado: await conCorte(abierto.data[0]) })
-      const hoy = await base().eq('fecha', fechaAR()).not('estado', 'in', `(cancelado,${SIN_ENVIAR})`).order('creado_en', { ascending: false }).limit(1)
+      const hoy = await base().eq('fecha', fechaAR()).not('estado', 'in', NO_ARMADOS).order('creado_en', { ascending: false }).limit(1)
       if (hoy.error) throw new Error(hoy.error.message)
-      return res.status(200).json({ ok: true, armado: hoy.data && hoy.data[0] ? await conCorte(hoy.data[0]) : null })
+      // El pedido sin empezar viaja aparte: Administración ve «Para preparar · enviado a las …» y el botón dice «Enviar de nuevo».
+      const pedido = await base().eq('estado', PARA_PREPARAR).order('creado_en', { ascending: false }).limit(1)
+      if (pedido.error) throw new Error(pedido.error.message)
+      return res.status(200).json({ ok: true, armado: hoy.data && hoy.data[0] ? await conCorte(hoy.data[0]) : null, pedido: (pedido.data && pedido.data[0]) || null })
     }
 
     if (req.method !== 'POST') return res.status(405).json({ error: 'método no permitido' })
 
+    if (accion === 'enviar') return await enviarAPreparar(sb, res, store, LINEAS, b, perfil)
+    if (accion === 'preparar') return await tomarPedido(sb, res, store, b, perfil)
+
     if (accion === 'abrir') {
+      // Depósito y Local preparan lo que les mandan («Para preparar»): ⛔ arman una lista propia.
+      if (soloParaPreparar(perfil, store)) return res.status(403).json({ error: 'Se prepara desde «Para preparar».' })
       const id = String(b.id || '').trim()
       const linea = LINEAS.includes(b.linea) ? b.linea : null
       const sentido = SENTIDOS.includes(b.sentido) ? b.sentido : null
@@ -220,6 +251,15 @@ export default async function handler(req, res) {
       if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Sólo se puede descartar una preparación en curso.', armado })
       // Con tandas ya transferidas, esas prendas cambiaron de depósito: descartarlo las escondería del historial.
       if (Object.keys(transferidoDe(armado.transfer)).length) return res.status(409).json({ error: 'Ya hay productos transferidos: finalizá la preparación.' })
+      // 🔑 Si salió de un pedido, vuelve a «Para preparar» con la lista como se mandó (Bruno 12-dic-2026). Si ya hay otro pedido
+      // sin empezar (el índice de uno por línea), se descarta como siempre.
+      const env = armado.enviado
+      if (env && Array.isArray(env.pedido) && env.pedido.length) {
+        const vuelve = { estado: PARA_PREPARAR, persona: null, pedido: env.pedido, escaneos: {}, faltantes: {}, transfer: null, error: null, creado_en: env.en || armado.creado_en, actualizado_en: new Date().toISOString() }
+        const r = await sb.from('repo_armado').update(vuelve).eq('id', armado.id).eq('estado', 'en_curso').select('id')
+        if (!r.error) return res.status(200).json({ ok: true, vuelve: true })
+        if (r.error.code !== '23505') throw new Error(r.error.message)
+      }
       const { error } = await sb.from('repo_armado').update({ estado: 'cancelado', cerrado_en: new Date().toISOString() }).eq('id', armado.id).eq('estado', 'en_curso')
       if (error) throw new Error(error.message)
       return res.status(200).json({ ok: true })
@@ -254,10 +294,71 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true })
     }
 
-    return res.status(400).json({ error: 'action inválida (usá abrir, guardar, cantidades, cancelar, transferir o resolver)' })
+    return res.status(400).json({ error: 'action inválida (usá enviar, preparar, abrir, guardar, cantidades, cancelar, transferir o resolver)' })
   } catch (e) {
     return res.status(500).json({ error: e instanceof Error ? e.message : String(e) })
   }
+}
+
+/**
+ * «Enviar a preparar» (Bruno 12-dic-2026): Administración deja la lista fija en un pedido «Para preparar». Uno nuevo
+ * REEMPLAZA al que no se empezó («se pide sobre el stock no sobre lo pendiente a transferir»); con la preparación abierta,
+ * ⛔ se manda (hay que esperar a que la cierren). Depósito y Local ⛔ mandan: lo suyo es preparar.
+ */
+async function enviarAPreparar(sb, res, store, LINEAS, b, perfil) {
+  if (soloParaPreparar(perfil, store)) return res.status(403).json({ error: 'Los pedidos los manda Administración.' })
+  const id = String(b.id || '').trim()
+  const linea = LINEAS.includes(b.linea) ? b.linea : null
+  const sentido = SENTIDOS.includes(b.sentido) ? b.sentido : null
+  if (!id || !linea || !sentido) return res.status(400).json({ error: 'faltan id, línea o sentido' })
+  const pedido = sanearPedido(b.pedido)
+  if (!pedido.length) return res.status(400).json({ error: 'La lista está vacía.' })
+  const base = () => sb.from('repo_armado').select(COLUMNAS).eq('store', store).eq('linea', linea).eq('sentido', sentido)
+  const abierto = await base().in('estado', ABIERTOS).limit(1)
+  if (abierto.error) throw new Error(abierto.error.message)
+  const a = abierto.data && abierto.data[0]
+  if (a) return res.status(409).json({ error: a.estado === 'en_curso' ? `${a.persona || 'Alguien'} la está preparando: esperá a que la cierre.` : 'Hay una transferencia sin confirmar: resolvela antes de mandar otra.', armado: a })
+  const ahora = new Date().toISOString()
+  // El que no se empezó queda reemplazado. Condicionado al estado: si justo lo tomaron, ese ya no se toca.
+  const viejo = await sb.from('repo_armado').update({ estado: 'cancelado', cerrado_en: ahora, actualizado_en: ahora }).eq('store', store).eq('linea', linea).eq('sentido', sentido).eq('estado', PARA_PREPARAR).select('id')
+  if (viejo.error) throw new Error(viejo.error.message)
+  const enviado = { por: perfil.name || null, en: ahora, pedido }
+  const row = { id, store, linea, sentido, fecha: fechaAR(), persona: null, estado: PARA_PREPARAR, pedido, enviado, creado_en: ahora, actualizado_en: ahora }
+  const { error } = await sb.from('repo_armado').insert(row)
+  if (error) {
+    if (sinColumna(error)) return res.status(500).json({ error: 'Falta preparar la base para los pedidos: hay que correr sql/migrate-repo-armado-para-preparar.sql.' })
+    // El índice de uno por línea (otro «Enviar» al mismo tiempo): queda el que llegó primero.
+    if (error.code === '23505') return res.status(409).json({ error: 'Se mandó otro pedido recién: actualizá la pantalla.' })
+    throw new Error(error.message)
+  }
+  return res.status(200).json({ ok: true, pedido: row, reemplazo: (viejo.data || []).length > 0 })
+}
+
+/**
+ * Preparar desde «Para preparar»: la MISMA fila pasa a `en_curso` con quien prepara. `creado_en` pasa a ser cuándo se empezó
+ * (lo que mide el historial y el correo: abrir → cerrar); cuándo se mandó queda en `enviado.en`.
+ */
+async function tomarPedido(sb, res, store, b, perfil) {
+  const id = String(b.id || '').trim()
+  if (!id) return res.status(400).json({ error: 'falta el pedido' })
+  const ahora = new Date().toISOString()
+  const r = await sb
+    .from('repo_armado')
+    .update({ estado: 'en_curso', persona: perfil.name || null, fecha: fechaAR(), creado_en: ahora, actualizado_en: ahora })
+    .eq('id', id)
+    .eq('store', store)
+    .eq('estado', PARA_PREPARAR)
+    .select(COLUMNAS)
+  if (r.error) {
+    // Ya hay una preparación abierta de esa línea y sentido (el índice de «uno abierto por lista»).
+    if (r.error.code === '23505') return res.status(409).json({ error: 'Ya hay una preparación abierta de esa lista: seguí esa o descartala.' })
+    throw new Error(r.error.message)
+  }
+  if (r.data && r.data[0]) return res.status(200).json({ ok: true, armado: r.data[0] })
+  // No estaba para preparar: o lo tomó otra compu (se sigue ésa), o lo reemplazaron.
+  const { data } = await sb.from('repo_armado').select(COLUMNAS).eq('id', id).eq('store', store).maybeSingle()
+  if (data && data.estado === 'en_curso') return res.status(200).json({ ok: true, armado: data, yaHabia: true })
+  return res.status(409).json({ error: data && data.estado === 'cancelado' ? 'Ese pedido se reemplazó por uno nuevo: actualizá la pantalla.' : 'Ese pedido ya no está para preparar.' })
 }
 
 /**

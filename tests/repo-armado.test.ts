@@ -602,3 +602,80 @@ describe('api/_repo-armado.js · cantidades (17-oct-2026)', () => {
     expect(r.code).toBe(400)
   })
 })
+
+// ─── «Para preparar» (Bruno 12-dic-2026): Administración define, el que prepara aprieta Preparar desde afuera ───────────────
+describe('api/_repo-armado.js · el pedido «Para preparar»', () => {
+  const DEPOSITO = { name: 'Deposito', admin: false, cuenta: null, acceso: {}, funcion: ['deposito'] }
+  const enviar = (id = 'rp1', pedido = PEDIDO) => correr({ action: 'enviar', id, linea: 'zattia', sentido: 'llevar', pedido })
+
+  it('«Enviar a preparar» deja la lista fija, con quién y cuándo, y ⛔ es un armado', async () => {
+    const r = await enviar()
+    expect(r.code).toBe(200)
+    expect(tabla[0]).toMatchObject({ estado: 'para_preparar', persona: null, enviado: { por: 'lorena' } })
+    expect((tabla[0].enviado as { pedido: unknown[] }).pedido).toHaveLength(2)
+    // ⛔ historial ni «el de hoy»: viaja aparte, como pedido.
+    expect(((await correrGet({ action: 'historial', linea: 'zattia' })).body!.armados as unknown[]).length).toBe(0)
+    const hoy = await correrGet({ action: 'hoy', linea: 'zattia', sentido: 'llevar' })
+    expect(hoy.body).toMatchObject({ armado: null, pedido: { id: 'rp1' } })
+    expect(((await correrGet({ action: 'para-preparar' })).body!.pedidos as { id: string }[]).map((x) => x.id)).toEqual(['rp1'])
+  })
+
+  it('🔑 uno nuevo REEMPLAZA al que no se empezó («se pide sobre el stock»)', async () => {
+    await enviar('rp1')
+    const r = await enviar('rp2', [PEDIDO[0]])
+    expect(r.body).toMatchObject({ reemplazo: true })
+    expect(tabla.find((f) => f.id === 'rp1')).toMatchObject({ estado: 'cancelado' })
+    expect(tabla.filter((f) => f.estado === 'para_preparar').map((f) => f.id)).toEqual(['rp2'])
+  })
+
+  it('con la preparación abierta ⛔ se manda otro', async () => {
+    await abrir()
+    const r = await enviar()
+    expect(r.code).toBe(409)
+    expect(tabla).toHaveLength(1)
+  })
+
+  it('Preparar: la MISMA fila pasa a la preparación de siempre, con quien prepara', async () => {
+    await enviar()
+    perfil = DEPOSITO
+    const r = await correr({ action: 'preparar', id: 'rp1' })
+    expect(r.code).toBe(200)
+    expect(tabla[0]).toMatchObject({ estado: 'en_curso', persona: 'Deposito', enviado: { por: 'lorena' } })
+    // Al transferir queda «Preparado» (transferido) y se sigue viendo hoy en «Para preparar».
+    const t = await correr({ action: 'transferir', id: 'rp1', escaneos: { '10_3': 2 }, faltantes: {} })
+    expect(t.code).toBe(200)
+    expect(tabla[0]).toMatchObject({ estado: 'transferido' })
+    expect(((await correrGet({ action: 'para-preparar' })).body!.pedidos as { id: string }[]).map((x) => x.id)).toEqual(['rp1'])
+  })
+
+  it('🔑 descartar la preparación lo devuelve a «Para preparar», con la lista como se mandó', async () => {
+    await enviar()
+    await correr({ action: 'preparar', id: 'rp1' })
+    await correr({ action: 'cantidades', id: 'rp1', cambios: [{ ...PEDIDO[0], cant: 5 }] })
+    await correr({ action: 'guardar', id: 'rp1', escaneos: { '10_3': 1 }, faltantes: {} })
+    const r = await correr({ action: 'cancelar', id: 'rp1' })
+    expect(r.code).toBe(200)
+    expect(tabla[0]).toMatchObject({ estado: 'para_preparar', persona: null, escaneos: {} })
+    expect((tabla[0].pedido as { vid: string; cant: number }[]).find((l) => l.vid === '10_3')!.cant).toBe(2)
+  })
+
+  it('una preparación abierta SIN pedido se descarta como siempre', async () => {
+    await abrir()
+    await correr({ action: 'cancelar', id: 'ra1' })
+    expect(tabla[0]).toMatchObject({ estado: 'cancelado' })
+  })
+
+  it('🔴 Depósito y Local ⛔ mandan pedidos ni arman una lista propia: preparan', async () => {
+    perfil = DEPOSITO
+    expect((await enviar()).code).toBe(403)
+    expect((await abrir()).code).toBe(403)
+    expect(tabla).toHaveLength(0)
+  })
+
+  it('el correo de la mañana ⛔ cuenta el pedido sin empezar como armado', async () => {
+    const { armarCorreo } = await import('../lib/reposicion/correo.core.js')
+    const hoy = '2026-12-12'
+    const c = armarCorreo({ hoy, armados: [{ id: 'rp1', linea: 'zattia', sentido: 'llevar', fecha: hoy, estado: 'para_preparar', pedido: PEDIDO, escaneos: {}, faltantes: {}, creado_en: hoy }], anteriores: [] })
+    expect(c.asunto).toContain('sin iniciar')
+  })
+})
