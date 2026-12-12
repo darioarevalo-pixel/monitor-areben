@@ -24,6 +24,10 @@ export function BarraRepo({ izquierda, derecha }: { izquierda: ReactNode; derech
         .repo-seg button { height: 30px; padding: 0 12px; border-radius: 7px; border: 0; background: transparent; color: ${color.sideInk2}; font-weight: ${weight.semibold}; font-size: ${font.base}px; cursor: pointer; }
         .repo-seg button[aria-pressed="true"] { background: ${color.sideBg2}; color: ${color.sideActiveInk}; }
         .repo-seg button:disabled { cursor: not-allowed; opacity: .6; }
+        .repo-tabs { display: flex; gap: 2px; align-self: stretch; margin-left: ${space[2]}px; }
+        .repo-tabs button { height: 56px; padding: 0 ${space[3]}px; border: 0; background: transparent; color: ${color.sideInk2}; font-size: ${font.md}px; font-weight: ${weight.bold}; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: inset 0 -3px 0 transparent; }
+        .repo-tabs button[aria-current="page"] { color: ${color.sideActiveInk}; box-shadow: inset 0 -3px 0 ${color.sideAccent}; }
+        .repo-tab-n { font-size: 11px; font-weight: ${weight.bold}; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,.12); color: ${color.sideInk}; }
       `}</style>
       {izquierda}
       <div style={{ marginLeft: 'auto', display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center' }}>{derecha}</div>

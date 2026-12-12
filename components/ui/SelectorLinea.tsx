@@ -19,16 +19,35 @@
  */
 
 import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
-import { space, Tabs, type TabItem } from '@/components/ui'
+import { color, space, Tabs, type TabItem } from '@/components/ui'
 
 export type SelectorLineaProps = {
   linea: Linea
   lineas: Linea[]
   onChange: (linea: Linea) => void
+  /** En una barra oscura (Reposición, como el POS): botones en segmento, ⛔ pestañas. */
+  oscuro?: boolean
 }
 
-export function SelectorLinea({ linea, lineas, onChange }: SelectorLineaProps) {
+export function SelectorLinea({ linea, lineas, onChange, oscuro }: SelectorLineaProps) {
   if (lineas.length < 2) return null
+  if (oscuro)
+    return (
+      <div role="group" aria-label="Marca" style={{ display: 'flex', gap: 4, background: 'rgba(255,255,255,.06)', padding: 3, borderRadius: 9 }}>
+        {lineas.map((l) => (
+          <button
+            key={l}
+            type="button"
+            aria-pressed={l === linea}
+            data-guia={`linea-${l}`}
+            onClick={() => l !== linea && onChange(l)}
+            style={{ height: 30, padding: '0 12px', borderRadius: 7, border: 0, cursor: 'pointer', fontWeight: 600, fontSize: 13, background: l === linea ? color.brand : 'transparent', color: l === linea ? color.sideActiveInk : color.sideInk2 }}
+          >
+            {ETIQUETA_LINEA[l]}
+          </button>
+        ))}
+      </div>
+    )
   const items: TabItem[] = lineas.map((l) => ({ key: l, label: ETIQUETA_LINEA[l], guia: `linea-${l}` }))
   return (
     <Tabs
