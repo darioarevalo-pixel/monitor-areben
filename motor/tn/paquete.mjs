@@ -88,23 +88,31 @@ export async function pedidosCanceladosEnPaquete(db, tienda, { ahora = new Date(
 }
 
 /**
- * Lee la entrada del verbo. Puro. @returns {{ error: string } | { lineas: Array<{ product_id: number, size_id: number, accion: string, deposito: string | null }> }}
+ * Lee la entrada del verbo. Puro. Sin `cantidad`, la fila resuelve TODO lo que queda de esa variante en el paquete. Con
+ * `cantidad` (desempaquetar ESCANEANDO, Bruno 11-dic): una variante puede venir dos veces, una por acción —lo escaneado
+ * vuelve, lo que faltó es No encontrado— y entre las dos cubren lo que queda (lo controla `resolver`).
+ * @returns {{ error: string } | { lineas: Array<{ product_id: number, size_id: number, accion: string, deposito: string | null, cantidad: number | null }> }}
  */
 export function leerResolucion(lineas) {
   if (!Array.isArray(lineas) || !lineas.length) return { error: 'Falta elegir qué pasó con cada producto.' }
   const out = []
-  const vistos = new Set()
+  const vistos = new Map()
   for (const l of lineas) {
     const product_id = Number(l?.product_id)
     const size_id = Number(l?.size_id)
     if (!Number.isInteger(product_id) || !Number.isInteger(size_id)) return { error: 'Producto inválido.' }
     if (!ACCIONES_PAQUETE.includes(l?.accion)) return { error: 'Acción inválida.' }
+    const cantidad = l?.cantidad == null ? null : Number(l.cantidad)
+    if (cantidad != null && !(Number.isInteger(cantidad) && cantidad > 0)) return { error: 'Cantidad inválida.' }
     const k = `${product_id}:${size_id}`
-    if (vistos.has(k)) return { error: 'Hay un producto repetido.' }
-    vistos.add(k)
+    const antes = vistos.get(k)
+    // Dos veces la misma variante: sólo partida (una por acción) y las dos con cantidad.
+    if (antes && (antes.accion === l.accion || antes.cantidad == null || cantidad == null)) return { error: 'Hay un producto repetido.' }
     const deposito = l.accion === 'desempaquetado' ? String(l.deposito || '') : null
     if (l.accion === 'desempaquetado' && !deposito) return { error: 'Falta a qué depósito vuelve.' }
-    out.push({ product_id, size_id, accion: l.accion, deposito })
+    const x = { product_id, size_id, accion: l.accion, deposito, cantidad }
+    vistos.set(k, x)
+    out.push(x)
   }
   return { lineas: out }
 }
@@ -131,6 +139,8 @@ export async function resolverPaqueteTN(db, { tienda, tn_id, lineas, usuario, ah
   } catch (err) {
     await db.query('rollback').catch(() => {})
     if (err?.code === '42P01') return fallo('SIN_TABLA', 'Falta la migración 098 en la base del motor.')
+    // Partido (una variante con las dos acciones) en una base con la clave vieja de la 098: falta la 099.
+    if (err?.code === '23505' && err?.constraint === 'tn_paquete_resuelto_pkey') return fallo('SIN_TABLA', 'Falta la migración 099 en la base del motor.')
     throw err
   }
 }
@@ -146,14 +156,21 @@ async function resolver(db, q, { tienda, id, lineas, usuario, ahora }) {
   const { netos } = await cargarNetos(q, tienda, [id])
   const res = (await cargarResueltos(db, tienda, [id])).get(id)
   const neto = netos.get(id) ?? new Map()
+  const pedidas = new Map()
   for (const l of lineas) {
     const k = `${l.product_id}:${l.size_id}`
-    l.cantidad = enPaqueteTN(neto.get(k), res?.get(k))
-    if (!l.cantidad) return fallo('YA_RESUELTO', `Tienda Nube ${o.numero}: ese producto ya no está en el paquete. Actualizá.`)
+    const queda = enPaqueteTN(neto.get(k), res?.get(k))
+    if (!queda) return fallo('YA_RESUELTO', `Tienda Nube ${o.numero}: ese producto ya no está en el paquete. Actualizá.`)
+    if (l.cantidad == null) l.cantidad = queda
+    pedidas.set(k, { queda, n: (pedidas.get(k)?.n ?? 0) + l.cantidad })
     if (l.deposito) {
       const [d] = await q('select 1 from deposito where marca = $1 and id = $2 and activo', [tienda, l.deposito])
       if (!d) return fallo('ENTRADA_INVALIDA', 'Ese depósito no existe o está desactivado.')
     }
+  }
+  // Con cantidades, entre lo que vuelve y lo No encontrado se cubre EXACTO lo que queda en el paquete (⛔ a medias ni de más).
+  for (const { queda, n } of pedidas.values()) {
+    if (n !== queda) return fallo('YA_RESUELTO', `Tienda Nube ${o.numero}: las cantidades no coinciden con lo que queda en el paquete. Actualizá.`)
   }
   const [m] = await q('select empresa_id from marca where id = $1', [tienda])
   if (!m) return fallo('ENTRADA_INVALIDA', `Falta la marca ${tienda} en la base.`)

@@ -1,7 +1,8 @@
 // ERP › Stock › «Pedidos cancelados» (Bruno 11-dic, maqueta aprobada): la vista por pedido y su ventana.
 import { describe, expect, it } from 'vitest'
-import { cambioDe, filtrarPedidos, haceDias, lineasIniciales, mensajeResuelto, paraMandar, resumenPedidos, textoAviso, textoPie } from '@/lib/erp/pedidos-cancelados.core.js'
+import { AVISO_ESCANEO, cambioDe, cambioEscaneado, filtrarPedidos, preguntaFaltantes, prendasDelPaquete, resolucionEscaneada, textoEscaneo, haceDias, lineasIniciales, mensajeResuelto, paraMandar, resumenPedidos, textoAviso, textoPie } from '@/lib/erp/pedidos-cancelados.core.js'
 import { reservaDePedidos, VISTAS } from '@/lib/erp/stock-lista.core.js'
+import { escanear, faltanEscanear } from '@/lib/erp/desarme.core.js'
 
 const p169 = { tienda: 'stunned', tn_id: '1', numero: 169, cliente: 'Misael Mansilla', cancelado_en: '2026-12-02T15:00:00Z', dias: 9, atrasado: true, empaquetado_en: 'tienda_nube', deposito: 'local',
   lineas: [{ id: '6/1', product_id: 6, size_id: 1, sku: 'STU-BUZ-0006-M', nombre: 'BUZO DIY', talleNombre: 'M', unidades: 1 }, { id: '7/2', product_id: 7, size_id: 2, sku: 'STU-REM-0007-M', nombre: 'REMERA S-MAIL GREY', talleNombre: 'M', unidades: 1 }] }
@@ -49,5 +50,41 @@ describe('Pedidos cancelados', () => {
     }
     expect([...reservaDePedidos(base).enBolsas]).toEqual([['6/1', 1], ['7/2', 1]])
     expect([...reservaDePedidos({ ...base, resueltos: [{ tienda: 'stunned', tn_id: '1', product_id: 7, size_id: 2, cantidad: 1 }] }).enBolsas]).toEqual([['6/1', 1]])
+  })
+})
+
+// Desempaquetar ESCANEANDO (Bruno 11-dic, maqueta https://claude.ai/artifact/Sj7xjAfT9iLeKMk3fKALdV).
+describe('Pedidos cancelados › desempaquetar escaneando', () => {
+  const filaDe = (id: string) => (id === '6/1' ? { barcode: '7791234500061', sku: 'STU-BUZ-0006-M' } : null)
+  const p2 = { ...p169, lineas: [{ ...p169.lineas[0], unidades: 2 }, p169.lineas[1]] }
+  it('se escanea por código de barras o SKU; uno de otro pedido ⛔ suma; ⛔ más de las que lleva', () => {
+    const prendas = prendasDelPaquete(p169, filaDe)
+    expect(prendas.map((p: { codigos: string[] }) => p.codigos)).toEqual([['7791234500061', 'STUBUZ0006M'], ['STUREM0007M']])
+    let r = escanear(prendas, {}, '7791234500061')
+    expect([r.resultado, r.contados]).toEqual(['ok', { '6/1': 1 }])
+    expect(escanear(prendas, r.contados, '7791234500061').resultado).toBe('de_mas')
+    expect(escanear(prendas, r.contados, 'F-0325-17PM').resultado).toBe('no_es')
+    r = escanear(prendas, r.contados, 'stu-rem-0007-m')
+    expect(faltanEscanear(prendas, r.contados)).toBe(0)
+    expect([AVISO_ESCANEO.no_es, AVISO_ESCANEO.de_mas]).toEqual(['Ese producto no es de este pedido. No se suma.', 'Ese producto ya está escaneado.'])
+  })
+  it('lo escaneado vuelve al depósito elegido y lo que no, No encontrado; 2 iguales y 1 escaneada ⇒ partido', () => {
+    expect(resolucionEscaneada(p169, { '6/1': 1, '7/2': 1 }, 'deposito')).toEqual([
+      { product_id: 6, size_id: 1, accion: 'desempaquetado', deposito: 'deposito', cantidad: 1 }, { product_id: 7, size_id: 2, accion: 'desempaquetado', deposito: 'deposito', cantidad: 1 }])
+    expect(resolucionEscaneada(p2, { '6/1': 1 }, 'local')).toEqual([
+      { product_id: 6, size_id: 1, accion: 'desempaquetado', deposito: 'local', cantidad: 1 }, { product_id: 6, size_id: 1, accion: 'no_encontrado', deposito: null, cantidad: 1 },
+      { product_id: 7, size_id: 2, accion: 'no_encontrado', deposito: null, cantidad: 1 }])
+  })
+  it('antes → después con lo escaneado', () => {
+    const fila = { estanteria: 3, enBolsas: 2, disponible: 5 }
+    expect(cambioEscaneado(fila, 1, 2).despues).toEqual({ fisico: 4, paquete: 0, disponible: 4 })
+    expect(cambioEscaneado(fila, 0, 2).despues).toEqual({ fisico: 3, paquete: 0, disponible: 3 })
+    expect(cambioEscaneado(fila, 5, 2).despues).toEqual({ fisico: 5, paquete: 0, disponible: 5 })
+  })
+  it('los textos de la maqueta', () => {
+    expect(textoEscaneo({ escaneadas: 0, faltan: 2, deposito: 'Local' })).toBe('Escaneá cada producto del paquete. Faltan 2.')
+    expect(textoEscaneo({ escaneadas: 1, faltan: 1, deposito: 'Local' })).toBe('Falta 1 sin escanear: si confirmás así, pasa a No encontrado.')
+    expect(textoEscaneo({ escaneadas: 2, faltan: 0, deposito: 'Local' })).toBe('Están todos. Vuelven al Físico de Local.')
+    expect(preguntaFaltantes(1, ['BUZO DIY · M'])).toEqual({ titulo: '¿Confirmar con 1 sin escanear?', mensaje: 'BUZO DIY · M pasa a No encontrado: deja de contarse y no vuelve al stock.', ok: 'Confirmar con 1 sin escanear', cancelar: 'Seguir escaneando' })
   })
 })

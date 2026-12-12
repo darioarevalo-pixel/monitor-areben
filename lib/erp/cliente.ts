@@ -656,7 +656,8 @@ export type PedidoCancelado = {
   deposito: string
   lineas: Array<{ id: string; product_id: number; size_id: number; sku: string | null; nombre: string; talleNombre: string; unidades: number }>
 }
-export type ResolucionPaquete = { product_id: number; size_id: number; accion: 'desempaquetado' | 'no_encontrado'; deposito: string | null }
+/** `cantidad` (opcional): cuántas unidades; sin ella, todas las que quedan. Un producto partido va en dos filas (motor sql/099). */
+export type ResolucionPaquete = { product_id: number; size_id: number; accion: 'desempaquetado' | 'no_encontrado'; deposito: string | null; cantidad?: number }
 export const resolverPaquete = (a: { marca: MarcaErp; tienda: string; tnId: string; lineas: ResolucionPaquete[] }) =>
   pedir<{ ok: true; numero: number; desempaquetadas: number; no_encontradas: number; movimientos: number }>(post({ accion: 'resolver-paquete', ...a }), '', 'No se pudo guardar.')
 export type ListaDeStock = { filas: FilaStock[]; /** «Pedidos cancelados»: por pedido (vacía en una base sin la 098). */ pedidosCancelados?: PedidoCancelado[]; /** Las ubicaciones ACTIVAS de la base, en orden (`depositosALaVista`): una desactivada ⛔ es columna. */ depositos: string[]; libroHasta: string | null; pedidosLeidosEn: string | null; pedidos: number; sinVariante: number; sinVariantePorTienda?: Record<string, number> }

@@ -114,7 +114,10 @@ export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, esca
     const resuelto = desarme ? null : resueltos.get(id) ?? null
     for (const [k, x] of resuelto ?? []) {
       const actual = objetivo.get(k)?.n ?? 0
-      const n = x.accion === 'desempaquetado' ? Math.min(0, actual + Number(x.cantidad)) : Math.min(actual, -Number(x.cantidad))
+      // Las desempaquetadas vuelven; las no encontradas quedan FUERA del estante (las dos, en el mismo producto: 099).
+      const vuelven = Number(x.desempaquetado ?? (x.accion === 'desempaquetado' ? x.cantidad : 0))
+      const fuera = Number(x.no_encontrado ?? (x.accion === 'no_encontrado' ? x.cantidad : 0))
+      const n = Math.min(0, actual + vuelven, -fuera)
       if (n) objetivo.set(k, { v: objetivo.get(k)?.v ?? indice.variante?.(...k.split(':').map(Number)) ?? {}, n })
       else objetivo.delete(k)
     }
@@ -127,7 +130,7 @@ export function planArmadoTN({ tienda, ordenes, netos, previos, desarmados, esca
       const v = objetivo.get(k)?.v ?? indice.variante?.(pid, sid) ?? {}
       const n = (previos.get(`${id}:${k}`) ?? 0) + 1
       const res = resuelto?.get(k) ?? null
-      const desempaquetado = diff > 0 && res?.accion === 'desempaquetado'
+      const desempaquetado = diff > 0 && Number(res?.desempaquetado ?? (res?.accion === 'desempaquetado' ? 1 : 0)) > 0
       const motivo = diff < 0 ? (salioDelEstanteTN(o) ? 'armado' : 'escaneado') : desarme ? 'desarmado' : desempaquetado ? 'desempaquetado' : salioDelEstanteTN(o) ? 'volvió' : 'sin armar'
       movimientos.push({
         linea: tienda, product_id: pid, size_id: sid, sku: v.sku ?? null, barcode: v.barcode ?? null, deposito: desempaquetado ? res.deposito : deposito, cantidad: diff,
@@ -159,8 +162,23 @@ export function enBolsasDe({ ordenes, netos, corte, resueltos = new Map() }) {
 }
 
 /**
- * Lo resuelto en ERP › Stock › «Pedidos cancelados» (`tn_paquete_resuelto`, sql/098) de esos pedidos: tn_id → ('pid:sid' →
- * { accion, cantidad, deposito, usuario, en }). Sin la tabla (base sin la 098), vacío: todo sigue como antes.
+ * Una fila de `tn_paquete_resuelto` sumada a lo que ya había de esa variante en el pedido. Desde la 099 (Bruno 11-dic: se
+ * desempaqueta ESCANEANDO) una variante puede tener DOS filas: las unidades escaneadas (`desempaquetado`) y las que faltaron
+ * (`no_encontrado`). Puro. @returns {{ cantidad: number, desempaquetado: number, no_encontrado: number, accion: string, deposito: string | null, usuario: string, en: any }}
+ */
+export function sumarResuelto(antes, r) {
+  const x = antes ?? { cantidad: 0, desempaquetado: 0, no_encontrado: 0, accion: r.accion, deposito: null, usuario: r.usuario, en: r.en }
+  const n = Number(r.cantidad)
+  const y = { ...x, cantidad: x.cantidad + n, [r.accion]: x[r.accion] + n }
+  if (r.accion === 'desempaquetado') Object.assign(y, { deposito: r.deposito, usuario: r.usuario, en: r.en })
+  // `accion` = la de TODAS sus unidades; partido ⇒ 'partido' (el plan mira `desempaquetado` y `no_encontrado`).
+  y.accion = y.desempaquetado && y.no_encontrado ? 'partido' : y.desempaquetado ? 'desempaquetado' : 'no_encontrado'
+  return y
+}
+
+/**
+ * Lo resuelto en ERP › Stock › «Pedidos cancelados» (`tn_paquete_resuelto`, sql/098 y 099) de esos pedidos: tn_id → ('pid:sid' →
+ * `sumarResuelto`). Sin la tabla (base sin la 098), vacío: todo sigue como antes.
  */
 export async function cargarResueltos(db, tienda, ids) {
   const q = comoMotor(db).q
@@ -172,7 +190,8 @@ export async function cargarResueltos(db, tienda, ids) {
   for (const r of await q(`select tn_id::text as tn_id, product_id, size_id, cantidad, accion, deposito, usuario, en from tn_paquete_resuelto
       where tienda = $1 and tn_id = any($2::bigint[])`, [tienda, ids])) {
     if (!m.has(r.tn_id)) m.set(r.tn_id, new Map())
-    m.get(r.tn_id).set(`${r.product_id}:${r.size_id}`, { accion: r.accion, cantidad: Number(r.cantidad), deposito: r.deposito, usuario: r.usuario, en: r.en })
+    const k = `${r.product_id}:${r.size_id}`
+    m.get(r.tn_id).set(k, sumarResuelto(m.get(r.tn_id).get(k), r))
   }
   return m
 }
