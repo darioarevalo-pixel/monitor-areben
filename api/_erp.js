@@ -50,6 +50,7 @@
  *   GET  ?recurso=erp&vista=ventas&marca=…&q=nº|cliente&desde&hasta    busca ventas propias (las del motor)
  *   GET  ?recurso=erp&vista=venta&marca=…&id=UUID                      la ficha: prendas, pagos, factura, estado
  *   POST {recurso:'erp', accion:'anular', marca, ventaId, motivo, devolucion:{forma}, cliente?}  anula una venta propia (por el motor, §17)
+ *   POST {recurso:'erp', accion:'resolver-vuelta', marca, ventaId, recibidas, deposito, motivo}  «A recibir»: Recibir / No volvió (Bruno 12-dic)
  *   POST {recurso:'erp', accion:'confirmar-vuelta', marca, ventaId}    la prenda de una anulada a desarmar/recibir volvió (§17)
  *   GET  ?recurso=erp&vista=saldo&marca=…&doc=DNI                      el saldo a favor de la clienta (el de prueba)
  *   GET  ?recurso=erp&vista=clientas&marca=…&q=CUIT|nombre[&linea=…]    las fichas de clientas (factura A en la Caja; con línea, el ⌘K)
@@ -162,6 +163,7 @@ import { accionDeCheque, carteraDeCheques } from './_erp-cheques.js'
 import { gastosDelPeriodo, registrarGastoErp } from './_erp-gastos.js'
 import { empujesDeStock, mandarStock } from './_erp-empuje-stock.js'
 import { cargarVentaManual, datosParaCargar } from './_erp-cargar.js'
+import { enArreglo } from '../lib/erp/a-recibir.core.js'
 
 const MARCAS = ['bdi', 'zattia']
 
@@ -1046,6 +1048,24 @@ export async function confirmarVueltaPropia({ marca, body, usuario }) {
     const r = await confirmarVuelta(db, { venta_id: ventaId, usuario: usuario || 'monitor' })
     if (!r.ok) return errorDelMotor(r)
     return { ok: true, movimientos: r.movimientos, vuelta: r.vuelta }
+  })
+}
+
+/**
+ * «A recibir» (Bruno 12-dic, punto 6 del doc de Darío): lo escaneado vuelve a la ubicación elegida; lo demás «No volvió», con un gasto
+ * de post-venta al costo de la venta y el motivo (motor `resolverVuelta`). Las del Día de arreglos (`EN_ARREGLO`) ⛔ se resuelven acá.
+ */
+export async function resolverVueltaPropia({ marca, body, usuario }) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  const ventaId = String(body?.ventaId ?? '')
+  if (!/^[0-9a-f-]{36}$/i.test(ventaId)) return { status: 400, error: 'Venta inválida' }
+  const recibidas = body?.recibidas && typeof body.recibidas === 'object' && !Array.isArray(body.recibidas) ? body.recibidas : {}
+  return conMotor(marca, 'A recibir', async (db, { resolverVuelta }) => {
+    const [v] = (await db.query('select numero::text as numero from venta where id = $1', [ventaId])).rows
+    if (v && enArreglo(marca, v.numero)) return { status: 409, error: `La venta ${v.numero} se arregla el Día de arreglos.` }
+    const r = await resolverVuelta(db, { venta_id: ventaId, usuario: usuario || 'monitor', deposito: body?.deposito ? String(body.deposito) : undefined, recibidas, motivo: String(body?.motivo ?? '') })
+    if (!r.ok) return errorDelMotor(r)
+    return { ok: true, recibidas: r.recibidas, no_volvieron: r.no_volvieron, movimientos: r.movimientos, ajuste: r.ajuste }
   })
 }
 
@@ -2693,6 +2713,10 @@ export default async function handler(req, res) {
     }
     if (body.accion === 'corregir-productos') {
       const r = await corregirProductosErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'resolver-vuelta') {
+      const r = await resolverVueltaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'confirmar-vuelta') {

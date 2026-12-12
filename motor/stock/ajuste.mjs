@@ -29,9 +29,12 @@ export const MOTIVOS = {
   faltante_robo: 'Faltante o robo',
   uso_interno: 'Uso interno',
   devolucion_proveedor: 'Devolución a proveedor',
+  no_volvio: 'No volvió',
 }
 /** Los que sacan prendas del stock: la cantidad va en negativo. */
-const SOLO_SALEN = new Set(['fallado', 'canje', 'regalo', 'consumible', 'muestra_cliente', 'faltante_robo', 'uso_interno', 'devolucion_proveedor'])
+const SOLO_SALEN = new Set(['fallado', 'canje', 'regalo', 'consumible', 'muestra_cliente', 'faltante_robo', 'uso_interno', 'devolucion_proveedor', 'no_volvio'])
+/** Los que arma SÓLO un flujo del motor, ⛔ una pantalla de ajustes: `no_volvio` lo arma `resolverVuelta` (Bruno 12-dic). */
+const DEL_FLUJO = { no_volvio: 'vuelta' }
 /**
  * A qué gasto va cada motivo (Bruno 25-oct). `conteo` y `otro` ⇒ pérdida / sin categoría. Se guarda en el ajuste el día
  * que se arma (sql/047): cambiar esta tabla ⛔ reescribe el pasado.
@@ -40,11 +43,12 @@ export const CATEGORIAS = {
   canje: 'marketing', consumible: 'marketing', muestra_cliente: 'marketing', regalo: 'marketing',
   fallado: 'perdida', faltante_robo: 'perdida', conteo: 'perdida',
   uso_interno: 'operativo', devolucion_proveedor: 'sin_gasto',
+  no_volvio: 'postventa',   // Bruno 12-dic: «otro que seria gasto seria este de postventa»
   otro: null,
 }
 /** Los que ⛔ esperan a un admin: los hace el flujo operativo (canje, cierre de una sesión de fotos). El resto, como siempre. */
 export const INSTANTANEOS = new Set(['canje', 'consumible'])
-export const FUENTES = ['mano', 'conciliacion', 'contar', 'salida']
+export const FUENTES = ['mano', 'conciliacion', 'contar', 'salida', 'vuelta']
 export const MAX_RENGLONES = 500
 /** Un conteo del módulo de Depósito (el del Excel para GN) más nuevo que esto sobre la misma prenda ⇒ aviso. */
 const CONTEO_RECIENTE_MS = 3 * 864e5
@@ -68,6 +72,7 @@ export function armarAjuste(e, { empresa_id, depositos, niveles, costos = new Ma
   if (e.motivo === 'otro' && (!detalle || detalle.length < 3)) return falla('ENTRADA_INVALIDA', 'Con motivo «Otro» hay que escribir por qué', 'detalle')
   const fuente = e.fuente ?? 'mano'
   if (!FUENTES.includes(fuente)) return falla('ENTRADA_INVALIDA', `Fuente desconocida: ${fuente}`, 'fuente')
+  if (DEL_FLUJO[e.motivo] && fuente !== DEL_FLUJO[e.motivo]) return falla('ENTRADA_INVALIDA', `«${MOTIVOS[e.motivo]}» lo arma otro trámite, ⛔ un ajuste a mano`, 'motivo')
   if (!depositos.includes(e.deposito)) return falla('ENTRADA_INVALIDA', `Depósito desconocido para ${e.linea}: ${e.deposito}`, 'deposito')
   const entrada = Array.isArray(e.renglones) ? e.renglones : []
   if (!entrada.length) return falla('ENTRADA_INVALIDA', 'El ajuste no tiene prendas', 'renglones')
@@ -247,7 +252,7 @@ export async function devolverCanje(db, e, { ahora = new Date() } = {}) {
  * mayorista al que le FALTA una prenda mientras se arma (Bruno 18-nov): ya se sabe que ⛔ está, y esperar la aprobación dejaría el
  * libro con una unidad que la tienda podría vender.
  */
-export async function guardarAjuste(db, e, { ahora = new Date(), devolucionCanje = null, instantaneo = false } = {}) {
+export async function guardarAjuste(db, e, { ahora = new Date(), devolucionCanje = null, instantaneo = false, costos: costosDados = null } = {}) {
   const ctx = await contexto(db, e?.linea)
   if (!ctx) return falla('ENTRADA_INVALIDA', `Línea desconocida: ${e?.linea}`, 'linea')
   // Con `ref` el ajuste es idempotente (sql/050): repetir el pedido devuelve el que ya está. ⛔ se nombra la columna sin `ref`.
@@ -258,7 +263,7 @@ export async function guardarAjuste(db, e, { ahora = new Date(), devolucionCanje
   }
   const variantes = Array.isArray(e.renglones) ? e.renglones.filter((r) => entero(r?.product_id) && entero(r?.size_id)) : []
   const niveles = await nivelesDe(db, e.deposito, variantes)
-  const costos = devolucionCanje?.costos ?? await costosDe(db, [...new Set(variantes.map((v) => Number(v.product_id)))])
+  const costos = devolucionCanje?.costos ?? costosDados ?? await costosDe(db, [...new Set(variantes.map((v) => Number(v.product_id)))])
   const armado = armarAjuste(e, { ...ctx, niveles, costos, devuelveCanje: Boolean(devolucionCanje), instantaneo: instantaneo === true })
   if (!armado.ok) return armado
   const [n] = await q(db, `insert into stock_ajuste_numero (linea, ultimo) values ($1, 1)

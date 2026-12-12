@@ -27,6 +27,8 @@ const TIPO: Record<TipoAlerta, { nombre: string; tono: 'danger' | 'warning' | 'b
   'publicado-sin-stock': { nombre: 'Publicado sin stock', tono: 'brand' },
   // Bruno 11-dic: el pedido cancelado que sigue empaquetado más de 1 día (ERP › Stock › «Pedidos cancelados»).
   'pedido-cancelado': { nombre: 'Pedido cancelado', tono: 'warning' },
+  // Bruno 12-dic: la venta anulada que espera el producto más de 7 días (Stock › Pedidos cancelados › A recibir).
+  'venta-a-recibir': { nombre: 'Venta a recibir', tono: 'warning' },
 }
 
 const fecha = (iso?: string | null) => {
@@ -160,7 +162,7 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
   const viva = a.estado === 'abierta' || a.estado === 'reabierta'
   const veces = a.datos.veces ?? 1
   // El `tnId` de «Pedido cancelado» es el de un PEDIDO: ⛔ es un producto de la tienda.
-  const base = a.datos.tnId && a.tipo !== 'pedido-cancelado' ? adminBaseUrl(a.linea || a.store) : null
+  const base = a.datos.tnId && a.tipo !== 'pedido-cancelado' && a.tipo !== 'venta-a-recibir' ? adminBaseUrl(a.linea || a.store) : null
   const linkTienda = base ? `${base}/${a.datos.tnId}` : null
   return (
     <div style={{ border: `1px solid ${color.line}`, borderRadius: 10, padding: space[3], display: 'grid', gap: space[1.5] }}>
@@ -186,6 +188,8 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
           <>Está publicado en la tienda y no le queda stock. Ocultalo o cargale stock.</>
         ) : a.tipo === 'pedido-cancelado' ? (
           <>Se canceló el {fecha(a.datos.canceladoEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto empaquetado' : 'productos empaquetados'} y nadie dijo qué pasó con el paquete. Resolvelo en Areben Gestión › Stock › Pedidos cancelados.</>
+        ) : a.tipo === 'venta-a-recibir' ? (
+          <>Anulada el {fecha(a.datos.anuladaEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto' : 'productos'} sin recibir. Areben Gestión › Stock › Pedidos cancelados › A recibir.</>
         ) : (
           <>El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.</>
         )}

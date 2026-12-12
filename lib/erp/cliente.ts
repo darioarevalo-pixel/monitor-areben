@@ -660,7 +660,15 @@ export type PedidoCancelado = {
 export type ResolucionPaquete = { product_id: number; size_id: number; accion: 'desempaquetado' | 'no_encontrado'; deposito: string | null; cantidad?: number }
 export const resolverPaquete = (a: { marca: MarcaErp; tienda: string; tnId: string; lineas: ResolucionPaquete[] }) =>
   pedir<{ ok: true; numero: number; desempaquetadas: number; no_encontradas: number; movimientos: number }>(post({ accion: 'resolver-paquete', ...a }), '', 'No se pudo guardar.')
-export type ListaDeStock = { filas: FilaStock[]; /** «Pedidos cancelados»: por pedido (vacía en una base sin la 098). */ pedidosCancelados?: PedidoCancelado[]; /** Las ubicaciones ACTIVAS de la base, en orden (`depositosALaVista`): una desactivada ⛔ es columna. */ depositos: string[]; libroHasta: string | null; pedidosLeidosEn: string | null; pedidos: number; sinVariante: number; sinVariantePorTienda?: Record<string, number> }
+/** «A recibir» (Bruno 12-dic): la venta anulada que espera que el producto vuelva. `costo` = el de la venta (el gasto si ⛔ vuelve). */
+export type VentaARecibir = {
+  id: string; numero: number; marca: 'bdi' | 'zattia' | 'stunned'; deposito: string; motivo: string | null; anulada_en: string | null
+  cliente: string | null; pedido: number | null; dias: number | null; atrasada: boolean
+  lineas: Array<{ id: string; variante: string; product_id: string; size_id: string; sku: string | null; barcode: string | null; cantidad: number; costo: number; nombre: string; talleNombre: string }>
+}
+export const resolverVuelta = (a: { marca: MarcaErp; ventaId: string; recibidas: Record<string, number>; deposito: string; motivo: string }) =>
+  pedir<{ ok: true; recibidas: number; no_volvieron: number; movimientos: number; ajuste: { id: string; numero: number } | null }>(post({ accion: 'resolver-vuelta', ...a }), '', 'No se pudo guardar.')
+export type ListaDeStock = { filas: FilaStock[]; /** «Pedidos cancelados»: por pedido (vacía en una base sin la 098). */ pedidosCancelados?: PedidoCancelado[]; aRecibir?: VentaARecibir[]; /** Las ubicaciones ACTIVAS de la base, en orden (`depositosALaVista`): una desactivada ⛔ es columna. */ depositos: string[]; libroHasta: string | null; pedidosLeidosEn: string | null; pedidos: number; sinVariante: number; sinVariantePorTienda?: Record<string, number> }
 export const leerListaDeStock = (marca: MarcaErp, { reusar = false } = {}) =>
   compartida(`&vista=stock-lista&marca=${marca}`, reusar, () => pedir<ListaDeStock>(null, `&vista=stock-lista&marca=${marca}&nc=${Date.now()}`, 'No se pudo leer el stock.'))
 
