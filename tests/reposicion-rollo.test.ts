@@ -19,14 +19,22 @@ describe('el papel de 80 mm de Reposición y Devolución', () => {
     expect(t.some((x) => x.startsWith('Preparó'))).toBe(true)
   })
 
-  // Bruno 12-dic: primero el producto, grande; debajo la posición y el SKU; las marcas que quedan, debajo.
-  it('cada renglón: la cantidad, el producto, «posición · SKU» y sus marcas', () => {
+  // Bruno 12-dic (con la foto del papel): «a la izquierda el nombre y el sku con fuerza y a la derecha la cantidad» y «el
+  // listo no tiene sentido pq no salen con birome, asi que ese casillero borralo».
+  it('cada renglón: el producto y «SKU · posición» en negrita a la izquierda, la cantidad a la derecha, sin casilla', () => {
     const [p] = armarRollo({ titulo: 'REPOSICIÓN ZATTIA', filas: [fila(1, 3, ['No encontrado 2 veces'])], pie: [] }, T0, partir)
     const t = textos(p)
     const i = t.indexOf('MINI 1 · M')
     expect(t[i - 1]).toBe('3')
-    expect(t[i + 1]).toBe('02-1 · RMI-0001-M')
+    expect(t[i + 1]).toBe('RMI-0001-M · 02-1')
     expect(t[i + 2]).toBe('» No encontrado 2 veces')
+    const cant = p.ops.find((o) => o.k === 'txt' && o.txt === '3')
+    expect(cant && cant.k === 'txt' && cant.align).toBe('der')
+    const sku = p.ops.find((o) => o.k === 'en' && o.txt === 'RMI-0001-M · 02-1')
+    expect(sku && sku.k === 'en' && sku.bold).toBe(true)
+    expect(p.ops.some((o) => (o.k as string) === 'casilla')).toBe(false)
+    expect(t).not.toContain('Listo')
+    expect(t).toContain('Cantidad')
   })
 
   // 19-oct-2026: la Epson imprimía sólo una parte de la devolución (lo mismo que el chequeo el 14-oct).
@@ -37,8 +45,8 @@ describe('el papel de 80 mm de Reposición y Devolución', () => {
     for (const p of paginas) expect(p.alto).toBeLessThanOrEqual(ALTO_MAX)
     paginas.forEach((p, i) => expect(textos(p)).toContain(`Parte ${i + 1} de ${paginas.length}`))
     for (const p of paginas.slice(0, -1)) expect(textos(p)).toContain('Sigue en el próximo papel.')
-    for (const p of paginas.slice(1)) expect(textos(p)).toContain('Cantidad · Producto')
-    const skus = paginas.flatMap(textos).filter((x) => / · RMI-/.test(x)).map((x) => x.split(' · ')[1])
+    for (const p of paginas.slice(1)) expect(textos(p)).toContain('Producto')
+    const skus = paginas.flatMap(textos).filter((x) => /^RMI-/.test(x)).map((x) => x.split(' · ')[0])
     expect(skus).toEqual(filas.map((f) => f.sku))
     expect(textos(paginas[paginas.length - 1]).some((x) => x.startsWith('Preparó'))).toBe(true)
   })

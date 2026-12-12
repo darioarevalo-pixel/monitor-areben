@@ -44,6 +44,32 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
 - Con la preparación abierta, la Devolución también cambia cantidades y En bolsa / Libre (`cantidades` acepta `bolsa`).
 - BDI ⛔ tiene En bolsa / Libre: sus fundas vuelven libres (como desde el 10-nov).
 
+- 🔑 **Para preparar — pedidos en el medio** (Bruno 12-dic-2026: «administracion define la reposicion … un espacio intermedio
+  … que la gente aprete el boton preparar desde afuera»). Administración (Lorena, a mano, a primera hora) arma la lista y
+  aprieta **Enviar a preparar**: la lista queda fija en un pedido (`repo_armado` con estado `para_preparar`, uno por línea y
+  sentido). **Uno nuevo reemplaza al que no se empezó** («se pide sobre el stock no sobre lo pendiente a transferir»): el
+  botón dice «Enviar de nuevo» y pregunta. Con la preparación abierta dice «En preparación» y ⛔ manda.
+  - La pestaña **Para preparar** es el espacio de TODOS: los pedidos de las tres marcas (`action=para-preparar`, una lectura
+    por base), con Imprimir y **Preparar / Seguir preparando** (Recibir con el escaneo en Destino). Preparar = la MISMA fila
+    pasa a `en_curso` (`action=preparar`): la preparación de siempre. Al transferir queda **Preparado** (`transferido`).
+    En esta pestaña la barra de marcas se ve bloqueada: «la vista no puede cambiar tanto».
+  - **Descartar la preparación la devuelve a «Para preparar»** con la lista como se mandó (`enviado.pedido`).
+  - `enviado` = `{ por, en, pedido }`: quién mandó, cuándo y la lista. `creado_en` pasa a ser cuándo se EMPEZÓ a preparar
+    (el historial y el correo miden abrir → cerrar). Migración: `sql/migrate-repo-armado-para-preparar.sql` (las dos bases);
+    sin ella todo anda salvo «Enviar a preparar», que avisa. Por eso el handler lee con `select('*')`.
+  - 🔴 **Depósito y Local ven SÓLO «Para preparar»** (`soloParaPreparar`, `lib/permisos.core.js`): entran a Reposición por la
+    función (`ACCESO_POR_FUNCION` › `keys`) y ⛔ mandan pedidos ni abren una lista propia (403 en `enviar` y `abrir`). Quien
+    ya la veía (admin, Administración, Dirección o la sección tildada en esa marca: hoy Lorena, Karen, Josefina, Agustina)
+    sigue viendo todo. **Configurar: sólo Darío y Bruno, como antes** («si nunca lo tuvo, no lo necesito»).
+  - El pedido sin empezar ⛔ es un armado: ⛔ historial, ⛔ correo de la mañana (la reposición sigue «sin iniciar»); en ERP ›
+    Transferencias se ve como «Para preparar». El Local ⛔ escanea al recibir, por ahora.
+  - Cada renglón congela su posición (`LineaPedido.ubic`): el papel de un pedido de otra línea sale por posición igual.
+- 🔑 **Bikinis juntas** (Bruno 12-dic-2026: «en posicion, estan las bikinis y los corpinos en la misma bolsa»): `orden.ts`
+  (`cmpRecorrido`) ordena la lista, los dos papeles y la preparación por posición y, dentro, la BOMBACHA y el CORPIÑO del
+  mismo conjunto seguidos. El conjunto sale del NOMBRE (medido: 7 SKU de bikini mal cargados).
+- **El papel de 80 mm** (Bruno 12-dic): nombre y «SKU · posición» en negrita a la izquierda, la cantidad a la derecha; ⛔
+  casilla ni «Listo» («no salen con birome»). 🔴 Las PARTES de 250 mm (`lib/rollo80.ts`) quedan hasta que alguien suba el
+  largo de hoja en el driver de la Epson y se pruebe: sacarlas antes vuelve a perder el final de la lista.
 - **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
   🔑 **Pedido es SÓLO del Exclusivo online** (`paraPedidoFila`): lo que no lo es va al local y el pedido se arma allá.
   En Pedidos la cantidad es **fija** (`cantidadFija`).
@@ -104,9 +130,9 @@ columna.
   Devolución de Zattia/Stunned (BDI la tiene oculta). `tests/reposicion-sin-reponer.test.ts`.
 - 🔑 **Los papeles llevan sólo lo que se hace** (Darío): ⛔ ni stock ni ventas ni «para exhibir». El
   A4 de Lorena: producto · talle · cuánto · una casilla (tilde / cruz / número, **en palabras**:
-  Helvetica no tiene ✓ ni ✗). El rollo de Camila: SKU · «PRODUCTO - variante» · Cant. · Listo.
-- 🔑 **Orden:** Camila (local) **por SKU**, que es como está ordenado el depósito del local. Lorena
-  **por ubicación** del depósito (la observación de GN, hoy vacía en Zattia) y sin ubicación por SKU.
+  Helvetica no tiene ✓ ni ✗). El rollo de 80 mm: «PRODUCTO · variante» y «SKU · posición» a la izquierda, la cantidad a la derecha (⛔ «Listo» desde el 12-dic-2026).
+- 🔑 **Orden:** la Devolución **por SKU**, que es como está ordenado el depósito del local. La Reposición
+  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas (`orden.ts`); sin posición, al final.
 - 🔑 **OUTLET («SIN CAMBIO») y ACCESORIO** son «todo exhibido» por el nombre: no tienen categoría en
   GN. Una marca por producto les gana. «Por categoría» se sacó de la pantalla (TN mezcla «BEST
   SELLERS» y «(sin categoría)»); el cálculo la entiende igual (`modosCat`).

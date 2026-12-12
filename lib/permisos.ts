@@ -33,6 +33,7 @@ import {
   seccionesDeFuncion as seccionesDeFuncionJs,
   SECCION_AREA as SECCION_AREA_JS,
   tieneFuncion as tieneFuncionJs,
+  soloParaPreparar as soloParaPrepararJs,
 } from './permisos.core.js'
 export { APROBACIONES_ERP, ERP_PERMISOS, ERP_ROLES, PERMISOS_EDITABLES, perfilVistoComo, permisoErpDe, permisosErp, puedeErp } from './permisos.core.js'
 
@@ -161,6 +162,11 @@ export function esAdmin(perfil: Perfil | null): boolean {
 /** ¿El perfil tiene la función `f`? (los admins NO la tienen implícita: es un rol de flujo). */
 export function tieneFuncion(perfil: Perfil | null, f: Funcion): boolean {
   return tieneFuncionJs(perfil, f)
+}
+
+/** Reposición: ¿ve sólo «Para preparar»? (Depósito y Local por la función, Bruno 12-dic-2026). */
+export function soloParaPreparar(perfil: Perfil | null, marca: Marca): boolean {
+  return soloParaPrepararJs(perfil, marca)
 }
 
 /** ¿Este perfil ve `key` en `marca`? Precedencia y matices, en el core. */
