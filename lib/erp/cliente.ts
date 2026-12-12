@@ -735,7 +735,12 @@ export type CobroDelMotor = {
 export type TotalesCobros = { plata: number; entro: number; salio: number; por_medio: Record<string, number> }
 export type ContraentregaAbierta = { venta_id: string; numero: number | null; canal: string | null; origen: string | null; en: string; monto: number; cliente: { id: string; nombre: string | null } | null; linea: string }
 export type EntregaSinCobro = { id: string; linea: string; numero: string; forma_pago: 'efectivo' | 'transferencia'; monto: number | null; entrego: string; entregada_en: string; avisos: string[]; motivo: string | null; intento_en: string; intentos: number | string }
-export type CobrosDelPeriodo = { desde: string; hasta: string; prueba: boolean; cobros: CobroDelMotor[]; totales: Record<string, TotalesCobros>; contraentregas?: ContraentregaAbierta[]; entregasPendientes?: EntregaSinCobro[]; otroLibro: number }
+/** Una venta de TN con devolución parcial en Tienda Nube (`devolucionesParcialesTN`, `api/_erp-cobros.js`; Bruno 12-dic). */
+export type DevolucionParcialTN = {
+  venta_id: string; venta_numero: number; linea: string; total: number; ocurrida_en: string; pedido: string; actualizada_en: string
+  gateway: string | null; medio: string | null; cliente_id: string | null; cliente: string | null; unidades: number
+}
+export type CobrosDelPeriodo = { desde: string; hasta: string; prueba: boolean; cobros: CobroDelMotor[]; totales: Record<string, TotalesCobros>; contraentregas?: ContraentregaAbierta[]; entregasPendientes?: EntregaSinCobro[]; devolucionesParciales?: DevolucionParcialTN[]; otroLibro: number }
 export type ReintentoDeEntregas = { ok: true; revisadas: number; registradas: number; siguen: { id: string; linea: string; motivo: string | null }[] }
 /** De UNA línea (la tienda del menú), como la lista que lo muestra. */
 export const reintentarEntregas = (marca: MarcaErp, linea: string) =>

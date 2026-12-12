@@ -15,6 +15,13 @@ export const DIAS_PARA_CANCELAR = 15
 
 export const PAGADA = new Set(['paid', 'partially_paid', 'authorized'])
 export const DEVUELTA = new Set(['refunded', 'voided', 'partially_refunded'])
+/**
+ * 🔑 Lo que ANULA la venta: devuelto ENTERO o anulado. «Devuelto parcialmente» ⛔ (Bruno 12-dic, punto 3 del doc de Darío
+ * «Pedidos BDI»: las ventas 33799 y 33727 se anularon enteras por una devolución de una parte). La venta queda entera y sale en
+ * ERP › Ventas › Cobros › Para revisar hasta que alguien diga qué producto volvió y por qué. TN sólo informa el estado: ⛔ el monto
+ * ni el producto. ⛔ Cambia el resto de `DEVUELTA` (reserva, Para desarmar, Logística): eso es el punto 4, sin decidir.
+ */
+export const ANULA_VENTA = new Set(['refunded', 'voided'])
 
 /** ¿Es venta para el motor? La condición de `planVentasTN` (un pedido pagado sin `pagada_en` ⛔ es venta todavía). */
 export const esVentaTN = (o) => PAGADA.has(o.payment_status) && !!o.pagada_en

@@ -14,7 +14,8 @@
  * ⛔ se registra a medias: si una línea no tiene variante en GN o el medio no tiene cuenta, el pedido se SALTA y
  * se cuenta por qué (la próxima corrida lo vuelve a intentar: la clave es el pedido).
  */
-import { PAGADA, DEVUELTA, varianteDeLineaTN } from './cruce.mjs'
+import { PAGADA, varianteDeLineaTN } from './cruce.mjs'
+import { ANULA_VENTA } from '../venta/pago-tn.mjs'
 import { repartirPrecio } from './kit.mjs'
 import { TIENDAS } from './orden.mjs'
 
@@ -102,7 +103,9 @@ export function planVentasTN({ tienda, ordenes, indice, cuentas, ya, real = fals
   for (const o of ordenes) {
     const ref = origenRef(tienda, o.tn_id)
     const existente = ya.get(ref)
-    const caida = o.status === 'cancelled' || DEVUELTA.has(o.payment_status)
+    const caida = o.status === 'cancelled' || ANULA_VENTA.has(o.payment_status)
+    // Devuelto en PARTE (Bruno 12-dic): la venta que ya está queda; ⛔ nace una nueva (el pago ⛔ es `PAGADA`).
+    if (o.payment_status === 'partially_refunded' && !caida) { if (existente) yaEstan++; continue }
     if (caida) {
       if (existente && existente.estado !== 'anulada') anular.push({ venta_id: existente.id, numero: Number(o.numero), motivo: `Tienda Nube: pedido #${o.numero} ${o.status}/${o.payment_status}` })
       continue

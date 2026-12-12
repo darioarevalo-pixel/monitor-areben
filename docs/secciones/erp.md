@@ -250,6 +250,12 @@ Núcleo `lib/erp/facturacion-lista.core.js`; el Nº, la clienta y las facturas d
   POST `reintentar-entregas` → `reintentarEntregasErp` en `api/_erp-cobros.js`, que llama `reintentarEntregas` del motor por línea; el resultado sale en palabras con
   `textoDelReintento`). 🔴 Cada cobro que ahora sí sale CREA una venta (fila inmutable) ⇒ ⛔ ejercerlo en prod sin una entrega de PRUEBA y el OK de Bruno.
   La lista se vacía cuando se arregla lo que faltaba y se reintenta. Tests en `erp-cobros`.
+- 🔑 **`erp › Ventas › Cobros` · «Para revisar» también lleva las DEVOLUCIONES PARCIALES de Tienda Nube** (Bruno 12-dic, punto 3 del doc de Darío
+  «Pedidos BDI»): desde el motor `78b2008` una devolución PARCIAL en TN (`partially_refunded`) ⛔ anula la venta (`ANULA_VENTA`: sólo `refunded`/`voided`);
+  la venta queda ENTERA y sale acá. GET de Cobros ⇒ `devolucionesParciales` (`devolucionesParcialesTN`: venta viva + `tn_orden.payment_status`, ⛔ depende del
+  período) ⇒ filas de clase `devolucion_parcial` (`armarDevolucionParcial`), ⛔ en «Todos» ni en el resumen. TN ⛔ dice el monto ni el producto ⇒ la fila
+  lleva el TOTAL en cursiva. La columna «Cuenta» de la vista se llama «Qué revisar». ⚠️ Todavía ⛔ hay cómo sacarla de la lista: eso es decir qué volvió
+  y por qué (punto 7). Palabras nuevas, propuesta para Darío: «Devolución parcial en Tienda Nube» · «Qué revisar» · «Nada para revisar.».
 - 🔑 **`erp › Configuración › Tokens de la API`** (estándar de Ger B.13, reemplaza a `bin/ext-token.mjs` del motor salvo apagar a una persona): quién consulta
   `erp.arebensrl.com/api/ext/v1`. **Sólo Admin, lo corta el SERVIDOR** (`configurar`; ⛔ `PERMISOS_EDITABLES` lo reparte). Puerta `api/_erp-tokens.js`, núcleo
   `lib/erp/tokens.core.js`, pantalla `components/erp/TokensApi.tsx`; verbos del motor `motor/ext/tokens.mjs`, base de BDI también para Zattia. Lista con estado, nuevo con

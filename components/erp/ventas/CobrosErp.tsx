@@ -24,7 +24,7 @@ import { BotonActualizar, BuscadorLista, ChipEstado, FiltroOpciones, VistasLista
 import { leerCobros, reintentarEntregas, type CobrosDelPeriodo, type MarcaErp } from '@/lib/erp/cliente'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import {
-  COLUMNAS, NOMBRE_LINEA, NOMBRE_MEDIO, PERIODOS_COBROS, VISTAS, alternarColumna, armarCobro, armarContraentrega, armarEntregaSinCobrar, contarVistas, esDeCobros, filtrar, mediosOrdenados,
+  COLUMNAS, NOMBRE_LINEA, NOMBRE_MEDIO, PERIODOS_COBROS, VISTAS, alternarColumna, armarCobro, armarContraentrega, armarDevolucionParcial, armarEntregaSinCobrar, contarVistas, esDeCobros, filtrar, mediosOrdenados,
   moverColumna, normalizarPrefs, ordenar, rangoDeCobros, resumen, textoDelReintento,
 } from '@/lib/erp/cobros.core.js'
 import { guardarPrefsDeLista, leerPrefsDeLista } from '@/lib/erp/lista-prefs'
@@ -41,6 +41,7 @@ type Prefs = { orden: string[]; visibles: string[] }
 /** 📱 Qué es cada columna en la tarjeta del celular; la que no está, `oculta`. */
 const MOVIL: Record<string, MovilColumna> = { venta: 'titulo', monto: 'dato', h: 'chico', cliente: 'chico', medio: 'chico' }
 type FilaCobro = ReturnType<typeof armarCobro> & Partial<Omit<ReturnType<typeof armarEntregaSinCobrar>, keyof ReturnType<typeof armarCobro>>>
+  & Partial<Omit<ReturnType<typeof armarDevolucionParcial>, keyof ReturnType<typeof armarCobro>>>
 
 const LINEA = NOMBRE_LINEA as Record<string, string>
 const MEDIO = NOMBRE_MEDIO as Record<string, string>
@@ -167,6 +168,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
 
   const todas: FilaCobro[] = useMemo(() => [
     ...(datos?.cobros ?? []).map(armarCobro).filter(esDeCobros), ...(datos?.contraentregas ?? []).map(armarContraentrega), ...(datos?.entregasPendientes ?? []).map(armarEntregaSinCobrar),
+    ...(datos?.devolucionesParciales ?? []).map(armarDevolucionParcial),
   ], [datos])
   const base = useMemo(() => filtrar(todas, { q, linea, medio }), [todas, q, linea, medio])
   const conteo = useMemo(() => contarVistas(base), [base])
@@ -184,7 +186,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
   const angosta = usePantallaAngosta()
   const columnas = (angosta ? prefs.orden : prefs.visibles).map((k) => {
     const [titulo, ancho, ordena] = COLUMNAS[k]
-    return { key: k, titulo: vista === 'revisar' && k === 'cuenta' ? 'Por qué quedó sin cobrar' : titulo, ancho, ordena, derecha: k === 'monto' || k === 'comision', movil: MOVIL[k] ?? 'oculta' }
+    return { key: k, titulo: vista === 'revisar' && k === 'cuenta' ? 'Qué revisar' : titulo, ancho, ordena, derecha: k === 'monto' || k === 'comision', movil: MOVIL[k] ?? 'oculta' }
   })
 
   const nada = <span style={{ color: color.mut2 }}>—</span>
@@ -203,6 +205,7 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
     if (k === 'origen') return f.origenTexto && f.origenTexto !== '—' ? <span style={{ color: color.ink2 }}>{f.origenTexto}</span> : nada
     if (k === 'medio') return <span style={{ color: color.ink2 }}>{f.medioTexto}</span>
     if (k === 'cuenta') return <span style={{ color: color.ink2 }} title={f.cuenta}>{f.cuenta}</span>
+    if (k === 'monto' && f.clase === 'devolucion_parcial') return <span style={{ color: color.mut, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums' }}>{$(f.monto)}</span>
     if (k === 'monto' && f.clase === 'sin_cobrar') return <span style={{ color: f.montoDicho ? color.ink2 : color.mut2, fontVariantNumeric: 'tabular-nums' }}>{f.montoDicho ? $(f.monto) : '—'}</span>
     if (k === 'monto') {
       const tono = f.anulado || f.clase !== 'plata' ? color.mut : f.monto < 0 ? 'var(--mo-danger-ink)' : color.ink
@@ -214,8 +217,8 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
     return null
   }
 
-  const vacio = q ? `Ningún cobro coincide con «${q}».` : vista === 'revisar' ? 'Sin entregas sin cobrar.' : 'Sin cobros.'
-  const tituloFicha = !ficha ? '' : ficha.clase === 'sin_cobrar' ? 'Entrega sin cobro registrado' : `${ficha.ventaNumero != null ? `Venta #${ficha.ventaNumero}` : 'Pago'} · ${cuandoCorto(ficha.cuando)}`
+  const vacio = q ? `Ningún cobro coincide con «${q}».` : vista === 'revisar' ? 'Nada para revisar.' : 'Sin cobros.'
+  const tituloFicha = !ficha ? '' : ficha.clase === 'sin_cobrar' ? 'Entrega sin cobro registrado' : ficha.clase === 'devolucion_parcial' ? `Devolución parcial · Venta #${ficha.ventaNumero}` : `${ficha.ventaNumero != null ? `Venta #${ficha.ventaNumero}` : 'Pago'} · ${cuandoCorto(ficha.cuando)}`
   const persona = !!ficha?.quien && !SISTEMA.test(ficha.quien)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
@@ -284,7 +287,17 @@ export function CobrosErp({ abrirVenta, abrirCliente }: {
             {ficha.clase === 'sin_cobrar' && <Notice tone="warning">{ficha.motivo}</Notice>}
             {ficha.clase === 'sin_cobrar' && ficha.medio === 'transferencia' && <Notice tone="neutral">Transferencia: falta validarla en Pagos recibidos.</Notice>}
             {ficha.clase === 'entrega' && <Notice tone="warning">Lo cobra el cadete al entregar.</Notice>}
-            {ficha.clase === 'sin_cobrar' ? (
+            {ficha.clase === 'devolucion_parcial' && <Notice tone="warning">Devolución parcial en Tienda Nube.</Notice>}
+            {ficha.clase === 'devolucion_parcial' ? (
+              <DatosFicha>
+                <DatoFicha titulo="Pedido">#{ficha.pedidoNumero}</DatoFicha>
+                <DatoFicha titulo="Venta">#{ficha.ventaNumero}{ficha.ventaEn ? ` · ${cuandoCorto(ficha.ventaEn)}` : ''}</DatoFicha>
+                <DatoFicha titulo="Total"><b style={{ fontVariantNumeric: 'tabular-nums' }}>{$(ficha.monto)}</b>{ficha.unidades ? ` · ${ficha.unidades} ${ficha.unidades === 1 ? 'producto' : 'productos'}` : ''}</DatoFicha>
+                <DatoFicha titulo="Forma de pago">{ficha.medioTexto}</DatoFicha>
+                <DatoFicha titulo="Cliente">{ficha.cliente ?? <span style={{ color: color.mut2 }}>Consumidor final</span>}</DatoFicha>
+                <DatoFicha titulo="Marca">{LINEA[ficha.linea] ?? ficha.linea}</DatoFicha>
+              </DatosFicha>
+            ) : ficha.clase === 'sin_cobrar' ? (
               <DatosFicha>
                 <DatoFicha titulo="Entregada">{cuandoCorto(ficha.cuando)}</DatoFicha>
                 <DatoFicha titulo="Entregó">{ficha.quien ?? '—'}</DatoFicha>

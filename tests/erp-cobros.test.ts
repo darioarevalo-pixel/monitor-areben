@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { armarCobro, armarContraentrega, armarEntregaSinCobrar, contarVistas, esDeCobros, filtrar, mediosOrdenados, rangoDeCobros, resumen, textoDelReintento } from '@/lib/erp/cobros.core.js'
+import { armarCobro, armarContraentrega, armarDevolucionParcial, armarEntregaSinCobrar, contarVistas, esDeCobros, filtrar, mediosOrdenados, rangoDeCobros, resumen, textoDelReintento } from '@/lib/erp/cobros.core.js'
 
 const c = (o: Record<string, unknown>) => ({
   id: '1', origen: 'venta', fecha: '2026-10-20', en: '2026-10-20T13:00:00.000Z', clase: 'plata', monto: 1000, medio: 'efectivo',
@@ -92,5 +92,16 @@ describe('textoDelReintento', () => {
     expect(textoDelReintento({ revisadas: 3, registradas: 1, siguen: [{ motivo: 'sin_venta' }, { motivo: null }] }))
       .toBe('Cobradas: 1. Sin cobrar: 2 (Esa venta ya existe · Sin motivo).')
     expect(textoDelReintento({ revisadas: 1, registradas: 0, siguen: [{ motivo: 'x' }] })).toBe('Cobradas: 0. Sin cobrar: 1 (x).')
+  })
+
+  it('🔑 devolución parcial de TN (Bruno 12-dic): en «Para revisar», ⛔ en Todos ni en el resumen', () => {
+    const d = armarDevolucionParcial({ venta_id: '91', venta_numero: 33991, linea: 'bdi', total: 48965, ocurrida_en: '2026-11-25T17:33:22.000Z',
+      pedido: '22684', actualizada_en: '2026-12-05T20:36:24.000Z', gateway: 'Mercado Pago', medio: null, cliente_id: null, cliente: null, unidades: 5 })
+    expect([d.clase, d.cuenta, d.monto, d.medioTexto, d.ventaNumero, d.pedidoNumero, d.unidades]).toEqual(['devolucion_parcial', 'Devolución parcial en Tienda Nube', 48965, 'Mercado Pago', 33991, '22684', 5])
+    const c = contarVistas([d])
+    expect([c.revisar, c.todos, c.cobros]).toEqual([1, 0, 0])
+    expect(filtrar([d], { vista: 'revisar', q: '33991' })).toHaveLength(1)
+    const r = resumen({}, [d])
+    expect([r.cobros, r.sinCobrar]).toEqual([0, 0])
   })
 })

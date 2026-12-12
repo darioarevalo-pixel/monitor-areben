@@ -9,6 +9,9 @@
  *
  * + `entregasPendientes`: las entregas de Logística que quedaron SIN cobro en el ERP (`entregasSinCobro`, ⛔ depende del período).
  *
+ * + `devolucionesParciales`: las ventas de Tienda Nube con una DEVOLUCIÓN PARCIAL en TN (`devolucionesParcialesTN`, ⛔ depende del
+ *   período). Bruno 12-dic (punto 3 del doc de Darío): la venta queda ENTERA y sale en «Para revisar».
+ *
  *   POST {recurso:'erp', accion:'reintentar-entregas', marca}   vuelve a intentar el cobro de esas entregas (`reintentarEntregas`
  *   del motor, sólo admin: lo chequea `api/_erp.js`). 🔴 Cada cobro que ahora sí se puede anotar CREA una venta (fila inmutable).
  *
@@ -37,6 +40,27 @@ export async function entregasSinCobro(pg, lineas) {
                       where c.empresa_id = e.empresa_id and c.entrega_id = e.id order by creada_en desc limit 1) u on true
       where e.marca = any($1) and e.forma_pago <> 'ya_pagado' and u.resultado = 'pendiente'
       order by e.entregada_en desc limit 500`, [lineas])).rows
+}
+
+/**
+ * Las ventas VIVAS (⛔ anuladas) de pedidos de TN que TN marca `partially_refunded` (Bruno 12-dic, punto 3 del doc de Darío
+ * «Pedidos BDI»): el motor ya ⛔ las anula y quedan para que alguien diga qué volvió. TN ⛔ dice el monto ni el producto ⇒ la
+ * fila lleva el TOTAL de la venta. `actualizada_en` es el último cambio del pedido en TN (lo más cerca de la devolución).
+ * @param {any} pg @param {string[]} lineas @param {boolean} prueba
+ */
+export async function devolucionesParcialesTN(pg, lineas, prueba) {
+  const [{ hay }] = (await pg.query(`select to_regclass('public.tn_orden') is not null as hay`)).rows
+  if (!hay) return []
+  return (await pg.query(
+    `select v.id::text as venta_id, v.numero::int as venta_numero, v.marca as linea, v.total::float as total, v.ocurrida_en,
+            o.numero::text as pedido, o.actualizada_en, o.gateway, o.medio, v.cliente_id::text, cl.nombre as cliente,
+            (select coalesce(sum(l.cantidad), 0)::int from venta_linea l where l.venta_id = v.id) as unidades
+       from venta v
+       join tn_orden o on v.origen_ref = o.tienda || ':' || o.tn_id
+       left join cliente cl on cl.id = v.cliente_id
+      where v.origen = 'tn' and v.marca = any($1) and v.prueba = $2 and v.estado <> 'anulada'
+        and o.payment_status = 'partially_refunded' and o.status <> 'cancelled'
+      order by o.actualizada_en desc limit 500`, [lineas, prueba])).rows
 }
 
 /**
@@ -73,7 +97,8 @@ export async function cobrosDelPeriodo({ marca, linea, desde, hasta, prueba = fa
                 where m.tipo = 'pago' and m.marca = any($1) and m.prueba = $2 and (m.ocurrida_en ${AR})::date between $3::date and $4::date) as n`,
       [deLinea, !prueba, desde, hasta])).rows
     const entregasPendientes = await entregasSinCobro(pg, deLinea)
-    return { desde, hasta, prueba, cobros, totales, contraentregas, entregasPendientes, otroLibro: Number(otroLibro) }
+    const devolucionesParciales = await devolucionesParcialesTN(pg, deLinea, prueba)
+    return { desde, hasta, prueba, cobros, totales, contraentregas, entregasPendientes, devolucionesParciales, otroLibro: Number(otroLibro) }
   })
 }
 
