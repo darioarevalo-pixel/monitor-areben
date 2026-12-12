@@ -82,7 +82,7 @@ export function useEtiquetasArmado(allProductos: Producto[], campaniaId: string 
             : await buildEtiquetasPdf([v, { __fp: true }], e.tipo === 'rebajado' ? 'promo' : 'loc', { ...ctx, fpLines: leerFormasDePago() })
         if (pdf) imprimirPdf(pdf)
       } catch (err) {
-        toast.error('No se pudo armar la etiqueta: ' + (err as Error).message)
+        toast.error('No se pudo imprimir la etiqueta: ' + (err as Error).message)
       }
     },
     [decidir, bloqueo, camp.rotulo, ctx, toast],
@@ -93,7 +93,7 @@ export function useEtiquetasArmado(allProductos: Producto[], campaniaId: string 
       try {
         imprimirPdf(await buildEtiquetasPdf([v], 'dep', ctx))
       } catch (err) {
-        toast.error('No se pudo armar la etiqueta: ' + (err as Error).message)
+        toast.error('No se pudo imprimir la etiqueta: ' + (err as Error).message)
       }
     },
     [ctx, toast],
@@ -129,14 +129,14 @@ export function ImpresionRapida({ vars, et, onCerrar }: { vars: VarianteEti[]; e
   // Ventana aparte con la X arriba a la derecha (Darío, 12-oct-2026): abierta en la hoja tapaba la lista.
   return (
     <Modal abierto onCerrar={onCerrar} titulo="Impresión rápida" variante="pos">
-      <div style={{ fontSize: font.sm, color: color.mut, marginBottom: space[2] }}>Etiqueta con código de barras, para una prenda mal etiquetada.</div>
+      <div style={{ fontSize: font.sm, color: color.mut, marginBottom: space[2] }}>Etiqueta con código de barras, para un producto mal etiquetado.</div>
       <input
         className="mo-input"
         autoFocus
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Buscar por nombre, talle o SKU…"
-        aria-label="Buscar prenda para imprimir"
+        placeholder="Buscar producto, SKU o código…"
+        aria-label="Buscar producto para imprimir"
         autoComplete="off"
         data-1p-ignore=""
         data-lpignore="true"

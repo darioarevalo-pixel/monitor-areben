@@ -433,7 +433,7 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   // deja el Local en negativo, y ese negativo es lo único que se lleva. BDI no entra: sus apagados son otra cosa.
   if (apagado && !bdi && it.local < 0 && disponible > 0) llevar = Math.min(-it.local, disponible)
   if (!apagado && falta > 0 && enPedidos > 0 && Math.min(falta, sinPedidos) > llevar) {
-    porque = [porque, `${enPedidos} en pedidos web sin armar`].filter(Boolean).join(' · ')
+    porque = [porque, `${enPedidos} en pedidos web sin preparar`].filter(Boolean).join(' · ')
   }
   const devolver = !nuevo && it.local > objetivo ? it.local - objetivo : 0
   if (nuevo && it.local > objetivo) porque = [porque, 'Producto nuevo: no se devuelve'].filter(Boolean).join(' · ')

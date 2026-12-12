@@ -177,7 +177,6 @@ export const storeDeLinea = (linea: LineaZ): 'bdi' | 'zattia' => (linea === 'bdi
  * Cómo se llama lo que se prepara: **productos** en las tres líneas (§5, Bruno 11-dic-2026: ⛔ «prendas»; BDI decía «unidades»).
  * La línea queda en la firma por si una vuelve a necesitar su palabra.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function articuloDe(_linea: LineaZ): { singular: string; plural: string; ninguna: string } {
   return { singular: 'producto', plural: 'productos', ninguna: 'ningún producto' }
 }

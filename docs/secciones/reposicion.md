@@ -30,7 +30,19 @@ contra las ventas reales; la conversación entera está en la nota viva de Darí
 ## Con la forma del POS (Bruno y Darío, 12-dic-2026)
 
 Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg · decisiones en `~/Documents/red/RED.md`
-(«Pantallas de operación con la forma del POS»). PR 1 = las reglas (esto); PR 2 = las pantallas y las palabras de la §5.
+(«Pantallas de operación con la forma del POS»). PR 1 = las reglas (#146); PR 2 = las pantallas y las palabras de la §5.
+
+- **Las pantallas (PR 2)**: `ReposicionZattia.tsx` arma todo y dibuja la barra oscura (`partes.tsx`: `BarraRepo`, foto,
+  íconos de las marcas, `Pasos`) · `ListaRepo.tsx` (la lista de los dos sentidos: grupos con su color, producto con foto,
+  variantes «talle − n +», detalle al tocar el nombre, `BuscadorManual`) · `ConfigRepo.tsx` (Configurar con menú: Cálculo ·
+  Escaneo · … ; BDI suma **Productos**, lo que era `OpcionesBdi.tsx`) · `ModalImprimirRepo.tsx` (80 mm con vista previa · A4 ·
+  en la Devolución Etiquetas 10 × 15, `etiquetasDevolucion.ts`) · `HistorialArmados.tsx` (tarjetas) · `ArmadoLector.tsx`
+  (la preparación: escaneo a la izquierda, resumen fijo a la derecha, el cierre es un PASO ⛔ una ventana).
+- El papel de 80 mm es UNO para los dos sentidos (`rollo.ts` · `armarRollo`): cantidad grande, producto, «posición · SKU»,
+  y sólo las marcas «Pedido», «No encontrado N veces», «Caja cerrada de N» (Devolución: Empaquetado / Libre). ⛔ alarma ni
+  «para exhibir»: las avisa el escaneo.
+- Con la preparación abierta, la Devolución también cambia cantidades y Empaquetado / Libre (`cantidades` acepta `bolsa`).
+- BDI ⛔ tiene Empaquetado / Libre: sus fundas vuelven libres (como desde el 10-nov).
 
 - **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
   🔑 **Pedido es SÓLO del Exclusivo online** (`paraPedidoFila`): lo que no lo es va al local y el pedido se arma allá.
@@ -39,8 +51,8 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   sobre el inventario de la pantalla. Arma el grupo **Manual**, que existe sólo en la lista: en la preparación ⛔ se dice
   (`LineaPedido.manual`, sólo para el Historial). Las marcas (para exhibir, alarma) salen de Configurar, ⛔ a mano.
 - **Devolución = Reposición al revés**: la lista sale sola (`pedidoDevolucion`: todo lo que sobra + lo agregado) y `abrir`
-  acepta `sentido: 'devolver'`. Empaquetado / Libre igual que antes (`conBolsa`). La solicitud (`confirmados`/`enviar`) queda
-  en el servidor sólo para lo que ya estaba en curso.
+  acepta `sentido: 'devolver'`. Empaquetado / Libre igual que antes (`conBolsa`). La solicitud (`confirmados`/`enviar`,
+  `SolicitudDevolucion.tsx`) **se sacó en el PR 2**: el servidor contesta 400 a esas dos acciones.
 - **«Sin reponer» se prende solo** (`quedanEnCero` + `apagarProductos`): si la devolución deja el local en 0 de un producto,
   ⛔ se vuelve a mandar; se prende en Configurar. Lo aplica la pantalla al transferir (como antes al confirmar).
 - **Escaneo: Origen / Destino** (`escaneo.ts`, `cfg.escaneo`, viaja en `leerRepoConfig`), por línea y sentido. Por defecto
@@ -58,11 +70,12 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   un test).
 - `pdf.ts` es de las dos marcas: `FilaA4` **sin `local`** = papel sin columnas de stock (Zattia).
 
-## Las palabras de la pantalla (Darío, 12-oct-2026)
+## Las palabras de la pantalla (Darío, 12-oct-2026; con la forma del POS, 12-dic-2026)
 
-«Se usa mucho texto y pocas palabras formales.» Pestañas **Reposición** / **Devolución**; columnas
-**Venta semanal · Stock ideal · Motivo**; botones **Iniciar armado · Finalizar · Transferir N
-prendas · Actualizar · Imprimir A4 / ticket**. El **Motivo** dice sólo lo que las columnas
+«Se usa mucho texto y pocas palabras formales.» Pestañas **Reposición** / **Devolución** / **Historial**; en el detalle
+**Local · Depósito · Venta semanal · Stock ideal · Motivo** (Devolución: **Sobran**, **Vendidas en N días**); botones
+**Preparar / Seguir preparando · Recibir / Seguir recibiendo · Finalizar · Transferir N productos · Actualizar** y el
+ícono **Imprimir**. Las palabras nuevas están en la §5 de `AREBEN-COMUN.md` (filas del 12-dic). El **Motivo** dice sólo lo que las columnas
 no dicen (vacío en el caso normal). **Una sola tabla** con el producto como separador: antes era una
 tabla por producto con los encabezados repetidos. Antes de sumar un texto, ver si ya lo dice otra
 columna.
@@ -231,7 +244,12 @@ fijo: **«Retirar solo de la reserva, nunca la exhibida.»** Lo que sobra está 
   ni descartar un armado con tandas (esas prendas ya cambiaron de depósito). Un `revisar` a mitad de una
   tanda guarda lo que iba en `transfer.enCurso` y `resolver` lo suma.
 
-## La devolución es una SOLICITUD (Darío, 15-oct-2026)
+## La devolución FUE una SOLICITUD (Darío, 15-oct → 12-dic-2026)
+
+⛔ **Ya no**: desde el PR 2 de la forma del POS la Devolución es la Reposición al revés (arriba). Se queda lo que sigue
+valiendo de acá: el **orden** de `propuesta` (sin ventas primero, después semanas de stock), las ventas con los talles
+agotados, **Empaquetado / Libre por producto** (era «bolsa / suelto») y la devolución grande de BDI. Lo de Confirmados y
+Enviar al local es historia.
 
 «Parece que todas las devoluciones valen lo mismo y hay que traer cerca de 700 productos»: la lista
 diaria con tope (30) se reemplazó por una solicitud que deciden **Darío o Bruno** (`esAprobador` en
