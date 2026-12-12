@@ -175,14 +175,14 @@ function Totem() {
   }, [estado.que, abierto])
 
   const precioYFoto = useCallback(
-    (productId: number) => {
+    (productId: number, skuVariante?: string | null) => {
       const p = datos?.allProductos.find((x) => String(x.id) === String(productId))
       const sinEspejo = p ? null : precioSinEspejo(productId, config?.stunned_local)
       if (sinEspejo) return { precio: sinEspejo.precio, antes: null, foto: null, fotos: [] as string[], categorias: [] as string[] }
       if (!p || !tnIdx) return { precio: null, antes: null, foto: null, fotos: [] as string[], categorias: [] as string[] }
       // Las categorías de Tienda Nube: las promos por categoría (las mismas que manda el POS).
       // Stunned, sólo su Tienda Nube (`lib/caja/precio.ts`). `reglas: null`: la oferta la pone `precioTotem`.
-      const { precio, antes, foto, categorias } = precioDeCaja(p, { store: storeCaja(), idx: tnIdx, idxStunned: tnIdxStunned, reglas: null, localStunned: config?.stunned_local ?? null })
+      const { precio, antes, foto, categorias } = precioDeCaja(p, { store: storeCaja(), skuVariante: skuVariante ?? null, idx: tnIdx, idxStunned: tnIdxStunned, reglas: null, localStunned: config?.stunned_local ?? null })
       const fotos = [...imagenesDe(p, tnIdx), ...(tnIdxStunned ? imagenesDe(p, tnIdxStunned) : [])]
       return { precio, antes: antes ?? null, foto, fotos, categorias }
     },
@@ -193,7 +193,7 @@ function Totem() {
   async function mostrar(variante: Variante, n: number) {
     if (vuelta.current !== n) return
     const hoy = hoyIso()
-    const { precio, antes, foto, fotos, categorias } = precioYFoto(variante.product_id)
+    const { precio, antes, foto, fotos, categorias } = precioYFoto(variante.product_id, variante.sku)
     const cols = coloresDelProducto(audit, variante.sku)
     const kit = bikiniDeLaParte(config?.conjuntos, variante.product_id, variante.size_id)
     if (kit) {
