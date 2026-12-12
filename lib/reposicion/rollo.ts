@@ -51,7 +51,7 @@ export type PapelRollo = {
   /** «REPOSICIÓN ZATTIA» · «DEVOLUCIÓN STUNNED». */
   titulo: string
   filas: FilaRollo[]
-  /** Lo que se cuenta al pie («Empaquetados 4»). */
+  /** Lo que se cuenta al pie («En bolsa 4»). */
   pie: { k: string; v: string | number }[]
 }
 

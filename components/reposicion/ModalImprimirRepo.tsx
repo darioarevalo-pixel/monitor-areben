@@ -84,7 +84,7 @@ export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, 
             {error}
           </Notice>
         )}
-        {etiquetas && etiquetas.n > 0 && opcion('etiquetas', 'Etiquetas 10 × 15', `Una por producto empaquetado (${etiquetas.n}): imprimilas antes de juntar.`)}
+        {etiquetas && etiquetas.n > 0 && opcion('etiquetas', 'Etiquetas 10 × 15', `Una por producto en bolsa (${etiquetas.n}): imprimilas antes de juntar.`)}
         {opcion('80', '80 mm', devolucion ? 'La impresora térmica. Así se ve:' : 'La impresora térmica, ordenado por posición como se recorre el depósito. Así se ve:')}
         {que === '80' && <VistaRollo papel={papel} />}
         {opcion('a4', 'A4', devolucion ? 'Producto · variante · SKU · cantidad · una casilla.' : 'Posición · producto · variante · SKU · cantidad · una casilla.')}

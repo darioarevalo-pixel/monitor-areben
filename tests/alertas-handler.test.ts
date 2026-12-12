@@ -5,12 +5,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
  * Las alertas salen de leer los armados transferidos (idempotente).
  */
 type Fila = Record<string, unknown>
-const db = vi.hoisted(() => ({ alertas: [] as Record<string, unknown>[], armados: [] as Record<string, unknown>[] }))
+const db = vi.hoisted(() => ({ alertas: [] as Record<string, unknown>[], armados: [] as Record<string, unknown>[], agenda: [] as Record<string, unknown>[] }))
 
 function consulta(tabla: string) {
   const filtros: ((f: Fila) => boolean)[] = []
   let cambios: Fila | null = null
-  const filas = () => (tabla === 'alertas' ? db.alertas : db.armados).filter((f) => filtros.every((p) => p(f)))
+  const tablaDe = () => (tabla === 'alertas' ? db.alertas : tabla === 'agenda_items' ? db.agenda : db.armados)
+  const filas = () => tablaDe().filter((f) => filtros.every((p) => p(f)))
   const q: Record<string, unknown> = {}
   q.select = (_c?: string, o?: { head?: boolean }) => { if (o?.head) (q as { head?: boolean }).head = true; return q }
   q.order = () => q
@@ -18,6 +19,8 @@ function consulta(tabla: string) {
   q.eq = (c: string, v: unknown) => (filtros.push((f) => f[c] === v), q)
   q.gte = (c: string, v: string) => (filtros.push((f) => String(f[c]) >= v), q)
   q.in = (c: string, vs: unknown[]) => (filtros.push((f) => vs.includes(f[c])), q)
+  q.not = (c: string) => (filtros.push((f) => !!(f.datos as Fila | undefined)?.[c.replace('datos->', '')]), q)
+  q.insert = async (rows: Fila[]) => (db.agenda.push(...rows), { error: null })
   q.maybeSingle = async () => ({ data: filas()[0] ?? null, error: null })
   q.update = (c: Fila) => ((cambios = c), q)
   q.upsert = async (rows: Fila[]) => {
@@ -51,6 +54,7 @@ const sobre = (d: unknown) => Buffer.from(JSON.stringify(d), 'utf8').toString('b
 beforeEach(() => {
   db.alertas.length = 0
   db.armados.length = 0
+  db.agenda.length = 0
   motor.ajustes.length = 0
   perfil = BRUNO
   process.env.ZATTIA_SUPABASE_URL = 'https://z.supabase.co'
@@ -146,5 +150,15 @@ describe('api/_alertas.js · el reloj del mail de las 16 h', () => {
     expect(r.code).toBe(200)
     expect(r.body).toMatchObject({ ok: true, simulacro: true })
     expect(String(r.body?.asunto)).toContain('sin alertas nuevas')
+  })
+  it('🆕 12-dic: cada No encontrado abre UNA tarea en la Agenda de Administración, y el ajuste la apaga', async () => {
+    db.armados.push(armado('a1'))
+    await correr('GET', { vista: 'contador' })
+    await correr('GET', { vista: 'contador' })
+    expect(db.agenda).toHaveLength(1)
+    expect(db.agenda[0]).toMatchObject({ titulo: 'Verificar stock: BLUSA CIARA · NEGRO · Zattia', activo: true, destino: { tipo: 'roles', roles: ['administracion'] } })
+    motor.ajustes.push({ numero: 9, motivo: 'no estaba', resuelto_en: '2026-12-03T10:00:00.000Z', resuelto_por: 'Lorena', product_id: 7, size_id: 1 })
+    await correr('GET', { vista: 'contador' })
+    expect(db.agenda[0].activo).toBe(false)
   })
 })

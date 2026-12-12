@@ -43,7 +43,7 @@ export type ProdLista = {
   info?: string
   /** «Venta semanal 2,5» · «Vendidas en 60 días 12». */
   venta?: { k: string; v: string }
-  /** Devolución: Empaquetado (`true`) o Libre (`false`). `undefined` = ⛔ se elige (BDI). */
+  /** Devolución: En bolsa (`true`) o Libre (`false`). `undefined` = ⛔ se elige (BDI). */
   bolsa?: boolean
   vars: VarLista[]
 }
@@ -117,7 +117,7 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
                 onClick={() => onBolsa(p.pid, b)}
                 style={{ height: 26, padding: '0 10px', border: 0, borderRadius: 6, fontSize: font.sm, fontWeight: weight.semibold, cursor: 'pointer', background: p.bolsa === b ? color.surface : 'transparent', color: p.bolsa === b ? color.ink : color.mut, boxShadow: p.bolsa === b ? '0 1px 2px rgba(0,0,0,.08)' : 'none' }}
               >
-                {b ? 'Empaquetado' : 'Libre'}
+                {b ? 'En bolsa' : 'Libre'}
               </button>
             ))}
           </div>

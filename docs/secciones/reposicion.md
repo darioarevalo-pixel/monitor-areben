@@ -39,10 +39,10 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   en la Devolución Etiquetas 10 × 15, `etiquetasDevolucion.ts`) · `HistorialArmados.tsx` (tarjetas) · `ArmadoLector.tsx`
   (la preparación: escaneo a la izquierda, resumen fijo a la derecha, el cierre es un PASO ⛔ una ventana).
 - El papel de 80 mm es UNO para los dos sentidos (`rollo.ts` · `armarRollo`): cantidad grande, producto, «posición · SKU»,
-  y sólo las marcas «Pedido», «No encontrado N veces», «Caja cerrada de N» (Devolución: Empaquetado / Libre). ⛔ alarma ni
+  y sólo las marcas «Pedido», «No encontrado N veces», «Caja cerrada de N» (Devolución: En bolsa / Libre). ⛔ alarma ni
   «para exhibir»: las avisa el escaneo.
-- Con la preparación abierta, la Devolución también cambia cantidades y Empaquetado / Libre (`cantidades` acepta `bolsa`).
-- BDI ⛔ tiene Empaquetado / Libre: sus fundas vuelven libres (como desde el 10-nov).
+- Con la preparación abierta, la Devolución también cambia cantidades y En bolsa / Libre (`cantidades` acepta `bolsa`).
+- BDI ⛔ tiene En bolsa / Libre: sus fundas vuelven libres (como desde el 10-nov).
 
 - **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
   🔑 **Pedido es SÓLO del Exclusivo online** (`paraPedidoFila`): lo que no lo es va al local y el pedido se arma allá.
@@ -51,7 +51,7 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   sobre el inventario de la pantalla. Arma el grupo **Manual**, que existe sólo en la lista: en la preparación ⛔ se dice
   (`LineaPedido.manual`, sólo para el Historial). Las marcas (para exhibir, alarma) salen de Configurar, ⛔ a mano.
 - **Devolución = Reposición al revés**: la lista sale sola (`pedidoDevolucion`: todo lo que sobra + lo agregado) y `abrir`
-  acepta `sentido: 'devolver'`. Empaquetado / Libre igual que antes (`conBolsa`). La solicitud (`confirmados`/`enviar`,
+  acepta `sentido: 'devolver'`. En bolsa / Libre igual que antes (`conBolsa`). La solicitud (`confirmados`/`enviar`,
   `SolicitudDevolucion.tsx`) **se sacó en el PR 2**: el servidor contesta 400 a esas dos acciones.
 - **«Sin reponer» se prende solo** (`quedanEnCero` + `apagarProductos`): si la devolución deja el local en 0 de un producto,
   ⛔ se vuelve a mandar; se prende en Configurar. Lo aplica la pantalla al transferir (como antes al confirmar).
@@ -248,7 +248,7 @@ fijo: **«Retirar solo de la reserva, nunca la exhibida.»** Lo que sobra está 
 
 ⛔ **Ya no**: desde el PR 2 de la forma del POS la Devolución es la Reposición al revés (arriba). Se queda lo que sigue
 valiendo de acá: el **orden** de `propuesta` (sin ventas primero, después semanas de stock), las ventas con los talles
-agotados, **Empaquetado / Libre por producto** (era «bolsa / suelto») y la devolución grande de BDI. Lo de Confirmados y
+agotados, **En bolsa / Libre por producto** (era «bolsa / suelto») y la devolución grande de BDI. Lo de Confirmados y
 Enviar al local es historia.
 
 «Parece que todas las devoluciones valen lo mismo y hay que traer cerca de 700 productos»: la lista
