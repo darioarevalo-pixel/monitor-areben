@@ -17,7 +17,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useSesion } from '@/components/SesionProvider'
+import { puedeVer } from '@/lib/permisos'
 import { leerNoEncontrados } from '@/lib/alertas/cliente'
 import { useTnPromo } from '@/components/productos/useTnImages'
 import { useRecargarDatos } from '@/components/productos/BotonRecargar'
@@ -47,7 +49,7 @@ import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion
 import { descontarReservas, grupoDe, GRUPOS_REPOSICION, paraPedidoFila, reservadasEnPedidos, separarNegativos, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
 import { abrirArmado, cambiarCantidadesArmado, leerArmadoHoy, leerPedidosSinArmar, pedidoDesde, resolverArmado, resumenArmado, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
-import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Tabs, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
+import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
 
 type Pestana = Sentido | 'historial'
 
@@ -56,7 +58,7 @@ const VACIO: Record<Sentido, Record<string, number>> = { llevar: {}, devolver: {
 const veces = (n: number) => (n === 1 ? '1 vez' : `${n} veces`)
 
 export function ReposicionZattia({ allProductos }: { allProductos: Producto[] }) {
-  const { marca, perfil } = useSesion()
+  const { marca, perfil, setMarca } = useSesion()
   const toast = useToast()
   const { confirmar } = useConfirmar()
   const rep = useReposicion(marca)
@@ -66,7 +68,25 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const puedeMarcar = puedeEliminarTn(perfil)
 
   const bdi = marca === 'bdi'
-  const [linea, setLinea] = useState<LineaZ>(bdi ? 'bdi' : 'zattia')
+  // Stunned desde BDI cambia la marca y la pantalla se vuelve a montar: la línea elegida se pasa por la pestaña del navegador.
+  const [linea, setLinea] = useState<LineaZ>(() => {
+    if (bdi) return 'bdi'
+    const pedida = typeof window !== 'undefined' ? window.sessionStorage.getItem('repo-linea') : null
+    if (pedida) window.sessionStorage.removeItem('repo-linea')
+    return pedida === 'stunned' ? 'stunned' : 'zattia'
+  })
+  // Zattia · Stunned · BDI en un solo selector de la barra (12-dic-2026), sólo con las marcas que la cuenta ve.
+  const lineasBarra = (['zattia', 'stunned', 'bdi'] as const).filter((l) => !!perfil && puedeVer(perfil, l === 'bdi' ? 'bdi' : 'zattia', 'reposicion'))
+  const elegirLinea = (l: string) => {
+    if (l === 'bdi') return setMarca('bdi')
+    if (bdi) {
+      window.sessionStorage.setItem('repo-linea', l)
+      return setMarca('zattia')
+    }
+    setLinea(l as LineaZ)
+    limpiar()
+    setBuscando(false)
+  }
   // 🔑 Los productos con una revisión de stock ABIERTA en Alertas (Bruno 30-nov): llevan la marca «No encontrado».
   const [noEncontrados, setNoEncontrados] = useState<Record<string, { veces: number; desde: string | null }>>({})
   useEffect(() => {
@@ -595,17 +615,35 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const nombreLinea = ETIQUETA_LINEA[linea]
   const titulo = sentido === 'llevar' ? 'Reposición' : 'Devolución'
 
+  const pestanas: { key: Pestana; label: string; badge?: number }[] = [
+    { key: 'llevar', label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) },
+    { key: 'devolver', label: 'Devolución', badge: armDev ? resumenArmado(armDev.pedido, {}).pedidas : propuestaDev.reduce((s, g) => s + g.variantes.reduce((x, v) => x + cantDev(v.f.it.vid, v.sobra), 0), 0) },
+    { key: 'historial', label: 'Historial' },
+  ]
+
   return (
     <>
       <BarraRepo
         izquierda={
           <>
+            <Link href="/inicio" className="repo-tbtn" aria-label="Volver al monitor" style={{ textDecoration: 'none' }}>
+              ‹ Monitor
+            </Link>
             <div style={{ lineHeight: 1.2 }}>
               <div style={{ fontSize: font.xl, fontWeight: 800, color: color.sideActiveInk }}>Reposición</div>
               <div style={{ fontSize: font.sm, color: edadMin != null && edadMin >= 360 ? color.sideWarn : color.sideInk2 }}>
                 {rep.lastUpdate ? `Stock ${antiguedad} · ${rep.lastUpdate.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : 'Stock sin fecha de actualización'}
               </div>
             </div>
+            <SelectorLinea oscuro linea={linea} lineas={[...lineasBarra]} onChange={elegirLinea} />
+            <nav className="repo-tabs" aria-label="Pestañas">
+              {pestanas.map((t) => (
+                <button key={t.key} type="button" aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setTab(t.key); setBuscando(false) }}>
+                  {t.label}
+                  {!!t.badge && <span className="repo-tab-n">{t.badge.toLocaleString('es-AR')}</span>}
+                </button>
+              ))}
+            </nav>
           </>
         }
         derecha={
@@ -625,32 +663,6 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
           </>
         }
       />
-
-      {!bdi && (
-        <SelectorLinea
-          linea={linea}
-          lineas={['zattia', 'stunned']}
-          onChange={(l) => {
-            setLinea(l as LineaZ)
-            limpiar()
-            setBuscando(false)
-          }}
-        />
-      )}
-      <div style={{ marginBottom: space[3] }}>
-        <Tabs
-          value={tab}
-          onChange={(k) => {
-            setTab(k as Pestana)
-            setBuscando(false)
-          }}
-          items={[
-            { key: 'llevar', label: 'Reposición', badge: (armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0)) || undefined },
-            { key: 'devolver', label: 'Devolución', badge: (armDev ? resumenArmado(armDev.pedido, {}).pedidas : propuestaDev.reduce((s, g) => s + g.variantes.reduce((x, v) => x + cantDev(v.f.it.vid, v.sobra), 0), 0)) || undefined },
-            { key: 'historial', label: 'Historial' },
-          ]}
-        />
-      </div>
 
       {tab === 'historial' ? (
         <HistorialArmados linea={linea} fotoDe={fotoDe} />

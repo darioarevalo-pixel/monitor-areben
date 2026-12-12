@@ -288,6 +288,25 @@ export default function Seccion() {
     )
   }
 
+  /**
+   * Reposición, como el POS (Bruno, 12-dic-2026: «perdimos la vista pos… capaz reposicion tiene que ser una seccion
+   * unica, en donde te metes y es como el pos?»): se entra desde el menú de siempre y la pantalla sale SIN el shell,
+   * con su barra oscura de punta a punta y «‹ Monitor» para volver. El permiso es el mismo (`permitida`, de arriba).
+   */
+  if (key === 'reposicion') {
+    const repo = componenteDe(key)
+    return (
+      <ToastProvider>
+        <ConfirmProvider>
+          <AccionesProvider>{repo && createElement(repo)}</AccionesProvider>
+          <CartelNovedad />
+          <Guia />
+          <BotonReportes seccion={key} admin={esAdmin(perfil)} />
+        </ConfirmProvider>
+      </ToastProvider>
+    )
+  }
+
   // createElement y no <Seccion />: la regla "Cannot create components during
   // render" no puede saber que `componenteDe` devuelve una referencia estable de
   // un objeto de módulo y no un componente nuevo por render. Acá no hay ambigüedad.
