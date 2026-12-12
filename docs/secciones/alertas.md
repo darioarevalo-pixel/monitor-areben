@@ -32,6 +32,16 @@ por Bruno el 30-nov) · el contador del menú en `Sidebar.tsx` · tests `alertas
   (`vista=no-encontrados`, con el permiso de Reposición de esa marca: ⛔ es la bandeja).
 - 🔑 **Se cierra sola con el ajuste de stock** (Bruno 30-nov): un ajuste **aplicado** de esa prenda en el Depósito, posterior a la última vez que no se encontró ⇒ «Resuelta · Se corrigió», con el N° de ajuste. ⛔ cierran canje ni consumible. Si al contar el libro coincide (no hay ajuste), se cierra **a mano** («Resuelta»). Lo hace `cierresPorAjuste` en cada lectura.
 
+### La tarea en la Agenda (12-dic, Bruno)
+
+«Los productos no encontrados tienen que generar una tarea en agenda de administracion para verificar si realmente no esta
+el producto en stock, y si es asi, generar el ajuste del stock» (Tablero 2271 › CODIGO 997). Cada alerta viva tiene UNA
+tarea en `agenda_items` (rol `administracion`, todas las marcas, arrastra), «Verificar stock: PRODUCTO · TALLE · Línea».
+Es una **conciliación** en cada `sincronizar` (`lib/alertas/agenda-no-encontrado.core.js`, `datos.noEncontrado =
+{ clave, desde }`): crea la que falta y **apaga** la de una alerta cerrada (ajuste en el Depósito o encontrada en una
+preparación posterior). Si se reabre, nace otra. Tildarla ⛔ cierra la alerta: «Si está, tildá esta tarea».
+⛔ Una tarea apagada o tildada ⛔ se vuelve a crear para la misma vez.
+
 ## Pedido cancelado (11-dic, Bruno)
 
 Un pedido de Tienda Nube cancelado DESPUÉS de empaquetarse que sigue con algo en el paquete hace **más de 1 día** (Bruno eligió 1).

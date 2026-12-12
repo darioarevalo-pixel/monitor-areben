@@ -638,7 +638,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
               </p>
               {!bdi && (
                 <p style={{ margin: 0 }}>
-                  <b>Empaquetado</b>: va en el paquete de su producto, con la etiqueta de 10 × 15. <b>Libre</b>: al carro.
+                  <b>En bolsa</b>: va en la bolsa de su producto, con la etiqueta de 10 × 15. <b>Libre</b>: al carro.
                 </p>
               )}
               <p style={{ margin: 0 }}>
@@ -691,8 +691,8 @@ function UltimaLectura({ l, et, bolsa, foto }: { l: Extract<Lectura, { tipo: 'su
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: font.xs, fontWeight: 800, color: color.mut, letterSpacing: '.04em' }}>ÚLTIMO ESCANEADO</div>
         {bolsa && (
-          // Devolución (Darío, 15-oct-2026): lo empaquetado, al paquete de SU producto; el resto, libre al carro.
-          <div style={{ fontSize: 28, fontWeight: 800, color: bolsa.va ? color.brand : color.ink2 }}>{bolsa.va ? `${bolsa.va.nueva ? 'Paquete nuevo' : 'Al paquete'} ${bolsa.va.bolsa}` : 'Libre al carro'}</div>
+          // Devolución (Darío, 15-oct-2026): lo que va en bolsa, a la bolsa de SU producto; el resto, libre al carro.
+          <div style={{ fontSize: 28, fontWeight: 800, color: bolsa.va ? color.brand : color.ink2 }}>{bolsa.va ? `${bolsa.va.nueva ? 'Bolsa nueva' : 'A la bolsa'} ${bolsa.va.bolsa}` : 'Libre al carro'}</div>
         )}
         {l.pedido && <div style={{ fontSize: 28, fontWeight: 800, color: color.successInk }}>Pedido: a la bolsa</div>}
         {l.soloAlarma && <div style={{ fontSize: font.lg, fontWeight: 800, color: color.brand }}>Con alarma · sin etiqueta de precio</div>}
@@ -752,7 +752,7 @@ function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, 
                   {(l.paraPedido || 0) > 0 && <ChipMarca m="pedido" texto={`${l.paraPedido} para pedido`} title="Las primeras que se escanean van a la bolsa de pedidos" />}
                   {l.exhibir && reponer && <ChipMarca m="exhibir" />}
                   {l.soloAlarma && reponer && <ChipMarca m="alarma" title="Todas con alarma, ninguna con etiqueta de precio" />}
-                  {l.bolsa && <Pastilla tono="br" title="Va en el paquete de su producto">Empaquetado</Pastilla>}
+                  {l.bolsa && <Pastilla tono="br" title="Va en la bolsa de su producto">En bolsa</Pastilla>}
                   {faltantes[l.vid] === 'no-estaba' && <Pastilla tono="da">No encontrada</Pastilla>}
                   {l.exhibir && reponer && et && <BotonEtiquetasExhibir v={varDeLinea(l)} et={et} size="sm" />}
                 </div>

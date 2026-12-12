@@ -7,13 +7,13 @@
  * - **Reposición** (depósito → local): la lista sale sola de `lib/reposicion/porVentas.ts`, en dos grupos — **Pedidos** (sólo
  *   Exclusivo online, cantidad fija) y **Reposición** — y «Agregar productos» arma el 3er grupo, **Manual** (sólo en la lista).
  * - **Devolución** (local → depósito) = la Reposición al revés (Bruno 12-dic: ⛔ solicitud): la lista sale sola con lo que
- *   supera el stock ideal en el local (`propuesta`), más «Agregar productos». Cada producto va Empaquetado o Libre.
+ *   supera el stock ideal en el local (`propuesta`), más «Agregar productos». Cada producto va En bolsa o Libre (Bruno 12-dic: «tiene que ser en bolsa»; era Empaquetado).
  *   🔑 Si una devolución deja un producto con el local en 0, pasa solo a «Sin reponer» (`quedanEnCero`).
  * - **Preparar / Recibir** (Configurar › Escaneo: Origen o Destino) abre la preparación con el lector (`ArmadoLector.tsx`),
  *   que transfiere en Areben Gestión (`api/_repo-armado.js`).
  * - **Imprimir** (el ícono): 80 mm, A4 y, en la Devolución, las etiquetas de 10 × 15 (`ModalImprimirRepo.tsx`).
  *
- * En BDI no hay selector de línea, ni «para exhibir», ni etiquetas, ni Empaquetado / Libre: son de la ropa.
+ * En BDI no hay selector de línea, ni «para exhibir», ni etiquetas, ni En bolsa / Libre: son de la ropa.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -415,7 +415,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         const ne = noEncontrados[l.vid]
         if (ne) marcas.push(`No encontrado ${veces(ne.veces)}`)
         if (l.caja) marcas.push(`Caja cerrada de ${l.caja}`)
-      } else if (!bdi) marcas.push(l.bolsa ? 'Empaquetado' : 'Libre')
+      } else if (!bdi) marcas.push(l.bolsa ? 'En bolsa' : 'Libre')
       return { cant: l.cant, nombre: `${l.name} · ${talle(l.size) || 'Única'}`, posicion: s === 'llevar' ? ubicDe[l.vid] || '' : '', sku: l.sku, marcas }
     })
     // Reposición: como se recorre el depósito, por posición (lo sin posición, al final).
@@ -429,7 +429,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         : bdi
           ? []
           : [
-              { k: 'Empaquetados', v: suma((l) => (l.bolsa ? l.cant : 0)) },
+              { k: 'En bolsa', v: suma((l) => (l.bolsa ? l.cant : 0)) },
               { k: 'Libres', v: suma((l) => (l.bolsa ? 0 : l.cant)) },
             ]
     return { titulo: `${s === 'llevar' ? 'REPOSICIÓN' : 'DEVOLUCIÓN'} ${ETIQUETA_LINEA[linea].toUpperCase()}`, filas: filasP, pie }
@@ -437,7 +437,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const imprimirA4 = (s: Sentido, pedido: LineaPedido[]) =>
     reposicionPDFFilas(
       // Al papel va sólo lo que se hace (Darío, 11-oct): ni stock ni ventas, ni «para exhibir» (lo avisa el escaneo).
-      pedido.map((l) => ({ ubic: s === 'llevar' ? ubicDe[l.vid] || '' : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (l.paraPedido ? 'Pedidos' : 'Reposición') : bdi ? 'Devolución' : l.bolsa ? 'Empaquetado' : 'Libre' })),
+      pedido.map((l) => ({ ubic: s === 'llevar' ? ubicDe[l.vid] || '' : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (l.paraPedido ? 'Pedidos' : 'Reposición') : bdi ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
       linea,
       rep.lastUpdate,
       s === 'llevar' ? 'Reposición del local' : 'Devolución al depósito',
@@ -685,7 +685,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             {totalPedidos > 0 && <ChipMarca m="pedido" texto={`${totalPedidos} para pedido`} title="Van a la bolsa de pedidos, no al local" />}
             {cuenta('exhibir') > 0 && <ChipMarca m="exhibir" texto={`${cuenta('exhibir')} para exhibir`} title="La primera va con alarma, etiqueta de precio y etiqueta de formas de pago" />}
             {cuenta('alarma') > 0 && <ChipMarca m="alarma" texto={`${cuenta('alarma')} con alarma, sin precio`} title="Todas con alarma, ninguna con etiqueta de precio" />}
-            {sentido === 'devolver' && !bdi && nEmpaquetados > 0 && <Pastilla tono="dev">{nEmpaquetados} {nEmpaquetados === 1 ? 'empaquetado' : 'empaquetados'}</Pastilla>}
+            {sentido === 'devolver' && !bdi && nEmpaquetados > 0 && <Pastilla tono="dev">{nEmpaquetados} en bolsa</Pastilla>}
             {hayCorregidas && (
               <Button size="sm" variant="ghost" onClick={() => limpiar(sentido)}>
                 ↺ Restablecer cantidades

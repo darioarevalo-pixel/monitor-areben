@@ -18,6 +18,8 @@ import { createClient } from '@supabase/supabase-js'
 import { exigirUsuario } from './_auth.js'
 import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
+import { CAMPO_NO_ENCONTRADO, conciliarTareas } from '../lib/alertas/agenda-no-encontrado.core.js'
+import { hoyAR } from '../lib/agenda/correo-diario.core.js'
 import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
 import { depositosEnMotor } from '../lib/reposicion/armado.core.js'
 import { conMotor } from './_motor-pg.js'
@@ -195,6 +197,29 @@ async function sincronizarVueltas(sb) {
 async function sincronizar(sb) {
   await sincronizarNoEncontrados(sb)
   await cerrarPorAjustes(sb)
+  await tareasDeAgenda(sb).catch((e) => console.error('[alertas] agenda', e))
+}
+
+/**
+ * 🆕 12-dic (Bruno): cada «No encontrado» viva es una TAREA en la Agenda de Administración: verificar el stock y, si no
+ * está, hacer el ajuste. Concilia (`lib/alertas/agenda-no-encontrado.core.js`): crea la que falta y APAGA la de una alerta
+ * que ya se cerró. Mejor esfuerzo: si la Agenda no contesta, las alertas se leen igual.
+ */
+async function tareasDeAgenda(sb) {
+  const { data: alertas, error } = await sb.from('alertas').select(CAMPOS).eq('tipo', 'no-encontrado')
+  if (error) throw error
+  const { data: items, error: e1 } = await sb.from('agenda_items').select('id, activo, datos').not(`datos->${CAMPO_NO_ENCONTRADO}`, 'is', null)
+  if (e1) throw e1
+  const { crear, apagar } = conciliarTareas(alertas || [], items || [], hoyAR())
+  if (crear.length) {
+    const filas = crear.map((f) => ({ id: `it${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ...f }))
+    const { error: e2 } = await sb.from('agenda_items').insert(filas)
+    if (e2) throw e2
+  }
+  if (apagar.length) {
+    const { error: e3 } = await sb.from('agenda_items').update({ activo: false }).in('id', apagar)
+    if (e3) throw e3
+  }
 }
 
 /**
