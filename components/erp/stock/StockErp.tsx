@@ -33,8 +33,10 @@ import { type PrendaAbierta } from './FichaPrenda'
 import { HistorialPrenda } from './HistorialPrenda'
 import { useLineaErp } from '@/lib/erp/linea-erp'
 import { ListaPedidosCancelados, VentanaPedidoCancelado } from './PedidosCancelados'
+import { ListaARecibir, VentanaARecibir, type AccionVuelta } from './ARecibir'
+import { filtrarVentas } from '@/lib/erp/a-recibir.core.js'
 import { filtrarPedidos } from '@/lib/erp/pedidos-cancelados.core.js'
-import { type PedidoCancelado } from '@/lib/erp/cliente'
+import { type PedidoCancelado, type VentaARecibir } from '@/lib/erp/cliente'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 
 type Prefs = { orden: string[]; visibles: string[] }
@@ -105,6 +107,9 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   const [porPedido, setPorPedido] = useState(true)
   const [ventana, setVentana] = useState<{ pedido: PedidoCancelado; accion: 'desempaquetado' | 'no_encontrado' } | null>(null)
   const [hecho, setHecho] = useState<string | null>(null)
+  // 🔑 Bruno 12-dic (punto 6): «Pedidos cancelados» tiene dos vistas: Empaquetados (los pedidos de Tienda Nube) y A recibir (las ventas anuladas).
+  const [subCancelados, setSubCancelados] = useState<'paquetes' | 'recibir'>('paquetes')
+  const [ventanaVuelta, setVentanaVuelta] = useState<{ venta: VentaARecibir; accion: AccionVuelta } | null>(null)
   const clave = `${marca}|${vuelta}`
   useEffect(() => {
     let vivo = true
@@ -126,7 +131,10 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   const res = useMemo(() => resumen(enVista), [enVista])
   const pedidosCanc = useMemo(() => filtrarPedidos(datos?.pedidosCancelados ?? [], { q, linea }), [datos, q, linea])
   const pedidosCancDeLinea = useMemo(() => filtrarPedidos(datos?.pedidosCancelados ?? [], { linea }), [datos, linea])
+  const aRecibir = useMemo(() => filtrarVentas(datos?.aRecibir ?? [], { q, linea }) as VentaARecibir[], [datos, q, linea])
+  const aRecibirDeLinea = useMemo(() => filtrarVentas(datos?.aRecibir ?? [], { linea }), [datos, linea])
   const enCancelados = vista === 'bol'
+  const enARecibir = enCancelados && subCancelados === 'recibir'
   const irACancelados = () => { setVista('bol'); setPorPedido(true); setSeleccion(new Set()) }
   const elegidas = filas.filter((f) => seleccion.has(f.id))
   const mirada = `${vista}|${q}|${linea}|${orden?.col ?? ''}|${orden?.dir ?? ''}`
@@ -186,15 +194,17 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
       <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap' }}>
         <TileResumen titulo="Disponible" valor={u(res.disponible)} oscuro />
         <TileResumen titulo="Físico" valor={u(res.estanteria)} nota={res.enPedidos ? `${res.enPedidos.toLocaleString('es-AR')} reservadas` : undefined} />
-        {(res.enBolsas > 0 || pedidosCancDeLinea.length > 0) && <TileResumen titulo="Pedidos cancelados" valor={u(res.enBolsas)} nota={`${pedidosCancDeLinea.length} ${pedidosCancDeLinea.length === 1 ? 'pedido' : 'pedidos'} ›`} onClick={irACancelados} />}
+        {(res.enBolsas > 0 || pedidosCancDeLinea.length > 0 || aRecibirDeLinea.length > 0) && <TileResumen titulo="Pedidos cancelados" valor={u(res.enBolsas)} nota={`${pedidosCancDeLinea.length} ${pedidosCancDeLinea.length === 1 ? 'pedido' : 'pedidos'} ›`} onClick={irACancelados} />}
         {/* Darío 22-nov: «Negativos» y «Productos» ⛔ van en cuadros: repetían las pestañas (que ya tienen su número). */}
         {aCosto && aCosto.unidades > aCosto.sinCosto && <TileResumen titulo="Stock a costo" valor={`$ ${Math.round(aCosto.costo).toLocaleString('es-AR')}`} nota={aCosto.sinCosto ? `${aCosto.sinCosto.toLocaleString('es-AR')} u sin costo` : undefined} />}
       </div>
 
       <div style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 14, overflow: 'hidden' }}>
         <VistasLista vistas={VISTAS} valor={vista} conteo={conteo} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
+        {enCancelados && <VistasLista vistas={[['paquetes', 'Empaquetados'], ['recibir', 'A recibir']]} valor={subCancelados} sinRojo={['paquetes', 'recibir']}
+          conteo={{ paquetes: pedidosCanc.length, recibir: aRecibir.length }} onCambio={(k) => setSubCancelados(k === 'recibir' ? 'recibir' : 'paquetes')} />}
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
-          {enCancelados && (
+          {enCancelados && !enARecibir && (
             <div role="radiogroup" aria-label="Ver" style={{ display: 'flex', background: color.bg2, borderRadius: 10, padding: 3, gap: 2 }}>
               {([[true, 'Por pedido'], [false, 'Por producto']] as const).map(([k, t]) => (
                 <button key={t} type="button" role="radio" aria-checked={porPedido === k} onClick={() => setPorPedido(k)}
@@ -202,8 +212,8 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
               ))}
             </div>
           )}
-          <BuscadorLista valor={q} onCambio={setQ} etiqueta="Buscar en el stock" placeholder={enCancelados && porPedido ? 'Pedido, cliente o producto' : 'Nombre, SKU o código de barras'} />
-          {!angosta && !(enCancelados && porPedido) && <PanelColumnas
+          <BuscadorLista valor={q} onCambio={setQ} etiqueta="Buscar en el stock" placeholder={enCancelados && (porPedido || enARecibir) ? 'Pedido, cliente o producto' : 'Nombre, SKU o código de barras'} />
+          {!angosta && !(enCancelados && (porPedido || enARecibir)) && <PanelColumnas
             columnas={prefs.orden.map((k) => ({ key: k, titulo: COLUMNAS[k][0], visible: prefs.visibles.includes(k), fija: COLUMNAS[k][3] }))}
             onAlternar={(k) => setPrefs(alternarColumna(marca, prefs, k, depositos))}
             onMover={(k, d) => setPrefs(moverColumna(prefs, k, d))}
@@ -217,7 +227,10 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
             </span>
           )}
         </div>
-        {enCancelados && porPedido ? (
+        {enARecibir ? (
+          cargando && !datos ? <div style={{ padding: space[6], color: color.mut }}>Leyendo…</div>
+            : <ListaARecibir marca={marca} ventas={aRecibir} puede={desarma} onAbrir={(venta, accion) => setVentanaVuelta({ venta, accion })} />
+        ) : enCancelados && porPedido ? (
           cargando && !datos ? <div style={{ padding: space[6], color: color.mut }}>Leyendo…</div>
             : <ListaPedidosCancelados pedidos={pedidosCanc} puede={desarma} onAbrir={(pedido, accion) => setVentana({ pedido, accion })} />
         ) : <>
@@ -254,6 +267,14 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
           key={`${ventana.pedido.tienda}/${ventana.pedido.tn_id}/${ventana.accion}`} marca={marca} pedido={ventana.pedido} accion={ventana.accion}
           filas={datos.filas} depositos={datos.depositos} usuario={usuario} onCerrar={() => setVentana(null)}
           onHecho={(m) => { setVentana(null); setHecho(m); setVuelta((n) => n + 1) }}
+        />
+      )}
+
+      {ventanaVuelta && datos && (
+        <VentanaARecibir
+          key={`${ventanaVuelta.venta.id}/${ventanaVuelta.accion}`} marca={marca} venta={ventanaVuelta.venta} accion={ventanaVuelta.accion}
+          depositos={datos.depositos} usuario={usuario} onCerrar={() => setVentanaVuelta(null)}
+          onHecho={(m) => { setVentanaVuelta(null); setHecho(m); setVuelta((n) => n + 1) }}
         />
       )}
 

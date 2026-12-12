@@ -18,6 +18,7 @@ import { anularCompraDe, cuentaBloqueada, filaCompra, insertarFila } from '../cu
 import { guardarClienteGN } from './cliente.mjs'
 import { leerCortes, stockTnManda } from '../llave-corte.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
+import { guardarAjuste } from '../stock/ajuste.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
 
@@ -625,6 +626,71 @@ export async function confirmarVuelta(db, e) {
   })
 }
 
+
+/**
+ * «A recibir» resuelto POR PRODUCTO (Bruno 12-dic, punto 6 del doc de Darío). Lo escaneado (`recibidas`: unidades por línea)
+ * VUELVE al libro en la ubicación que se elige (`deposito`); lo que ⛔ se escaneó pasa a «No volvió»: un ajuste `no_volvio`
+ * (gasto de `postventa`, al costo de la venta) `sin_movimiento` —la prenda ya no estaba en el libro—, con el motivo escrito.
+ * Todo «No volvió» = `recibidas` vacío. Una vez sola, como `confirmarVuelta` (que sigue para la ficha de la venta).
+ * @param {import('pg').ClientBase} db
+ * @param {{ venta_id: string, usuario: string, deposito?: string, recibidas?: Record<string, number>, motivo?: string }} e
+ */
+export async function resolverVuelta(db, e) {
+  const usuario = typeof e?.usuario === 'string' ? e.usuario.trim() : ''
+  if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién la recibió', 'usuario')
+  if (!/^[0-9a-f-]{36}$/i.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
+  const recibidas = e?.recibidas && typeof e.recibidas === 'object' ? e.recibidas : {}
+  return enTransaccion(db, async () => {
+    const actual = await leerParaCambiar(db, e.venta_id)
+    if (!actual) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
+    const v = actual.venta
+    const [a] = await q(db, `select a.vuelta, w.venta_id is not null as volvio from venta_anulacion a
+      left join venta_vuelta w on w.venta_id = a.venta_id where a.venta_id = $1 for update of a`, [e.venta_id])
+    if (!a || a.vuelta === 'ya') return falla('NO_PENDIENTE', `La venta ${v.numero} no espera ninguna prenda`, 'venta_id')
+    if (a.volvio) return falla('YA_VOLVIO', `Las prendas de la venta ${v.numero} ya volvieron`, 'venta_id')
+    const porLinea = new Map(actual.lineas.map((l) => [String(l.id), l]))
+    for (const [id, n] of Object.entries(recibidas)) {
+      const l = porLinea.get(String(id))
+      if (!l) return falla('ENTRADA_INVALIDA', 'Un producto que no es de esta venta', 'recibidas')
+      if (!Number.isInteger(Number(n)) || Number(n) < 0 || Number(n) > l.cantidad) return falla('ENTRADA_INVALIDA', `${l.sku || l.id}: se reciben de 0 a ${l.cantidad}`, 'recibidas')
+    }
+    const vuelven = actual.lineas.map((l) => ({ ...l, cantidad: Number(recibidas[String(l.id)] ?? 0) })).filter((l) => l.cantidad > 0)
+    const noVolvieron = actual.lineas.map((l) => ({ ...l, cantidad: l.cantidad - Number(recibidas[String(l.id)] ?? 0) })).filter((l) => l.cantidad > 0)
+    const motivo = typeof e?.motivo === 'string' ? e.motivo.trim() : ''
+    if (noVolvieron.length && motivo.length < 3) return falla('ENTRADA_INVALIDA', 'Falta por qué no volvió', 'motivo')
+    const deposito = String(e?.deposito || v.deposito)
+    if (vuelven.length) {
+      const [d] = await q(db, `select coalesce((to_jsonb(d) ->> 'activo')::boolean, true) as activo from deposito d where id = $1 and marca = $2`, [deposito, v.marca])
+      if (!d?.activo) return falla('ENTRADA_INVALIDA', `Ubicación desconocida para ${v.marca}: ${deposito}`, 'deposito')
+    }
+    const en = new Date().toISOString()
+    let ajuste = null
+    if (noVolvieron.length) {
+      // Una fila por variante (el ajuste ⛔ acepta la misma dos veces); el costo es el de la VENTA, ⛔ el de hoy.
+      const porVariante = new Map()
+      for (const l of noVolvieron) {
+        const k = `${l.product_id}:${l.size_id}`
+        const p = porVariante.get(k)
+        if (p) p.cantidad -= l.cantidad
+        else porVariante.set(k, { product_id: l.product_id, size_id: l.size_id, sku: l.sku, barcode: l.barcode, cantidad: -l.cantidad })
+      }
+      const costos = new Map(noVolvieron.filter((l) => l.costo_unitario != null).map((l) => [l.product_id, { costo: l.costo_unitario, fuente: l.costo_fuente || 'costo' }]))
+      const r = await guardarAjuste(db, {
+        linea: v.marca, deposito: v.deposito, motivo: 'no_volvio', fuente: 'vuelta', sin_movimiento: true, usuario,
+        detalle: `Venta ${v.numero}: ${motivo}`, ref: `no-volvio:${v.id}`, renglones: [...porVariante.values()],
+      }, { instantaneo: true, costos })
+      if (!r.ok) return r
+      ajuste = { id: r.ajuste.id, numero: Number(r.ajuste.numero) }
+    }
+    await insertar(db, 'venta_vuelta', [{ venta_id: v.id, usuario, vuelta_en: en, deposito: vuelven.length ? deposito : null,
+      detalle: { recibidas: vuelven.map((l) => ({ linea_id: String(l.id), cantidad: l.cantidad })), no_volvio: noVolvieron.map((l) => ({ linea_id: String(l.id), cantidad: l.cantidad })), motivo: motivo || null, ajuste } }])
+    const movimientos = movimientosDeAnulacion({ ...v, deposito }, vuelven, en, { corte: stockTnManda(v.marca, await leerCortes(db)) })
+      .map((m) => ({ ...m, detalle: { ...m.detalle, venta_numero: v.numero, vuelta: a.vuelta } }))
+    await insertarMovimientos(db, movimientos)
+    return { ok: true, venta: { id: v.id, numero: v.numero }, vuelta: a.vuelta, movimientos: movimientos.length,
+      recibidas: vuelven.reduce((s, l) => s + l.cantidad, 0), no_volvieron: noVolvieron.reduce((s, l) => s + l.cantidad, 0), ajuste }
+  })
+}
 
 /**
  * Reemplazar una venta por otra (el pedido mayorista que el equipo rehace, pedido de B 14-oct): anula la vieja

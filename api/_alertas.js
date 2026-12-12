@@ -25,6 +25,8 @@ import { SQL_CATALOGO, TIPOS_CATALOGO, alertasDeCatalogo, leerFilas } from '../l
 import { armarMailAlertas } from '../lib/alertas/mail.core.js'
 import { TIPOS_PAQUETE, alertasDePaquetes } from '../lib/alertas/pedidos-cancelados.core.js'
 import { pedidosCanceladosEnPaquete } from '../motor/tn/paquete.mjs'
+import { TIPOS_VUELTA, alertasDeVueltas } from '../lib/erp/a-recibir.core.js'
+import { ventasARecibir } from './_erp-stock.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -158,6 +160,37 @@ async function sincronizarPaquetes(sb) {
   }
 }
 
+/**
+ * «Venta a recibir» (Bruno 12-dic, punto 6): la venta anulada que espera el producto hace MÁS de 7 días. La lista es la de
+ * Stock › Pedidos cancelados › A recibir; se cierra sola cuando ya ⛔ está. Una base que ⛔ contesta ⛔ cierra nada.
+ */
+async function sincronizarVueltas(sb) {
+  const ventas = []
+  const leidas = []
+  for (const store of STORES) {
+    try {
+      const r = await conMotor(store, 'Alertas › a recibir', async (pg) => (await ventasARecibir(pg)).map((v) => ({ ...v, store })))
+      if (!Array.isArray(r)) continue
+      ventas.push(...r)
+      leidas.push(store)
+    } catch (e) {
+      console.error(`[alertas] a recibir (${store})`, e)
+    }
+  }
+  if (!leidas.length) return
+  const { data: existentes, error } = await sb.from('alertas').select(CAMPOS).in('tipo', Object.keys(TIPOS_VUELTA))
+  if (error) throw error
+  const { nuevas, cambios } = alertasDeVueltas({ ventas, leidas, existentes: existentes || [], ahora: new Date().toISOString() })
+  if (nuevas.length) {
+    const { error: e1 } = await sb.from('alertas').upsert(nuevas, { onConflict: 'clave' })
+    if (e1) throw e1
+  }
+  for (const c of cambios) {
+    const { error: e2 } = await sb.from('alertas').update(c.cambios).eq('id', c.id).eq('estado', c.estado)
+    if (e2) throw e2
+  }
+}
+
 /** Lo que cambia las alertas antes de leerlas: los armados nuevos las abren, los ajustes las cierran. */
 async function sincronizar(sb) {
   await sincronizarNoEncontrados(sb)
@@ -177,6 +210,7 @@ async function relojDelMail(req, res) {
     const sb = cliente('bdi')
     const catalogo = await sincronizarCatalogo(sb)
     await sincronizarPaquetes(sb).catch((e) => console.error('[alertas] pedidos cancelados', e))
+    await sincronizarVueltas(sb).catch((e) => console.error('[alertas] a recibir', e))
     await sincronizar(sb)
     const { data, error } = await sb.from('alertas').select(CAMPOS).in('estado', VIVAS).limit(2000)
     if (error) throw error
@@ -222,6 +256,7 @@ export default async function handler(req, res) {
       // La bandeja relee el catálogo; el contador del menú ⛔ (se pide en cada página). Si falla, la bandeja se lee igual.
       if (vista !== 'contador') await sincronizarCatalogo(sb).catch((e) => console.error('[alertas] catálogo', e))
       if (vista !== 'contador') await sincronizarPaquetes(sb).catch((e) => console.error('[alertas] pedidos cancelados', e))
+      if (vista !== 'contador') await sincronizarVueltas(sb).catch((e) => console.error('[alertas] a recibir', e))
       await sincronizar(sb)
       if (vista === 'contador') {
         const { count, error } = await sb.from('alertas').select('id', { count: 'exact', head: true }).in('estado', VIVAS)

@@ -26,6 +26,7 @@ import { SQL_CORTES, cortesDeFilas } from '../lib/erp/corte.core.js'
 import { armarMovimiento } from '../lib/erp/movimientos.core.js'
 import { deArmado, deLibro } from '../lib/erp/transferencias.core.js'
 import { rangoDeDias } from '../lib/erp/venta.core.js'
+import { atrasada, diasDesde } from '../lib/erp/a-recibir.core.js'
 
 const MARCAS = ['bdi', 'zattia']
 /** Las líneas de cada base (la de Zattia trae también Stunned, dueña del Evento). */
@@ -45,7 +46,9 @@ async function libroSumado(pg, marca) {
   // 🔑 Bruno 11-dic: «Pedidos cancelados». Lo resuelto (Desempaquetar / No encontrado) deja de contarse en el paquete, y la
   // lista por pedido sale del motor (la misma regla que el empuje a TN y Logística).
   const { resueltos, pedidosCancelados } = await paquetesDe(pg, marca)
-  return { niveles, ultimos, hasta: hasta ? new Date(hasta).toISOString() : null, ubicaciones, mayorista, resueltos, pedidosCancelados }
+  // 🔑 Bruno 12-dic (punto 6 del doc de Darío): las ventas anuladas «a recibir», en Pedidos cancelados › A recibir.
+  const aRecibir = await ventasARecibir(pg)
+  return { niveles, ultimos, hasta: hasta ? new Date(hasta).toISOString() : null, ubicaciones, mayorista, resueltos, pedidosCancelados, aRecibir }
 }
 
 /** Lo resuelto (motor sql/098) y los pedidos cancelados con algo en el paquete, de las tiendas de la base. Sin la 098, como antes. */
@@ -59,6 +62,44 @@ async function paquetesDe(pg, marca) {
   const pedidosCancelados = []
   for (const tienda of LINEAS_DE[marca]) for (const p of await (await paquete()).pedidosCanceladosEnPaquete(pg, tienda)) pedidosCancelados.push({ ...p, tienda })
   return { resueltos, pedidosCancelados }
+}
+
+/**
+ * Las ventas anuladas que esperan que el producto vuelva («a recibir», motor sql/028), ⛔ las de prueba: con el pedido de TN,
+ * la clienta, el motivo y cada producto con su costo de la venta (el gasto si ⛔ vuelve). `atrasada` = más de 7 días (Bruno 12-dic).
+ */
+export async function ventasARecibir(pg, ahora = Date.now()) {
+  const ventas = (await pg.query(`select v.id::text as id, v.numero::int as numero, v.marca, v.deposito, a.motivo, a.anulada_en,
+      c.nombre as cliente, o.numero::int as pedido
+    from venta_vuelta_pendiente p join venta v on v.id = p.venta_id join venta_anulacion a on a.venta_id = v.id
+    left join cliente c on c.id = v.cliente_id
+    left join tn_orden o on v.origen = 'tn' and o.tienda = split_part(v.origen_ref, ':', 1) and o.tn_id::text = split_part(v.origen_ref, ':', 2)
+    where p.vuelta = 'a_recibir' and not v.prueba order by a.anulada_en`)).rows
+  if (!ventas.length) return []
+  const lineas = (await pg.query(`select id::text as id, venta_id::text as venta_id, product_id::text as product_id, size_id::text as size_id, sku, barcode,
+      cantidad::int as cantidad, coalesce(costo_unitario, 0)::float as costo
+    from venta_linea where venta_id = any($1::uuid[]) and cantidad > 0 order by venta_id, n`, [ventas.map((v) => v.id)])).rows
+  return ventas.map((v) => {
+    const anulada = v.anulada_en ? new Date(v.anulada_en).toISOString() : null
+    const dias = diasDesde(anulada, ahora)
+    return { ...v, anulada_en: anulada, dias, atrasada: atrasada(dias), lineas: lineas.filter((l) => l.venta_id === v.id) }
+  })
+}
+
+/** Los productos de cada venta a recibir, con el nombre y la variante del espejo de GN. */
+function ventasConNombres(ventas, inventario) {
+  const nombre = new Map()
+  for (const r of inventario) {
+    const k = `${r.product_id}/${r.size_id}`
+    if (!nombre.has(k)) nombre.set(k, { nombre: r.product_name ?? null, talleNombre: r.size_name ?? null })
+  }
+  return (ventas || []).map((v) => ({
+    ...v,
+    lineas: v.lineas.map((l) => {
+      const n = nombre.get(`${l.product_id}/${l.size_id}`)
+      return { ...l, variante: `${l.product_id}/${l.size_id}`, nombre: n?.nombre ?? l.sku ?? `Producto ${l.product_id}`, talleNombre: n?.talleNombre ?? `Variante ${l.size_id}` }
+    }),
+  }))
 }
 
 /** El espejo de GN de la marca: nombre, SKU, código y lo que dice GN por depósito. */
@@ -129,6 +170,7 @@ export async function listaDeStock({ marca }, deps) {
   return {
     filas: armarFilasStock({ marca, depositos, niveles: libro.niveles, ultimos: libro.ultimos, inventario, reservado, enBolsas }),
     pedidosCancelados: conNombres(libro.pedidosCancelados, inventario),
+    aRecibir: ventasConNombres(libro.aRecibir, inventario),
     depositos,
     libroHasta: libro.hasta,
     pedidosLeidosEn: pedidos.leidaEn ?? null,
