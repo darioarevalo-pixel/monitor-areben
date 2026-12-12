@@ -57,7 +57,7 @@ import { metrosPorCalle } from './_osrm.js';
 import { geocodificarEnEscalera } from './_georef.js';
 import { marcasConAcceso, permisoErpDe, puedeErp } from '../lib/permisos.core.js';
 import { anularVentaDeEnvio, seguirVenta } from './_envios-venta.js';
-import { puedeAnularVenta, ventaIdDe } from '../lib/envios/venta.core.js';
+import { COLUMNAS_DE_LA_VENTA, puedeAnularVenta, ventaIdDe } from '../lib/envios/venta.core.js';
 // `ESTADOS` son sólo los cinco nuevos, a propósito: el handler nuevo no tiene por qué **escribir**
 // un estado legado, aunque la base todavía los acepte para no romper lo que prod ya guardó.
 import {
@@ -124,7 +124,7 @@ function nuevoId() {
  * `autor`, ni se inventa columnas. Lo accesorio viaja en `datos`, que es jsonb.
  */
 /** Lo que se lee de un envío para avisarle al motor de su venta (`seguirVenta`). */
-const DE_LA_VENTA = 'id, store, estado, cobrado, venta_id';
+const DE_LA_VENTA = COLUMNAS_DE_LA_VENTA;
 
 function filaDe(e, yo) {
   const mEnvio = monto(e.monto_envio);
@@ -394,7 +394,7 @@ export default async function handler(req, res) {
       if (eLeer) throw new Error(eLeer.message);
       const { data, error } = await supabase.from('envios_reparto').upsert(fila, { onConflict: 'id' }).select(DE_LA_VENTA);
       if (error) throw new Error(error.message);
-      const { aviso } = await seguirVenta({ antes, despues: data && data[0], usuario: yo });
+      const { aviso } = await seguirVenta({ antes, despues: data && data[0], usuario: yo, supabase });
       return res.status(200).json({ ok: true, id: fila.id, ...(aviso ? { aviso } : {}) });
     }
 
@@ -422,7 +422,7 @@ export default async function handler(req, res) {
       if (error) throw new Error(error.message);
       // Sin esto, tildar un envío borrado por otra pantalla contestaría "ok" y no habría pasado nada.
       if (!data || !data.length) return res.status(404).json({ error: 'Ese envío ya no está.' });
-      const { aviso } = await seguirVenta({ antes, despues: data[0], usuario: yo });
+      const { aviso } = await seguirVenta({ antes, despues: data[0], usuario: yo, supabase });
       return res.status(200).json({ ok: true, ...(aviso ? { aviso } : {}) });
     }
 
@@ -484,7 +484,7 @@ export default async function handler(req, res) {
         .select(DE_LA_VENTA);
       if (error) throw new Error(error.message);
       if (!data || !data.length) return res.status(404).json({ error: 'Ese envío ya no está.' });
-      const { aviso } = antesDeSacar ? await seguirVenta({ antes: antesDeSacar, despues: data[0], usuario: yo }) : {};
+      const { aviso } = antesDeSacar ? await seguirVenta({ antes: antesDeSacar, despues: data[0], usuario: yo, supabase }) : {};
       return res.status(200).json({ ok: true, ...(aviso ? { aviso } : {}) });
     }
 
@@ -581,7 +581,7 @@ export default async function handler(req, res) {
         .select(DE_LA_VENTA);
       if (error) throw new Error(error.message);
       if (!data || !data.length) return res.status(404).json({ error: 'Ese envío ya no está.' });
-      const { aviso } = await seguirVenta({ antes, despues: data[0], usuario: yo });
+      const { aviso } = await seguirVenta({ antes, despues: data[0], usuario: yo, supabase });
       return res.status(200).json({ ok: true, ...(aviso ? { aviso } : {}) });
     }
 

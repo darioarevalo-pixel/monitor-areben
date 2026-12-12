@@ -50,6 +50,7 @@ import {
   rotuloCorto,
 } from '../lib/envios/portal.core.js';
 import { seguirVenta } from './_envios-venta.js';
+import { COLUMNAS_DE_LA_VENTA } from '../lib/envios/venta.core.js';
 
 /**
  * Siempre la base de BDI, como todo Envíos: el reparto no es de una marca y el cadete sale con las
@@ -201,7 +202,7 @@ export default async function handler(req, res) {
     // cualquier orden, y lo que hace el motor depende de cómo estaba. Atado al mismo día que la escritura.
     const { data: antes, error: eLeer } = await supabase
       .from('envios_reparto')
-      .select('id, store, estado, cobrado, venta_id')
+      .select(COLUMNAS_DE_LA_VENTA)
       .eq('id', id)
       .eq('fecha', fecha)
       .maybeSingle();
@@ -218,13 +219,13 @@ export default async function handler(req, res) {
       .eq('id', id)
       // 🔑 El día ata la escritura. Un id filtrado de otro día no se toca ni por error.
       .eq('fecha', fecha)
-      .select('id, store, estado, cobrado, venta_id');
+      .select(COLUMNAS_DE_LA_VENTA);
     if (error) throw new Error(error.message);
     if (!data || !data.length) return res.status(404).json({ error: 'Ese envío no es del día que estás mirando.' });
 
     // 🔑 El aviso ⛔ le llega al cadete (no puede hacer nada con él): queda en el log y la venta sigue a la vista en
     // Ventas › Cobros › Contraentrega. Por esta puerta ⛔ sale nada de la venta.
-    await seguirVenta({ antes, despues: data[0], usuario: 'cadete (portal)' });
+    await seguirVenta({ antes, despues: data[0], usuario: 'cadete (portal)', supabase });
     return res.status(200).json({ ok: true });
   } catch (e) {
     console.error(`[cadete] ${e.message}`);

@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "96344089b9cfa8e8841dd06450b5ed969324e7fb",
-  "traido_en": "2026-12-11T21:17:23.942Z",
+  "commit": "0f2c5ebec6ab8c4a00677832e78477f21f72ec59",
+  "traido_en": "2026-12-12T13:57:18.443Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -55,7 +55,7 @@
     "tn/armado.mjs": "5137c25aff62cef6d2e8d000e07aa70f26d22b7a8ccdd3efcc9fb40d9a1f6db9",
     "tn/comprador.mjs": "53ea860e64ce70d8942668f54dc6db598da248df0ea64ac10e875903d501c807",
     "tn/cruce.mjs": "46921f72cfd26fb44f414aaf1ae2764abe423e20c8197752e82c008a8ff46b8c",
-    "tn/entrega.mjs": "adcb326b5972fd96738e4fb95189e32e9eca7214ce0fcd0579fc2a825dea0851",
+    "tn/entrega.mjs": "4fca710dca0694af76bee269c01d5a9b488f7010a813884b2073208f575341b4",
     "tn/guardar.mjs": "823e1cfbee4ae6866d1cf1dfc0e8932b4d5a8766d3b0cbc12eb363bd23535d73",
     "tn/kit.mjs": "f8251b6dc592139e6a9b0fd05fcb25283ecd473aa1fb37e7452ec939b03b7a40",
     "tn/orden.mjs": "63a1ba2109b4338ec399b54ad368f4670bfd9b407f975f426a336710e6d97ea8",

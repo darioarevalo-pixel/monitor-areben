@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { COLUMNAS_DE_LA_VENTA } from '@/lib/envios/venta.core.js'
 
 /**
  * 🔴 **Sacar del día dejaba presa a la fila, y el defecto vivía en el handler.**
@@ -58,7 +59,9 @@ describe('🔴 la rama `desagendar` del handler', () => {
   // corto: el arreglo queda puesto y apagado, con todos los tests verdes.
   it('🔴 lee el estado de la fila ANTES de escribir', () => {
     // Lee `DE_LA_VENTA` (que trae el estado, y la venta del ERP para `seguirVenta`).
-    expect(handler).toMatch(/const DE_LA_VENTA = '[^']*\bestado\b/)
+    // Desde el 12-dic la lista vive en `COLUMNAS_DE_LA_VENTA` (la comparten la pantalla y el portal del cadete).
+    expect(handler).toContain('const DE_LA_VENTA = COLUMNAS_DE_LA_VENTA;')
+    expect(COLUMNAS_DE_LA_VENTA).toMatch(/\bestado\b/)
     expect(rama).toContain('.select(DE_LA_VENTA)')
     expect(rama.indexOf('.select(DE_LA_VENTA)')).toBeLessThan(rama.indexOf('parcheAlSacarDelDia(actual)'))
   })

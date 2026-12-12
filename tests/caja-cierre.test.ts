@@ -286,6 +286,11 @@ describe('los pedidos web de Stunned cobrados en efectivo en Areben Gestión (29
     ]
     expect(cobrosDeERP({ ventas: fuera, ...TURNO_T })).toEqual([])
   })
+  it('🔑 ⛔ entra lo que cobró el CADETE (Envíos, cuenta «Cadete»): se rinde por su cuenta en Envíos (Bruno 12-dic)', () => {
+    expect(cobrosDeERP({ ventas: [venta({ detalle: { tn: { numero: 135, cobro_en: 'envios' } } })], ...TURNO_T })).toEqual([])
+    // Lo cobrado por Logística en el mostrador sí entra.
+    expect(cobrosDeERP({ ventas: [venta({ detalle: { tn: { numero: 135, cobro_en: 'logistica' } } })], ...TURNO_T })).toHaveLength(1)
+  })
   it('suman al esperado, aparte de lo de GN; `null` = ⛔ suman', () => {
     const c = cobrosDeERP({ ventas: [venta()], ...TURNO_T })
     const r = resumenTurno({ turno: TURNO, ventas: [], movs: [], reglas: REGLAS, nombres: {}, cobrosGN: [], cobrosERP: c, anuladasGN: [] })

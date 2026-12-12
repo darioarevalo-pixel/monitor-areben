@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { comoDeCobro, puedeAnularVenta, ventaIdDe, verboDeVenta } from '@/lib/envios/venta.core.js'
+import { cobroDePedidoTN, comoDeCobro, puedeAnularVenta, ventaIdDe, verboDeVenta } from '@/lib/envios/venta.core.js'
 
 /**
  * 🔴 **El envío y su venta del ERP (contrato §20, «Contraentrega»).** El cadete toca «Entregado», «Cobrado», «No
@@ -56,6 +56,25 @@ describe('verboDeVenta', () => {
   })
 })
 
+describe('🔑 cobroDePedidoTN: el cadete deja y cobra un pedido de TN ⇒ la venta NACE (Bruno 12-dic, doc de Darío punto 1)', () => {
+  const env = (x: Record<string, unknown> = {}) => ({ id: 'r1', store: 'bdi', estado: 'entregado', cobrado: true, venta_id: null, origen: 'tn',
+    orden_numero: '22594', monto_pedido_a_cobrar: '22980.00', cadete: 'Juan', entregado_en: '2026-11-17T18:00:00Z', ...x })
+  it('entregado + cobrado, sin venta ⇒ lo que el motor necesita', () => {
+    expect(cobroDePedidoTN(env({ estado: 'en_transito' }), env())).toEqual({ id: 'r1', tienda: 'bdi', pedido: '22594', cobrado: true, monto: 22980, cadete: 'Juan', fecha: '2026-11-17T18:00:00Z' })
+    expect(cobroDePedidoTN(null, env({ orden_numero: '#22594', store: 'zattia' }))?.pedido).toBe('22594')
+  })
+  it('⛔ nace: sin entregar, con venta (la lleva verboDeVenta), manual, sin número, sin plata a cobrar (pagado o por Cobranzas)', () => {
+    for (const x of [{ estado: 'en_transito' }, { venta_id: V }, { origen: 'manual' }, { orden_numero: null }, { monto_pedido_a_cobrar: 0 }, { monto_pedido_a_cobrar: null }, { store: 'stunned' }]) {
+      expect(cobroDePedidoTN(null, env(x)), JSON.stringify(x)).toBeNull()
+    }
+    expect(cobroDePedidoTN(env(), null)).toBeNull()
+  })
+  it('ya estaba entregado por el mismo lado (otro guardado) ⇒ ⛔ se le pega al motor; cambió de lado ⇒ sí', () => {
+    expect(cobroDePedidoTN(env({ cobrado: null }), env({ cobrado: true }))).toBeNull()
+    expect(cobroDePedidoTN(env({ cobrado: true }), env({ cobrado: false }))?.cobrado).toBe(false)
+  })
+})
+
 describe('ventaIdDe y puedeAnularVenta', () => {
   it('ausente ⇒ ⛔ se toca; vacío ⇒ soltarla; basura ⇒ rechazo', () => {
     expect(ventaIdDe(undefined)).toBeUndefined()
@@ -92,20 +111,26 @@ describe('🔴 las dos puntas que escriben le avisan al motor', () => {
       expect(b, desde).toContain('seguirVenta({ antes')
       // El antes se lee ANTES de escribir (o sale del delete): sin él, `verboDeVenta` ve todo como nuevo.
       expect(b.indexOf('seguirVenta'), desde).toBeGreaterThan(b.indexOf('DE_LA_VENTA'))
+      if (!desde.includes('borrar')) expect(b, desde).toMatch(/seguirVenta\(\{[^}]*supabase \}\)/)
     }
   })
 
   it('el portal del cadete: lee la fila antes, atada al mismo día, y avisa después de escribir', () => {
     const post = cadete.slice(cadete.indexOf('parcheDeAccion(String'))
-    expect(post).toContain("select('id, store, estado, cobrado, venta_id')")
+    expect(post).toContain('select(COLUMNAS_DE_LA_VENTA)')
     expect(post.indexOf('data: antes')).toBeLessThan(post.indexOf('.update('))
-    expect(post).toContain("seguirVenta({ antes, despues: data[0], usuario: 'cadete (portal)' })")
+    // Con `supabase`: la venta que nace del pedido de TN queda atada al envío (⛔ sin él, «No entregado» no la ofrece anular).
+    expect(post).toContain("seguirVenta({ antes, despues: data[0], usuario: 'cadete (portal)', supabase })")
   })
 
   it('🔴 anular la venta pide el permiso de ANULAR del ERP, ⛔ el de Envíos', () => {
     const b = bloque("b.action === 'anular-venta'", '── Un movimiento de plata')
     expect(b).toContain("permisoErpDe({ method: 'POST', accion: 'anular' })")
     expect(b.indexOf('puedeErp(')).toBeLessThan(b.indexOf('anularVentaDeEnvio('))
+  })
+
+  it('🔑 las columnas que lee la pantalla son las de la regla (las del pedido de TN incluidas)', () => {
+    expect(envios).toContain('const DE_LA_VENTA = COLUMNAS_DE_LA_VENTA;')
   })
 
   it('🔑 el aviso del motor ⛔ es un error: el envío ya quedó (respuesta `ok` con `aviso`)', () => {

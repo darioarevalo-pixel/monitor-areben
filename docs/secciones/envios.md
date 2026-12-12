@@ -195,6 +195,13 @@ para `CAMPOS`, `CAMPOS_CUENTA` y `FILTRO_BANDEJA`: viven ahí porque en el handl
   frena a Envíos**: el envío se escribe primero y, si el motor falla, la respuesta trae `aviso` (toast; en
   el portal sólo log). «Anular la venta» sólo en un `no_entregado` con venta, y pide el permiso de anular
   del **ERP** (`puedeErp`), ⛔ el de Envíos.
+- 🔴 🔑 **Un PEDIDO DE TIENDA NUBE entregado y cobrado, sin venta, HACE NACER la venta** (Bruno 12-dic, punto 1 del doc
+  de Darío: 5 pedidos en efectivo, $110.511,40, se cobraron y nunca tuvieron venta). `cobroDePedidoTN`
+  (`lib/envios/venta.core.js`) decide cuándo; `seguirVenta` llama a `procesarEntrega` del motor (la MISMA puerta que
+  Logística) con id `envios:<id>`, y el envío queda apuntando a la venta (`venta_id`). El efectivo va a la cuenta de
+  cobro **«Cadete»** (sql/100 del motor) y ⛔ entra al cierre de la caja del local (`cobro_en = 'envios'`): la plata la
+  rinde el cadete acá. `cobrado: false` ⇒ transferencia por verificar. Lo pagado en TN o por Cobranzas (monto a cobrar
+  en 0) ⛔ crea nada. «No cobré» DESPUÉS de nacer ⇒ aviso: el medio se corrige a mano en Ventas.
 - 🔑 **`cobrado: null` («no dijo nada») NO es `false`** — todas las filas anteriores al portal son
   `null` y la cuenta las lee como el caso normal: la cobró él. Los **tres** valores dicen **por dónde
   entró la plata**, no si entró. La tarifa se le paga igual: llevó el paquete.

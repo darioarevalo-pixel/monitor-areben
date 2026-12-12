@@ -30,6 +30,16 @@ import { registrarVenta } from '../venta/registrar.mjs'
 import { cuentaDeGateway } from './venta.mjs'
 
 export const FORMAS = ['efectivo', 'transferencia', 'ya_pagado', 'partido']
+/**
+ * 🔑 ENVÍOS (monitor, el cadete) entra por la MISMA puerta que Logística, con el id `envios:<id del envío>` (Bruno 12-dic, punto 1 del
+ * doc de Darío: tildar «cobrado» en Envíos crea la venta; hasta hoy sólo la creaba Logística). La diferencia es la CUENTA: el
+ * efectivo que cobra el cadete va a la cuenta de cobro «Cadete» (sql/100), ⛔ a «Efectivo», y ⛔ entra al cierre de la caja del
+ * local (`detalle.tn.cobro_en = 'envios'`): la plata la tiene el cadete y se rinde por su cuenta en Envíos (Bruno 12-dic).
+ * El prefijo lo pone SÓLO el monitor: `leerEntrega` (la puerta de Logística) lo rechaza.
+ */
+export const PREFIJO_ENVIOS = 'envios:'
+export const CUENTA_CADETE = 'Cadete'
+export const esDeEnvios = (id) => String(id ?? '').startsWith(PREFIJO_ENVIOS)
 const GATEWAY = { efectivo: 'Efectivo', transferencia: 'Transferencia' }
 const DIA_MS = 24 * 3600 * 1000
 const pesos = (x) => Math.round(Number(x) * 100) / 100
@@ -43,6 +53,7 @@ export function leerEntrega(c, ahoraMs = Date.now()) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) return falla('ENTRADA_INVALIDA', 'El aviso viene mal armado')
   const id = typeof c.id === 'string' ? c.id.trim() : typeof c.id === 'number' ? String(c.id) : ''
   if (!id || id.length > 100) return falla('ENTRADA_INVALIDA', 'Falta el id de la entrega', 'id')
+  if (esDeEnvios(id)) return falla('ENTRADA_INVALIDA', `El id de la entrega no puede empezar con «${PREFIJO_ENVIOS}»`, 'id')
   if (!TIENDAS[c.tienda]) return falla('ENTRADA_INVALIDA', 'Tienda inválida', 'tienda')
   const pedido = Number(c.pedido)
   if (!Number.isSafeInteger(pedido) || pedido <= 0) return falla('ENTRADA_INVALIDA', 'Falta el número de pedido', 'pedido')
@@ -67,6 +78,25 @@ export function leerEntrega(c, ahoraMs = Date.now()) {
   if (!Number.isFinite(t)) return falla('ENTRADA_INVALIDA', 'La fecha no es válida', 'fecha')
   if (t > ahoraMs + DIA_MS) return falla('ENTRADA_INVALIDA', 'La fecha es del futuro', 'fecha')
   return { ok: true, entrega: { id, tienda: c.tienda, pedido, forma_pago: c.forma_pago, monto, ...(pagos ? { pagos } : {}), entrego, fecha: new Date(t).toISOString() } }
+}
+
+/**
+ * La entrega que arma ENVÍOS (monitor) cuando el cadete deja el pedido: el mismo objeto que da `leerEntrega`, con id `envios:<id>`.
+ * `cobrado` es el de `envios_reparto`: `false` = le transfirieron al local; `true` o `null` (nadie dijo nada) = cobró el cadete
+ * (regla de Envíos, 17-ago). Puro. @returns {{ ok: true, entrega: object } | { ok: false, error: object }}
+ */
+export function entregaDeEnvios({ id, tienda, pedido, cobrado, monto, cadete, fecha }) {
+  const envio = String(id ?? '').trim()
+  if (!envio || envio.length > 90) return falla('ENTRADA_INVALIDA', 'Falta el id del envío', 'id')
+  if (!TIENDAS[tienda]) return falla('ENTRADA_INVALIDA', 'Tienda inválida', 'tienda')
+  const n = Number(String(pedido ?? '').replace(/^#/, ''))
+  if (!Number.isSafeInteger(n) || n <= 0) return falla('ENTRADA_INVALIDA', 'Falta el número de pedido', 'pedido')
+  const m = monto == null || monto === '' ? null : Number(monto)
+  if (m != null && !(Number.isFinite(m) && m >= 0)) return falla('ENTRADA_INVALIDA', 'El monto no es un número', 'monto')
+  const t = Date.parse(fecha)
+  if (!Number.isFinite(t)) return falla('ENTRADA_INVALIDA', 'La fecha no es válida', 'fecha')
+  const quien = typeof cadete === 'string' && cadete.trim() ? cadete.trim().slice(0, 100) : 'cadete'
+  return { ok: true, entrega: { id: `${PREFIJO_ENVIOS}${envio}`, tienda, pedido: n, forma_pago: cobrado === false ? 'transferencia' : 'efectivo', monto: m == null ? null : pesos(m), entrego: quien, fecha: new Date(t).toISOString() } }
 }
 
 /**
@@ -122,7 +152,13 @@ async function cobrar(conexion, entrega, ordenCobrada) {
   if (salto) return { resultado: 'pendiente', motivo: salto }
   const e = plan.registrar[0]
   if (!e) return { resultado: 'pendiente', motivo: 'sin_venta' } // otra con esa clave ya está: ⛔ se duplica
-  e.usuario = `logistica:${entrega.entrego}`
+  const deEnvios = esDeEnvios(entrega.id)
+  e.usuario = `${deEnvios ? 'envios' : 'logistica'}:${entrega.entrego}`
+  if (deEnvios && entrega.forma_pago === 'efectivo') {
+    const [c] = await q(conexion, 'select id from cuenta_cobro where marca = $1 and nombre = $2 and activa is not false', [entrega.tienda, CUENTA_CADETE])
+    if (!c) return { resultado: 'pendiente', motivo: 'sin_cuenta_cadete' }
+    e.pagos = [{ cuenta: c.id, monto: e.total, tipo_pago: null }]
+  }
   if (entrega.forma_pago === 'partido') {
     const cuentas = await q(conexion, 'select id, nombre, medio, activa from cuenta_cobro where marca = $1', [entrega.tienda])
     const partes = []
@@ -137,7 +173,7 @@ async function cobrar(conexion, entrega, ordenCobrada) {
     e.pagos = partes
   }
   const porVerificar = entrega.forma_pago === 'transferencia' || entrega.forma_pago === 'partido'
-  e.detalle = { ...e.detalle, tn: { ...e.detalle.tn, cobro_en: 'logistica' }, entrega: { id: entrega.id, forma_pago: entrega.forma_pago, entrego: entrega.entrego, fecha: entrega.fecha, ...(entrega.pagos ? { pagos: entrega.pagos } : {}), ...(porVerificar ? { por_verificar: true } : {}) } }
+  e.detalle = { ...e.detalle, tn: { ...e.detalle.tn, cobro_en: deEnvios ? 'envios' : 'logistica' }, entrega: { id: entrega.id, forma_pago: entrega.forma_pago, entrego: entrega.entrego, fecha: entrega.fecha, ...(entrega.pagos ? { pagos: entrega.pagos } : {}), ...(porVerificar ? { por_verificar: true } : {}) } }
   const r = await registrarVenta(conexion, e)
   if (!r.ok) return { resultado: 'pendiente', motivo: `${r.error.codigo}: ${r.error.mensaje}`.slice(0, 300) }
   return { resultado: 'registrada', venta_id: r.venta?.id ?? r.venta_id ?? null }
