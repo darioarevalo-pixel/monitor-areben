@@ -115,24 +115,45 @@ export function paraPedidoDe(local: number, enPedidos: number, cant: number): nu
   return Math.max(0, Math.min(-local, enPedidos, cant))
 }
 
-/** Los grupos de la lista de reposición, en el orden en que se arman (Bruno, 1-nov-2026): lo ya vendido primero. */
+/**
+ * Los grupos de la lista de reposición, en el orden en que se preparan (Bruno y Darío, 12-dic-2026): **Pedidos** y
+ * **Reposición**. «Para exhibir» ⛔ es un grupo: es una MARCA del producto (la lista dice la cantidad entera y el escaneo
+ * separa la primera). Antes eran tres (1-nov-2026).
+ */
 export const GRUPOS_REPOSICION = [
   { clave: 'pedidos', titulo: 'Pedidos' },
-  { clave: 'exhibir', titulo: 'Para exhibir' },
   { clave: 'reposicion', titulo: 'Reposición' },
 ] as const
 export type ClaveGrupo = (typeof GRUPOS_REPOSICION)[number]['clave']
 
-/** Pedidos si alguna unidad es de un pedido, aunque el resto vaya al local: el lector avisa cuál es cuál. */
-export function grupoDe(exhibir: boolean, paraPedido: number): ClaveGrupo {
-  return paraPedido > 0 ? 'pedidos' : exhibir ? 'exhibir' : 'reposicion'
+/**
+ * El 3er grupo, **Manual** (Bruno 12-dic-2026): lo que se agrega con «Agregar productos». Existe SÓLO en la lista: en la
+ * preparación ⛔ dice «Manual», se ordena con el resto (ver `manual.ts`).
+ */
+export const GRUPO_MANUAL = { clave: 'manual', titulo: 'Manual' } as const
+
+/** Pedidos si alguna unidad es de un pedido (sólo Exclusivo online, ver `paraPedidoFila`): el lector avisa cuál es cuál. */
+export function grupoDe(paraPedido: number): ClaveGrupo {
+  return paraPedido > 0 ? 'pedidos' : 'reposicion'
 }
+
+/**
+ * 🔑 **«Pedido» es sólo de los Exclusivo online** (Bruno 11-dic-2026: «si una bikini que tiene mucho stock y se repone mucho
+ * también se vendió, que no aparezca en pedidos, pq no es raro, solo se repone y luego se arma el pedido, mientras que los
+ * productos exclusivo online si, pq se repone solo para cumplir el pedido»). El resto va al local y el pedido se arma allá.
+ */
+export function paraPedidoFila(f: Pick<FilaVentas, 'it' | 'd'>, enPedidos: Record<string, number>, cant: number): number {
+  return f.d.modo.modo === 'online' ? paraPedidoDe(f.it.local, enPedidos[f.it.vid] || 0, cant) : 0
+}
+
+/** En Pedidos la cantidad es FIJA (Bruno 12-dic-2026: «es la unica que no se tendria que poder subir o bajar»). */
+export const cantidadFija = (grupo: ClaveGrupo | typeof GRUPO_MANUAL.clave) => grupo === 'pedidos'
 
 /** La lista partida en grupos, sin los vacíos y conservando el orden de cada uno. */
 export function agruparLista(filas: FilaVentas[], enPedidos: Record<string, number>, cantidad: (f: FilaVentas) => number) {
   return GRUPOS_REPOSICION.map((g) => ({
     ...g,
-    filas: filas.filter((f) => grupoDe(f.d.exhibir, paraPedidoDe(f.it.local, enPedidos[f.it.vid] || 0, cantidad(f))) === g.clave),
+    filas: filas.filter((f) => grupoDe(paraPedidoFila(f, enPedidos, cantidad(f))) === g.clave),
   })).filter((g) => g.filas.length > 0)
 }
 

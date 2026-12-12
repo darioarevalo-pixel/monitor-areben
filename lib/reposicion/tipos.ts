@@ -1,3 +1,5 @@
+import type { CfgEscaneo } from './escaneo'
+
 /**
  * Config compartida de Reposición (REPO_API). La usan Reposición, Conteo (para
  * `catsOff` al agrupar) y Sesión de fotos / Solicitudes internas (prioridadRetiro).
@@ -42,6 +44,11 @@ export type RepoCfg = {
    * ⚠️ Tiene que viajar en `leerRepoConfig`, igual que `ventas`. Ver `enPreparacion.ts`.
    */
   enPreparacion?: Record<string, EnPreparacion>
+  /**
+   * «Escaneo: Origen / Destino» por línea y sentido (Bruno 12-dic-2026, `escaneo.ts`). Lo que falta va por defecto.
+   * ⚠️ Tiene que viajar en `leerRepoConfig`, igual que `ventas`.
+   */
+  escaneo?: CfgEscaneo
 }
 
 export type EnPreparacion = { desde: string; nombre?: string }

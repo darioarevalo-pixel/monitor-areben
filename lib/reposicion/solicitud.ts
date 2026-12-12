@@ -238,3 +238,35 @@ export function bolsaDeLectura(pedido: LineaPedido[], escaneos: Record<string, n
   const delProducto = pedido.filter((x) => x.pid === l.pid).reduce((s, x) => s + (escaneos[x.vid] || 0), 0)
   return { bolsa: claveDe(l.sku) || l.name, nueva: delProducto <= 1 }
 }
+
+// ─── Devolución = Reposición al revés (Darío y Bruno, 12-dic-2026) ─────────────────────────────
+
+/**
+ * 🔑 La lista de la Devolución **sale sola**, como la de Reposición: todo lo que supera el stock ideal en el local (la
+ * `propuesta` entera, en su orden de prioridad), más lo agregado con «Agregar productos». ⛔ Hay solicitud (Propuesta →
+ * Confirmados → Enviar al local): eso se sacó. Empaquetado / Libre sigue igual, por producto (`conBolsa`).
+ *
+ * `cant` = la cantidad corregida a mano por variante (sin corregir, lo que sobra). `agregadas` = las filas del grupo Manual
+ * con su cantidad (`manual.ts`), que van con su marca para el Historial. Ordenado por SKU, como el depósito del local.
+ */
+export function pedidoDevolucion(grupos: GrupoPropuesta[], cant: Record<string, number>, bolsaRecordada: Record<string, boolean>, agregadas: { f: FilaVentas; cant: number }[] = []): LineaPedido[] {
+  const calculadas = grupos.flatMap((g) => lineasDe(g, (v) => cant[v.f.it.vid] ?? v.sobra, conBolsa({ pid: g.pid, name: g.name, sku: g.sku }, bolsaRecordada)))
+  const ya = new Set(grupos.flatMap((g) => g.variantes.map((v) => v.f.it.vid)))
+  const manuales: LineaPedido[] = agregadas
+    .filter(({ f, cant: n }) => !ya.has(f.it.vid) && n > 0)
+    .map(({ f, cant: n }) => ({
+      vid: f.it.vid,
+      pid: f.it.pid,
+      sid: f.it.sid,
+      sku: f.it.sku || '',
+      barcode: f.it.barcode || '',
+      name: f.it.name,
+      size: f.it.size,
+      cant: Math.min(Math.trunc(n), Math.max(0, f.it.local)),
+      exhibir: false,
+      manual: true,
+      ...(conBolsa(f.it, bolsaRecordada) ? { bolsa: true } : {}),
+    }))
+    .filter((l) => l.cant > 0)
+  return ordenarPedido([...calculadas, ...manuales])
+}

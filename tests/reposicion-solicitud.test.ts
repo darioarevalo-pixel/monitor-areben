@@ -1,6 +1,6 @@
 // La devolución como solicitud (Darío, 15-oct-2026): el orden de prioridad, la bolsa y el resumen.
 import { describe, it, expect } from 'vitest'
-import { bolsaDeLectura, bolsaPorDefecto, conBolsa, filtrarPropuesta, fusionar, lineasDe, porProducto, propuesta, resumenSolicitud, vendidasPorProducto } from '@/lib/reposicion/solicitud'
+import { pedidoDevolucion, bolsaDeLectura, bolsaPorDefecto, conBolsa, filtrarPropuesta, fusionar, lineasDe, porProducto, propuesta, resumenSolicitud, vendidasPorProducto } from '@/lib/reposicion/solicitud'
 import type { FilaVentas } from '@/lib/reposicion/porVentas'
 import type { LineaPedido } from '@/lib/reposicion/armado'
 
@@ -148,5 +148,25 @@ describe('el buscador de la Propuesta', () => {
   it('vacío = todo; varias palabras = todas', () => {
     expect(filtrarPropuesta(gs, '  ')).toHaveLength(3)
     expect(filtrarPropuesta(gs, 'top short')).toHaveLength(0)
+  })
+})
+
+describe('Devolución = Reposición al revés: la lista sale sola (12-dic-2026)', () => {
+  const g = propuesta(filas)
+  it('todo lo que sobra, con Empaquetado / Libre por producto y lo corregido a mano', () => {
+    const p = pedidoDevolucion(g, {}, {})
+    expect(p.reduce((s, l) => s + l.cant, 0)).toBe(g.reduce((s, x) => s + x.sobra, 0))
+    const jean = p.find((l) => l.pid === '2')!
+    expect(jean.bolsa).toBeUndefined()
+    const top = g.find((x) => x.pid === '4')!
+    const v = top.variantes[0].f.it.vid
+    expect(pedidoDevolucion(g, { [v]: 1 }, {}).find((l) => l.vid === v)!.cant).toBe(1)
+    expect(pedidoDevolucion(g, {}, { '2': true }).find((l) => l.pid === '2')!.bolsa).toBe(true)
+  })
+  it('lo agregado a mano entra marcado, sin pasar de lo del local, y ⛔ repite lo calculado', () => {
+    const calc = g[0].variantes[0].f
+    const otra = { ...calc, it: { ...calc.it, vid: 'x_1', pid: 'x', sid: '1', sku: 'RTO-0099-S', name: 'TOP NUEVO', local: 2 } }
+    const p = pedidoDevolucion(g, {}, {}, [{ f: otra, cant: 5 }, { f: calc, cant: 1 }])
+    expect(p.filter((l) => l.manual).map((l) => [l.vid, l.cant])).toEqual([['x_1', 2]])
   })
 })
