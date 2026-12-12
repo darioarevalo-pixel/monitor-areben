@@ -435,20 +435,23 @@ function POS() {
   const esEfectivo = useCallback((id: number) => !!reglas?.cuentas[id]?.efectivo, [reglas])
 
   /** El precio, la foto y las categorías de TN de un producto: la regla de su línea (`lib/caja/precio.ts`). */
+  // 🔴 `skuVariante` (12-dic): una prenda de Stunned nacida en el ERP llega al espejo SIN el SKU del producto ⇒ sin él se
+  // cobraba como Zattia y `matchTn` la cruzaba por NOMBRE con la de Zattia (REMERA STAR: $23.990 de RRE-0044 en vez de
+  // $37.990 de STU-REM-0033). El de la variante decide la línea, como en el ticket (`esStunnedVariante`).
   const precioDeProducto = useCallback(
-    (productId: number) => {
+    (productId: number, skuVariante?: string | null) => {
       const p = datos?.allProductos.find((x) => String(x.id) === String(productId))
       if (!p) return precioSinEspejo(productId, config?.stunned_local)
       if (!tnIdx) return null
-      return precioDeCaja(p, { store: storeCaja(), idx: tnIdx, idxStunned: tnIdxStunned, reglas, localStunned: config?.stunned_local ?? null })
+      return precioDeCaja(p, { store: storeCaja(), skuVariante: skuVariante ?? null, idx: tnIdx, idxStunned: tnIdxStunned, reglas, localStunned: config?.stunned_local ?? null })
     },
     [datos, tnIdx, tnIdxStunned, reglas, config?.stunned_local],
   )
 
   /** El precio de la etiqueta y la foto de un producto. */
   const precioYFoto = useCallback(
-    (productId: number): { precio: number | null; fueraDeTn: boolean; foto: string | null } => {
-      const r = precioDeProducto(productId)
+    (productId: number, skuVariante?: string | null): { precio: number | null; fueraDeTn: boolean; foto: string | null } => {
+      const r = precioDeProducto(productId, skuVariante)
       return r ? { precio: r.precio, fueraDeTn: r.fueraDeTn, foto: r.foto } : { precio: null, fueraDeTn: false, foto: null }
     },
     [precioDeProducto],
@@ -463,7 +466,7 @@ function POS() {
   // ── El modo «Cambios» (Bruno, 27-oct): el cambio de las líneas que ya cortaron, en el POS. El estado y las cuentas viven en `useCambio`
   // (el mismo que usa erp › Caja › Cambio); acá sólo se decide en qué paso está y qué se muestra. ──
   const cambio = useCambio({
-    store: storeCaja() as MarcaErp, config, precioDe: (v) => precioDeProducto(v.product_id)?.precio ?? null, esStunned: esStunnedVariante, enOferta: (v) => !!precioDeProducto(v.product_id)?.oferta,
+    store: storeCaja() as MarcaErp, config, precioDe: (v) => precioDeProducto(v.product_id, v.sku)?.precio ?? null, esStunned: esStunnedVariante, enOferta: (v) => !!precioDeProducto(v.product_id, v.sku)?.oferta,
     // «Última» también en lo que se lleva del cambio (Bruno 30-nov: «no aparece lo de ultima unidad como en la venta normal»).
     stockDe: async (v) => { const r = await elegirVariante(v); return 'candidatos' in r ? null : r.stock },
     alQuedarUltima: () => avisar('ojo', 'Última'),
@@ -531,7 +534,7 @@ function POS() {
   }
 
   /** Las categorías de Tienda Nube del producto (las promos por categoría, W5). La de GN está vacía en el 85 %. */
-  const categoriasDe = useCallback((productId: number): string[] => precioDeProducto(productId)?.categorias ?? [], [precioDeProducto])
+  const categoriasDe = useCallback((productId: number, skuVariante?: string | null): string[] => precioDeProducto(productId, skuVariante)?.categorias ?? [], [precioDeProducto])
 
   // 🔑 La foto del COLOR (Bruno, 5-oct): Tienda Nube trae la foto de cada variante con su SKU, que es el
   // mismo de GN. Sin foto propia, la del producto.
@@ -562,7 +565,7 @@ function POS() {
     }
   }, [])
   const fotoDe = useCallback(
-    (v: Variante) => (v.sku && fotoSku[v.sku.toLowerCase().trim()]) || precioYFoto(v.product_id).foto,
+    (v: Variante) => (v.sku && fotoSku[v.sku.toLowerCase().trim()]) || precioYFoto(v.product_id, v.sku).foto,
     [fotoSku, precioYFoto],
   )
   const colorDe = useCallback((v: Variante) => (v.sku && colorSku[v.sku.toLowerCase().trim()]) || null, [colorSku])
@@ -574,7 +577,7 @@ function POS() {
         let cambio = false
         const rs = b.renglones.map((r) => {
           if (r.precio != null || r.precioLista != null) return r
-          const pf = precioYFoto(r.variante.product_id)
+          const pf = precioYFoto(r.variante.product_id, r.variante.sku)
           if (pf.precio == null) return r
           cambio = true
           return { ...r, precio: pf.precio, precioLista: pf.precio, fueraDeTn: pf.fueraDeTn, foto: r.foto ?? pf.foto }
@@ -632,7 +635,7 @@ function POS() {
         rs[i] = { ...rs[i], stock, cantidad: rs[i].cantidad + 1 }
         return { ...b, renglones: rs }
       }
-      const pf = precioYFoto(variante.product_id)
+      const pf = precioYFoto(variante.product_id, variante.sku)
       return { ...b, renglones: [...b.renglones, { variante, stock, cantidad: 1, rebaja: null, ...pf, precioLista: pf.precio, foto: fotoDe(variante) }] }
     })
     const web = avisoWeb(variante, stock, enCarrito)
@@ -798,7 +801,7 @@ function POS() {
   // Lo que viaja al servidor: el descuento A MANO y las categorías de Tienda Nube; la promo la aplica él.
   // y la LÍNEA (Stunned, por el SKU, como el precio): con reglas comerciales, cobra con las de su línea.
   // Con su OFERTA (Stunned en oferta en su tienda, 26-oct): paga el % de la oferta de la línea (`PCT_OFERTA_DE_LINEA`).
-  const items = bor.renglones.map((r) => ({ product_id: r.variante.product_id, size_id: r.variante.size_id, cantidad: r.cantidad, precio: r.precio ?? 0, rebaja: r.rebaja ?? null, categorias: categoriasDe(r.variante.product_id), ...(r.conjunto ? { conjunto: r.conjunto } : {}), ...(esStunnedVariante(r.variante) ? { linea: 'stunned', ...(precioDeProducto(r.variante.product_id)?.oferta ? { oferta: true } : {}) } : {}) }))
+  const items = bor.renglones.map((r) => ({ product_id: r.variante.product_id, size_id: r.variante.size_id, cantidad: r.cantidad, precio: r.precio ?? 0, rebaja: r.rebaja ?? null, categorias: categoriasDe(r.variante.product_id, r.variante.sku), ...(r.conjunto ? { conjunto: r.conjunto } : {}), ...(esStunnedVariante(r.variante) ? { linea: 'stunned', ...(precioDeProducto(r.variante.product_id, r.variante.sku)?.oferta ? { oferta: true } : {}) } : {}) }))
   // 🔑 W5: las promos, con el MISMO núcleo que el servidor (`aplicarPromos`). La de compra la
   // reemplaza el descuento a mano a la venta (Bruno, 5-oct).
   const conPromo = (() => {
@@ -1017,7 +1020,7 @@ function POS() {
     )
     await cancelarVenta(venta.id, 'cambio_pago')
     const renglones = leidas.map(({ g, variante, stock }) => {
-      const pf = precioYFoto(variante.product_id)
+      const pf = precioYFoto(variante.product_id, variante.sku)
       const aMano = g.precio_lista != null
       return { variante, stock, cantidad: g.cantidad, rebaja: null, ...pf, precio: aMano ? g.precio : pf.precio, precioLista: aMano ? g.precio_lista : pf.precio, foto: fotoDe(variante) }
     })
@@ -1788,7 +1791,7 @@ pendientes
               {eligiendo && (
                 <ElegirVariante
                   producto={eligiendo}
-                  precio={precioYFoto(eligiendo.product_id).precio}
+                  precio={precioYFoto(eligiendo.product_id, eligiendo.variantes?.[0]?.sku).precio}
                   fotoDe={fotoDe}
                   colorDe={colorDe}
                   feria={feriaIds.has(Number(eligiendo.product_id))}
