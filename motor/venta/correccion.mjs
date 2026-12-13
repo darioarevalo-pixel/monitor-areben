@@ -343,6 +343,14 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
  * `{ total, sin_stock?, pedido?, bonificacion?, forma?, porcentaje?, descuento_forma?, cupon?, notificar? }`.
  * `total` = el «Ahora» (manda); lo demás queda en `venta_correccion.detalle` para la ficha y el historial.
  */
+function leerRegla(r) {
+  if (!r || typeof r !== 'object') return null
+  const n = (x) => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : pesos(x))
+  const c = r.cupon_cliente && typeof r.cupon_cliente === 'object' ? r.cupon_cliente : null
+  return { base: n(r.base), medio_pct: n(r.medio_pct), medio_nombre: r.medio_nombre == null ? null : texto(String(r.medio_nombre))?.slice(0, 60) ?? null,
+    cupon_cliente: c ? { codigo: c.codigo == null ? null : texto(String(c.codigo))?.slice(0, 60) ?? null, tipo: c.tipo === 'percentage' ? 'percentage' : 'absolute', valor: n(c.valor) } : null }
+}
+
 function leerTN(t) {
   const total = pesos(t?.total)
   if (!Number.isFinite(total) || total < 0) return falla('ENTRADA_INVALIDA', 'Falta el total del cambio', 'tn.total')
@@ -350,7 +358,10 @@ function leerTN(t) {
   const forma = t.forma == null ? null : texto(String(t.forma))
   if (forma && !['Transferencia', 'Efectivo'].includes(forma)) return falla('ENTRADA_INVALIDA', 'La forma de pago es Transferencia o Efectivo', 'tn.forma')
   const detalle = { cambio_tn: true, pedido: t.pedido == null ? null : Number(t.pedido), sin_stock: t.sin_stock === true,
-    bonificacion: n(t.bonificacion), forma, porcentaje: n(t.porcentaje), descuento_forma: n(t.descuento_forma), cupon: n(t.cupon), notificar: t.notificar === true }
+    bonificacion: n(t.bonificacion), forma, porcentaje: n(t.porcentaje), descuento_forma: n(t.descuento_forma), cupon: n(t.cupon), notificar: t.notificar === true,
+    // El DESGLOSE de las reglas después del cambio (13-dic): Tienda Nube queda con un cupón sin código y sin el descuento de la forma de
+    // pago ⇒ un segundo cambio ⛔ lo puede rehacer desde el pedido. `base` = productos − progresivo − cupón del cliente.
+    regla: leerRegla(t.regla) }
   return { ok: true, tn: { total, sinStock: t.sin_stock === true, detalle } }
 }
 
