@@ -21,7 +21,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { listaDeStock } from './_erp-stock.js'
-import { tareasDeAgenda } from './_alertas.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
 import { alertaDeCambio, claveStock } from '../lib/alertas/stock-cambio.core.js'
 import { NOMBRE_DEPOSITO } from '../lib/erp/stock.core.js'
@@ -263,6 +262,8 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
           if (error) throw error
           alertas.push({ titulo: fila.titulo, quedan: x.quedan })
         }
+        // ⛔ import fijo: `_alertas.js` trae el motor (`motor/tn/paquete.mjs` ⇒ `db.mjs`), y `_erp.js` lo arrastraría entero.
+        const { tareasDeAgenda } = await import('./_alertas.js')
         await tareasDeAgenda(sb)
       }
     } catch (e) {
