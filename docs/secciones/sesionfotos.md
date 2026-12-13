@@ -20,6 +20,29 @@ suyo?») y el guard de la ruta `puedeVer` («¿puede abrirlo?»). Sin esa distin
 sectores que sólo ejecutan les aparecía un grupo «Marketing» entero de un solo renglón. Amarrado por
 `tests/nav-menu.test.ts`.
 
+## 🆕 La forma del POS (13-dic-2026): las reglas nuevas (PR 1; la pantalla, PR 2)
+
+Bruno 12-dic, probado en el prototipo (https://claude.ai/artifact/FGRbnZ8rGw4UxqbMAXS87S). Las reglas en `lib/sesionfotos/pos.ts`
+(pantalla) y `pos.core.js` (lo que comparte con el servidor); los casos del prototipo son `tests/sesionfotos-pos.test.ts`.
+⛔ **Solicitudes internas ⛔ cambia**: sigue con `core.ts` / `escaneo.ts` y `SolicitudesInner`.
+
+- **Pendiente → Preparada → Cerrada**; cada lado (Depósito / Local) Sin preparar → «x de n» → Preparada. El estado se DERIVA
+  (`estadoPos`) y se guarda igual (`conEstadoPos`) porque la columna se filtra. Quien trabaja UN lado ve su parte (`estadoPara`).
+- **«Cerrar preparación»** de un lado = su salida en Areben Gestión, sólo con lo escaneado que todavía ⛔ salió (`pedidoDeLado`).
+  Lo no escaneado queda en `noEncontrado` ⇒ alerta «No encontrado» con su lado ⇒ tarea «Verificar stock · … · Local/Depósito»
+  en la Agenda de Administración (`alertasDeSolicitudes`; lo del Depósito comparte la clave de Reposición, lo del Local lleva
+  `:local` y lo cierra un ajuste en el Local).
+- 🔑 **Tandas**: agregar a un lado cerrado lo REABRE, y el próximo cierre saca otra salida sólo con lo nuevo
+  (`lados[o].salidas[]`, ref `<id>:<depósito>:<tanda>` desde la 2ª — `refSalida`). Con `tanda` el servidor parte el pedido
+  **por línea** (`salidasPorLinea`): una solicitud de Zattia con productos de Stunned saca una salida en cada libro.
+- **Recibir**: lo escaneado suma `devuelto` y anota en `destinos[vid]` a dónde entró cada unidad (Local → Local; Administración
+  elige, Depósito marcado). En cada guardado `devolucionesErpDe` reparte lo recibido entre las tandas en orden y le manda al
+  motor `{ n, cantidad, deposito }` (⛔ el motor anterior al PR 31 de `areben-motor` ignora `deposito`: entra a donde salió).
+- **Se cierra sola** cuando volvió todo y cerraron todos los lados. Si no, **«Cerrar recepción»** (Administración): la salida
+  del ERP queda ABIERTA con lo que falta ⇒ eso es «Sin devolver», y recibirlo después lo devuelve al stock.
+- Las de antes se leen igual: `ladoDe` arma el lado desde `ventas[o]` (una tanda con todo lo preparado); `devuelta` = Cerrada.
+- Las palabras nuevas esperan a Darío: están todas en `PALABRAS` (`pos.ts`), para cambiarlas en un solo lugar.
+
 ## Dónde vive
 
 | qué | dónde |

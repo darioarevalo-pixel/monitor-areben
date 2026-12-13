@@ -42,6 +42,11 @@ Es una **conciliación** en cada `sincronizar` (`lib/alertas/agenda-no-encontrad
 preparación posterior). Si se reabre, nace otra. Tildarla ⛔ cierra la alerta: «Si está, tildá esta tarea».
 ⛔ Una tarea apagada o tildada ⛔ se vuelve a crear para la misma vez.
 
+🆕 **13-dic: también la abre la Sesión de fotos** al cerrar la preparación de un lado con productos sin escanear
+(`alertasDeSolicitudes`, leyendo `solicitudes.datos.noEncontrado`). `datos.lado`: lo del **Depósito** comparte la clave de
+Reposición; lo del **Local** es `…:local`, ⛔ pone la etiqueta de Reposición y lo cierra un ajuste **en el Local**
+(`depositoDeAlerta`). La tarea dice el lado: «Verificar stock: PRODUCTO · TALLE · Línea · Local».
+
 ## Pedido cancelado (11-dic, Bruno)
 
 Un pedido de Tienda Nube cancelado DESPUÉS de empaquetarse que sigue con algo en el paquete hace **más de 1 día** (Bruno eligió 1).
