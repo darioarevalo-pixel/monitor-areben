@@ -65,6 +65,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   Apagada (o sin la clave) es exactamente lo de antes. Oráculo: re-cobrar las ventas de las cajeras ⇒ 127/127 iguales.
 - `lib/gn/inventario-vivo.core.js` es también de `api/_inventario-vivo.js` (los Conteos).
 - `lib/rollo80.ts` es también del ticket y el recibo de Envíos.
+- 🔑 **Los avisos de MP (954, 13-dic) entran por esa misma lectura**: un pago avisado aparece en `pagosDelDia` antes que en la
+  búsqueda; ⛔ cambia ninguna regla del cruce. Ver `docs/secciones/pagos-recibidos.md`.
 - **La transferencia se cruza con la MISMA lectura de Pagos recibidos** (`pagosDelDia` de
   `api/_pagos-recibidos.js`, `cruzarTransferencia` de `lib/pagos-recibidos/core.core.js`): cambiar
   qué cuenta como pago allá cambia qué confirma una venta acá.

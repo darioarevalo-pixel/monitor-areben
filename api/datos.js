@@ -10,7 +10,7 @@
 // Los archivos con `_` no son rutas (Vercel los ignora), por eso el handler real vive en
 // `_tn-ignorados.js` y acá solo se despacha. La auth la valida cada handler.
 //
-//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|repo-armado|reportes|tn-erp|prospectos|sesion&...
+//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|mp-aviso|repo-armado|reportes|tn-erp|prospectos|sesion&...
 import ignorados from './_tn-ignorados.js';
 import disenos from './_disenos.js';
 import disenosRondas from './_disenos-rondas.js';
@@ -30,6 +30,7 @@ import agenda from './_agenda.js';
 import vigiaErp from './_vigia-erp.js';
 import parteBdi from './_parte-bdi.js';
 import cajaAtar from './_caja-atar.js';
+import mpAviso from './_mp-aviso.js';
 import syncTn from './_sync-tn.js';
 import metaRentabilidad from './_meta-rentabilidad.js';
 import envios from './_envios.js';
@@ -267,6 +268,10 @@ const RECURSOS = {
   'parte-bdi': parteBdi,
   // Ata a su pago de MP las ventas de la Caja cobradas con comprobante (4-dic). Sin sesión: el cron, con CRON_SECRET.
   'caja-atar': cajaAtar,
+  // Los avisos de Mercado Pago (ítem 954, 13-dic): «llegó un pago» ⇒ se lee por id y la Caja lo ve sin esperar la
+  // búsqueda. 🔴 Sin sesión: lo llama MP, con la firma de la clave de cada cuenta. ⚠️ Cada cuenta de MP tiene cargada
+  // `/api/datos?recurso=mp-aviso&cuenta=<id>`: cambiarle el nombre apaga los avisos sin que falle nada acá.
+  'mp-aviso': mpAviso,
   // Quién soy según el Monitor: la recarga de la página cuando bdi-catalogo no contesta.
   sesion,
 };

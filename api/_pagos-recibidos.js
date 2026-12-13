@@ -27,6 +27,7 @@ import { exigirUsuario } from './_auth.js';
 import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js';
 import { diaArgentino } from '../lib/envios/portal.core.js';
 import { cuentasDelDia, esDiaValido, limpiarPagos, nombreDeCuenta, rangoDelDia, totalDe } from '../lib/pagos-recibidos/core.core.js';
+import { aparecidosEnBusqueda, sumarAvisados } from '../lib/pagos-recibidos/aviso.core.js';
 
 /** 100 es el máximo por página de `/v1/payments/search`; 10 páginas = 1.000 pagos en un día. */
 const POR_PAGINA = 100;
@@ -151,6 +152,30 @@ export async function cuentasDe(sb, store) {
   return { cuentas, usos, enUso };
 }
 
+/**
+ * Los avisos de MP de cada cuenta (ítem 954), para el admin: si tiene la clave cargada y cuándo llegó el último aviso.
+ * 🔴 La clave ⛔ viaja: sólo si está. Es una AYUDA: sin la columna o la tabla (falta `sql/migrate-mp-avisos.sql`) vuelve
+ * `null` y la pantalla ⛔ muestra el bloque.
+ */
+export async function avisosDe(sb, ids) {
+  if (!ids.length) return {};
+  try {
+    const [c, a] = await Promise.all([
+      sb.from('mp_cuentas').select('cuenta_id, secreto_aviso, aviso_cargado_en').in('cuenta_id', ids),
+      sb.from('mp_aviso').select('cuenta_id, recibido_en').in('cuenta_id', ids).order('recibido_en', { ascending: false }).limit(200),
+    ]);
+    if (c.error || a.error) return null;
+    const r = {};
+    for (const x of c.data || []) {
+      const ultimo = (a.data || []).find((v) => Number(v.cuenta_id) === Number(x.cuenta_id));
+      r[Number(x.cuenta_id)] = { clave: !!x.secreto_aviso, cargadaEn: x.aviso_cargado_en || null, ultimo: ultimo ? ultimo.recibido_en : null };
+    }
+    return r;
+  } catch {
+    return null;
+  }
+}
+
 /** Pone una cuenta ya cargada en uso desde ahora. Sólo admin: lo chequea quien llama. */
 export async function ponerEnUso(sb, store, cuentaId, perfil) {
   const { error } = await sb.from('mp_cuenta_uso').insert({ store, cuenta_id: cuentaId, puesta_por: perfil.name || null });
@@ -176,7 +201,37 @@ export async function pagosDelDia(sb, usos, dia) {
   const porFecha = (a, b) => Date.parse(b.cuando) - Date.parse(a.cuando);
   pagos.sort(porFecha);
   devueltos.sort(porFecha);
-  return { pagos, devueltos };
+  const avisos = await avisosDelDia(sb, ids, dia);
+  if (!avisos.length) return { pagos, devueltos };
+  await anotarAparecidos(sb, aparecidosEnBusqueda({ pagos, devueltos, avisos }));
+  return { pagos: sumarAvisados({ pagos, devueltos, avisos }), devueltos };
+}
+
+/**
+ * Los pagos que MP AVISÓ (`api/_mp-aviso.js`, ítem 954) de esas cuentas ese día. Es una AYUDA: sin la
+ * tabla (falta `sql/migrate-mp-avisos.sql`) o con cualquier error, ⛔ frena la búsqueda: vuelve vacío.
+ */
+async function avisosDelDia(sb, ids, dia) {
+  if (!ids.length) return [];
+  try {
+    const { begin_date, end_date } = rangoDelDia(dia);
+    const { data, error } = await sb.from('mp_aviso').select('pago_id, cuenta_id, monto, cuando, origen, estado, en_busqueda_en')
+      .in('cuenta_id', ids).gte('cuando', begin_date).lte('cuando', end_date);
+    if (error) return [];
+    return data || [];
+  } catch {
+    return [];
+  }
+}
+
+/** Anota cuándo la búsqueda mostró por primera vez un pago avisado: es la MEDICIÓN de la demora (954). ⛔ Frena nada. */
+async function anotarAparecidos(sb, ids) {
+  if (!ids.length) return;
+  try {
+    await sb.from('mp_aviso').update({ en_busqueda_en: new Date().toISOString() }).in('pago_id', ids).is('en_busqueda_en', null);
+  } catch {
+    /* es una medición */
+  }
 }
 
 /** Desde cuándo se usa cada cuenta de la marca. Vacío ⇒ ⛔ hay cuenta de MP conectada. */
@@ -233,6 +288,18 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, cuentas: (await cuentasDe(sb, store)).cuentas });
       }
 
+      // La clave secreta de los avisos de MP de UNA cuenta ya cargada (ítem 954). ⛔ Se devuelve ni se registra.
+      if (b.action === 'clave-aviso') {
+        const id = Number(b.cuenta_id);
+        const clave = String(b.clave || '').trim();
+        if (!/^[A-Za-z0-9]{16,128}$/.test(clave)) return res.status(400).json({ error: 'Eso no parece la clave secreta de los avisos: se copia entera desde Webhooks › Clave secreta.' });
+        const { cuentas } = await cuentasDe(sb, store);
+        if (!cuentas.some((c) => c.cuenta_id === id)) return res.status(404).json({ error: 'Esa cuenta no está cargada en esta marca.' });
+        const { error: e1 } = await sb.from('mp_cuentas').update({ secreto_aviso: clave, aviso_cargado_en: new Date().toISOString() }).eq('cuenta_id', id);
+        if (e1) throw e1;
+        return res.status(200).json({ ok: true, avisos: await avisosDe(sb, [id]) });
+      }
+
       if (b.action === 'usar') {
         const id = Number(b.cuenta_id);
         const { cuentas, enUso } = await cuentasDe(sb, store);
@@ -256,7 +323,7 @@ export default async function handler(req, res) {
 
     const { pagos, devueltos } = await pagosDelDia(sb, usos, dia);
     const r = { ok: true, conectada: true, dia, hoy, admin, pagos, leidoEn: new Date().toISOString() };
-    if (admin) Object.assign(r, { total: totalDe(pagos), cantidad: pagos.length, devueltos, cuentas });
+    if (admin) Object.assign(r, { total: totalDe(pagos), cantidad: pagos.length, devueltos, cuentas, avisos: await avisosDe(sb, cuentas.map((c) => c.cuenta_id)) });
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json(r);
   } catch (e) {

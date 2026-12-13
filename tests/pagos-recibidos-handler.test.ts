@@ -26,6 +26,19 @@ function consulta(nombre: string) {
       filas = () => prev().filter((f) => vs.includes(f[k]))
       return q
     },
+    gte(k: string, v: string) {
+      const prev = filas
+      filas = () => prev().filter((f) => Date.parse(String(f[k])) >= Date.parse(v))
+      return q
+    },
+    lte(k: string, v: string) {
+      const prev = filas
+      filas = () => prev().filter((f) => Date.parse(String(f[k])) <= Date.parse(v))
+      return q
+    },
+    limit() {
+      return q
+    },
     order(k: string) {
       const prev = filas
       filas = () => [...prev()].sort((a, b) => String(a[k]).localeCompare(String(b[k])))
@@ -45,6 +58,12 @@ function consulta(nombre: string) {
         for (const x of tablas[nombre] || []) if (x[k] === v) Object.assign(x, f)
         return { error: null }
       },
+      in: (k: string, vs: unknown[]) => ({
+        is: async (k2: string, v2: unknown) => {
+          for (const x of tablas[nombre] || []) if (vs.includes(x[k]) && (x[k2] ?? null) === v2) Object.assign(x, f)
+          return { error: null }
+        },
+      }),
     }),
     upsert: async (f: Fila) => {
       const t = (tablas[nombre] ||= [])
@@ -207,5 +226,36 @@ describe('api/_pagos-recibidos.js con cuentas', () => {
     r = await llamar('POST', {}, { action: 'cargar', token: 'APP_USR-bbb-222' })
     expect(r.status).toBe(403)
     expect(tablas.mp_cuentas).toHaveLength(1)
+  })
+
+  it('954: el pago AVISADO por MP aparece aunque la búsqueda todavía no lo traiga; la empleada lo ve, la clave ⛔ viaja', async () => {
+    perfil = ADMIN
+    await llamar('POST', {}, { action: 'cargar', token: 'APP_USR-aaa-111' })
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
+    tablas.mp_aviso = [
+      { pago_id: '9001', cuenta_id: 111, monto: 45000, cuando: `${hoy}T12:00:00.000-03:00`, origen: 'banco', estado: 'aprobado', en_busqueda_en: null },
+      // El que la búsqueda ya trae (1110) queda medido: desde cuándo lo muestra.
+      { pago_id: '1110', cuenta_id: 111, monto: 111, cuando: `${hoy}T11:00:00.000-03:00`, origen: 'mp', estado: 'aprobado', en_busqueda_en: null },
+      // De otra cuenta (cargada en otro lado): ⛔ suma.
+      { pago_id: '9002', cuenta_id: 222, monto: 1, cuando: `${hoy}T12:00:00.000-03:00`, origen: 'mp', estado: 'aprobado', en_busqueda_en: null },
+    ]
+    let r = await llamar('GET', {})
+    expect((r.json.pagos as { id: string }[]).map((p) => p.id).sort()).toEqual(['1110', '9001'])
+    expect(r.json.total).toBe(45111)
+    expect(tablas.mp_aviso.find((a) => a.pago_id === '1110')?.en_busqueda_en).toBeTruthy()
+    expect(tablas.mp_aviso.find((a) => a.pago_id === '9001')?.en_busqueda_en).toBeNull()
+
+    r = await llamar('POST', {}, { action: 'clave-aviso', cuenta_id: 111, clave: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4' })
+    expect(r.status).toBe(200)
+    expect(tablas.mp_cuentas[0].secreto_aviso).toBe('a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4')
+    r = await llamar('GET', {})
+    expect(JSON.stringify(r.json)).not.toContain('a1b2c3d4e5f6')
+    expect((r.json.avisos as Record<number, { clave: boolean }>)[111].clave).toBe(true)
+
+    perfil = LOCAL
+    r = await llamar('GET', {})
+    expect((r.json.pagos as { id: string }[]).map((p) => p.id)).toContain('9001')
+    expect(r.json.avisos).toBeUndefined()
+    expect((await llamar('POST', {}, { action: 'clave-aviso', cuenta_id: 111, clave: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4' })).status).toBe(403)
   })
 })

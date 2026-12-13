@@ -49,9 +49,16 @@ local** → Credenciales de producción. 🔴 En Zattia, al nacer, era la cuenta
 - 🔑 **No hay nombre de quien paga, y no se va a poder.** MP no lo manda en transferencias: en las
   de otro banco (`account_fund`) el `payer` es el dueño de la cuenta. Se muestra monto + hora + de
   dónde vino; el mail y el CUIT que sí vienen ⛔ viajan al navegador.
-- 🔑 **Consulta, no webhook.** Se evaluó el aviso automático de MP (webhook): pide un receptor
-  público, firma y una tabla, y nunca se probó que avise las transferencias. La consulta cada 15 s
-  sí se midió con la cuenta real y alcanza.
+- 🔑 **Consulta, y además los AVISOS de MP (ítem 954, 13-dic).** La búsqueda muestra un pago con minutos de demora;
+  MP avisa «llegó un pago» con su id (`api/_mp-aviso.js`, `?recurso=mp-aviso&cuenta=<id>`, sin sesión) y el monitor lo
+  LEE por id con la llave de la cuenta, lo pasa por el mismo `limpiarPagos` y lo guarda en `mp_aviso`. `pagosDelDia` suma
+  lo avisado que la búsqueda todavía ⛔ trae (`sumarAvisados`, la búsqueda manda en el repetido) ⇒ lo ven la Caja, el
+  cambio del ERP, el cron de comprobantes y esta pantalla, sin tocar sus reglas. 🔴 **La búsqueda queda de RESPALDO**: sin
+  clave, sin tabla o si MP ⛔ avisa, todo anda como antes. Del aviso sólo se usa el id, y se exige la FIRMA con la clave
+  de la cuenta (`mp_cuentas.secreto_aviso`, se carga en el bloque «Avisos de Mercado Pago», sólo admin; ⛔ Vercel, Bruno
+  13-dic). Todas las cuentas cargadas pueden avisar (Bruno 13-dic); los prende en MP quien maneja la cuenta (Darío la
+  suya, Bruno la de Areben Comercial). **La medición**: `mp_aviso.recibido_en` (el primer aviso) contra `en_busqueda_en`
+  (cuando la búsqueda lo mostró). Migración: `sql/migrate-mp-avisos.sql`, en las DOS bases.
 - 🔴 **El cartel rojo de «no se está actualizando» es la parte más importante.** Una lista vieja
   que parece nueva hace que la empleada niegue un pago que entró. A los 60 s sin lectura buena la
   lista se tapa.
