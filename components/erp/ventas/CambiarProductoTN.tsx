@@ -242,6 +242,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
           </div>
           <label className={`sw ${E.notificar ? 'on' : ''}`}><Cu k="campana" tono="in" tam="s" /><span className="x">Notificar al cliente por e-mail</span>
             <input type="checkbox" checked={E.notificar} onChange={(ev) => { const v = ev.target.checked; set((e) => ({ ...e, notificar: v })) }} /><span className="tg" /></label>
+          {cuentas.noCierra && <div className="aviso">Los descuentos del pedido {p.numero} no cierran en Tienda Nube.</div>}
           {error && <div className="aviso">{error}</div>}
           <button className="b p ancho" disabled={!listo || aplicando} onClick={() => setConfirmando(true)}><I k="cambio" c="ic16" />{aplicando ? 'Cambiando…' : 'Cambiar producto'}</button>
         </div>

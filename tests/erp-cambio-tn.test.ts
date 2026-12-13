@@ -91,3 +91,13 @@ describe('el historial de un cambio de Tienda Nube', () => {
     expect(t.some((x) => x === 'Corrigió los productos')).toBe(false)
   })
 })
+
+describe('un pedido que Tienda Nube ya editó mal', () => {
+  it('22861 el 13-dic (1 funda con el progresivo de 2 ⇒ 24,29%): ⛔ se cambia', () => {
+    const roto = { ...pedido, subtotal: 7990, total: 4234.7, medio: { monto: 1358.3, nombre: 'Pago Nube', pct: 24.29 } }
+    const c = cuentasCambio({ pedido: roto, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: true })
+    expect(c.noCierra).toBe(true)
+    expect(listo({ hayCambio: true, motivo: 'Otro', cuentas: c, quedanProductos: true })).toBe(false)
+    expect(cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: true }).noCierra).toBe(false)
+  })
+})

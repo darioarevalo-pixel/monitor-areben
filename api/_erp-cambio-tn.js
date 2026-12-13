@@ -154,6 +154,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   if (!lineas.length) return { status: 400, error: 'El pedido no puede quedar sin productos.' }
   const pagado = !!b.venta_id
   const c = cuentasCambio({ pedido, lineas, progresivo: num(cot.cuerpo.progresivo?.monto), progresivoTexto: cot.cuerpo.progresivo?.texto, tildes: b.tildes, bonificacion: b.bonificacion, forma: b.forma, pagado })
+  if (c.noCierra) return { status: 409, error: `Los descuentos del pedido ${pedido.numero} no cierran en Tienda Nube.`, codigo: 'NO_CIERRA' }
   if (c.pideForma && !c.forma) return { status: 400, error: 'Falta la forma de pago.' }
 
   // Los productos en el ERP: lo que sale y lo que entra, con el mismo cruce que la venta de TN.
