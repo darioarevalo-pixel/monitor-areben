@@ -25,6 +25,11 @@ export const ESTILOS = `
   .sfp-fila { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid ${color.bg2}; flex-wrap: wrap; }
   .sfp-menu { position: absolute; right: 0; top: 36px; z-index: 40; min-width: 240px; padding: 6px; display: grid; background: #fff; border: 1px solid ${color.line}; border-radius: 12px; box-shadow: 0 12px 30px rgba(16,24,40,.18); }
   .sfp-menu button { height: 34px; text-align: left; }
+  /* Teléfono: el resumen queda pegado abajo con el botón principal (arriba de «Reportar un problema»); el detalle por lado se ve en los bloques. */
+  @media (max-width: 760px) {
+    .sfp-resumen { position: sticky !important; top: auto !important; bottom: 60px; max-width: none !important; z-index: 15; box-shadow: 0 -8px 24px rgba(16,24,40,.12); }
+    .sfp-resumen-det { display: none !important; }
+  }
 `
 
 /** El botón grande del resumen (`listo` = verde, sin acción). */
@@ -201,6 +206,9 @@ export const IconoPapelera = () => (
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
   </svg>
 )
+
+/** La foto de un producto (Tienda Nube), o `null`. */
+export type FotoDe = (x: { sku?: string | null; nombre: string }) => string | null
 
 /** La hora de una acción (fuera del render: la llaman los handlers). */
 export const ahora = (): number => Date.now()

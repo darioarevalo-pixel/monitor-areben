@@ -29,6 +29,8 @@ const TIPO: Record<TipoAlerta, { nombre: string; tono: 'danger' | 'warning' | 'b
   'pedido-cancelado': { nombre: 'Pedido cancelado', tono: 'warning' },
   // Bruno 12-dic: la venta anulada que espera el producto más de 7 días (Stock › Pedidos cancelados › A recibir).
   'venta-a-recibir': { nombre: 'Venta a recibir', tono: 'warning' },
+  // Bruno 13-dic: el cambio de productos de un pedido de TN con «Sin stock», si todavía quedan unidades en alguna ubicación.
+  'alerta-stock': { nombre: 'Alerta de stock', tono: 'danger' },
 }
 
 const fecha = (iso?: string | null) => {

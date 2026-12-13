@@ -60,7 +60,17 @@ export function filtrarPorLinea(payload: PayloadCache, linea: Linea): PayloadCac
   const deLaLinea = (sku: string | null | undefined) => esStunned(sku) === quiereStunned
 
   const idsTodos = new Set(payload.productos.map((p) => String(p.id)))
-  const productos = payload.productos.filter((p) => deLaLinea(p.sku))
+  /**
+   * 🔴 El producto SIN SKU se decide por el SKU de sus talles. Medido el 13-dic-2026: 23 productos de
+   * Stunned (las remeras del Drop 3: REMERA RACING, SPORTY, STARS…) tienen `sku` NULL en el producto y
+   * `STU-REM-…` en cada talle. Mirando sólo el producto caían en Zattia: en Sesión de fotos de Stunned
+   * ⛔ aparecían y en la de Zattia sí. Con SKU de producto, manda ése (no cambia nada para los demás).
+   */
+  const stuPorTalle = new Set<string>()
+  for (const i of payload.inventario) if (esStunned(i.sku)) stuPorTalle.add(String(i.product_id))
+  const esDeLaLinea = (p: { id: unknown; sku?: string | null }) =>
+    p.sku ? deLaLinea(p.sku) : stuPorTalle.has(String(p.id)) === quiereStunned
+  const productos = payload.productos.filter(esDeLaLinea)
   const ids = new Set(productos.map((p) => String(p.id)))
 
   const detalles = payload.detalles.filter((d) => ids.has(String(d.product_id)))

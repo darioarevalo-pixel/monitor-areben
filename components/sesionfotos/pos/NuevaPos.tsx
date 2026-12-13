@@ -25,7 +25,8 @@ import { DESTINO_DEFAULT, MOTIVO_DEFAULT, motivosDe, PRESET_FOTOS } from '@/comp
 import { BarraRepo } from '@/components/reposicion/partes'
 import { color } from '@/components/ui'
 import { AgregarDesdeOC } from '../AgregarDesdeOC'
-import { ahora, BotonGrande, Etiqueta, IconoInfo, Iniciales, sonar } from './partes'
+import { FotoProducto } from '@/components/reposicion/partes'
+import { ahora, BotonGrande, Etiqueta, IconoInfo, Iniciales, sonar, type FotoDe } from './partes'
 
 const nuevoId = () => `${ahora().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const hoyISO = () => new Date(ahora() - 3 * 3600_000).toISOString().slice(0, 10)
@@ -39,6 +40,7 @@ export function NuevaPos({
   mapaBc,
   prioridad,
   desdePuente,
+  fotoDe,
   onGuardar,
   onCancelar,
   onInfo,
@@ -51,6 +53,7 @@ export function NuevaPos({
   mapaBc: Record<string, string>
   prioridad: Origen
   desdePuente: SeleccionFotos | null
+  fotoDe: FotoDe
   onGuardar: (s: SolicitudPos) => Promise<boolean>
   onCancelar: () => void
   onInfo: () => void
@@ -191,16 +194,17 @@ export function NuevaPos({
                   ¿No lo encontrás? Cargalo sin código
                 </button>
               )}
+              <AgregarDesdeOC comoLink linea={linea} variantes={variantes} huerfanas={huerfanas} onAgregar={agregarDeOC} />
             </div>
-            <AgregarDesdeOC linea={linea} variantes={variantes} huerfanas={huerfanas} onAgregar={agregarDeOC} />
             {msg && <div style={{ fontSize: 13.5, fontWeight: 600, color: msg.c }}>{msg.t}</div>}
             {res.map((r) => (
-              <div key={r.pid} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${color.bg2}`, flexWrap: 'wrap' }}>
-                <Iniciales nombre={r.name} />
-                <b style={{ fontSize: 13.5, flex: '1 1 160px' }}>
+              <div key={r.pid} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '10px 0', borderTop: `1px solid ${color.bg2}` }}>
+                <FotoProducto src={fotoDe({ sku: r.vars[0]?.sku, nombre: r.name })} nombre={r.name} size={44} />
+                <b style={{ fontSize: 14, flex: '1 1 0', minWidth: 120 }}>
                   {r.name} {r.yaEsta && <Etiqueta tono="ok">✓ ya está</Etiqueta>}
                 </b>
-                {r.vars.map((v) => {
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', flex: '0 1 auto', maxWidth: '62%' }}>
+                  {r.vars.map((v) => {
                   const vv = variantes.find((x) => x.id === v.vid)
                   return (
                     <button key={v.vid} type="button" className="sfp-b" style={{ height: 30, fontSize: 12 }} onClick={() => setDraft((d) => traerVariante(d, r.pid, v.vid, variantes, productos))} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
@@ -208,9 +212,10 @@ export function NuevaPos({
                     </button>
                   )
                 })}
-                <button type="button" className="sfp-bg" onClick={() => setDraft((d) => traerProducto(d, r.pid, variantes, productos))}>
-                  Cargar producto
-                </button>
+                  <button type="button" className="sfp-bg" onClick={() => setDraft((d) => traerProducto(d, r.pid, variantes, productos))}>
+                    Cargar producto
+                  </button>
+                </div>
               </div>
             ))}
             {!modoEsc && q.trim().length >= 2 && !/^\d{6,}$/.test(q.trim()) && !res.length && <div className="sfp-k">Ningún producto con stock coincide con «{q.trim()}».</div>}
@@ -241,10 +246,11 @@ export function NuevaPos({
             </div>
             {!tot && !draft.prods.length && <div style={{ padding: '20px 16px', color: color.mut, fontSize: 13.5 }}>Sin productos agregados.</div>}
             {draft.prods.map((p) => (
-              <div key={p.pid} className="sfp-fila">
-                <Iniciales nombre={p.name} />
-                <b style={{ fontSize: 13.5, flex: '1 1 140px' }}>{p.name}</b>
-                {p.variantes.map((v) => (
+              <div key={p.pid} className="sfp-fila" style={{ flexWrap: 'nowrap' }}>
+                <FotoProducto src={fotoDe({ sku: p.variantes[0]?.sku, nombre: p.name })} nombre={p.name} size={44} />
+                <b style={{ fontSize: 14, flex: '1 1 0', minWidth: 120 }}>{p.name}</b>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', flex: '0 1 auto', maxWidth: '62%' }}>
+                  {p.variantes.map((v) => (
                   <span key={v.vid} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', padding: '2px 4px 2px 8px', borderRadius: 8, border: `1px solid ${v.sel ? color.brandSolid : color.line}`, background: v.sel ? color.brandBg : '#fff' }}>
                     <button type="button" onClick={() => setDraft((d) => toggleVar(d, p.pid, v.vid, !v.sel))} title={`Depósito ${v.deposito} · Local ${v.local}${v.sku ? ` · ${v.sku}` : ''}`} style={{ border: 0, background: 'transparent', font: 'inherit', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', color: color.ink2, height: 28 }}>
                       {v.size} <span style={{ fontWeight: 500, color: color.mut }}>({v.deposito + v.local})</span>
@@ -253,6 +259,7 @@ export function NuevaPos({
                     {(Number(v.escaneado) || 0) > 0 && <Etiqueta tono="ok">preparado</Etiqueta>}
                   </span>
                 ))}
+                </div>
                 <button type="button" className="sfp-bg" style={{ color: color.dangerInk }} onClick={() => setDraft((d) => quitarProd(d, p.pid))} aria-label={`Sacar «${p.name}»`} title="Sacar producto">
                   ×
                 </button>

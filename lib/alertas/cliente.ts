@@ -7,7 +7,7 @@ import type { Marca } from '@/lib/nav.datos'
 
 const API = '/api/datos?recurso=alertas'
 
-export type TipoAlerta = 'no-encontrado' | 'oculto-con-stock' | 'publicado-sin-stock' | 'pedido-cancelado' | 'venta-a-recibir'
+export type TipoAlerta = 'no-encontrado' | 'oculto-con-stock' | 'publicado-sin-stock' | 'pedido-cancelado' | 'venta-a-recibir' | 'alerta-stock'
 export type EstadoAlerta = 'abierta' | 'reabierta' | 'resuelta' | 'sin_aviso'
 export type Alerta = {
   id: string

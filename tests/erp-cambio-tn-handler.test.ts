@@ -1,0 +1,107 @@
+// `api/_erp-cambio-tn.js` (Bruno 13-dic): Tienda Nube primero (si ⛔ acepta, ⛔ se escribe nada), la venta con el MISMO total que la
+// ventana, el ajuste con «Sin stock» y la «Alerta de stock» si queda en CUALQUIER ubicación. Motor, base y Tienda Nube simulados.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => ({
+  corregir: vi.fn(), ajuste: vi.fn(), tareas: vi.fn(async (..._a: unknown[]) => {}),
+  alertas: [] as Record<string, unknown>[],
+}))
+vi.mock('../motor/depositos.mjs', () => ({
+  indiceDeVariantes: () => ({ piezasTN: () => null, porVarianteTN: (v: string) => ({ '101': { product_id: 1, size_id: 11 }, '202': { product_id: 2, size_id: 22 } } as Record<string, unknown>)[String(v)] ?? null, porBarcode: () => null, porSku: () => null }),
+}))
+vi.mock('../motor/venta/correccion.mjs', () => ({ corregirProductos: (...a: unknown[]) => h.corregir(...a) }))
+vi.mock('../motor/stock/ajuste.mjs', () => ({ crearAjuste: (...a: unknown[]) => h.ajuste(...a) }))
+vi.mock('../api/_erp-stock.js', () => ({ listaDeStock: async () => ({ filas: [], depositos: ['deposito_minorista', 'local'] }) }))
+vi.mock('../api/_alertas.js', () => ({ tareasDeAgenda: (...a: unknown[]) => h.tareas(...a) }))
+vi.mock('../api/_recepciones-base.js', () => ({ cfgDeMarca: () => ({ url: 'x', key: 'y' }) }))
+
+import { aplicarCambioTN } from '../api/_erp-cambio-tn.js'
+
+// BDI #22861 (la prueba del 12-dic): 2 STAR CASE a $ 7.990, progresivo 15%, 10% transferencia.
+const PEDIDO = {
+  tn_id: 1907, numero: 22861, status: 'open', pago: 'paid', estado_envio: 'unpacked', editable: true, retira: true,
+  subtotal: 15980, envio: 0, total: 12224.7, promo: 2397, medio: { monto: 1358.3, nombre: 'Transferencia', pct: 10 },
+  cupon: { monto: 0, codigo: null, tipo: null, valor: null },
+  productos: [{ linea_id: 555, product_id: 9, variant_id: 101, sku: 'A', nombre: 'STAR CASE', cantidad: 2, precio: 7990 }],
+}
+let editado: Record<string, unknown> | null
+const fetchFn = vi.fn(async (_url: string, init: { body: string }) => {
+  const b = JSON.parse(init.body)
+  if (b.accion === 'cotizar' && b.tn_id) return new Response(JSON.stringify({ ok: true, pedido: PEDIDO, progresivo: { monto: 2397, texto: '15% OFF' } }))
+  if (b.accion === 'cotizar') return new Response(JSON.stringify({ ok: true, progresivo: { monto: b.lineas.length > 1 ? 2697 : 0, texto: null }, precios: { 202: 9990 } }))
+  editado = b
+  return new Response(JSON.stringify({ ok: true, pedido: { numero: 22861, total: b.total }, cupon: 100 }))
+})
+const pg = {
+  query: vi.fn(async (sql: string) => {
+    if (sql.includes('to_regclass')) return { rows: [{ hay: false }] }
+    if (sql.includes('from venta_correccion')) return { rows: [] }
+    if (sql.includes('from tn_variante')) return { rows: [{ variant_id: '101', sku: 'A', barcode: null }, { variant_id: '202', sku: 'B', barcode: null }] }
+    if (sql.includes('from venta_linea')) return { rows: [{ id: 'L1', product_id: '1', size_id: '11', cantidad: 2, quedan: 2 }] }
+    if (sql.includes('from stock_movimiento')) return { rows: [{ deposito: 'deposito_minorista', n: 0 }, { deposito: 'local', n: 3 }] }
+    if (sql.includes('from variante where')) return { rows: [{ sku: 'A' }] }
+    return { rows: [] }
+  }),
+}
+const supabase = () => ({
+  from: () => ({
+    select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: h.alertas.find((a) => a.clave === v) ?? null }) }) }),
+    upsert: async (fila: Record<string, unknown>) => { h.alertas.push(fila); return { error: null } },
+  }),
+})
+const deps = { conMotor: async (_m: string, _q: string, fn: (p: typeof pg) => unknown) => fn(pg), fetchFn, env: { ERP_LLAVE_MONITOR: 'k' }, supabase }
+const base = { marca: 'bdi', tienda: 'bdi', tn_id: 1907, venta_id: '11111111-1111-1111-1111-111111111111', ref: 'cambio-1907-abc', notificar: false }
+
+beforeEach(() => {
+  editado = null
+  h.alertas = []
+  h.corregir.mockReset().mockResolvedValue({ ok: true, correccion: { numero: 7, total_despues: 0, diferencia: 0 }, ajuste: { numero: 3 } })
+  h.ajuste.mockReset().mockResolvedValue({ ok: true, ajuste: { numero: 4 } })
+  h.tareas.mockClear()
+})
+
+describe('aplicarCambioTN', () => {
+  it('Eliminar una con «Sin stock»: TN con el total de Areben Gestión, la venta, y la Alerta de stock (queda 3 en el Local)', async () => {
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'Lorena' }, deps)
+    expect(r.status).toBe(200)
+    expect(editado).toMatchObject({ tn_id: 1907, total: 7191, cambiar: [{ linea_id: 555, cantidad: 1 }] })
+    const [, e] = h.corregir.mock.calls[0]
+    expect(e).toMatchObject({ venta_id: base.venta_id, ref: base.ref, sacar: [{ linea_id: 'L1', cantidad: 1 }], agregar: [], tn: { total: 7191, sin_stock: true, pedido: 22861 } })
+    expect(h.alertas).toHaveLength(1)
+    expect(h.alertas[0]).toMatchObject({ clave: 'alerta-stock:bdi:1:11', tipo: 'alerta-stock', linea: 'bdi', estado: 'abierta' })
+    expect(h.tareas).toHaveBeenCalledOnce()
+  })
+
+  it('Cambiar por una más cara sin forma de pago ⇒ 400 y ⛔ toca Tienda Nube', async () => {
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'El cliente pidió otro', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [{ product_id: 8, variant_id: 202, cantidad: 1 }] }, usuario: 'x' }, deps)
+    expect(r.status).toBe(400)
+    expect(editado).toBeNull()
+    expect(h.corregir).not.toHaveBeenCalled()
+  })
+
+  it('con Transferencia: el total sube sólo la diferencia menos su 10%; sin «Sin stock» ⛔ hay alerta', async () => {
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'El cliente pidió otro', forma: 'Transferencia', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [{ product_id: 8, variant_id: 202, cantidad: 1 }] }, usuario: 'x' }, deps)
+    expect(r.status).toBe(200)
+    expect(editado).toMatchObject({ total: 13754.7 })
+    expect(h.corregir.mock.calls[0][1]).toMatchObject({ agregar: [{ product_id: 2, size_id: 22, cantidad: 1, precio: 9990 }], tn: { forma: 'Transferencia', porcentaje: 10, descuento_forma: 170 } })
+    expect(h.alertas).toHaveLength(0)
+  })
+
+  it('Tienda Nube rechaza ⇒ ⛔ se escribe la venta', async () => {
+    fetchFn.mockImplementationOnce(async () => new Response(JSON.stringify({ ok: true, pedido: PEDIDO, progresivo: { monto: 0 } }), { status: 200 }))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: true, progresivo: { monto: 0 }, precios: {} })))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: false, error: { codigo: 'EMPAQUETADO', mensaje: 'Ya está empaquetado.' } }), { status: 409 }))
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'Otro', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
+    expect(r.status).toBe(409)
+    expect(h.corregir).not.toHaveBeenCalled()
+  })
+
+  it('pedido SIN PAGAR con «Sin stock»: ⛔ venta, el ajuste en la ubicación de la tienda online', async () => {
+    const r = await aplicarCambioTN({ body: { ...base, venta_id: null, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
+    expect(r.status).toBe(200)
+    expect(editado).toMatchObject({ total: 7191 })
+    expect(h.corregir).not.toHaveBeenCalled()
+    expect(h.ajuste.mock.calls[0][1]).toMatchObject({ linea: 'bdi', deposito: 'deposito_minorista', motivo: 'faltante_robo', renglones: [{ product_id: 1, size_id: 11, cantidad: -1 }] })
+    expect(String(h.ajuste.mock.calls[0][1].ref)).toMatch(/^cambio-sin-stock:/)
+  })
+})
