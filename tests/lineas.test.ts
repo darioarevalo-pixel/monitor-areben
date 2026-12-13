@@ -154,6 +154,18 @@ describe('filtrarPorLinea', () => {
     expect(filtrarPorLinea(payload(), 'zattia').productos.map((p) => p.id)).toEqual([1, 3])
   })
 
+  it('🔴 el producto SIN SKU cuyos talles son STU es de Stunned (las remeras del Drop 3, 13-dic-2026)', () => {
+    const p = payload()
+    p.productos = [...p.productos, { id: 4, name: 'REMERA RACING', sku: null, category: 'Remeras', retailer_price: 100, unit_cost: 40, created_at: null }]
+    p.inventario = [...p.inventario, { product_id: 4, product_name: 'REMERA RACING', size_id: 11, size_name: 'M', available_quantity: 1, store_name: 'Local', sku: 'STU-REM-0026-M' }]
+    const stu = filtrarPorLinea(p, 'stunned')
+    expect(stu.productos.map((x) => x.id)).toEqual([2, 4])
+    expect(stu.inventario.map((i) => i.product_id)).toContain(4)
+    const zat = filtrarPorLinea(p, 'zattia')
+    expect(zat.productos.map((x) => x.id)).toEqual([1, 3])
+    expect(zat.inventario.map((i) => i.product_id)).not.toContain(4)
+  })
+
   it('los detalles siguen al producto', () => {
     const par = (d: { sale_id: number | string; product_id: number | string | null }) => `${d.sale_id}/${d.product_id}`
     expect(filtrarPorLinea(payload(), 'stunned').detalles.map(par)).toEqual(['500/2'])

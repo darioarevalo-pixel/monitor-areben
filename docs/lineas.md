@@ -177,8 +177,13 @@ Stunned de una de Zattia en una lista que las mezcla.
 El prefijo de SKU es la única señal y **no está siempre**: 96 productos activos de Zattia tienen
 `sku` NULL (47 vendieron $3,1M en la ventana de 30 días). Para todos ellos `esStunned` sólo puede
 contestar «no». Hoy ninguno es de Stunned —0 productos con «stunned» en el nombre y sin SKU STU—,
-pero **el día que carguen uno de Stunned sin SKU, su plata cae en Zattia sin que falle nada**. No hay
-otra columna en la base con la que cruzarlo.
+pero **el día que carguen uno de Stunned sin SKU, su plata cae en Zattia sin que falle nada**.
+
+🔴 **Ese día llegó (13-dic-2026)**: las 23 remeras del Drop 3 de Stunned tienen `sku` NULL en el producto
+y `STU-REM-…` en cada talle, y en Sesión de fotos de Stunned ⛔ aparecían. **Sí había otra columna**: el
+SKU de los talles en `inventario`. `filtrarPorLinea` decide el producto sin SKU por sus talles (algún
+talle STU ⇒ Stunned). ⚠️ Lo que lee `lineaDe(store, sku)` sobre `venta_detalles` (Memo, Norte) y el SQL de
+línea del ERP siguen mirando el SKU del producto: esos todavía no lo ven `¿?`.
 
 ## 🔴 El `|| BDI` que había en `lib/tienda.core.js`
 
