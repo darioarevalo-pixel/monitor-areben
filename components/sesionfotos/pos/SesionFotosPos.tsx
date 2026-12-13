@@ -9,7 +9,7 @@
  * ⚠️ Cerrar una preparación crea la salida en Areben Gestión por URL absoluta a PRODUCCIÓN, también desde localhost.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSesion } from '@/components/SesionProvider'
 import { useDatosMonitor } from '@/components/fundas/useDatosMonitor'
@@ -25,6 +25,8 @@ import type { DatosETL } from '@/lib/etl/tipos'
 import { BarraRepo } from '@/components/reposicion/partes'
 import { Modal, SelectorLinea, color, font, space, useToast } from '@/components/ui'
 import { useSesionFotos } from '../useSesionFotos'
+import { useTnImages } from '@/components/productos/useTnImages'
+import { imagenDe } from '@/lib/tn'
 import { useAccionesPos } from './useAccionesPos'
 import { ListaPos } from './ListaPos'
 import { SolicitudPos as VistaSolicitud } from './SolicitudPos'
@@ -75,6 +77,9 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
   const variantes = useMemo(() => datos?.allVariantes ?? [], [datos])
   const mapaBc = useMemo(() => construirMapaBc(variantes), [variantes])
   const acciones = useAccionesPos(sf, linea)
+  // Las fotos salen de Tienda Nube por SKU (o nombre), como en Reposición.
+  const tnIdx = useTnImages(linea)
+  const fotoDe = useCallback((x: { sku?: string | null; nombre: string }) => (tnIdx ? imagenDe({ sku: x.sku || null, name: x.nombre }, tnIdx) : null), [tnIdx])
   const persistir = sf.persistir as unknown as (m: (l: SolicitudPos[]) => SolicitudPos[], o?: { silencioso?: boolean }) => Promise<boolean>
   const data = (sf.data ?? null) as SolicitudPos[] | null
 
@@ -141,6 +146,7 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
         mapaBc={mapaBc}
         prioridad={sf.prioridad}
         desdePuente={puente}
+        fotoDe={fotoDe}
         onCancelar={() => setVista({ v: 'lista' })}
         onInfo={onInfo}
         onGuardar={async (sol) => {
@@ -197,6 +203,7 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
         puedeSacar={admin || puedeSub(perfil, marca, 'sesion-fotos', 'sacar-item') || puedeSub(perfil, marca, 'sesion-fotos', 'quitar-item')}
         modoInicial={vista.modo}
         acciones={acciones}
+        fotoDe={fotoDe}
         persistir={persistir}
         onVolver={() => setVista({ v: 'lista' })}
         onInfo={onInfo}
@@ -207,7 +214,7 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
   return (
     <>
       {barraLista}
-      <ListaPos data={data} quien={quien} linea={linea} usuario={usuario} mapaBc={mapaBc} persistir={persistir} onAbrir={(id, modo) => setVista({ v: 'sol', id, modo })} />
+      <ListaPos fotoDe={fotoDe} data={data} quien={quien} linea={linea} usuario={usuario} mapaBc={mapaBc} persistir={persistir} onAbrir={(id, modo) => setVista({ v: 'sol', id, modo })} />
     </>
   )
 }

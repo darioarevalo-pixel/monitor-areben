@@ -207,5 +207,8 @@ export const IconoPapelera = () => (
   </svg>
 )
 
+/** La foto de un producto (Tienda Nube), o `null`. */
+export type FotoDe = (x: { sku?: string | null; nombre: string }) => string | null
+
 /** La hora de una acción (fuera del render: la llaman los handlers). */
 export const ahora = (): number => Date.now()

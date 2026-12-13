@@ -30,7 +30,8 @@ import { BarraRepo } from '@/components/reposicion/partes'
 import { Modal, color, useConfirmar, useToast } from '@/components/ui'
 import { AvisoGuardado, unaSola, useAutosave } from '../autosave'
 import type { AccionesPos } from './useAccionesPos'
-import { ahora, BotonGrande, CampoEscaneo, CartelRojo, cuando, Etiqueta, IconoImpresora, IconoInfo, Iniciales, LADO, Segmento, sonar, type Tono } from './partes'
+import { FotoProducto } from '@/components/reposicion/partes'
+import { ahora, BotonGrande, CampoEscaneo, CartelRojo, cuando, Etiqueta, IconoImpresora, IconoInfo, LADO, Segmento, sonar, type FotoDe, type Tono } from './partes'
 
 type Modo = 'preparar' | 'recibir'
 /** Lo último guardado de cada solicitud abierta: la base de `mezclarConteos`. Se vacía al abrir la vista. */
@@ -63,6 +64,7 @@ export function SolicitudPos({
   puedeSacar,
   modoInicial,
   acciones,
+  fotoDe,
   persistir,
   onVolver,
   onInfo,
@@ -79,6 +81,7 @@ export function SolicitudPos({
   puedeSacar: boolean
   modoInicial?: Modo
   acciones: AccionesPos
+  fotoDe: FotoDe
   persistir: (mutar: (l: SolicitudPos[]) => SolicitudPos[], opts?: { silencioso?: boolean }) => Promise<boolean>
   onVolver: () => void
   onInfo: () => void
@@ -494,7 +497,7 @@ export function SolicitudPos({
           {(enPrep || enRec) && (
             <div className="sfp-card" style={{ padding: 16, display: 'grid', gap: 12 }}>
               {enRec && quien.administracion && (
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, fontWeight: 600, color: color.ink2 }}>
+                <div style={{ display: 'grid', gap: 6, justifyItems: 'start', fontSize: 12, fontWeight: 600, color: color.ink2 }}>
                   {PALABRAS.destino}
                   <Segmento ancho={260} valor={destinoElegido} onChange={setDestino} opciones={[{ v: 'deposito', txt: 'Depósito' }, { v: 'local', txt: 'Local' }]} />
                 </div>
@@ -512,7 +515,7 @@ export function SolicitudPos({
               />
               {ul ? (
                 <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: 14, borderRadius: 12, border: `2px solid ${ultimo?.sobra ? color.warningInk : color.brandSolid}`, background: ultimo?.sobra ? color.warningBg : '#f8f9ff' }}>
-                  <Iniciales nombre={ul.nombre} size={64} />
+                  <FotoProducto src={fotoDe({ sku: ul.sku, nombre: ul.nombre })} nombre={ul.nombre} size={64} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 11.5, fontWeight: 800, color: ultimo?.sobra ? color.warningInk : color.brand, letterSpacing: '.04em' }}>ÚLTIMO ESCANEADO</div>
                     <div style={{ fontSize: 17, fontWeight: 700 }}>
@@ -553,7 +556,7 @@ export function SolicitudPos({
               const conMenu = pide && !dev && !bloqueoRenglon(s, i)
               return (
                 <div key={i.vid} className="sfp-fila" style={{ padding: '8px 16px', background: ultimo?.vid === i.vid ? color.brandBg : '#fff' }}>
-                  <Iniciales nombre={i.nombre} />
+                  <FotoProducto src={i.manual ? null : fotoDe({ sku: i.sku, nombre: i.nombre })} nombre={i.nombre} size={40} />
                   <div style={{ flex: '1 1 120px', minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 700 }}>
                       {i.nombre} <span style={{ fontWeight: 500, color: color.ink2 }}>· {i.variante}</span>
@@ -649,7 +652,7 @@ export function SolicitudPos({
                   </div>
                   {resultados.map((r) => (
                     <div key={r.pid} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${color.bg2}`, flexWrap: 'wrap', marginTop: 8 }}>
-                      <Iniciales nombre={r.name} />
+                      <FotoProducto src={fotoDe({ sku: r.vars[0]?.sku, nombre: r.name })} nombre={r.name} size={40} />
                       <b style={{ fontSize: 13.5, flex: '1 1 160px' }}>
                         {r.name} {r.yaEsta && <Etiqueta tono="ok">✓ ya está</Etiqueta>}
                       </b>

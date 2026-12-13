@@ -17,12 +17,14 @@ import {
 import { faltaRecibir } from '@/lib/sesionfotos/pos.core.js'
 import type { ItemSolicitud, Origen } from '@/lib/sesionfotos/tipos'
 import { color, useConfirmar, useToast } from '@/components/ui'
-import { ahora, CampoEscaneo, CartelRojo, Etiqueta, IconoPapelera, Iniciales, LADO, Segmento, sonar, type Tono } from './partes'
+import { FotoProducto } from '@/components/reposicion/partes'
+import { ahora, CampoEscaneo, CartelRojo, Etiqueta, IconoPapelera, LADO, Segmento, sonar, type FotoDe, type Tono } from './partes'
 
 const ESTADO: Record<string, [string, Tono]> = { pendiente: [PALABRAS.pendiente, 'wa'], preparada: [PALABRAS.preparada, 'br'], cerrada: [PALABRAS.cerrada, 'ne'] }
 const fechaCorta = (f: string) => (/^\d{4}-\d{2}-\d{2}/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : f)
 
 export function ListaPos({
+  fotoDe,
   data,
   quien,
   linea,
@@ -31,6 +33,7 @@ export function ListaPos({
   persistir,
   onAbrir,
 }: {
+  fotoDe: FotoDe
   data: SolicitudPos[]
   quien: QuienPos
   linea: Linea
@@ -116,7 +119,7 @@ export function ListaPos({
 
         {actual === 'sindev' && (
           <div style={{ padding: '12px 16px', borderBottom: `1px solid ${color.bg2}`, display: 'grid', gap: 10, background: '#f8fafc' }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, fontWeight: 600, color: color.ink2 }}>
+            <div style={{ display: 'grid', gap: 6, justifyItems: 'start', fontSize: 12, fontWeight: 600, color: color.ink2 }}>
               {PALABRAS.destino}
               <Segmento ancho={260} valor={destino} onChange={setDestino} opciones={[{ v: 'deposito', txt: 'Depósito' }, { v: 'local', txt: 'Local' }]} />
             </div>
@@ -129,7 +132,7 @@ export function ListaPos({
         {actual === 'sindev' &&
           sd.map(({ s, it }) => (
             <div key={`${s.id}:${it.vid}`} className="sfp-fila">
-              <Iniciales nombre={it.nombre} />
+              <FotoProducto src={fotoDe({ sku: it.sku, nombre: it.nombre })} nombre={it.nombre} size={40} />
               <span style={{ flex: '1 1 260px', fontSize: 13.5 }}>
                 <b>{it.nombre}</b> · {it.variante} <span className="sfp-k">{it.sku || 'sin código'}</span>
                 <div className="sfp-k">
