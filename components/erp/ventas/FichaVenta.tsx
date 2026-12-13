@@ -36,6 +36,9 @@ const ENTREGA: Record<string, string> = { retira: 'Retira', envio: 'Envío', cad
 const LINEA: Record<string, string> = { bdi: 'BDI', zattia: 'Zattia', stunned: 'Stunned' }
 
 /** El tono de un chip (`ESTADO`, `COBRO`) en la clase de la maqueta (`t-ok`, `c-ok`…). */
+/** Los estados en que el pedido de Tienda Nube ya ⛔ se puede cambiar (`ESTADO`). */
+const EMPAQUETADO = ['listo_retira', 'listo_envio']
+const SALIDO = ['retirado', 'despachado', 'entregado']
 const TONO: Record<string, string> = { success: 'ok', warning: 'wa', brand: 'br', action: 'br', danger: 'ro', neutral: 'ne', info: 'in' }
 type Hecho = HechoHistorial & { sale?: string[]; entra?: string[] }
 /** El ícono y el color de cada hecho del historial, como la maqueta v6.6. */
@@ -97,6 +100,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     return t && /^\d+$/.test(id ?? '') ? { tienda: t, tnId: Number(id) } : null
   })()
   const cambiar = () => (pedidoTN ? setCambiandoTN(true) : irACaja('cambio'))
+  // Empaquetado (Bruno 13-dic: «Candado, como la maqueta»): Tienda Nube ⛔ deja editar el pedido; ya salido, tampoco.
+  const cerradoTN = !pedidoTN ? null : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
 
   useEffect(() => {
     if (esPedido) return
@@ -204,11 +209,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const angosta = usePantallaAngosta()
   const verEnTn: AccionMenu[] = fila.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir', onClick: () => window.open(fila.link!, '_blank', 'noopener') }] : []
   const pie: PieFicha = esPedido
-    ? { principal: { label: 'Cobrar ↗', onClick: () => window.open('/cobranzas', '_blank', 'noopener') }, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: cambiar }] : [])] }
+    ? { principal: { label: 'Cobrar ↗', onClick: () => window.open('/cobranzas', '_blank', 'noopener') }, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : [])] }
     : {
         principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (fila.origen === 'tn' && !ficha), onClick: cambiar }] : []), ...menu],
+        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu],
       }
   const hechos: Hecho[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as Hecho[]) : []
   const nota = extra?.nota ?? fila.nota
@@ -286,7 +291,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
       {!angosta && <div className="acc">
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
         {esPedido && <button type="button" className="b p" onClick={() => window.open('/cobranzas', '_blank', 'noopener')}><I k="plata" c="ic16" />Cobrar ↗</button>}
-        {puedeErp('cambiar') && (!esPedido || pedidoTN) && <button type="button" className="b suave" disabled={fila.anulada || (fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>}
+        {puedeErp('cambiar') && (!esPedido || pedidoTN) && (cerradoTN ? <>
+          <button type="button" className="b" disabled title={cerradoTN}><I k="candado" c="ic16" />Cambiar producto</button>
+          {EMPAQUETADO.includes(fila.estadoKey) && <span className="pill t-ne" title={cerradoTN}><I k="caja" />Empaquetado</span>}
+        </> : <button type="button" className="b suave" disabled={fila.anulada || (fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
         {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
       </div>}
