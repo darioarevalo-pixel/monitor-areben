@@ -81,7 +81,7 @@ async function sincronizarNoEncontrados(sb) {
  * Si el motor no contesta, la bandeja se lee igual: se cierra en la próxima lectura.
  */
 async function cerrarPorAjustes(sb) {
-  const { data: vivas, error } = await sb.from('alertas').select(CAMPOS).eq('tipo', 'no-encontrado').in('estado', VIVAS)
+  const { data: vivas, error } = await sb.from('alertas').select(CAMPOS).in('tipo', ['no-encontrado', 'alerta-stock']).in('estado', VIVAS)
   if (error) throw error
   if (!vivas || !vivas.length) return
   const ajustes = []
@@ -92,11 +92,12 @@ async function cerrarPorAjustes(sb) {
     try {
       // El Depósito (Reposición y fotos) y el Local (lo que la sesión de fotos no encontró en el Local): `cierresPorAjuste` mira cuál.
       const r = await conMotor(store, 'Alertas › cierre por ajuste', async (pg) => (await pg.query(
-        `select a.numero, a.motivo, a.resuelto_en, a.resuelto_por, a.deposito, r.product_id, r.size_id
+        `select a.numero, a.motivo, a.resuelto_en, a.resuelto_por, a.deposito, a.ref, r.product_id, r.size_id
            from stock_ajuste a join stock_ajuste_renglon r on r.ajuste_id = a.id
-          where a.estado = 'aplicado' and a.deposito = any($1::text[]) and a.resuelto_en > $2
+          where a.estado = 'aplicado' and (a.deposito = any($1::text[]) or $5::boolean) and a.resuelto_en > $2
             and (r.product_id, r.size_id) in (select * from unnest($3::bigint[], $4::bigint[]))`,
-        [depositosEnMotor(store, 'llevar'), desde, deStore.map((a) => Number(a.datos.pid)), deStore.map((a) => Number(a.datos.sid))])).rows)
+        // La «Alerta de stock» la cierra un ajuste en cualquier ubicación ($5): `cierresPorAjuste` filtra por tipo.
+        [depositosEnMotor(store, 'llevar'), desde, deStore.map((a) => Number(a.datos.pid)), deStore.map((a) => Number(a.datos.sid)), deStore.some((a) => a.tipo === 'alerta-stock')])).rows)
       if (Array.isArray(r)) ajustes.push(...r.map((x) => ({ ...x, store })))
     } catch (e) {
       console.error(`[alertas] cierre por ajuste (${store})`, e)
@@ -223,8 +224,8 @@ async function sincronizar(sb) {
  * está, hacer el ajuste. Concilia (`lib/alertas/agenda-no-encontrado.core.js`): crea la que falta y APAGA la de una alerta
  * que ya se cerró. Mejor esfuerzo: si la Agenda no contesta, las alertas se leen igual.
  */
-async function tareasDeAgenda(sb) {
-  const { data: alertas, error } = await sb.from('alertas').select(CAMPOS).eq('tipo', 'no-encontrado')
+export async function tareasDeAgenda(sb) {
+  const { data: alertas, error } = await sb.from('alertas').select(CAMPOS).in('tipo', ['no-encontrado', 'alerta-stock'])
   if (error) throw error
   const { data: items, error: e1 } = await sb.from('agenda_items').select('id, activo, datos').not(`datos->${CAMPO_NO_ENCONTRADO}`, 'is', null)
   if (e1) throw e1

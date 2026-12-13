@@ -1,0 +1,93 @@
+// La cuenta del «Cambiar producto» de un pedido de TN (lib/erp/cambio-tn.core.js), con el pedido de la prueba del 12-dic:
+// BDI #22861, 2 STAR CASE a $ 7.990, progresivo 15% ($ 2.397), 10% transferencia ($ 1.358,30), total $ 12.224,70, retira.
+import { describe, expect, it } from 'vitest'
+import { cuentasCambio, formasDe, listo, queDiferencia } from '@/lib/erp/cambio-tn.core.js'
+
+const pedido = {
+  subtotal: 15980, envio: 0, total: 12224.7, promo: 2397, retira: true,
+  medio: { monto: 1358.3, nombre: 'Transferencia', pct: 10 }, cupon: { monto: 0, codigo: null, tipo: null, valor: null },
+}
+
+describe('cuentasCambio', () => {
+  it('Eliminar una (Resorty: 0 de progresivo con 1): $ 7.990 − 10% = $ 7.191 ⇒ A devolver $ 5.033,70 (lo que TN calculó mal el 12-dic)', () => {
+    const c = cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: true })
+    expect(c.ahora).toBe(7191)
+    expect(c.dif).toBe(-5033.7)
+    expect(queDiferencia(c.dif)).toBe('devolver')
+    expect(c.pideForma).toBe(false)
+  })
+
+  it('Cambiar por una más cara: la diferencia sin el 10% del pedido, con el de la forma con la que se paga («es la B siempre»)', () => {
+    // 7.990 + 9.990 = 17.980; Resorty 15% = 2.697 ⇒ 15.283 contra 13.583 = 1.700 de diferencia
+    const base = { pedido, lineas: [{ precio: 7990, cantidad: 1 }, { precio: 9990, cantidad: 1 }], progresivo: 2697, pagado: true }
+    const sin = cuentasCambio(base)
+    expect(sin.bruto).toBe(1700)
+    expect(sin.pideForma).toBe(true)
+    expect(listo({ hayCambio: true, motivo: 'Sin stock', cuentas: sin, quedanProductos: true })).toBe(false)
+    const t = cuentasCambio({ ...base, forma: 'Transferencia' })
+    expect(t.descForma).toBe(170)
+    expect(t.dif).toBe(1530)
+    expect(t.ahora).toBe(13754.7)
+    expect(t.descuentos.find((d) => d.k === 'medio')).toMatchObject({ monto: 1358.3, fijo: true })
+    expect(listo({ hayCambio: true, motivo: 'Sin stock', cuentas: t, quedanProductos: true })).toBe(true)
+  })
+
+  it('Bonificación: primero se resta, después el % de la forma («Sí, así»); toda ⇒ Sin diferencia y ⛔ pide forma', () => {
+    const base = { pedido, lineas: [{ precio: 7990, cantidad: 1 }, { precio: 9990, cantidad: 1 }], progresivo: 2697, pagado: true }
+    const parte = cuentasCambio({ ...base, bonificacion: 500, forma: 'Transferencia' })
+    expect(parte.resto).toBe(1200)
+    expect(parte.dif).toBe(1080)
+    const toda = cuentasCambio({ ...base, bonificacion: 99999 })
+    expect(toda.bonificacion).toBe(1700)
+    expect(toda.dif).toBe(0)
+    expect(toda.pideForma).toBe(false)
+    expect(queDiferencia(toda.dif)).toBe('igual')
+  })
+
+  it('Efectivo sólo si retira; con envío la forma Efectivo ⛔ vale', () => {
+    expect(formasDe(true)).toEqual(['Transferencia', 'Efectivo'])
+    expect(formasDe(false)).toEqual(['Transferencia'])
+    const envio = { ...pedido, retira: false }
+    const c = cuentasCambio({ pedido: envio, lineas: [{ precio: 7990, cantidad: 1 }, { precio: 9990, cantidad: 1 }], progresivo: 2697, pagado: true, forma: 'Efectivo' })
+    expect(c.forma).toBe(null)
+    expect(c.descForma).toBe(0)
+    const ef = cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }, { precio: 9990, cantidad: 1 }], progresivo: 2697, pagado: true, forma: 'Efectivo' })
+    expect(ef.descForma).toBe(255)
+  })
+
+  it('el tilde apaga una regla (la que cambia confirma)', () => {
+    const c = cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 2 }], progresivo: 2397, pagado: false, tildes: { prog: false } })
+    expect(c.prog).toBe(0)
+    expect(c.ahora).toBe(14382)
+  })
+
+  it('pedido SIN PAGAR: ⛔ hay diferencia que cobrar; el total nuevo es el que paga en TN, con el envío', () => {
+    const c = cuentasCambio({ pedido: { ...pedido, envio: 3000, total: 15224.7 }, lineas: [{ precio: 7990, cantidad: 1 }, { precio: 9990, cantidad: 1 }], progresivo: 2697, pagado: false })
+    expect(c.sube).toBe(false)
+    expect(c.pideForma).toBe(false)
+    expect(c.ahora).toBe(16754.7)
+  })
+
+  it('cupón del pedido: el % se vuelve a aplicar sobre lo que queda; el de monto fijo queda igual', () => {
+    const pct = { ...pedido, promo: 0, subtotal: 10000, total: 8100, medio: { monto: 900, nombre: 'Transferencia', pct: 10 }, cupon: { monto: 1000, codigo: 'BDI-AB12', tipo: 'percentage', valor: 10 } }
+    expect(cuentasCambio({ pedido: pct, lineas: [{ precio: 8000, cantidad: 1 }], progresivo: 0, pagado: true }).cup).toBe(800)
+    const fijo = { ...pct, cupon: { monto: 1000, codigo: 'X', tipo: 'absolute', valor: 1000 } }
+    expect(cuentasCambio({ pedido: fijo, lineas: [{ precio: 8000, cantidad: 1 }], progresivo: 0, pagado: true }).cup).toBe(1000)
+  })
+})
+
+import { historialDeVenta } from '@/lib/erp/ventas-lista.core.js'
+describe('el historial de un cambio de Tienda Nube', () => {
+  it('Producto cambiado · motivo, el Ajuste de stock en la ubicación de la venta, la Bonificación y A cobrar · forma', () => {
+    const ficha = { venta: { tipo: 'venta', origen: 'tn', ocurridaEn: '2026-12-12T15:00:00Z', usuario: 'tienda-nube', deposito: 'deposito_minorista' }, pagos: [] }
+    const h = historialDeVenta(ficha, { correcciones: { correcciones: [{ tipo: 'productos', creada_en: '2026-12-13T15:00:00Z', motivo: 'Sin stock', usuario: 'Lorena', total_antes: 12224.7, total_despues: 13754.7,
+      lineas: [], renglones: [{ cantidad: -1, sku: 'STAR-NE' }, { cantidad: 1, sku: 'MOON-RO' }],
+      detalle: { cambio_tn: true, pedido: 22861, sin_stock: true, bonificacion: 200, forma: 'Transferencia', porcentaje: 10 } }] } })
+    const t = h.map((x) => x.titulo)
+    expect(t).toContain('Producto cambiado · Sin stock')
+    expect(t).toContain('Ajuste de stock · Depósito minorista')
+    expect(t).toContain('Bonificación · $ 200')
+    expect(h.find((x) => x.titulo.startsWith('A cobrar'))?.detalle).toBe('Transferencia −10%')
+    expect(t.some((x) => x === 'Corrigió los productos')).toBe(false)
+  })
+})

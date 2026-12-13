@@ -24,6 +24,8 @@ import { textoDeVuelta } from '@/lib/erp/desarme.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { CorregirProductos } from './CorregirProductos'
+import { CambiarProductoTN } from './CambiarProductoTN'
+import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 
 /** Los medios en que entra plata (`MEDIOS_COBRO` del motor, `correccion-medio.mjs`), con el nombre de la pantalla. */
@@ -66,6 +68,14 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const [trabajando, setTrabajando] = useState(false)
   const { confirmar } = useConfirmar()
   const esPedido = fila.kind === 'pedido'
+  // «Cambiar producto» de Tienda Nube (Bruno 13-dic): una venta de la tienda o un pedido sin pagar se cambian EN el pedido de TN
+  // (`CambiarProductoTN`); el resto sigue yendo a la Caja.
+  const [cambiandoTN, setCambiandoTN] = useState(false)
+  const pedidoTN: { tienda: string; tnId: number } | null = (() => {
+    const [t, id] = esPedido ? fila.id.split(':').slice(1) : fila.origen === 'tn' ? String(ficha?.venta?.origenRef ?? '').split(':') : []
+    return t && /^\d+$/.test(id ?? '') ? { tienda: t, tnId: Number(id) } : null
+  })()
+  const cambiar = () => (pedidoTN ? setCambiandoTN(true) : irACaja('cambio'))
 
   useEffect(() => {
     if (esPedido) return
@@ -174,11 +184,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const angosta = usePantallaAngosta()
   const verEnTn: AccionMenu[] = fila.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir', onClick: () => window.open(fila.link!, '_blank', 'noopener') }] : []
   const pie: PieFicha = esPedido
-    ? { principal: { label: 'Cobrar ↗', onClick: () => window.open('/cobranzas', '_blank', 'noopener') }, mas: verEnTn }
+    ? { principal: { label: 'Cobrar ↗', onClick: () => window.open('/cobranzas', '_blank', 'noopener') }, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: cambiar }] : [])] }
     : {
         principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada, onClick: () => irACaja('cambio') }] : []), ...menu],
+        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (fila.origen === 'tn' && !ficha), onClick: cambiar }] : []), ...menu],
       }
   const hechos: HechoHistorial[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as HechoHistorial[]) : []
   const h3: React.CSSProperties = { margin: 0, fontSize: font.lg, fontWeight: weight.bold }
@@ -199,6 +209,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   return (
     <FichaCostado abierta ventana onCerrar={onCerrar} titulo={titulo} etiqueta={`Ficha de la venta ${fila.ref}`} pie={pie}>
       {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+      {cambiandoTN && pedidoTN && (
+        <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref}
+          onCerrar={() => setCambiandoTN(false)} onCambio={(texto) => { setCambiandoTN(false); onCambio(texto) }} />
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[3], alignItems: 'flex-start' }}>
         <div style={{ minWidth: 0 }}>
@@ -218,7 +232,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         {esPedido && <Button onClick={() => window.open('/cobranzas', '_blank', 'noopener')}>Cobrar ↗</Button>}
         {fila.link && <Button variant="outline" onClick={() => window.open(fila.link!, '_blank', 'noopener')}>Ver el pedido en Tienda Nube ↗</Button>}
         {!esPedido && puedeErp('editar-venta') && <Button variant="outline" disabled={fila.anulada} onClick={() => abrirVentana('editar')}>Editar</Button>}
-        {!esPedido && puedeErp('cambiar') && <Button variant="outline" disabled={fila.anulada} onClick={() => irACaja('cambio')}>Cambiar producto</Button>}
+        {puedeErp('cambiar') && (!esPedido || pedidoTN) && <Button variant="outline" disabled={fila.anulada || (fila.origen === 'tn' && !ficha)} onClick={cambiar}>Cambiar producto</Button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
       </div>}
 
