@@ -1,6 +1,6 @@
 # AREBEN — LO COMÚN: las palabras y la forma de trabajo de todos los sistemas
 
-Versión: 2026-12-12 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
+Versión: 2026-12-13 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
 Dueño: **Areben Gestión** (el ERP; repo `monitor-areben`). Decidido por Bruno el 23-nov-2026: *«ordenar todo desde ERP para
 el resto de los sistemas, y que sea uniforme la forma de trabajo»*.
 
@@ -547,6 +547,12 @@ corriente. Sin fila: «falta» sigue valiendo en los avisos («Falta el precio d
 🔑 **El ajuste de stock dice `+ Positivo` / `− Negativo`** (Bruno, 2-dic-2026: «suma stock y baja stock no me convence,
 positivo y negativo» · «y dar de baja no, otro término»), y el botón dice el cambio y dónde: «Ajustar −1 en el Local».
 Sin fila: «Entrada / Salida» siguen siendo las columnas de Movimientos, e «Ingresos», la mercadería que entra.
+
+🟡 **PREAPROBADO por Bruno, falta Darío — Pagos recibidos › «Avisos de Mercado Pago»** (sólo admin; Bruno, 13-dic-2026: *«guardalas
+como preaprobadas por mi, pero si, no quiero trabar el desarrollo»*): título `Avisos de Mercado Pago` · `Clave cargada` / `Sin
+clave` · «· último aviso el 13/12 14:05» / «· ningún aviso recibido» · `Copiar dirección` · `Cargar clave` / `Cambiar clave` · la
+ventana `Clave de los avisos de <cuenta>`, el campo `Clave secreta` (adentro: «Mercado Pago › Webhooks › Clave secreta») y `Guardar`.
+Se publican así; pasan a fila (o se cambian) cuando las vea Darío. `components/pagos-recibidos/AvisosMp.tsx`.
 
 | se dice | ⛔ no se dice | app | dónde | por qué / desde |
 |---|---|---|---|---|
