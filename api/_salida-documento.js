@@ -16,6 +16,7 @@
 import { configPg } from '../lib/pg.core.js'
 import { cambioErpDe, canjeDe, canjeErpDe, consumoDe, devolverDe, fallaErpDe, pedidoDeSolicitud, reclamoErpDe, salidasErpDe, sinOrigenesErp, solicitudErpDe, volvioTodo } from '../lib/erp/salida-solicitud.core.js'
 import { lineasEnErp } from '../lib/erp/corte.core.js'
+import { devolucionesErpDe, salidaCompleta } from '../lib/sesionfotos/pos.core.js'
 import { baseDeLinea } from '../lib/lineas.core.js'
 import { conBase, cortesDe, lineasDeProductos, PG_DE_STORE } from './_erp-corte.js'
 /** El guardado de la solicitud ya espera a Supabase: el documento no puede sumar mucho más que esto. */
@@ -33,8 +34,11 @@ export async function documentarSalida({ store, kind, solicitud, usuario }) {
     if (!conexion) return { sinConexion: true }
     // Los orígenes que fueron al ERP (una línea con corte, §8.3) ya tienen su salida desde la carga: acá sólo se anota lo que VOLVIÓ.
     const pedido = pedidoDeSolicitud(kind, sinOrigenesErp(solicitud), store)
-    const delErp = salidasErpDe(kind, solicitud)
-    if (!pedido && !delErp.length) return { salteada: true }
+    // 🆕 La sesión de fotos con la forma del POS (`lados`): cada tanda de cada lado tiene sus salidas, y lo recibido entra al
+    // Destino que se eligió (`lib/sesionfotos/pos.core.js`). Las de antes siguen por `salidasErpDe`.
+    const pos = kind === 'sesionfotos' && solicitud && solicitud.lados ? devolucionesErpDe(solicitud) : null
+    const delErp = pos ? [] : salidasErpDe(kind, solicitud)
+    if (!pedido && !delErp.length && !(pos && pos.length)) return { salteada: true }
     const [{ default: pg }, m] = await Promise.all([import('pg'), import('../motor/stock/salida.mjs')])
     const db = new pg.Client({ ...configPg(conexion), connectionTimeoutMillis: TECHO_MS, statement_timeout: TECHO_MS, query_timeout: TECHO_MS })
     try {
@@ -52,6 +56,10 @@ export async function documentarSalida({ store, kind, solicitud, usuario }) {
         const c = await m.crearSalida(db, { ...pedido, usuario: quien })
         if (!c.ok) return { error: mensaje(c) }
         const err = sumar(c.salida.estado !== 'salio' ? { ya: true } : { ya: c.ya, ...(await seguirSalida(db, m, { linea: store, ref: pedido.ref, solicitud: sinOrigenesErp(solicitud), store, kind, quien })) })
+        if (err) return err
+      }
+      for (const e of pos || []) {
+        const err = sumar({ ya: true, ...(await seguirSalidaPos(db, m, e, quien)) })
         if (err) return err
       }
       for (const e of delErp) {
@@ -85,6 +93,26 @@ async function seguirSalida(db, m, { linea, ref, solicitud, store, kind, quien }
   }
   const recien = new Map(aDevolver.map((d) => [d.n, d.cantidad]))
   return { abierta: doc.renglones.reduce((s, r) => s + (r.cantidad - r.devuelta - (recien.get(r.n) ?? 0) - r.consumida - r.danada - r.perdida), 0) }
+}
+
+/** Lo que VOLVIÓ de una salida de la sesión de fotos POS: lo anota con su destino y, si volvió todo, la cierra. */
+async function seguirSalidaPos(db, m, e, quien) {
+  const { salidas } = await m.salidasDe(db, { linea: e.linea, ref: e.ref, limite: 1 })
+  const doc = salidas[0]
+  if (!doc || doc.estado !== 'salio') return {}
+  const entradas = e.devolver(doc.renglones)
+  if (entradas.length) {
+    const d = await m.devolver(db, { salida_id: doc.id, usuario: quien, renglones: entradas })
+    if (!d.ok) return { error: mensaje(d) }
+  }
+  if (salidaCompleta(doc.renglones, entradas)) {
+    const k = await m.cerrarSalida(db, { salida_id: doc.id, usuario: quien, renglones: [] })
+    if (!k.ok) return { error: mensaje(k) }
+    return { cerrada: true }
+  }
+  const recien = new Map()
+  for (const x of entradas) recien.set(x.n, (recien.get(x.n) ?? 0) + x.cantidad)
+  return { abierta: doc.renglones.reduce((a, r) => a + (r.cantidad - r.devuelta - (recien.get(r.n) ?? 0) - r.consumida - r.danada - r.perdida), 0) }
 }
 
 /**
@@ -251,6 +279,17 @@ export async function solicitudAlErp({ store, b, usuario }) {
   const quien = usuario || 'solicitudes'
   return conPedidoErp({ store, b }, solicitudErpDe, async (db, pedido) => {
     if (pedido.ajuste) return ajusteAplicado(db, aj, pedido.ajuste, quien, 'esta solicitud')
+    // 🆕 Sesión de fotos con la forma del POS: una salida por línea (ver `salidasPorLinea`). Idempotente por línea + `ref`.
+    if (pedido.salidas) {
+      const docs = []
+      for (const sp of pedido.salidas) {
+        const c = await sal.crearSalida(db, { ...sp, usuario: quien })
+        if (!c.ok) return { error: mensaje(c) }
+        if (c.salida.mueve_libro !== true) return { error: `La salida S-${c.salida.numero} quedó anotada SIN bajar el stock de Areben Gestión: avisale a Bruno.` }
+        docs.push({ linea: sp.linea, numero: Number(c.salida.numero), ref: sp.ref, ya: c.ya === true })
+      }
+      return { ok: true, linea: docs[0].linea, salida: docs[0].numero, ya: docs.every((d) => d.ya), docs }
+    }
     const linea = pedido.salida.linea
     const c = await sal.crearSalida(db, { ...pedido.salida, usuario: quien })
     if (!c.ok) return { error: mensaje(c) }

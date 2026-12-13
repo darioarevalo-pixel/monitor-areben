@@ -378,7 +378,7 @@ export default async function handler(req, res) {
     if (sol && sol.error) return res.status(409).json({ error: `La solicitud es de una línea que ya va por Areben Gestión y Areben Gestión no la pudo descontar: ${sol.error}` });
     if (sol) {
       const doc = sol.salida ? `S-${sol.salida}` : `A-${sol.ajuste}`;
-      return res.status(200).json({ ok: true, venta: { id: `erp:${doc}`, number: `Areben Gestión ${doc}`, erp: doc, linea: sol.linea }, erp: sol.salida ? { salida: sol.salida, linea: sol.linea, ya: sol.ya } : { ajuste: sol.ajuste, linea: sol.linea, ya: sol.ya } });
+      return res.status(200).json({ ok: true, venta: { id: `erp:${doc}`, number: `Areben Gestión ${doc}`, erp: doc, linea: sol.linea }, erp: sol.salida ? { salida: sol.salida, linea: sol.linea, ya: sol.ya, ...(sol.docs ? { docs: sol.docs } : {}) } : { ajuste: sol.ajuste, linea: sol.linea, ya: sol.ya } });
     }
   }
   // El canje se corta ACÁ si la marca no tiene cliente configurado: caer al de fotos dejaría la

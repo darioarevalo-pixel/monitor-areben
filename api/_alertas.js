@@ -20,8 +20,9 @@ import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { CAMPO_NO_ENCONTRADO, conciliarTareas } from '../lib/alertas/agenda-no-encontrado.core.js'
 import { hoyAR } from '../lib/agenda/correo-diario.core.js'
-import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
+import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, alertasDeSolicitudes, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
 import { depositosEnMotor } from '../lib/reposicion/armado.core.js'
+import { noEncontradosDe } from '../lib/sesionfotos/pos.core.js'
 import { conMotor } from './_motor-pg.js'
 import { SQL_CATALOGO, TIPOS_CATALOGO, alertasDeCatalogo, leerFilas } from '../lib/alertas/catalogo.core.js'
 import { armarMailAlertas } from '../lib/alertas/mail.core.js'
@@ -50,10 +51,26 @@ async function sincronizarNoEncontrados(sb) {
     if (error) throw new Error(`${store}: ${error.message}`)
     armados.push(...(data || []))
   }
-  if (!armados.some((a) => Object.values(a.faltantes || {}).includes('no-estaba'))) return
+  // 🆕 13-dic: los «No encontrado» de la sesión de fotos (al cerrar la preparación de un lado). Mejor esfuerzo: si una base
+  // no contesta, las de Reposición siguen igual.
+  const deFotos = []
+  for (const store of STORES) {
+    try {
+      const { data, error } = await cliente(store).from('solicitudes').select('store, datos').eq('kind', 'sesionfotos').not('datos->noEncontrado', 'is', null).gte('updated_at', DESDE_NO_ENCONTRADO).limit(500)
+      if (error) throw new Error(error.message)
+      for (const r of data || []) deFotos.push(...noEncontradosDe([r.datos], r.store))
+    } catch (e) {
+      console.error(`[alertas] no encontrados de fotos (${store})`, e)
+    }
+  }
+  if (!deFotos.length && !armados.some((a) => Object.values(a.faltantes || {}).includes('no-estaba'))) return
   const { data: existentes, error } = await sb.from('alertas').select(CAMPOS).eq('tipo', 'no-encontrado')
   if (error) throw error
-  const filas = alertasDeArmados(armados, existentes || [], new Date().toISOString())
+  const ahora = new Date().toISOString()
+  const deArmados = alertasDeArmados(armados, existentes || [], ahora)
+  const tras = new Map((existentes || []).map((a) => [a.clave, a]))
+  for (const f of deArmados) tras.set(f.clave, f)
+  const filas = [...new Map([...deArmados, ...alertasDeSolicitudes(deFotos, [...tras.values()], ahora)].map((f) => [f.clave, f])).values()]
   if (!filas.length) return
   const { error: e2 } = await sb.from('alertas').upsert(filas.map(({ id: _id, ...f }) => f), { onConflict: 'clave' })
   if (e2) throw e2
@@ -73,12 +90,13 @@ async function cerrarPorAjustes(sb) {
     if (!deStore.length) continue
     const desde = deStore.map(vivaDesde).sort()[0]
     try {
+      // El Depósito (Reposición y fotos) y el Local (lo que la sesión de fotos no encontró en el Local): `cierresPorAjuste` mira cuál.
       const r = await conMotor(store, 'Alertas › cierre por ajuste', async (pg) => (await pg.query(
-        `select a.numero, a.motivo, a.resuelto_en, a.resuelto_por, r.product_id, r.size_id
+        `select a.numero, a.motivo, a.resuelto_en, a.resuelto_por, a.deposito, r.product_id, r.size_id
            from stock_ajuste a join stock_ajuste_renglon r on r.ajuste_id = a.id
-          where a.estado = 'aplicado' and a.deposito = $1 and a.resuelto_en > $2
+          where a.estado = 'aplicado' and a.deposito = any($1::text[]) and a.resuelto_en > $2
             and (r.product_id, r.size_id) in (select * from unnest($3::bigint[], $4::bigint[]))`,
-        [depositosEnMotor(store, 'llevar')[0], desde, deStore.map((a) => Number(a.datos.pid)), deStore.map((a) => Number(a.datos.sid))])).rows)
+        [depositosEnMotor(store, 'llevar'), desde, deStore.map((a) => Number(a.datos.pid)), deStore.map((a) => Number(a.datos.sid))])).rows)
       if (Array.isArray(r)) ajustes.push(...r.map((x) => ({ ...x, store })))
     } catch (e) {
       console.error(`[alertas] cierre por ajuste (${store})`, e)

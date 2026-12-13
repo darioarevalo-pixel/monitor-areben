@@ -44,6 +44,8 @@ export type PedidoVenta = {
    * con vuelta, consumo ⇒ ajuste. La LÍNEA la decide el servidor; sin esto, una prenda de Stunned frena.
    */
   salida?: { kind: 'sesionfotos' | 'solicitudesinternas'; tipo?: string; motivo?: string }
+  /** 🆕 Sesión de fotos con la forma del POS: la tanda del lado (1, 2…). Con esto el servidor parte por línea (`salidasPorLinea`). */
+  tanda?: number
 } & Credencial
 
 /**
@@ -91,7 +93,7 @@ export function construirPedidosVenta(s: Solicitud, ctx: CtxVenta): PedidoVenta[
  * `erp`: lo de una línea que ya está en el ERP (`erp_corte`), que ⛔ va a GN sino al ERP (`api/crear-venta.js`): la falla y el consumo como ajuste (A-N), la sesión de fotos y
  * la retornable como salida con vuelta (S-N). En la solicitud, la `venta` que vuelve trae `erp` (ver `VentaGN`).
  */
-export type RespuestaEnvio = { ok: boolean; venta?: VentaGN; erp?: { ajuste?: number; salida?: number; linea?: string; ya?: boolean }; error?: string }
+export type RespuestaEnvio = { ok: boolean; venta?: VentaGN; erp?: { ajuste?: number; salida?: number; linea?: string; ya?: boolean; docs?: Array<{ linea: string; numero: number; ref: string }> }; error?: string }
 /** Envía un pedido. Inyectable para testear la orquestación sin POST. */
 export type EnviarVenta = (pedido: PedidoVenta) => Promise<RespuestaEnvio>
 
@@ -216,4 +218,29 @@ export async function idsParaCerrarCon<T extends SolCerrable>(
     }),
   )
   return cerrar
+}
+
+/**
+ * 🆕 «Cerrar preparación» de un lado (Sesión de fotos con la forma del POS): el pedido de su salida en Areben Gestión, sólo con lo
+ * escaneado que todavía ⛔ salió (`pedidoDeLado`). `null` si no hay nada con variante: el lado cierra sin salida.
+ */
+export function pedidoCierreLado(s: Solicitud, origen: Origen, pedido: { tanda: number; items: Array<{ product_id: string; size_id: string; quantity: number }> }, ctx: CtxVenta): PedidoVenta | null {
+  if (!pedido.items.length) return null
+  return {
+    store: ctx.store,
+    origen,
+    items: pedido.items.map((i) => ({ product_id: i.product_id, size_id: i.size_id, quantity: i.quantity })),
+    comments: `Sesión de fotos — ${s.descripcion || ''} — solicitud ${s.id} (Monitor)`,
+    solicitudId: s.id,
+    salida: { kind: 'sesionfotos' },
+    tanda: pedido.tanda,
+    ...ctx.cred,
+  }
+}
+
+/** Las salidas que contestó Areben Gestión (una por línea). Una respuesta sin `docs` (un servidor viejo) trae una sola. */
+export function docsDeRespuesta(r: RespuestaEnvio, ref: string): Array<{ linea: string; numero?: number; ref: string }> {
+  if (r.erp?.docs?.length) return r.erp.docs.map((d) => ({ linea: d.linea, numero: d.numero, ref: d.ref }))
+  if (r.erp?.salida && r.erp.linea) return [{ linea: r.erp.linea, numero: r.erp.salida, ref }]
+  return []
 }
