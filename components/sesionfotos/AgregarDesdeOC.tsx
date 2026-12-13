@@ -38,6 +38,7 @@ export function AgregarDesdeOC({
   variantes,
   huerfanas,
   onAgregar,
+  comoLink = false,
 }: {
   /** La línea de la sesión. Las órdenes se piden por su MARCA. */
   linea: string
@@ -47,6 +48,8 @@ export function AgregarDesdeOC({
   huerfanas: Variante[]
   /** Suma los candidatos al banco. Devuelve cuántos entraron de verdad (el banco ⛔ no duplica). */
   onAgregar: (items: ItemBanco[]) => number
+  /** Cerrado, se dibuja como link (la Nueva solicitud con la forma del POS) en vez de botón. */
+  comoLink?: boolean
 }) {
   const [abierto, setAbierto] = useState(false)
   const [cargando, setCargando] = useState(false)
@@ -109,6 +112,12 @@ export function AgregarDesdeOC({
         : 'Sin órdenes en los últimos 90 días'
 
   if (!abierto) {
+    if (comoLink)
+      return (
+        <button type="button" className="sfp-bg" style={{ padding: 0 }} onClick={abrir}>
+          Agregar desde una orden recibida
+        </button>
+      )
     return (
       <Button size="sm" variant="ghost" onClick={abrir} data-guia="sf.bancoOC">
         Agregar desde una orden recibida
@@ -117,7 +126,7 @@ export function AgregarDesdeOC({
   }
 
   return (
-    <div style={{ border: `1px dashed ${color.brandBorder}`, borderRadius: 7, padding: '6px 8px', marginTop: 6, background: '#fff' }}>
+    <div style={{ border: `1px dashed ${color.brandBorder}`, borderRadius: 7, padding: '6px 8px', marginTop: 6, background: '#fff', ...(comoLink ? { flexBasis: '100%' } : {}) }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, fontWeight: 600 }}>
           Agregar desde una orden recibida{' '}
