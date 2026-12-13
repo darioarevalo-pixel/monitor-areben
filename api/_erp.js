@@ -150,6 +150,7 @@ import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
+import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -2298,6 +2299,20 @@ export default async function handler(req, res) {
     if (req.method === 'POST' && (body.accion === 'importar-ingresos' || body.accion === 'importar-ingresos-excepcional')) {
       const r = await importarDeIngresosErp({ body, usuario: perfil.name || perfil.user || null, modo: body.accion === 'importar-ingresos-excepcional' ? 'excepcional' : 'habitual', admin: puedeErp(perfil, String(body.marca || ''), 'configurar', aprobaciones, guardados) }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    // «Cambiar producto» de un pedido de Tienda Nube (Bruno 13-dic): `api/_erp-cambio-tn.js`.
+    if (req.method === 'GET' && req.query.vista === 'cambio-tn') {
+      const r = await datosCambioTN({ marca: String(req.query.marca || ''), tienda: String(req.query.tienda || ''), tn_id: String(req.query.tn_id || ''), venta_id: req.query.venta_id ? String(req.query.venta_id) : null }, { conMotor, pedidosParaStock })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
+    if (req.method === 'POST' && body.accion === 'cotizar-cambio-tn') {
+      const r = await cotizarCambioTN({ body }, { conMotor })
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
+    if (req.method === 'POST' && body.accion === 'cambiar-tn') {
+      const r = await aplicarCambioTN({ body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor, pedidosParaStock })
+      return res.status(r.status === 200 ? 200 : r.status || 200).json(r.status && r.status !== 200 ? { error: r.error, codigo: r.codigo, parcial: r.parcial } : r)
     }
     if (req.method === 'POST' && body.accion === 'poner-vinculo') {
       const r = await ponerVinculoErp({ body, usuario: perfil.name || perfil.user || null }, { conMotor })

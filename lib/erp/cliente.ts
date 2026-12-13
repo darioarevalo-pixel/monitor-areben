@@ -585,6 +585,8 @@ export const leerVentasAnteriores = (marca: MarcaErp, antes: string, limite: num
   pedir<{ filas: FilaVentaLista[]; hayMas: boolean }>(null, `&vista=ventas-anteriores&marca=${marca}&antes=${encodeURIComponent(antes)}&limite=${limite}${linea ? `&linea=${linea}` : ''}`, 'No se pudieron leer las ventas.')
 
 export type ExtraDeVenta = {
+  /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
+  alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   clienteGn: string | null; gnNumero: string | null; gnEstado: string | null; clienteId: string | null
   vendedor: string | null; entrega: { tipo: 'retira' | 'envio' | 'cadete'; direccion?: string } | null; facturar: { doc: string; condicion_iva: number } | null
   tn: { numero: number; estado: string | null; envioTipo: string | null; creadaEn: string; actualizadaEn: string | null; link: string | null } | null
@@ -603,7 +605,9 @@ export type ExtraDeVenta = {
     correcciones: Array<{ id: string; tipo?: 'precio' | 'productos'; motivo: string; usuario: string; creada_en: string; total_antes: number; total_despues: number; cobrado: number; diferencia: number
       lineas: Array<{ n: number; precio_antes: number; precio_despues: number }>
       /** De productos (motor sql/088): los renglones que agregó (negativo = lo que se sacó). */
-      renglones?: Array<{ linea_id: string; n: number; product_id: string; size_id: string; sku: string | null; cantidad: number; precio: number; importe: number; linea_origen_id: string | null }> }>
+      renglones?: Array<{ linea_id: string; n: number; product_id: string; size_id: string; sku: string | null; cantidad: number; precio: number; importe: number; linea_origen_id: string | null }>
+      /** «Cambiar producto» de Tienda Nube (motor sql/090 `detalle`). */
+      detalle?: { cambio_tn?: boolean; pedido?: number | null; sin_stock?: boolean; bonificacion?: number | null; forma?: string | null; porcentaje?: number | null; descuento_forma?: number | null; cupon?: number | null; notificar?: boolean } | null }>
     total: number | null; cobrado: number | null; diferencia: number
     /** Venta a cuenta: la diferencia la tiene la cuenta corriente (25-nov). */
     aCuenta?: boolean
@@ -1368,3 +1372,44 @@ export const cobrarPedidoTn = (marca: MarcaErp, b: { pedido: string; cuenta: str
 /** Ajustar el Local con el usuario y el PIN de quien lo hace (Bruno 2-dic; `ajustarLocalErp`). */
 export const ajustarDesdeElLocal = (b: { linea: TiendaErp; motivo: string; detalle: string; renglones: Array<{ producto: string; talle: string; sku: string | null; barcode: string | null; cantidad: number }>; persona: string; pin: string }) =>
   pedir<{ ok: true; numero: number; id: string; pendiente: boolean; responsable: string }>(post({ accion: 'ajustar-local', deposito: 'local', fuente: 'mano', ...b }), '', 'No se pudo guardar el ajuste.')
+
+// ── «Cambiar producto» de un pedido de Tienda Nube (Bruno 13-dic; `api/_erp-cambio-tn.js`) ──
+export type ItemCatalogoTN = {
+  variant_id: number; product_id: number; nombre: string; valores: string[]; sku: string | null; precio: number
+  erp: { product_id: number; size_id: number } | null; porUbicacion: Record<string, number>; disponible: number
+}
+export type ProductoPedidoTN = {
+  linea_id: number; product_id: number; variant_id: number; sku: string | null; nombre: string | null; cantidad: number; precio: number
+  erp: { product_id: number; size_id: number } | null; valores: string[]; nombreProducto: string | null; porUbicacion: Record<string, number>; disponible: number
+}
+export type PedidoTN = {
+  tn_id: number; numero: number; status: string; pago: string | null; estado_envio: string | null; editable: boolean; retira: boolean
+  subtotal: number; envio: number; total: number; promo: number
+  medio: { monto: number; nombre: string | null; pct: number }
+  cupon: { monto: number; codigo: string | null; tipo: string | null; valor: number | null }
+  productos: ProductoPedidoTN[]
+  /** Un pedido ya cambiado: la base de las reglas del cambio anterior; sin ella, `sinDesglose` (⛔ se puede cambiar). */
+  baseReglas?: number; sinDesglose?: boolean
+}
+export type DatosCambioTN = {
+  pedido: PedidoTN; progresivo: { monto: number; texto: string | null }
+  venta: { numero: number; estado: string; deposito: string } | null
+  catalogo: ItemCatalogoTN[]; ubicaciones: { id: string; nombre: string }[]
+}
+export type ResultadoCambioTN = {
+  ya?: boolean; pedido?: { numero: number; total: number }; aviso?: string | null
+  correccion?: { numero: number; total_despues: number; diferencia: number } | null
+  ajuste?: { numero: number; deposito: string } | null
+  alertas?: { titulo?: string; quedan?: Record<string, number>; error?: string }[]
+  cuentas?: { antes: number; ahora: number; dif: number; forma: string | null; bonificacion: number }
+}
+export const leerCambioTN = (p: { marca: MarcaErp; tienda: string; tnId: number; ventaId?: string | null }) =>
+  pedir<DatosCambioTN>(null, `&vista=cambio-tn&marca=${p.marca}&tienda=${p.tienda}&tn_id=${p.tnId}${p.ventaId ? `&venta_id=${p.ventaId}` : ''}`, 'No se pudo leer el pedido.')
+export const cotizarCambioTN = (marca: MarcaErp, tienda: string, lineas: { product_id: number; variant_id: number; cantidad: number; precio?: number }[]) =>
+  pedir<{ progresivo: { monto: number; texto: string | null } }>(
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cotizar-cambio-tn', marca, tienda, lineas }) }, '', 'No se pudo calcular el progresivo.')
+export const cambiarTN = (c: {
+  marca: MarcaErp; tienda: string; tn_id: number; venta_id?: string | null; motivo: string; ref: string
+  cambiar: { linea_id: number; cantidad: number }[]; agregar: { product_id: number; variant_id: number; cantidad: number }[]
+  tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; bonificacion: number | null; forma: string | null; notificar: boolean
+}) => pedir<ResultadoCambioTN>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambiar-tn', ...c }) }, '', 'No se pudo cambiar el producto.')

@@ -15,6 +15,8 @@ import { armarFila, busquedaDelServidor, cruzaConGn, etapaDePedido, ventasDeTnSi
 import { cortesDeCaja } from './_caja-corte.js'
 import { ADMIN } from '../lib/erp/pedidos-tn.core.js'
 import { configPg } from '../lib/pg.core.js'
+import { TIPO_STOCK, alertasDelPedido } from '../lib/alertas/stock-cambio.core.js'
+import { NOMBRE_DEPOSITO } from '../lib/erp/stock.core.js'
 
 const MARCAS = ['bdi', 'zattia']
 const TANDA = 300
@@ -665,13 +667,30 @@ export async function extraDeVenta({ marca, id }, deps = {}) {
     ...(v.facturas || []).map((f) => a.erp.get(f.factura_id)).filter(Boolean).map((f) => ({ numero: f.numero, tipo: f.nc ? 'nc' : 'factura', de: 'erp', cuando: f.cuando })),
     ...(fg ? [{ numero: fg.numero, tipo: 'factura', de: 'gn', cuando: null }] : []),
   ]
+  // La «Alerta de stock» de un cambio «Sin stock» de este pedido (Bruno 13-dic): vive en Alertas (base de BDI), se lee sólo si hubo uno.
+  const huboSinStock = o && (delMotor.correcciones?.correcciones || []).some((k) => k.detalle?.cambio_tn && k.detalle?.sin_stock)
+  const alertasStock = huboSinStock ? await alertasStockDe(marca, o, deps) : []
   return {
+    alertasStock,
     clienteGn: g?.client_name ?? null, gnNumero: g?.number ?? null, gnEstado: v.detalle?.sale_state ?? g?.sale_state ?? null,
     vendedor: v.vendedor ?? null, entrega: v.entrega ?? null, facturar: v.facturar ?? null, clienteId: v.cliente_id ?? null,
     // 🔑 La ENTREGA QUE COBRA (motor sql/039): si Logística cobró al entregar, la venta lo lleva en `detalle.entrega` (quién, cuándo, con qué; la transferencia queda «por verificar»).
     cobroEnEntrega: v.detalle?.entrega ? { entrego: v.detalle.entrega.entrego ?? null, fecha: v.detalle.entrega.fecha ?? null, formaPago: v.detalle.entrega.forma_pago ?? null, porVerificar: v.detalle.entrega.por_verificar === true } : null,
     tn: o ? { numero: o.numero, estado: o.estado, envioTipo: v.detalle?.cobro_erp?.retira_local ? 'pickup' : o.envio_tipo, creadaEn: o.creada_en, actualizadaEn: o.actualizada_en, link: ADMIN[o.tienda] ? `${ADMIN[o.tienda]}/orders/${o.tn_id}` : null } : null,
     facturas, cuentas, ...destinos, ...delMotor,
+  }
+}
+
+/** Las «Alerta de stock» del pedido; si ⛔ se pueden leer, ninguna (la ficha ⛔ se rompe por esto). */
+async function alertasStockDe(marca, o, deps) {
+  try {
+    const sb = deps.sbAlertas || (() => { const { url, key } = cfgDeMarca('bdi'); return createClient(url, key) })()
+    const { data, error } = await sb.from('alertas').select('titulo, datos, historial').eq('tipo', TIPO_STOCK).eq('store', marca).eq('linea', o.tienda)
+    if (error) throw error
+    return alertasDelPedido(data, o.numero, NOMBRE_DEPOSITO)
+  } catch (e) {
+    console.error('[erp] venta-extra: alertas de stock', e)
+    return []
   }
 }
 

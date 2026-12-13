@@ -26,7 +26,7 @@ export type BotonPie = { label: string; onClick: () => void; disabled?: boolean 
 /** Lo que va al pie en el celular: la principal (llena, a la derecha), una segunda (de borde) y el resto en «⋯». */
 export type PieFicha = { principal?: BotonPie; otra?: BotonPie; mas?: AccionMenu[] }
 
-export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana, acciones, children }: {
+export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana, acciones, sinMargen, children }: {
   abierta: boolean
   /** VENTANA al centro en vez de al costado (Darío 19-nov, Ventas: «de forma ordenada»). En el celular es igual: pantalla entera. */
   ventana?: boolean
@@ -39,6 +39,8 @@ export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana
   pie?: PieFicha
   /** Botones en la línea del título, al lado de la cruz (Bruno 10-dic, la caja: ⛔ una franja sólo para ellos). */
   acciones?: React.ReactNode
+  /** El contenido va de borde a borde (la ficha de la venta, maqueta v6.6: la cabecera de color ocupa todo el ancho). */
+  sinMargen?: boolean
   children: React.ReactNode
 }) {
   const angosta = usePantallaAngosta()
@@ -61,7 +63,7 @@ export function FichaCostado({ abierta, onCerrar, titulo, etiqueta, pie, ventana
             <Icono nombre="cruz" size={18} />
           </button>
         </div>
-        <div style={{ padding: ventana && !angosta ? 24 : 20, display: 'flex', flexDirection: 'column', gap: space[5] }}>{children}</div>
+        {sinMargen ? children : <div style={{ padding: ventana && !angosta ? 24 : 20, display: 'flex', flexDirection: 'column', gap: space[5] }}>{children}</div>}
         {angosta && pie && <PieDeFicha pie={pie} etiqueta={etiqueta} />}
       </aside>
     </div>,
