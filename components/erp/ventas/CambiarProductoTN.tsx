@@ -16,10 +16,10 @@ import { ICONOS_CAMBIO, colorDe } from './iconosCambio'
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const DEPOSITO_ONLINE: Record<string, string> = { bdi: 'deposito_minorista', zattia: 'local', stunned: 'local' }
 
-function I({ k, c = '' }: { k: string; c?: string }) {
+export function I({ k, c = '' }: { k: string; c?: string }) {
   return <svg className={`ic ${c}`} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONOS_CAMBIO[k] ?? '' }} />
 }
-const Cu = ({ k, tono, tam = '' }: { k: string; tono: string; tam?: string }) => <span className={`cu ${tam} c-${tono}`}><I k={k} c={tam === 's' ? 'ic16' : ''} /></span>
+export const Cu = ({ k, tono, tam = '' }: { k: string; tono: string; tam?: string }) => <span className={`cu ${tam} c-${tono}`}><I k={k} c={tam === 's' ? 'ic16' : ''} /></span>
 
 /** La funda dibujada en su color (la maqueta). */
 export function Funda({ valores, w = 40 }: { valores: string[]; w?: number }) {

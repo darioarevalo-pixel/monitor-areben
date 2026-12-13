@@ -10,9 +10,9 @@
 
 import { useEffect, useState } from 'react'
 import { Button, Field, MenuAcciones, Modal, Notice, Select, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
-import { DatoFicha, DatosFicha, FichaCostado, Historial, type HechoHistorial, type PieFicha } from '@/components/ui/FichaCostado'
+import { DatoFicha, FichaCostado, type HechoHistorial, type PieFicha } from '@/components/ui/FichaCostado'
 import { usePantallaAngosta } from '@/lib/movil'
-import { ChipEstado, cuandoCorto } from '@/components/ui/PiezasLista'
+import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   anularVenta, corregirMedioDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
   type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
@@ -24,7 +24,7 @@ import { textoDeVuelta } from '@/lib/erp/desarme.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { CorregirProductos } from './CorregirProductos'
-import { CambiarProductoTN } from './CambiarProductoTN'
+import { CambiarProductoTN, ChipsVar, Cu, Funda, I } from './CambiarProductoTN'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 
@@ -34,6 +34,27 @@ const MEDIOS_CORREGIR = [['efectivo', 'Efectivo'], ['debito', 'Débito'], ['cred
 const COBRO_EN_ENTREGA = { efectivo: 'Efectivo', transferencia: 'Transferencia', ya_pagado: 'Ya estaba pagado', partido: 'Efectivo + transferencia' } as const
 const ENTREGA: Record<string, string> = { retira: 'Retira', envio: 'Envío', cadete: 'Cadete' }
 const LINEA: Record<string, string> = { bdi: 'BDI', zattia: 'Zattia', stunned: 'Stunned' }
+
+/** El tono de un chip (`ESTADO`, `COBRO`) en la clase de la maqueta (`t-ok`, `c-ok`…). */
+const TONO: Record<string, string> = { success: 'ok', warning: 'wa', brand: 'br', action: 'br', danger: 'ro', neutral: 'ne', info: 'in' }
+type Hecho = HechoHistorial & { sale?: string[]; entra?: string[] }
+/** El ícono y el color de cada hecho del historial, como la maqueta v6.6. */
+function iconoDe(h: Hecho): [string, string] {
+  if (h.titulo.startsWith('A cobrar')) return ['sube', 'wa']
+  if (h.titulo.startsWith('A devolver')) return ['baja', 'in']
+  const k: Record<string, [string, string]> = {
+    ventas: ['check', 'br'], 'tienda-nube': ['bolsa', 'in'], efectivo: ['tarjeta', TONO[h.tono] ?? 'ok'], factura: ['factura', 'ne'], envios: ['caja', TONO[h.tono] ?? 'ne'],
+    cambios: ['cambio', 'br'], lapiz: ['lapiz', 'br'], nota: ['lapiz', 'wa'], anular: ['x', 'ro'], deposito: ['ajuste', 'am'], pesos: ['regalo', 'pk'], alertas: ['campana', 'ro'],
+  }
+  return k[h.icono] ?? ['check', TONO[h.tono] ?? 'ne']
+}
+/** «iPhone 16 Pro Max - Gris» ⇒ los valores de la variante (modelo, color, talle). */
+const valoresDe = (t: string) => String(t || '').split(/\s+[-/·]\s+|\s*\/\s*|\s*·\s*/).map((x) => x.trim()).filter(Boolean)
+const iniciales = (n: string) => String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?'
+/** Un dato de la ficha en su tarjeta, con el ícono en su cuadradito de color. */
+const Dato = ({ k, tono, titulo, children }: { k: string; tono: string; titulo: string; children: React.ReactNode }) => (
+  <div className="dato"><Cu k={k} tono={tono} tam="s" /><span style={{ minWidth: 0 }}><span className="k">{titulo}</span><span className="v" title={typeof children === 'string' ? children : undefined}>{children}</span></span></div>
+)
 
 export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
@@ -168,7 +189,6 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     }, 'No se pudo hacer la nota de crédito.')
   }
 
-  const titulo = `${esPedido ? `Pedido ${fila.ref}` : `Venta ${fila.ref}`} · ${cuandoCorto(fila.pedidoEn)}`
   const debe = fila.saldo > 0 && !esPedido
   const v = ficha?.venta
   const menu: AccionMenu[] = esPedido ? [] : [
@@ -190,8 +210,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
         mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (fila.origen === 'tn' && !ficha), onClick: cambiar }] : []), ...menu],
       }
-  const hechos: HechoHistorial[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as HechoHistorial[]) : []
-  const h3: React.CSSProperties = { margin: 0, fontSize: font.lg, fontWeight: weight.bold }
+  const hechos: Hecho[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as Hecho[]) : []
   const nota = extra?.nota ?? fila.nota
   // El importe de cada producto YA tiene restado su descuento (`nueva-venta.core.js`); el del pago (efectivo, transferencia…)
   // es aparte: base − monto de cada pago. Se detallan los dos.
@@ -206,144 +225,194 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const resto = v && v.tipo === 'venta' ? Math.round((sumaProductos - descPagos.reduce((a, d) => a + d.monto, 0) + envio - v.total) * 100) / 100 : 0
   const otroDesc = Math.abs(resto) >= 1 ? resto : 0
 
+  // ── La forma de la maqueta v6.6 (Bruno 13-dic): cabecera de color, tarjetas con íconos, productos dibujados, historial con íconos. ──
+  const tnNumero = esPedido ? fila.ref.replace(/^#/, '') : extra?.tn?.numero ?? null
+  const retira = esPedido ? null : extra?.tn ? extra.tn.envioTipo === 'pickup' : extra?.entrega ? extra.entrega.tipo === 'retira' : null
+  const estadoChip = ESTADO[fila.estadoKey as keyof typeof ESTADO]
+  const cobroChip = COBRO[fila.cobroKey as keyof typeof COBRO]
+  const descTotal = Math.round((descuentos + Math.max(otroDesc, 0)) * 100) / 100
+  // El último «Cambiar producto» de Tienda Nube: su forma de pago va en el aviso «A cobrar».
+  const ultimoCambioTN = [...(corr?.correcciones ?? [])].reverse().find((k) => k.detalle?.cambio_tn)
+  const conBorde = angosta ? 'var(--ctn-pad, 16px)' : '24px'
+  const esFunda = fila.linea === 'bdi'
+  const Producto = ({ nombre, valores, cantidad, precio, marcas }: { nombre: string; valores: string[]; cantidad: number; precio?: number; marcas?: React.ReactNode }) => (
+    <div className="prod">
+      {esFunda ? <Funda valores={valores} w={34} /> : <Cu k="bolsa" tono="ne" tam="s" />}
+      <div className="x" style={{ minWidth: 0 }}>
+        <div className="n">{nombre}</div>
+        <div className="m"><ChipsVar valores={valores} />{cantidad > 1 && <span className="mini">× {cantidad}</span>}{marcas}</div>
+      </div>
+      {precio != null && <span className="pr">{plata(precio)}</span>}
+    </div>
+  )
+
   return (
-    <FichaCostado abierta ventana onCerrar={onCerrar} titulo={titulo} etiqueta={`Ficha de la venta ${fila.ref}`} pie={pie}>
-      {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+    <FichaCostado abierta ventana sinMargen onCerrar={onCerrar} etiqueta={`Ficha de la venta ${fila.ref}`} pie={pie}
+      titulo={<span className="ctn" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Cu k="bolsa" tono="br" tam="s" /><b style={{ fontSize: 15, color: 'var(--mo-ink)' }}>{esPedido ? `Pedido ${fila.ref}` : `Venta ${fila.ref}`}</b><span>{cuandoCorto(fila.pedidoEn)}</span></span>}>
+      <div className="ctn ficha-venta">
       {cambiandoTN && pedidoTN && (
         <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref}
           onCerrar={() => setCambiandoTN(false)} onCambio={(texto) => { setCambiandoTN(false); onCambio(texto) }} />
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[3], alignItems: 'flex-start' }}>
-        <div style={{ minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: 22, fontWeight: weight.bold, overflowWrap: 'anywhere' }}>{fila.cliente}</h2>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-            <ChipEstado mapa={ESTADO} k={fila.estadoKey} /><ChipEstado mapa={COBRO} k={fila.cobroKey} />{fila.prueba && <ChipEstado mapa={{ p: ['warning', 'Prueba'] }} k="p" />}
+      <div className="hero" style={angosta ? { padding: '16px' } : undefined}>
+        <div className="quien">
+          <span className="ava" aria-hidden>{iniciales(fila.cliente)}</span>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ overflowWrap: 'anywhere' }}>{fila.cliente}</h2>
+            <div className="fila">
+              {fila.link && <a className="lnk" href={fila.link} target="_blank" rel="noopener noreferrer" title="Ver el pedido en Tienda Nube"><I k="bolsa" c="ic14" />{tnNumero ? `Pedido ${tnNumero}` : 'Tienda Nube'}<I k="afuera" c="ic14" /></a>}
+              {retira === true && <span className="pill t-br"><I k="tienda" />Retira</span>}
+              {retira === false && <span className="pill t-ne"><I k="camion" />{extra?.entrega?.tipo === 'cadete' ? 'Cadete' : 'Envío'}</span>}
+              {estadoChip && <span className={`pill t-${TONO[estadoChip[0]] ?? 'ne'}`}><I k="caja" />{estadoChip[1]}</span>}
+              {cobroChip && <span className={`pill t-${TONO[cobroChip[0]] ?? 'ne'}`}><I k="check" />{cobroChip[1]}</span>}
+              {fila.prueba && <span className="pill t-wa">Prueba</span>}
+            </div>
           </div>
         </div>
-        <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
-          <div style={{ fontSize: font.sm, color: color.mut }}>{debe || esPedido ? 'Pendiente' : 'Total'}</div>
-          <div style={{ fontSize: 26, fontWeight: weight.bold, fontVariantNumeric: 'tabular-nums', color: debe || esPedido ? 'var(--mo-warning-ink)' : color.ink }}>{plata(debe || esPedido ? fila.saldo : fila.total)}</div>
+        <div className="tot">
+          <div className="k">{debe || esPedido ? 'Pendiente' : 'Total'}</div>
+          <div className="n num" style={debe || esPedido ? { color: 'var(--mo-warning-ink)' } : undefined}><small>$</small>{Math.round(debe || esPedido ? fila.saldo : fila.total).toLocaleString('es-AR')}</div>
+          {!esPedido && descTotal >= 1 && <span className="pill t-ok"><I k="etiqueta" />− {plata(descTotal)}</span>}
         </div>
       </div>
 
-      {!angosta && <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center' }}>
-        {debe && puedeErp('cobrar') && <Button onClick={() => abrirVentana('cobro')}>Registrar cobro</Button>}
-        {esPedido && <Button onClick={() => window.open('/cobranzas', '_blank', 'noopener')}>Cobrar ↗</Button>}
-        {fila.link && <Button variant="outline" onClick={() => window.open(fila.link!, '_blank', 'noopener')}>Ver el pedido en Tienda Nube ↗</Button>}
-        {!esPedido && puedeErp('editar-venta') && <Button variant="outline" disabled={fila.anulada} onClick={() => abrirVentana('editar')}>Editar</Button>}
-        {puedeErp('cambiar') && (!esPedido || pedidoTN) && <Button variant="outline" disabled={fila.anulada || (fila.origen === 'tn' && !ficha)} onClick={cambiar}>Cambiar producto</Button>}
+      {!esPedido && corr?.correcciones.length && !corr.aCuenta && corr.diferencia > 0.01 ? (
+        <div className="aviso" style={angosta ? { margin: '16px 16px 0' } : undefined}><Cu k="sube" tono="wa" tam="s" /><span>A cobrar{ultimoCambioTN?.detalle?.forma ? ` · ${ultimoCambioTN.detalle.forma}` : ''}</span><span className="num">{plata(corr.diferencia)}</span></div>
+      ) : !esPedido && corr?.correcciones.length && !corr.aCuenta && corr.diferencia < -0.01 ? (
+        <div className="aviso" style={{ background: 'var(--mo-info-bg)', borderColor: '#b9e6fe', color: 'var(--mo-info)', ...(angosta ? { margin: '16px 16px 0' } : {}) }}><Cu k="baja" tono="in" tam="s" /><span>A devolver</span><span className="num">{plata(-corr.diferencia)}</span></div>
+      ) : null}
+
+      {!angosta && <div className="acc">
+        {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
+        {esPedido && <button type="button" className="b p" onClick={() => window.open('/cobranzas', '_blank', 'noopener')}><I k="plata" c="ic16" />Cobrar ↗</button>}
+        {puedeErp('cambiar') && (!esPedido || pedidoTN) && <button type="button" className="b suave" disabled={fila.anulada || (fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>}
+        {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
       </div>}
 
-      {esPedido ? (
-        <>
-          {fila.entregadoSinCobrar && <Notice tone="danger"><b>Entregado sin cobrar</b>: ya no reserva stock.</Notice>}
-          {fila.paraCancelar && <Notice tone="danger"><b>{fila.dias} días sin pagar</b>: cancelalo en Tienda Nube.</Notice>}
-          {fila.paraDesarmar && <Notice tone="danger"><b>Pago anulado</b>: hay que desarmar el pedido.</Notice>}
-          <DatosFicha>
-            <DatoFicha titulo="Entró">{`${cuandoCorto(fila.pedidoEn)}${fila.dias != null ? ` · ${fila.dias === 0 ? 'hoy' : fila.dias === 1 ? 'hace 1 día' : `hace ${fila.dias} días`}` : ''}`}</DatoFicha>
-            <DatoFicha titulo="Eligió pagar con">{fila.medio ?? '—'}</DatoFicha>
-            <DatoFicha titulo="Tienda">{LINEA[fila.linea] ?? fila.linea}</DatoFicha>
-          </DatosFicha>
-          {!!fila.prendas?.length && (
-            <section>
-              <h3 style={h3}>{fila.entregadoSinCobrar ? 'Productos' : 'Productos reservados'}{fila.unidades != null && ` · ${fila.unidades}`}</h3>
-              {fila.prendas.map((x, i) => (
-                <div key={`${x.sku ?? x.nombre}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', gap: space[3], padding: '10px 0', borderBottom: `1px solid ${color.bg2}` }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: weight.semibold }}>{x.nombre ?? x.sku ?? 'Sin nombre'}</div>
-                    {x.sku && <div style={{ fontSize: font.sm, color: color.mut }}>{x.sku}</div>}
-                  </div>
-                  <span style={{ whiteSpace: 'nowrap', color: color.ink2 }}>{x.cantidad} u.</span>
-                </div>
-              ))}
-            </section>
-          )}
-        </>
-      ) : !ficha ? (
-        <span style={{ color: color.mut }}>Leyendo…</span>
-      ) : (
-        <>
+      <div className="fv-avisos" style={{ padding: `0 ${conBorde}` }}>
+        {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+        {esPedido && fila.entregadoSinCobrar && <Notice tone="danger"><b>Entregado sin cobrar</b>: ya no reserva stock.</Notice>}
+        {esPedido && fila.paraCancelar && <Notice tone="danger"><b>{fila.dias} días sin pagar</b>: cancelalo en Tienda Nube.</Notice>}
+        {esPedido && fila.paraDesarmar && <Notice tone="danger"><b>Pago anulado</b>: hay que desarmar el pedido.</Notice>}
+        {!esPedido && ficha && <>
           {v?.prueba && <Notice tone="warning">Venta de prueba: no mueve el stock.</Notice>}
-          {ficha?.sinCreditoGN && <Notice tone="neutral">Vendida a cuenta a un cliente sin crédito.</Notice>}
+          {ficha.sinCreditoGN && <Notice tone="neutral">Vendida a cuenta a un cliente sin crédito.</Notice>}
           {ficha.anulacion && <Notice tone="danger">Anulada el {cuandoCorto(ficha.anulacion.anuladaEn)} por {ficha.anulacion.usuario}: «{ficha.anulacion.motivo}».</Notice>}
           {ficha.anulacion && ficha.anulacion.vuelta !== 'ya' && dev && !dev.volvio && (
             <DesarmeVenta marca={marca} ficha={ficha} refVenta={fila.ref} onListo={onCambio} />
           )}
-
           {extra?.cobroEnEntrega?.porVerificar && <Notice tone="warning"><b>Transferencia</b> cobrada al entregar: falta validarla en Pagos recibidos.</Notice>}
-          {/* Darío 19-nov: en la ventana, dos columnas. Izquierda lo que se vendió y cómo se pagó; derecha los datos y el historial. */}
-          <div style={{ display: 'grid', gridTemplateColumns: angosta ? '1fr' : 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: angosta ? space[5] : 32, alignItems: 'start' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: space[5], minWidth: 0 }}>
+        </>}
+      </div>
+
+      {esPedido ? (
+        <div className="fb" style={angosta ? { padding: 16 } : undefined}>
           <section>
-            <h3 style={h3}>Productos</h3>
-            {ficha.lineas.map((l) => (
-              <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', gap: space[3], padding: '10px 0', borderBottom: `1px solid ${color.bg2}` }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: weight.semibold }}>{l.nombre ?? 'Sin nombre'}{l.devuelta && <span style={{ marginLeft: 6, color: 'var(--mo-warning-ink)', fontSize: font.sm }}>devuelta</span>}{l.agregada && <span style={{ marginLeft: 6, color: 'var(--mo-warning-ink)', fontSize: font.sm }}>agregada al corregir</span>}</div>
-                  <div style={{ fontSize: font.sm, color: color.mut }}>{l.talleNombre ?? l.talle} · {l.cantidad} u.{l.cantidadOriginal != null ? ` (eran ${l.cantidadOriginal})` : ''}{l.descuento || l.rebaja ? ` · descuento ${plata(l.descuento + l.rebaja)}` : ''}</div>
-                </div>
-                <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{plata(l.importe)}</span>
-              </div>
+            <div className="h3">{fila.entregadoSinCobrar ? 'Productos' : 'Productos reservados'}{fila.unidades != null && <span className="cnt">{fila.unidades}</span>}</div>
+            {(fila.prendas ?? []).map((x, i) => (
+              <Producto key={`${x.sku ?? x.nombre}-${i}`} nombre={x.nombre ?? x.sku ?? 'Sin nombre'} valores={x.sku ? [x.sku] : []} cantidad={x.cantidad} />
             ))}
-            {/* Darío 19-nov: el pago ⛔ se resta acá (va en «Forma de pago»); lo que se detalla es el DESCUENTO, si hubo. */}
-            {(descuentos > 0 || envio > 0 || otroDesc !== 0) && <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', color: color.mut }}><span>Subtotal</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{plata(v!.total + descuentos + otroDesc - envio)}</span></div>
-              {descProductos > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', color: 'var(--mo-success-ink)' }}><span>Descuento en productos</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>− {plata(descProductos)}</span></div>}
-              {descPagos.map((d, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', color: 'var(--mo-success-ink)' }}><span>{d.texto}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>− {plata(d.monto)}</span></div>)}
-              {otroDesc > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', color: 'var(--mo-success-ink)' }}><span>Descuento</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>− {plata(otroDesc)}</span></div>}
-              {otroDesc < 0 && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', color: color.mut }}><span>Ajuste</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>+ {plata(-otroDesc)}</span></div>}
-              {envio > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', color: color.mut }}><span>Envío</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>+ {plata(envio)}</span></div>}
-            </>}
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', fontWeight: weight.bold }}><span>Total</span><span>{plata(v!.total)}</span></div>
-            {debe && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', fontWeight: weight.bold, color: 'var(--mo-warning-ink)' }}><span>Pendiente</span><span>{plata(fila.saldo)}</span></div>}
           </section>
-          {nota ? (
-            <div style={{ display: 'flex', gap: space[3], alignItems: 'flex-start', padding: '12px 14px', borderRadius: 10, background: 'var(--mo-warning-bg)', border: '1px solid var(--mo-warning-border)' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: font.sm, color: 'var(--mo-warning-ink)', fontWeight: weight.semibold }}>Nota · <span style={{ fontWeight: weight.normal }}>{nota.de}</span></div>
-                <div style={{ color: color.ink, overflowWrap: 'anywhere' }}>{nota.texto}</div>
+          <div className="datos">
+            <div className="dato"><Cu k="bolsa" tono="in" tam="s" /><span style={{ minWidth: 0 }}><span className="k">Entró</span><span className="v">{`${cuandoCorto(fila.pedidoEn)}${fila.dias != null ? ` · ${fila.dias === 0 ? 'hoy' : fila.dias === 1 ? 'hace 1 día' : `hace ${fila.dias} días`}` : ''}`}</span></span></div>
+            <div className="dato"><Cu k="tarjeta" tono="ok" tam="s" /><span style={{ minWidth: 0 }}><span className="k">Eligió pagar con</span><span className="v">{fila.medio ?? '—'}</span></span></div>
+            <div className="dato"><Cu k="tienda" tono="vi" tam="s" /><span style={{ minWidth: 0 }}><span className="k">Tienda</span><span className="v">{LINEA[fila.linea] ?? fila.linea}</span></span></div>
+          </div>
+        </div>
+      ) : !ficha ? (
+        <div style={{ padding: conBorde, color: color.mut }}>Leyendo…</div>
+      ) : (
+        <div className="fb" style={angosta ? { padding: 16 } : undefined}>
+          <section style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div>
+              <div className="h3">Productos <span className="cnt">{ficha.lineas.filter((l) => !l.devuelta).reduce((a, l) => a + l.cantidad, 0)}</span></div>
+              {ficha.lineas.map((l) => (
+                <Producto key={l.id} nombre={l.nombre ?? 'Sin nombre'} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe}
+                  marcas={<>
+                    {l.agregada && <span className="pill t-ok" title="Agregado" aria-label="Agregado"><I k="mas" /></span>}
+                    {l.devuelta && <span className="mini">devuelta</span>}
+                    {l.cantidadOriginal != null && <span className="mini">eran {l.cantidadOriginal}</span>}
+                    {(l.descuento || l.rebaja) ? <span className="mini">descuento {plata(l.descuento + l.rebaja)}</span> : null}
+                  </>} />
+              ))}
+              {/* Darío 19-nov: el pago ⛔ se resta acá (va en «Forma de pago»); lo que se detalla es el DESCUENTO, si hubo. */}
+              <div className="cuentas">
+                {(descuentos > 0 || envio > 0 || otroDesc !== 0) && <>
+                  <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Subtotal</span><span className="num">{plata(v!.total + descuentos + otroDesc - envio)}</span></div>
+                  {descProductos > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento en productos</span><span className="num">− {plata(descProductos)}</span></div>}
+                  {descPagos.map((d, i) => <div key={i} className="r" style={{ color: 'var(--mo-success-ink)' }}><span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{d.texto}</span><span className="num">− {plata(d.monto)}</span></div>)}
+                  {otroDesc > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento</span><span className="num">− {plata(otroDesc)}</span></div>}
+                  {otroDesc < 0 && <div className="r" style={{ color: 'var(--mo-mut)' }}><span>Ajuste</span><span className="num">+ {plata(-otroDesc)}</span></div>}
+                  {envio > 0 && <div className="r" style={{ color: 'var(--mo-mut)' }}><span>Envío</span><span className="num">+ {plata(envio)}</span></div>}
+                </>}
+                <div className="r t"><span>Total</span><span className="num">{plata(v!.total)}</span></div>
+                {debe && <div className="r" style={{ fontWeight: 700, color: 'var(--mo-warning-ink)' }}><span>Pendiente</span><span className="num">{plata(fila.saldo)}</span></div>}
               </div>
-              {!fila.anulada && <Button size="sm" variant="ghost" onClick={() => abrirVentana('editar')}>Editar</Button>}
             </div>
-          ) : null /* Darío 19-nov: «Agregar nota» no se entendía; la nota se carga en Editar. */}
-
-          {!!corr?.correcciones.length && (
-            <Notice tone={corr.diferencia === 0 ? 'neutral' : 'warning'}>
-              <b>Venta corregida</b>: total {plata(corr.total ?? v!.total)}{v?.totalOriginal != null && v.totalOriginal !== (corr.total ?? v.total) ? ` (era ${plata(v.totalOriginal)})` : ''}{corr.aCuenta ? ' · cargado en la cuenta.' : <> · cobrado {plata(corr.cobrado ?? 0)}.{' '}
-              {corr.diferencia > 0 ? `Faltan cobrar ${plata(corr.diferencia)}.` : corr.diferencia < 0 ? `Sobran ${plata(-corr.diferencia)}: hay que devolverlos.` : 'Lo cobrado coincide.'}</>}
-            </Notice>
-          )}
-
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: space[5], minWidth: 0 }}>
-          <DatosFicha>
-            {/* Darío 19-nov: Canal (era «Origen», que ya decía el canal y la línea) · Vendedor · Ubicación · Forma de pago. */}
-            <DatoFicha titulo="Canal">{fila.origenTexto}</DatoFicha>
-            <DatoFicha titulo="Vendedor">{extra?.vendedor || fila.vendio}</DatoFicha>
-            <DatoFicha titulo="Ubicación">{NOMBRE_DEPOSITO[v!.deposito as keyof typeof NOMBRE_DEPOSITO] ?? v!.deposito}</DatoFicha>
-            <DatoFicha titulo="Factura">{fila.factura ? `${fila.factura.numero}${fila.factura.de === 'gn' ? ' (GN)' : ''}` : 'Sin factura'}</DatoFicha>
-            <DatoFicha titulo={ficha.pagos.length > 1 ? 'Formas de pago' : 'Forma de pago'}>
-              {ficha.pagos.length ? ficha.pagos.map((p, i) => (
-                <div key={i}>{p.medio === 'cuenta' ? 'A cuenta' : p.cuenta ?? p.medio ?? 'Pago'}{ficha.pagos.length > 1 && <span style={{ color: color.mut }}> · {plata(p.monto)}</span>}</div>
-              )) : '—'}
-            </DatoFicha>
-            {extra?.entrega && <DatoFicha titulo="Entrega">{[ENTREGA[extra.entrega.tipo], extra.entrega.direccion].filter(Boolean).join(' · ')}</DatoFicha>}
-            {extra?.cobroEnEntrega && <DatoFicha titulo="Contraentrega">{[extra.cobroEnEntrega.formaPago ? COBRO_EN_ENTREGA[extra.cobroEnEntrega.formaPago] : null, extra.cobroEnEntrega.entrego, extra.cobroEnEntrega.fecha ? cuandoCorto(extra.cobroEnEntrega.fecha) : null].filter(Boolean).join(' · ')}</DatoFicha>}
-            {extra?.gnNumero && <DatoFicha titulo="Sistema anterior">{`venta ${extra.gnNumero}`}</DatoFicha>}
-          </DatosFicha>
-
-          <section style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
-            <h3 style={h3}>Historial</h3>
-            <Historial hechos={hechos} cuandoTexto={cuandoCorto} />
-            {extra?.motor && <span style={{ fontSize: font.sm, color: color.mut2 }}>No se pudo leer el historial.</span>}
-            {!puede.editar && !extra?.motor && <span style={{ fontSize: font.sm, color: color.mut2 }}>Editar todavía no está disponible.</span>}
+            {nota ? (
+              <div style={{ display: 'flex', gap: space[3], alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: 'var(--mo-warning-bg)', border: '1px solid var(--mo-warning-border)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: font.sm, color: 'var(--mo-warning-ink)', fontWeight: weight.semibold }}>Nota · <span style={{ fontWeight: weight.normal }}>{nota.de}</span></div>
+                  <div style={{ color: color.ink, overflowWrap: 'anywhere' }}>{nota.texto}</div>
+                </div>
+                {!fila.anulada && <Button size="sm" variant="ghost" onClick={() => abrirVentana('editar')}>Editar</Button>}
+              </div>
+            ) : null /* Darío 19-nov: «Agregar nota» no se entendía; la nota se carga en Editar. */}
+            {!!corr?.correcciones.length && (corr.aCuenta || Math.abs(corr.diferencia) <= 0.01) && (
+              <Notice tone="neutral">
+                <b>Venta corregida</b>: total {plata(corr.total ?? v!.total)}{v?.totalOriginal != null && v.totalOriginal !== (corr.total ?? v.total) ? ` (era ${plata(v.totalOriginal)})` : ''}{corr.aCuenta ? ' · cargado en la cuenta.' : <> · cobrado {plata(corr.cobrado ?? 0)}. Lo cobrado coincide.</>}
+              </Notice>
+            )}
           </section>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
+            <div className="datos">
+              {/* Darío 19-nov: Canal (era «Origen», que ya decía el canal y la línea) · Vendedor · Ubicación · Forma de pago. */}
+              <Dato k="bolsa" tono="in" titulo="Canal">{fila.origenTexto}</Dato>
+              <Dato k="tarjeta" tono="ok" titulo={ficha.pagos.length > 1 ? 'Formas de pago' : 'Forma de pago'}>
+                {ficha.pagos.length ? ficha.pagos.map((p) => `${p.medio === 'cuenta' ? 'A cuenta' : p.cuenta ?? p.medio ?? 'Pago'}${ficha.pagos.length > 1 ? ` · ${plata(p.monto)}` : ''}`).join(' + ') : '—'}
+              </Dato>
+              <Dato k="deposito" tono="vi" titulo="Ubicación">{NOMBRE_DEPOSITO[v!.deposito as keyof typeof NOMBRE_DEPOSITO] ?? v!.deposito}</Dato>
+              <Dato k="factura" tono="wa" titulo="Factura">{fila.factura ? `${fila.factura.numero}${fila.factura.de === 'gn' ? ' (GN)' : ''}` : 'Sin factura'}</Dato>
+              <Dato k="persona" tono="ne" titulo="Vendedor">{extra?.vendedor || fila.vendio}</Dato>
+              {extra?.entrega && <Dato k={extra.entrega.tipo === 'retira' ? 'tienda' : 'camion'} tono="ne" titulo="Entrega">{[ENTREGA[extra.entrega.tipo], extra.entrega.direccion].filter(Boolean).join(' · ')}</Dato>}
+              {extra?.cobroEnEntrega && <Dato k="billete" tono="ok" titulo="Contraentrega">{[extra.cobroEnEntrega.formaPago ? COBRO_EN_ENTREGA[extra.cobroEnEntrega.formaPago] : null, extra.cobroEnEntrega.entrego, extra.cobroEnEntrega.fecha ? cuandoCorto(extra.cobroEnEntrega.fecha) : null].filter(Boolean).join(' · ')}</Dato>}
+              {extra?.gnNumero && <Dato k="factura" tono="ne" titulo="Sistema anterior">{`venta ${extra.gnNumero}`}</Dato>}
+            </div>
+            <section>
+              <div className="h3">Historial</div>
+              <ol className="hist">
+                {hechos.map((h, i) => {
+                  const [k, tono] = iconoDe(h)
+                  return (
+                    <li key={i}>
+                      <div className="col"><Cu k={k} tono={tono} tam="s" /><span className="ln" /></div>
+                      <div className="tx" style={{ minWidth: 0 }}>
+                        <span><span className="t">{h.titulo}</span><span className="w">{cuandoCorto(h.cuando)}</span></span>
+                        {h.detalle && <span className="d">{h.detalle}</span>}
+                        {h.sale || h.entra ? (
+                          <span className="adx">
+                            {(h.sale ?? []).map((x, j) => <span key={`s${j}`} className="pill t-ro" style={{ textDecoration: 'line-through' }}>{x}</span>)}
+                            <span style={{ color: 'var(--mo-mut2)' }}><I k="flecha" c="ic14" /></span>
+                            {(h.entra?.length ? h.entra : ['—']).map((x, j) => <span key={`e${j}`} className="pill t-ok">{x}</span>)}
+                            {h.antes != null && <span className="d" style={{ marginLeft: 4 }}><s>{h.antes}</s> → {h.despues}</span>}
+                          </span>
+                        ) : h.antes != null ? (
+                          <span className="d"><s>{h.antes}</s> → <b style={{ color: 'var(--mo-ink)', fontWeight: 500 }}>{h.despues}</b></span>
+                        ) : null}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+              {extra?.motor && <span style={{ fontSize: font.sm, color: color.mut2 }}>No se pudo leer el historial.</span>}
+              {!puede.editar && !extra?.motor && <span style={{ fontSize: font.sm, color: color.mut2 }}>Editar todavía no está disponible.</span>}
+            </section>
           </div>
-          </div>
-        </>
+        </div>
       )}
+      </div>
 
       <Modal
         abierto={anulando} onCerrar={() => setAnulando(false)} titulo={`Anular la venta ${fila.ref}`}

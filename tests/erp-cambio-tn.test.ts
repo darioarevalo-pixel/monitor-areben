@@ -132,3 +132,28 @@ describe('un segundo cambio sobre un pedido ya cambiado', () => {
     expect(conDesglose(conCodigo, null)).toBe(conCodigo)
   })
 })
+
+import { alertasDelPedido } from '@/lib/alertas/stock-cambio.core.js'
+describe('el historial muestra lo que salió → lo que entró y la Alerta de stock', () => {
+  const ficha = { venta: { tipo: 'venta', origen: 'tn', ocurridaEn: '2026-12-12T15:00:00Z', usuario: 'tienda-nube', deposito: 'deposito_minorista' }, pagos: [],
+    lineas: [{ producto: '10', talle: '1', nombre: 'STAR CASE', talleNombre: 'iPhone 11 - Rosa' }, { producto: '20', talle: '2', nombre: 'MAGSAFE CLEAR', talleNombre: 'iPhone 11 - Transparente' }] }
+  const correcciones = { correcciones: [{ tipo: 'productos', creada_en: '2026-12-13T15:00:00Z', motivo: 'Sin stock', usuario: 'Lorena', total_antes: 12224.7, total_despues: 13754.7, lineas: [],
+    renglones: [{ cantidad: -1, product_id: '10', size_id: '1', sku: 'STAR-RS' }, { cantidad: 1, product_id: '20', size_id: '2', sku: 'MAG-TR' }],
+    detalle: { cambio_tn: true, pedido: 22861, sin_stock: true, notificar: true } }] }
+  it('Producto cambiado lleva los nombres con su variante, ⛔ los SKU', () => {
+    const c = historialDeVenta(ficha, { correcciones }).find((x) => x.titulo === 'Producto cambiado · Sin stock')
+    expect(c?.sale).toEqual(['STAR CASE · iPhone 11 - Rosa'])
+    expect(c?.entra).toEqual(['MAGSAFE CLEAR · iPhone 11 - Transparente'])
+    expect(c?.detalle).toBe('pedido 22861 · Lorena · cliente avisado')
+  })
+  it('la Alerta de stock sale de Alertas, sólo la de ESE pedido, después del ajuste', () => {
+    const filas = [
+      { titulo: 'STAR CASE iPhone 11 Rosa', datos: { pedido: 22861, quedan: { deposito_minorista: 0, local: 3 } }, historial: [{ cuando: '2026-12-13T15:00:05Z', que: 'abierta', nota: 'Sin stock en el cambio del pedido 22861' }] },
+      { titulo: 'OTRA', datos: { pedido: 22999, quedan: { local: 1 } }, historial: [{ cuando: '2026-12-13T16:00:00Z', que: 'abierta', nota: 'Sin stock en el cambio del pedido 22999' }] },
+    ]
+    const alertasStock = alertasDelPedido(filas, 22861, { deposito_minorista: 'Depósito minorista', local: 'Local' })
+    expect(alertasStock).toEqual([{ cuando: '2026-12-13T15:00:05Z', titulo: 'STAR CASE iPhone 11 Rosa', quedan: 'Depósito minorista 0 · Local 3' }])
+    const t = historialDeVenta(ficha, { correcciones, alertasStock }).map((x) => x.titulo)
+    expect(t.indexOf('Alerta de stock')).toBeGreaterThan(t.indexOf('Ajuste de stock · Depósito minorista'))
+  })
+})

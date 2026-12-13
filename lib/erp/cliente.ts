@@ -585,6 +585,8 @@ export const leerVentasAnteriores = (marca: MarcaErp, antes: string, limite: num
   pedir<{ filas: FilaVentaLista[]; hayMas: boolean }>(null, `&vista=ventas-anteriores&marca=${marca}&antes=${encodeURIComponent(antes)}&limite=${limite}${linea ? `&linea=${linea}` : ''}`, 'No se pudieron leer las ventas.')
 
 export type ExtraDeVenta = {
+  /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
+  alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   clienteGn: string | null; gnNumero: string | null; gnEstado: string | null; clienteId: string | null
   vendedor: string | null; entrega: { tipo: 'retira' | 'envio' | 'cadete'; direccion?: string } | null; facturar: { doc: string; condicion_iva: number } | null
   tn: { numero: number; estado: string | null; envioTipo: string | null; creadaEn: string; actualizadaEn: string | null; link: string | null } | null
