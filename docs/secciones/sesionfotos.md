@@ -43,6 +43,19 @@ Bruno 12-dic, probado en el prototipo (https://claude.ai/artifact/FGRbnZ8rGw4Uxq
 - Las de antes se leen igual: `ladoDe` arma el lado desde `ventas[o]` (una tanda con todo lo preparado); `devuelta` = Cerrada.
 - Las palabras nuevas esperan a Darío: están todas en `PALABRAS` (`pos.ts`), para cambiarlas en un solo lugar.
 
+**La pantalla (PR 2, 13-dic)**: `components/sesionfotos/pos/` — `SesionFotosPos.tsx` (entrada, pantalla completa como Reposición:
+`app/[[...seccion]]/page.tsx` la saca del shell), `ListaPos.tsx`, `SolicitudPos.tsx`, `NuevaPos.tsx`, `useAccionesPos.ts`.
+⛔ `SesionFotos.tsx` sigue vivo: es `SolicitudesInner`, el de Solicitudes internas. Sesiones, la modelo y los outfits quedan
+ocultos acá con su código entero.
+- 🔑 **Lo escaneado se MEZCLA, ⛔ se pisa**: la vista guarda sola (`useAutosave`, movido a `../autosave.tsx`) y cada guardado
+  aplica sólo la DIFERENCIA contra lo último guardado (`mezclarConteos`), así Local y Depósito preparan la misma solicitud a la vez.
+  Lo último guardado vive en `BASES` (mapa del módulo): ⛔ se vacía al salir, porque el guardado de salida lo usa después.
+- Las demás acciones (cerrar un lado, agregar, cambiar cantidad, sacar, cerrar la recepción) van sobre la solicitud RE-LEÍDA:
+  `persistir(mutar, { alGuardar })` devuelve lo que quedó guardado (⛔ el optimista).
+- Cerrar un lado crea la salida ANTES de guardar; si el guardado falla, volver a cerrar ⛔ duplica (misma referencia).
+- Roles: `quienPos` (Marketing mira, Local/Depósito preparan su lado, Administración ve los dos, elige Destino y cierra la recepción).
+- 🧪 Sólo en `next dev`: `?como=marketing|local|deposito|administracion` para caminar los roles con un ingreso.
+
 ## Dónde vive
 
 | qué | dónde |

@@ -293,7 +293,8 @@ export default function Seccion() {
    * unica, en donde te metes y es como el pos?»): se entra desde el menú de siempre y la pantalla sale SIN el shell,
    * con su barra oscura de punta a punta y «‹ Monitor» para volver. El permiso es el mismo (`permitida`, de arriba).
    */
-  if (key === 'reposicion') {
+  // Sesión de fotos, igual (PR 2 de la forma del POS, 13-dic-2026).
+  if (key === 'reposicion' || key === 'sesion-fotos') {
     const repo = componenteDe(key)
     return (
       <ToastProvider>
