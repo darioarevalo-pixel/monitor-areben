@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { movimientoDe, mueveStock, porArmado } from './armar.mjs'
 import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { fuentePagos } from './pagos-fuente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -19,6 +20,8 @@ const UUID = /^[0-9a-f-]{36}$/i
 const pesos = (n) => Math.round(Number(n) * 100) / 100
 const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 /** ¿La base tiene esa tabla? (una base sin la 017 o la 025 ⛔ tiene pedidos ni cuenta corriente: ⛔ se consulta, rompería la transacción). */
+/** Lo COBRADO de una venta: con la corrección de monto de un cobro encima (sql/102, `venta_pago_vigente`) si la base la tiene. */
+const cobradoDe = async (db, ventaId) => (await q(db, `select coalesce(sum(monto), 0)::float as cobrado from ${await fuentePagos(db)} where venta_id = $1`, [ventaId]))[0].cobrado
 const hay = async (db, tabla) => (await q(db, 'select to_regclass($1) is not null as hay', [tabla]))[0]?.hay === true
 
 /** El precio y el importe VIGENTES de cada línea (el de la última corrección, o el original). */
@@ -86,7 +89,7 @@ async function dentro(db, e, motivo, usuario, pedidas) {
   const totalAntes = pesos(ult ? ult.t : v.total)
   const totalDespues = pesos(totalAntes + filas.reduce((s, x) => s + x.importe_despues - x.importe_antes, 0))
   if (totalDespues < 0) return falla('ENTRADA_INVALIDA', 'El total no puede quedar en negativo', 'lineas')
-  const [{ cobrado: pagado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [v.id])
+  const pagado = await cobradoDe(db, v.id)
   // A CUENTA (Darío 25-nov, pedido M-124 de Fabio): la diferencia la toma la cuenta corriente, como al cambiar un pedido
   // (`cambiarPedido`) ⇒ lo «cobrado» acompaña al total y ⛔ queda diferencia suelta. Sin esto la venta decía un total y la cuenta otro.
   const compra = await compraACuenta(db, v)
@@ -195,12 +198,12 @@ export async function correccionesDe(db, { venta_id }) {
   if (!UUID.test(String(venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   const [v] = await q(db, 'select total::float as total from venta where id = $1', [venta_id])
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
-  const correcciones = await q(db, `select k.id::text, coalesce(to_jsonb(k)->>'tipo', 'precio') as tipo, k.motivo, k.usuario, k.creada_en, k.total_antes::float, k.total_despues::float, k.cobrado::float, k.diferencia::float,
+  const correcciones = await q(db, `select k.id::text, coalesce(to_jsonb(k)->>'tipo', 'precio') as tipo, k.motivo, k.usuario, k.creada_en, k.total_antes::float, k.total_despues::float, k.cobrado::float, k.diferencia::float, to_jsonb(k)->'detalle' as detalle,
       (select coalesce(json_agg(json_build_object('n', l.n, 'precio_antes', cl.precio_antes::float, 'precio_despues', cl.precio_despues::float) order by l.n), '[]')
         from venta_correccion_linea cl join venta_linea l on l.id = cl.venta_linea_id where cl.correccion_id = k.id) as lineas
     from venta_correccion k where k.venta_id = $1 order by k.creada_en, k.id`, [venta_id])
   for (const k of correcciones) if (k.tipo === 'productos') k.renglones = await renglonesDe(db, k.id)
-  const [{ cobrado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [venta_id])
+  const cobrado = await cobradoDe(db, venta_id)
   const total = correcciones.length ? correcciones.at(-1).total_despues : v.total
   // A CUENTA (25-nov): lo que falta lo tiene la cuenta corriente ⇒ ⛔ «faltan cobrar» en la ficha.
   const [a] = await hay(db, 'cuenta_movimiento') ? await q(db, `select 1 from cuenta_movimiento where ref = $1 and tipo = 'compra' limit 1`, [`venta:${venta_id}`]) : []
@@ -243,9 +246,11 @@ export async function corregirProductos(db, e) {
     const precio = Number(a.precio)
     if (!Number.isFinite(precio) || precio < 0) return falla('ENTRADA_INVALIDA', 'El precio es un número desde 0', `agregar[${i}].precio`)
   }
+  const tn = e.tn ? leerTN(e.tn) : null
+  if (tn && !tn.ok) return tn
   await db.query('begin')
   try {
-    const r = await productosDentro(db, { venta_id: e.venta_id, motivo, usuario, ref, sacar, agregar })
+    const r = await productosDentro(db, { venta_id: e.venta_id, motivo, usuario, ref, sacar, agregar, tn: tn?.tn ?? null })
     await db.query(r.ok ? 'commit' : 'rollback')
     return r
   } catch (x) {
@@ -254,7 +259,7 @@ export async function corregirProductos(db, e) {
   }
 }
 
-async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agregar }) {
+async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agregar, tn = null }) {
   const [v] = await q(db, 'select * from venta where id = $1 for update', [venta_id])
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   if (ref) {
@@ -267,11 +272,12 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   if (f) return falla('FACTURADA', `La venta ${v.numero} ya tiene factura: se corrige con una nota de crédito`)
   const [c] = await q(db, `select exists (select 1 from venta where venta_original_id = $1 and estado = 'confirmada') as hay`, [v.id])
   if (c.hay) return falla('CON_CAMBIO', `La venta ${v.numero} ya tuvo un cambio: los productos ya no se corrigen acá`)
-  if (v.origen === 'tn' || v.origen === 'ml') return falla('DE_LA_TIENDA', `La venta ${v.numero} es de ${v.origen === 'tn' ? 'Tienda Nube' : 'Mercado Libre'}: se corrige el pedido allá`)
+  if (tn && v.origen !== 'tn') return falla('NO_ES_DE_LA_TIENDA', `La venta ${v.numero} no es de Tienda Nube`)
+  if (!tn && (v.origen === 'tn' || v.origen === 'ml')) return falla('DE_LA_TIENDA', `La venta ${v.numero} es de ${v.origen === 'tn' ? 'Tienda Nube' : 'Mercado Libre'}: se corrige el pedido allá`)
   if (v.origen === 'mayorista') return falla('ES_MAYORISTA', `La venta ${v.numero} es mayorista: el pedido se cambia desde el panel`)
   const [cta] = await q(db, `select exists (select 1 from cuenta_movimiento where ref = $1) as hay`, [`venta:${v.id}`]).catch(() => [{ hay: false }])
   if (cta.hay) return falla('A_CUENTA', `La venta ${v.numero} dejó algo a cuenta: todavía no se corrige acá`)
-  if (!v.prueba && !mueveStock(v)) return falla('NO_MUEVE_STOCK', `El stock de la venta ${v.numero} lo movió Gestión Nube: no se corrige acá`)
+  if (!tn && !v.prueba && !mueveStock(v)) return falla('NO_MUEVE_STOCK', `El stock de la venta ${v.numero} lo movió Gestión Nube: no se corrige acá`)
 
   const lineas = await q(db, `select l.id::text as id, l.n, l.product_id::text, l.size_id::text, l.sku, l.barcode, l.cantidad, l.costo_unitario::float, l.costo_fuente,
       coalesce(c.precio_despues, l.precio)::float as precio, coalesce(c.importe_despues, l.importe)::float as importe,
@@ -309,15 +315,46 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   }
   const [ult] = await q(db, 'select total_despues::float as t from venta_correccion where venta_id = $1 order by creada_en desc, id desc limit 1', [v.id])
   const totalAntes = pesos(ult ? ult.t : v.total)
-  const totalDespues = pesos(totalAntes + nuevas.reduce((s, x) => s + x.importe, 0))
+  // TN: el total lo calcula Areben Gestión (descuentos regla por regla, bonificación, forma de pago de la diferencia: el «Ahora»),
+  // ⛔ la suma de los precios de lista; es el mismo que quedó en el pedido de TN (el cupón, `lib/tn/editar-pedido.mjs`).
+  const totalDespues = tn ? tn.total : pesos(totalAntes + nuevas.reduce((s, x) => s + x.importe, 0))
   if (totalDespues < 0) return falla('ENTRADA_INVALIDA', 'El total no puede quedar en negativo', 'sacar')
-  const [{ cobrado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [v.id])
+  const cobrado = await cobradoDe(db, v.id)
   const diferencia = pesos(totalDespues - cobrado)
-  const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, ref)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'productos', $11) returning id::text`,
-  [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, pesos(cobrado), diferencia, v.prueba, usuario, ref])
-  const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas)
-  return { ok: true, ya_existia: false, correccion: await unaCorreccion(db, k.id), movimientos: movimientos.length, avisos }
+  const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, ref, detalle)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'productos', $11, $12::jsonb) returning id::text`,
+  [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, pesos(cobrado), diferencia, v.prueba, usuario, ref, tn ? JSON.stringify(tn.detalle) : null])
+  // TN de después del corte: el libro lo mueve el ARMADO del pedido (TN avisa la edición ⇒ `lib/tn/armado.mjs`), ⛔ la corrección.
+  const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, tn ? { mueveLibro: mueveStock(v) } : {})
+  // «Sin stock» (Bruno 13-dic: «en principio resta lo que falto» · «del lugar donde vende»): lo que salió ⛔ existe ⇒ sale del libro
+  // con un ajuste APLICADO en el DEPÓSITO DE LA VENTA, en esta transacción (como el faltante del mayorista). La de prueba ⛔ ajusta.
+  let ajuste = null
+  if (tn?.sinStock && !v.prueba) {
+    const renglones = nuevas.filter((x) => x.cantidad < 0).map((x) => ({ product_id: x.product_id, size_id: x.size_id, sku: x.sku, cantidad: x.cantidad }))
+    if (renglones.length) {
+      const a = await guardarAjuste(db, { linea: v.marca, deposito: v.deposito, motivo: 'faltante_robo', usuario, ref: `cambio-sin-stock:${k.id}`,
+        detalle: `Sin stock: cambio del pedido ${tn.detalle.pedido ?? ''} (venta ${v.numero})`.replace('  ', ' '), renglones }, { instantaneo: true })
+      if (!a.ok) throw Object.assign(new Error(a.error?.mensaje ?? 'No se pudo hacer el ajuste'), { falla: a })
+      ajuste = { numero: Number(a.ajuste.numero), deposito: v.deposito, renglones: renglones.map((r) => ({ product_id: r.product_id, size_id: r.size_id, sku: r.sku, cantidad: r.cantidad })) }
+    }
+  }
+  return { ok: true, ya_existia: false, correccion: await unaCorreccion(db, k.id), movimientos: movimientos.length, avisos, ...(tn ? { ajuste } : {}) }
+}
+
+/**
+ * Lo del CAMBIO DE PRODUCTOS DE UN PEDIDO DE TN (Bruno 13-dic) que entra a `corregirProductos` en `e.tn`:
+ * `{ total, sin_stock?, pedido?, bonificacion?, forma?, porcentaje?, descuento_forma?, cupon?, notificar? }`.
+ * `total` = el «Ahora» (manda); lo demás queda en `venta_correccion.detalle` para la ficha y el historial.
+ */
+function leerTN(t) {
+  const total = pesos(t?.total)
+  if (!Number.isFinite(total) || total < 0) return falla('ENTRADA_INVALIDA', 'Falta el total del cambio', 'tn.total')
+  const n = (x) => (x == null || x === '' ? null : pesos(x))
+  const forma = t.forma == null ? null : texto(String(t.forma))
+  if (forma && !['Transferencia', 'Efectivo'].includes(forma)) return falla('ENTRADA_INVALIDA', 'La forma de pago es Transferencia o Efectivo', 'tn.forma')
+  const detalle = { cambio_tn: true, pedido: t.pedido == null ? null : Number(t.pedido), sin_stock: t.sin_stock === true,
+    bonificacion: n(t.bonificacion), forma, porcentaje: n(t.porcentaje), descuento_forma: n(t.descuento_forma), cupon: n(t.cupon), notificar: t.notificar === true }
+  return { ok: true, tn: { total, sinStock: t.sin_stock === true, detalle } }
 }
 
 /**
@@ -430,7 +467,7 @@ export async function corregirPedidoDentro(db, e) {
   const cambiaDetalle = detalle && Object.entries(detalle).some(([key, val]) => JSON.stringify(detalleAntes[key] ?? null) !== JSON.stringify(val ?? null))
   if (!nuevas.length && cent(total) === cent(totalAntes) && !cambiaDetalle) return { ok: true, sin_cambios: true, movimientos: 0, avisos: [], delta: 0 }
   const delta = pesos(total - totalAntes)
-  const [{ cobrado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [v.id])
+  const cobrado = await cobradoDe(db, v.id)
   // La mayorista es toda a cuenta: la diferencia la toma la cuenta corriente (abajo) ⇒ lo «cobrado» acompaña al total.
   const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, detalle)
     values ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, 'pedido', $10::jsonb) returning id::text`,
@@ -503,7 +540,7 @@ async function escribirRenglones(db, v, correccionId, nuevas, lineas, { mueveLib
 /** Una corrección con sus líneas (de precio o de productos), como la devuelve `correccionesDe`. */
 async function unaCorreccion(db, id) {
   const [k] = await q(db, `select k.id::text, k.venta_id::text, v.numero, k.tipo, k.motivo, k.usuario, k.creada_en, k.total_antes::float, k.total_despues::float,
-      k.cobrado::float, k.diferencia::float from venta_correccion k join venta v on v.id = k.venta_id where k.id = $1`, [id])
+      k.cobrado::float, k.diferencia::float, k.detalle from venta_correccion k join venta v on v.id = k.venta_id where k.id = $1`, [id])
   return { ...k, numero: Number(k.numero), renglones: await renglonesDe(db, id) }
 }
 

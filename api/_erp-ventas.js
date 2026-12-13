@@ -488,6 +488,32 @@ export async function corregirMedioErp({ marca, body, usuario }, deps = {}) {
   })
 }
 
+/**
+ * Corregir el MONTO de un cobro ya hecho (motor sql/102; Bruno 13-dic, Tablero 2529: «Bajar y corregir el cobro» de la #32623,
+ * que cobró $45.000 con «Comprobante verificado» y entraron $42.500). Una corrección inmutable con el monto antes y después; el
+ * medio y la cuenta quedan. El precio se corrige aparte («Corregir precio»): con los dos ⛔ queda diferencia. Lo hace la oficina
+ * (`corregir-monto`). Con factura, anulada o con cambio, el motor la rechaza; sin la 102, «Todavía no disponible».
+ */
+export async function corregirMontoErp({ marca, body, usuario }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (!UUID.test(String(body?.ventaId || ''))) return { status: 400, error: 'Venta inválida' }
+  const motivo = String(body?.motivo ?? '').trim()
+  if (!motivo) return { status: 400, error: 'Escribí el motivo.' }
+  const monto = Number(body?.monto)
+  if (!(Number.isFinite(monto) && monto > 0)) return { status: 400, error: 'Escribí el monto.' }
+  if (body?.pagoId != null && body.pagoId !== '' && !UUID.test(String(body.pagoId))) return { status: 400, error: 'Cobro inválido' }
+  const m = deps.correccionMedio || await moduloDelMotor('correccion-medio')
+  if (typeof m?.corregirMontoCobro !== 'function') return { status: 409, error: ESPERA_AL_MOTOR }
+  const pedido = { venta_id: body.ventaId, monto, motivo, usuario }
+  if (body.pagoId) pedido.pago_id = body.pagoId
+  const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
+  return correr(async (db) => {
+    const r = await m.corregirMontoCobro(db, pedido)
+    if (!r.ok && r.error?.codigo === 'SIN_MIGRACION') return { status: 409, error: 'Todavía no disponible.' }
+    return r.ok ? { ok: true, correccion: r.correccion } : errorDe(r.error)
+  })
+}
+
 /** Agregar (o reemplazar) la nota de una venta. Editar = otra nota con `reemplaza_id` de la ÚLTIMA (§16). */
 export async function notaDeVentaErp({ marca, body, usuario }, deps = {}) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }

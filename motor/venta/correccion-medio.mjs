@@ -135,13 +135,78 @@ async function dentro(db, e, motivo, usuario) {
     comision_antes: p.comision ?? null, comision_despues: nuevo.comision ?? null, motivo, usuario, creada_en: k.creada_en }, avisos }
 }
 
+/**
+ * CORREGIR EL MONTO DE UN COBRO (sql/102; Bruno 13-dic, «Bajar y corregir el cobro» de la #32623: se cobró $45.000 con
+ * «Comprobante verificado» y entraron $42.500). Una fila de `venta_pago_correccion` con el monto antes y después, el motivo y
+ * quién; el medio, la cuenta de cobro, la cuenta real y el día de acreditación quedan COMO VALEN (la fila los copia) y la
+ * comisión acompaña al monto (misma proporción). El precio de la venta se corrige aparte (`corregirPrecio`): con los dos,
+ * ⛔ queda diferencia. Mismos frenos que el medio: anulada, cambio (`ES_CAMBIO`), facturada, lo que ⛔ es plata.
+ * Quién puede lo decide el monitor, ⛔ el motor.
+ * @param {{ venta_id: string, pago_id?: string, monto: number, motivo: string, usuario: string }} e
+ */
+export async function corregirMontoCobro(db, e) {
+  if (!UUID.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
+  if (e.pago_id != null && !UUID.test(String(e.pago_id))) return falla('ENTRADA_INVALIDA', 'El pago no es un id', 'pago_id')
+  const monto = Math.round(Number(e.monto) * 100) / 100
+  if (!(Number.isFinite(monto) && monto > 0)) return falla('ENTRADA_INVALIDA', 'El monto es un número mayor que 0', 'monto')
+  const motivo = texto(e.motivo)
+  if (!motivo) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
+  const usuario = texto(e.usuario)
+  if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién corrige', 'usuario')
+  await db.query('begin')
+  try {
+    const r = await dentroMonto(db, e, monto, motivo, usuario)
+    await db.query(r.ok ? 'commit' : 'rollback')
+    return r
+  } catch (x) {
+    await db.query('rollback').catch(() => {})
+    throw x
+  }
+}
+
+async function dentroMonto(db, e, monto, motivo, usuario) {
+  const [col] = await q(db, `select 1 from information_schema.columns where table_name = 'venta_pago_correccion' and column_name = 'monto_despues'`)
+  if (!col) return falla('SIN_MIGRACION', 'Todavía no disponible: falta la migración 102')
+  const [v] = await q(db, 'select id, empresa_id, marca, numero, tipo, estado, prueba from venta where id = $1 for update', [e.venta_id])
+  if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
+  if (v.estado === 'anulada') return falla('ANULADA', `La venta ${v.numero} está anulada`)
+  if (v.tipo !== 'venta') return falla('ES_CAMBIO', `La ${v.numero} es un cambio: el cobro se corrige en la venta original`)
+  const [f] = await q(db, 'select 1 from venta_factura where venta_id = $1 limit 1', [v.id])
+  if (f) return falla('FACTURADA', `La venta ${v.numero} ya tiene factura: el monto se corrige con una nota de crédito`)
+  const pagos = await pagosVigentes(db, v.id)
+  const cobros = pagos.filter((p) => p.monto > 0 && !NO_ES_PLATA.includes(p.cuenta_medio))
+  let p
+  if (e.pago_id != null) {
+    p = pagos.find((x) => x.id === String(e.pago_id).toLowerCase())
+    if (!p) return falla('NO_ENCONTRADA', 'Ese pago no es de la venta', 'pago_id')
+    if (p.monto <= 0 || NO_ES_PLATA.includes(p.cuenta_medio)) return falla('NO_ES_COBRO', 'Ese pago no es plata que entró: saldo a favor, cuenta corriente y contraentrega tienen su propio libro', 'pago_id')
+  } else {
+    if (!cobros.length) return falla('SIN_COBRO', `La venta ${v.numero} no tiene un cobro en plata que corregir`)
+    if (cobros.length > 1) return falla('PAGO_AMBIGUO', `La venta ${v.numero} tiene ${cobros.length} cobros: decí cuál (pago_id)`, 'pago_id')
+    p = cobros[0]
+  }
+  if (Math.round(p.monto * 100) === Math.round(monto * 100)) return falla('SIN_CAMBIO', 'El cobro ya es de ese monto')
+  const medio = p.medio ?? medioDeCuenta({ medio: p.cuenta_medio, nombre: p.cuenta })
+  if (!MEDIOS_COBRO.includes(medio)) return falla('NO_ES_COBRO', 'Ese cobro no tiene un medio de plata', 'pago_id')
+  const comision = p.comision == null ? null : Math.round((p.comision * monto / p.monto) * 100) / 100
+  const [k] = await q(db, `insert into venta_pago_correccion (empresa_id, marca, venta_id, venta_pago_id, medio_antes, medio_despues,
+      cuenta_cobro_antes, cuenta_cobro_despues, cuenta_real_antes, cuenta_real_despues, comision_antes, comision_despues,
+      acredita_el_antes, acredita_el_despues, monto_antes, monto_despues, motivo, usuario, prueba)
+    values ($1, $2, $3, $4, $5, $5, $6, $6, $7, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15) returning id::text, creada_en`,
+  [v.empresa_id, v.marca, v.id, p.id, medio, p.cuenta_cobro_id, p.cuenta_real_id ?? null, p.comision ?? null, comision, p.acredita_el ?? null,
+    p.monto, monto, motivo, usuario, v.prueba])
+  return { ok: true, correccion: { id: k.id, venta_id: v.id, numero: Number(v.numero), pago_id: p.id, medio, cuenta: p.cuenta,
+    monto_antes: p.monto, monto_despues: monto, comision_antes: p.comision ?? null, comision_despues: comision, motivo, usuario, creada_en: k.creada_en } }
+}
+
 /** Las correcciones de medio de una venta (de la más vieja a la más nueva) y cómo valen hoy sus pagos. */
 export async function correccionesDeMedio(db, { venta_id }) {
   if (!UUID.test(String(venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   const [v] = await q(db, 'select id from venta where id = $1', [venta_id])
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   const correcciones = await q(db, `select k.id::text, k.venta_pago_id::text as pago_id, k.motivo, k.usuario, k.creada_en, k.medio_antes, k.medio_despues,
-      ca.nombre as cuenta_antes, cd.nombre as cuenta_despues, k.comision_antes::float, k.comision_despues::float
+      ca.nombre as cuenta_antes, cd.nombre as cuenta_despues, k.comision_antes::float, k.comision_despues::float,
+      (to_jsonb(k)->>'monto_antes')::float as monto_antes, (to_jsonb(k)->>'monto_despues')::float as monto_despues
     from venta_pago_correccion k join cuenta_cobro ca on ca.id = k.cuenta_cobro_antes join cuenta_cobro cd on cd.id = k.cuenta_cobro_despues
     where k.venta_id = $1 order by k.creada_en, k.id`, [venta_id])
   return { ok: true, correcciones, pagos: await pagosVigentes(db, venta_id) }

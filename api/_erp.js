@@ -123,13 +123,16 @@ import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCa
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
-import { cruzarTransferencia, pagosRecientes } from '../lib/pagos-recibidos/core.core.js'
+import { cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
+import { cuentaRealDe, mailAlerta, pasoLaEspera, titularDe } from '../lib/caja/otra-cuenta.core.js'
+import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
+import { medioDeCuenta } from '../lib/caja/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
 import { cortesDeCaja } from './_caja-corte.js'
 import { conjuntosDeCaja } from './_caja-motor.js'
 import { detalleDeConjuntos, exigirConjuntos, piezasSueltas } from '../lib/caja/conjuntos.core.js'
-import { pagosDelDia, usosDe } from './_pagos-recibidos.js'
-import { ANTES_MANUAL_MS, RECIENTES_CAJA, diasDelCruce } from '../lib/caja/cruce.core.js'
+import { cuentasDe, pagosDelDia, usosDe } from './_pagos-recibidos.js'
+import { ANTES_MANUAL_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce } from '../lib/caja/cruce.core.js'
 import { guardarReglaErp, prenderCajaErp, reglasDeMarca, sembrarReglasErp, simularReglasErp } from './_erp-reglas.js'
 import { ponerRedondeoErp, redondeoDeMarca } from './_erp-redondeo.js'
 import { buscarVariantesVinculo, ponerVinculoErp, vinculosDeTienda } from './_erp-vincular.js'
@@ -149,7 +152,7 @@ import { ACCIONES_DEPOSITO, accionDeDeposito, depositosDeLinea } from './_erp-de
 import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
-import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
+import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -1253,9 +1256,17 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     // en Mercado Pago (o confirmado a mano con el comprobante, sin cuenta conectada) se registra el cambio.
     let mp = null
     if (cobrado.espera > 0) {
-      const t = await esperarTransferencia({ sb, db, marca, c, espera: cobrado.espera, usuario })
+      const t = await esperarTransferencia({ sb, db, marca, c, espera: cobrado.espera, usuario, reglas })
+      if (t.status) return t
       if (!t.llego) return { ok: true, esperando: true, espera: cobrado.espera, total: cobrado.total, ...t.para }
       mp = t.mp
+      // «Cambiar cuenta»: adónde fue la plata lo dice la CUENTA REAL del cobro de transferencia (el motor la toma como
+      // excepción a la ruta: `fuera_de_ruta`, areben-motor #34). El cambio ⛔ se corrige después (ES_CAMBIO).
+      if (t.cuentaReal) {
+        cobrado = { ...cobrado, pagos: cobrado.pagos.map((p) => (typeof p.cuenta === 'number' && medioDeCuenta(p.cuenta, reglas) === 'transferencia' ? { ...p, cuenta_real: t.cuentaReal, fuera_de_ruta: true } : p)) }
+      }
+    } else if (c.salida) {
+      return { status: 409, error: 'El cambio no espera una transferencia.' }
     }
     // El saldo a favor paga con la cuenta «Saldo a favor» del motor (va por uuid: ⛔ tiene cuenta en GN).
     if (cobrado.pagos.some((p) => p.cuenta === 'saldo')) {
@@ -1277,8 +1288,35 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       ...(mp || conjuntosNuevos.length ? { detalle: { ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}) } } : {}),
     })
     if (!r.ok) return errorDelMotor(r)
-    return { ok: true, venta: r.venta, total: cobrado.total, aFavor: r.a_favor, desestimado: r.desestimado ?? 0, saldo: r.saldo ?? null, ncPendiente: r.nc_pendiente, yaExistia: !!r.ya_existia }
+    const alerta = mp && (mp.cruce === 'comprobante' || mp.cruce === 'otra_cuenta') && !r.ya_existia
+      ? { mp, venta: { id: c.id, total: cobrado.total, espera_monto: cobrado.espera, erp_numero: Number(r.venta?.numero) || null, creada_en: mp.desde || new Date().toISOString(),
+        renglones: c.nuevas.map((n) => ({ nombre: n.nombre ?? n.product_name ?? null, talle: n.talle ?? n.size_name ?? null, cantidad: n.cantidad })) } }
+      : null
+    return { ok: true, venta: r.venta, total: cobrado.total, aFavor: r.a_favor, desestimado: r.desestimado ?? 0, saldo: r.saldo ?? null, ncPendiente: r.nc_pendiente, yaExistia: !!r.ya_existia, alerta }
+  }).then(async (out) => {
+    if (!out || !out.alerta) return out
+    const { alerta, ...resto } = out
+    const mail = await mandarAlertaCambio({ sb, marca, usuario, ...alerta }).catch((e) => ({ error: e && e.message }))
+    return { ...resto, mail }
   })
+}
+
+/**
+ * El mail EN EL MOMENTO a Darío y Bruno cuando el cambio sale con «Comprobante verificado» o «Cambiar cuenta» (Bruno 10-dic, el
+ * mismo de la venta: `mailAlerta`, por el Mailer = SES). El que ⛔ sale ⛔ frena el cambio: ya se registró; queda en la respuesta.
+ */
+async function mandarAlertaCambio({ sb, marca, usuario, mp, venta }) {
+  const mailer = { url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }
+  let configurada = null
+  try { configurada = (await cuentasDe(sb, marca)).enUso?.nombre ?? null } catch { /* el nombre es una ayuda */ }
+  const m = mailAlerta({
+    que: mp.cruce === 'otra_cuenta' ? 'cuenta' : 'comprobante', tipo: 'cambio', marca: marca.toUpperCase(), venta, configurada,
+    titular: mp.titular ? { nombre: mp.titular } : null, banco: mp.banco ?? null, autoriza: mp.autoriza, por: usuario || null, nota: mp.nota ?? null,
+    operacion: mp.operacion ?? null, pago: mp.pago_id ? { id: mp.pago_id, monto: mp.monto ?? venta.espera_monto, cuando: mp.pago_en } : null,
+  })
+  const para = String(process.env.MAIL_CAJA_A || 'brunoarevalo@arebensrl.com,darioarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
+  const r = await pedirAvisoInterno(mailer, { para, ...m })
+  return r.ok ? { enviado_en: new Date().toISOString(), a: r.enviados } : { error: r.configurado ? r.motivo : 'Falta la conexión con Mailer' }
 }
 
 /**
@@ -1721,7 +1759,7 @@ const ESPERA_MAXIMA_MS = 6 * 3600_000
  * cambios del motor (`venta.detalle.mp`). Sin cuenta de MP conectada: lo confirma el admin con el comprobante.
  * 🔴 La Caja ⛔ ve los pagos que toma un cambio (es de prueba y la Caja vende a GN): al corte, un candado común.
  */
-async function esperarTransferencia({ sb, db, marca, c, espera, usuario }) {
+async function esperarTransferencia({ sb, db, marca, c, espera, usuario, reglas }) {
   const ahora = Date.now()
   const desde = new Date(c.desde && c.desde <= ahora && c.desde > ahora - ESPERA_MAXIMA_MS ? c.desde : ahora).toISOString()
   // BDI ⛔ tiene la tabla de las cuentas de MP (14-oct): es lo mismo que «sin cuenta conectada».
@@ -1730,7 +1768,9 @@ async function esperarTransferencia({ sb, db, marca, c, espera, usuario }) {
     throw e
   })
   if (!usos.length) {
-    if (c.comprobante && c.comprobante.length >= 4) return { llego: true, mp: { cruce: 'admin', comprobante: c.comprobante, por: usuario || null, en: new Date(ahora).toISOString() } }
+    if ((c.comprobante && c.comprobante.length >= 4) || c.salida?.tipo === 'sin_cuenta') {
+      return { llego: true, mp: { cruce: 'admin', comprobante: c.comprobante || c.salida?.operacion || null, por: usuario || null, en: new Date(ahora).toISOString() } }
+    }
     return { llego: false, para: { desde, cruce: { estado: 'sin_cuenta', motivo: 'Esta tienda todavía no tiene la cuenta de Mercado Pago conectada: mirá el comprobante en el teléfono de la clienta y confirmá con el número de operación.' } } }
   }
   const hace2d = new Date(Date.parse(desde) - 2 * 86400000).toISOString()
@@ -1738,17 +1778,67 @@ async function esperarTransferencia({ sb, db, marca, c, espera, usuario }) {
     Promise.all(diasDelCruce(Date.parse(desde), ahora).map((dia) => pagosDelDia(sb, usos, dia))),
     sb.from('caja_venta').select('mp_pago_id').eq('store', marca).not('mp_pago_id', 'is', null).gte('creada_en', hace2d),
     sb.from('caja_venta_mp').select('mp_pago_id').eq('store', marca).gte('creado_en', hace2d),
-    db.query(`select detalle->'mp'->>'pago_id' as id from venta where marca = $1 and estado = 'confirmada' and detalle->'mp'->>'pago_id' is not null and registrada_en >= $2`, [marca, hace2d]),
+    // El pago atado (`pago_id`) y los de «Varios pagos» (`pagos`).
+    db.query(`select detalle->'mp'->>'pago_id' as id from venta where marca = $1 and estado = 'confirmada' and detalle->'mp'->>'pago_id' is not null and registrada_en >= $2
+      union all select jsonb_array_elements_text(detalle->'mp'->'pagos') from venta where marca = $1 and estado = 'confirmada' and jsonb_typeof(detalle->'mp'->'pagos') = 'array' and registrada_en >= $2`, [marca, hace2d]),
   ])
   if (unoSolo.error) throw new Error(unoSolo.error.message)
   if (sumados.error && sumados.error.code !== '42P01') throw new Error(sumados.error.message)
   const vistos = new Set()
   const pagos = porDia.flatMap((x) => x.pagos).filter((p) => !vistos.has(p.id) && vistos.add(p.id))
   const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id).concat(deCambios.rows.map((r) => r.id))
+  if (c.salida) {
+    const sal = await salidaDelCambio({ db, c, espera, desde, pagos, reclamados, usuario, reglas })
+    if (sal) return sal
+  }
   const d = cruzarTransferencia({ monto: espera, desde, pagos, reclamados, competidoras: 0, elegido: c.pago, antesManual: ANTES_MANUAL_MS })
   if (d.estado === 'llego') return { llego: true, mp: { pago_id: String(d.pago.id), cruce: d.por, pago_en: d.pago.cuando, diferencia: d.pago.diferencia || 0, por: usuario || null } }
-  const recientes = pagosRecientes({ monto: espera, desde, pagos, reclamados, cuantos: RECIENTES_CAJA })
-  return { llego: false, para: { desde, cruce: d, recientes } }
+  // Comprobante y Varios pagos miran más que los últimos (la cajera busca el de la clienta), como la venta.
+  const recientes = pagosRecientes({ monto: espera, desde, pagos, reclamados, cuantos: c.todos ? RECIENTES_SUMAR : RECIENTES_CAJA })
+  let cuentaMp = null
+  try { cuentaMp = (await cuentasDe(sb, marca)).enUso?.nombre ?? null } catch { /* el nombre es una ayuda */ }
+  return { llego: false, para: { desde, cruce: d, recientes, cuentaMp } }
+}
+
+/**
+ * Las salidas de la ventana nueva en el CAMBIO (Bruno 10/13-dic, Tablero 2529), con las MISMAS reglas que la venta de la Caja
+ * (`confirmar-comprobante`, `confirmar-otra-cuenta`, `confirmar-varios` en `api/_caja.js`): «Comprobante verificado» y «Cambiar
+ * cuenta» a los 10 s desde que empezó la espera + PIN de la encargada (el PIN al final: un intento fallido ⛔ se gasta en un
+ * cambio que igual ⛔ salía); «Varios pagos» suma pagos de Mercado Pago. Devuelve `{ llego, mp, cuentaReal? }`, `{ status, error }`
+ * o null (⛔ hay salida: sigue el cruce de siempre).
+ * 🔴 El cambio ⛔ queda en la Caja: el pago de un «Comprobante verificado» sin pago del monto ⛔ lo ata el cron (`api/_caja-atar.js`
+ * lee `caja_venta`) ni sale el mail de la hora; lo avisa el mail EN EL MOMENTO.
+ */
+async function salidaDelCambio({ db, c, espera, desde, pagos, reclamados, usuario, reglas }) {
+  const s = c.salida
+  const sinPin = { por: usuario || null, desde }
+  if (s.tipo === 'varios') {
+    const r = sumarCobros({ monto: espera, desde, pagos, reclamados, elegidos: s.pagos, antesManual: ANTES_MANUAL_MS })
+    if (r.estado !== 'llego') return { status: 409, error: r.motivo }
+    return { llego: true, mp: { cruce: 'varios', pagos: r.pagos.map((p) => String(p.id)), suma: r.suma, diferencia: r.diferencia || 0, ...sinPin } }
+  }
+  if (!pasoLaEspera(desde)) return { status: 409, error: 'Esperá unos segundos.' }
+  const yaEntro = pagoParaAtar({ monto: espera, desde, pagos, reclamados, elegido: s.tipo === 'comprobante' ? s.pago : null, antesManual: ANTES_MANUAL_MS })
+  let cuentaReal = null, titular = null, pago = null
+  if (s.tipo === 'cuenta') {
+    // 🔴 Tanda del 769 (Bruno, 3-dic): si un pago del monto SÍ entró en Mercado Pago, ⛔ fue a otra cuenta: que lo elija.
+    if (yaEntro.estado === 'atar' || yaEntro.estado === 'hay') return { status: 409, error: 'Una transferencia de este monto entró en Mercado Pago: elegila en la lista.' }
+    titular = titularDe(s.titular, reglas)
+    if (!titular) return { status: 400, error: 'Falta la cuenta.' }
+    const cuentas = (await db.query('select id::text, titular, nombre, banco, activa from cuenta_real')).rows
+    cuentaReal = cuentaRealDe(titular.id, cuentas)
+    if (!cuentaReal) return { status: 409, error: `Todavía no disponible: falta la cuenta ${titular.nombre} en Areben Gestión.` }
+  } else {
+    if (yaEntro.estado === 'invalido') return { status: 409, error: yaEntro.motivo }
+    if (yaEntro.estado === 'hay') return { status: 409, error: 'Entró más de una transferencia de este monto: elegí cuál es la de esta clienta.' }
+    pago = yaEntro.estado === 'atar' ? yaEntro.pago : null
+  }
+  const { verificarPin } = await import('../motor/stock/pin.mjs')
+  const v = await verificarPin(db, { usuario: s.encargada.persona.toLowerCase(), pin: s.encargada.pin })
+  if (v.error) return { status: typeof v.error === 'string' ? 503 : 403, error: typeof v.error === 'string' ? 'No se pudo probar el PIN: el cambio NO se guardó. Probá de nuevo en un momento.' : v.error.mensaje }
+  const comun = { autoriza: v.usuario, ...(s.nota ? { nota: s.nota } : {}), ...sinPin, en: new Date().toISOString() }
+  if (s.tipo === 'cuenta') return { llego: true, cuentaReal, mp: { cruce: 'otra_cuenta', titular: titular.nombre, cuenta_real: cuentaReal, ...(s.banco ? { banco: s.banco } : {}), ...comun } }
+  return { llego: true, mp: { cruce: 'comprobante', ...(s.operacion ? { operacion: s.operacion } : {}), ...(pago ? { pago_id: String(pago.id), pago_en: pago.cuando, monto: Number(pago.monto), diferencia: pago.diferencia || 0 } : {}), ...comun } }
 }
 
 /**
@@ -2705,6 +2795,10 @@ export default async function handler(req, res) {
     }
     if (body.accion === 'corregir-medio') {
       const r = await corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'corregir-monto') {
+      const r = await corregirMontoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-precio') {

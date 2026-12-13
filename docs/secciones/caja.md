@@ -351,7 +351,19 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   ruta del local fija la cuenta y `registrarVenta` ⛔ acepta otra, `registrarEnErp` la corrige DESPUÉS (`cuentaRealDeLaCaja` ⇒
   `corregirMedioCobro`, excepción `FUERA_DE_RUTA`, con motivo). Antes «otra cuenta» ⛔ cambiaba la cuenta real (el 131, a mano).
   Mientras se sigue vendiendo, la venta es una LÍNEA arriba (`compacta`, sigue mirando MP) con «Ver venta». `confirmar-con-pin` queda
-  en el servidor (una pestaña con la versión vieja) pero la pantalla ⛔ lo usa. El cambio todavía ⛔ usa esta ventana (siguiente PR).
+  en el servidor (una pestaña con la versión vieja) pero la pantalla ⛔ lo usa.
+  🔑 **El CAMBIO usa LA MISMA ventana** (13-dic): la pieza común es `VentanaTransferencia` (dibuja y lleva las vistas; quién la usa
+  pregunta y registra por `acciones`); `EsperaTransferencia` es la de la venta (polling, compacta, cancelar) y `EsperaCambio`
+  (`partesCambio.tsx`) la del cambio. 🔴 **El cambio ⛔ se guarda esperando**: `useCambio.mandar` reenvía el cambio entero cada 5 s y
+  cada salida viaja como `salida` del pedido (`leerSalidaCambio`); el servidor (`salidaDelCambio` en `api/_erp.js`) aplica las MISMAS
+  reglas (10 s desde `desde`, PIN con `verificarPin`, pago del monto en MP ⇒ ⛔ «Cambiar cuenta») y el mail (`mailAlerta` con
+  `tipo: 'cambio'`). «Cambiar cuenta» en el cambio va AL REGISTRAR: el pago de transferencia lleva `cuenta_real` + `fuera_de_ruta`
+  (motor `cobroReal`, areben-motor #34), porque un cambio ⛔ se corrige después (`ES_CAMBIO`). «Varios pagos» guarda
+  `detalle.mp.pagos` y los reclamados los leen. ⛔ El cron de la hora ⛔ mira cambios: el comprobante sin pago lo avisa el mail del
+  momento. Sin «Cancelar venta» en el cambio (⛔ hay nada guardado).
+- 🔑 **Corregir el MONTO de un cobro** (Bruno 13-dic, la #32623: cobró $45.000, entraron $42.500): ERP › Ventas › ficha › «Corregir
+  monto del cobro…», sólo **Administración** (`corregir-monto`). Motor `corregirMontoCobro` (migración **102**: monto antes/después
+  en `venta_pago_correccion`; `venta_pago_vigente` toma el último). El precio va aparte («Corregir precio»): con los dos ⛔ queda diferencia.
 - 🔑 **Cuando ⛔ llega justa, cinco salidas — HASTA EL 13-DIC (lo de abajo es la historia de cada una) (Bruno, 12-oct, segunda tanda; la cuarta el 3-dic, la quinta el 4-dic)** en el mismo modal (y en el cartel ámbar):
   - **«Comprobante verificado»** (Bruno, 4-dic: «no pueden esperar pq tienen el cliente ahí»). 🔴 **La búsqueda de MP
     (`/v1/payments/search`) muestra un pago con MINUTOS de demora**: el de $99.400 de Jose (#32379, 14:14:21) ⛔ aparecía a
