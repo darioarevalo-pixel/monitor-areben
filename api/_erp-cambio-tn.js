@@ -22,7 +22,7 @@ import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { listaDeStock } from './_erp-stock.js'
 import { tareasDeAgenda } from './_alertas.js'
-import { cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
+import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
 import { alertaDeCambio, claveStock } from '../lib/alertas/stock-cambio.core.js'
 import { NOMBRE_DEPOSITO } from '../lib/erp/stock.core.js'
 
@@ -50,6 +50,9 @@ async function alMotor(cuerpo, { env = process.env, fetchFn = fetch, espera = 25
 }
 const errorDelMotor = (r) => ({ status: r.status === 409 ? 409 : r.status === 400 ? 400 : 503, error: r.cuerpo?.error?.mensaje ?? r.cuerpo?.error ?? 'No se pudo: volvé a intentar.', codigo: r.cuerpo?.error?.codigo })
 
+/** El desglose del último cambio de esta venta (motor `detalle.regla`), o null. */
+const SQL_REGLA = `select detalle->'regla' as regla from venta_correccion where venta_id = $1 and detalle->'regla' is not null and detalle->'regla' <> 'null'::jsonb order by creada_en desc limit 1`
+
 /** El índice de variantes ERP ↔ TN (como `vinculo-db.mjs`): vínculo, código de barras, SKU. */
 async function indiceDe(pg) {
   const { indiceDeVariantes } = await import('../motor/depositos.mjs')
@@ -74,7 +77,8 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
       const filas = (await pg.query(`select v.variant_id::text, v.tn_product_id::text, v.sku, v.barcode, v.valores, v.precio::float, v.precio_promocional::float, p.nombre
           from tn_variante v join tn_producto p on p.tienda = v.tienda and p.tn_id = v.tn_product_id where v.tienda = $1 and p.publicado`, [tienda])).rows
       const venta = venta_id && UUID.test(venta_id) ? (await pg.query(`select numero, estado, deposito from venta where id = $1`, [venta_id])).rows[0] ?? null : null
-      return { filas: filas.map((f) => ({ ...f, erp: deTN(indice, f) })), venta, indice }
+      const regla = venta ? (await pg.query(SQL_REGLA, [venta_id])).rows[0]?.regla ?? null : null
+      return { filas: filas.map((f) => ({ ...f, erp: deTN(indice, f) })), venta, regla, indice }
     }),
     listaDeStock({ marca }, deps),
   ])
@@ -92,7 +96,7 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
     precio: precioDe(f), erp: f.erp ? { product_id: Number(f.erp.product_id), size_id: Number(f.erp.size_id) } : null, ...stockDe(f.erp),
   }))
   const porId = new Map(items.map((i) => [i.variant_id, i]))
-  const pedido = leido.cuerpo.pedido
+  const pedido = conDesglose(leido.cuerpo.pedido, catalogo.regla)
   return {
     pedido: { ...pedido, productos: pedido.productos.map((p) => { const i = porId.get(p.variant_id); return { ...p, erp: i?.erp ?? null, valores: i?.valores ?? [], nombreProducto: i?.nombre ?? p.nombre, porUbicacion: i?.porUbicacion ?? {}, disponible: i?.disponible ?? 0 } }) },
     progresivo: leido.cuerpo.progresivo,
@@ -139,7 +143,8 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   // El pedido EN VIVO y el progresivo del carrito nuevo ⇒ la cuenta, con el mismo núcleo que la ventana.
   const leido = await alMotor({ accion: 'cotizar', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
   if (leido.status !== 200) return errorDelMotor(leido)
-  const pedido = leido.cuerpo.pedido
+  const regla = b.venta_id ? await deps.conMotor(b.marca, 'Cambiar producto · desglose', async (pg) => (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null) : null
+  const pedido = conDesglose(leido.cuerpo.pedido, regla && !regla.status ? regla : null)
   if (!pedido.editable) return { status: 409, error: `El pedido ${pedido.numero} ya está empaquetado.`, codigo: 'EMPAQUETADO' }
   const cantidad = new Map(pedido.productos.map((p) => [p.linea_id, p.cantidad]))
   for (const c of cambiar) {
@@ -209,7 +214,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
       }
       const r = await corregirProductos(pg, { venta_id: b.venta_id, motivo: b.motivo, usuario, ref, sacar, agregar: entra,
         tn: { total: c.ahora, sin_stock: sinStock, pedido: pedido.numero, bonificacion: c.bonificacion || null, forma: c.forma, porcentaje: c.porcentaje,
-          descuento_forma: c.descForma || null, cupon: tn.cupon ?? null, notificar: b.notificar === true } })
+          descuento_forma: c.descForma || null, cupon: tn.cupon ?? null, notificar: b.notificar === true, regla: c.regla } })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo cambiar la venta.' }
       return { correccion: r.correccion, ajuste: r.ajuste ?? null }
     }

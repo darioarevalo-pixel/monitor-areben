@@ -101,3 +101,34 @@ describe('un pedido que Tienda Nube ya editó mal', () => {
     expect(cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: true }).noCierra).toBe(false)
   })
 })
+
+import { conDesglose } from '@/lib/erp/cambio-tn.core.js'
+describe('un segundo cambio sobre un pedido ya cambiado', () => {
+  // Después de «Eliminar una» del 22861: TN con 1 funda, cupón SIN código de $ 799 (total $ 7.191), sin promo ni forma de pago.
+  const cambiado = { ...pedido, subtotal: 7990, total: 7191, promo: 0, medio: { monto: 0, nombre: 'Pago Nube', pct: 0 }, cupon: { monto: 799, codigo: null, tipo: null, valor: null } }
+  it('el primer cambio deja el desglose (base 7.990, 10%)', () => {
+    const c = cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: true })
+    expect(c.regla).toEqual({ base: 7990, medio_pct: 10, medio_nombre: 'Transferencia', cupon_cliente: null })
+  })
+  it('con el desglose: volver a 2 fundas da otra vez $ 12.224,70 (el cupón corrector ⛔ cuenta como del cliente)', () => {
+    const p = conDesglose(cambiado, { base: 7990, medio_pct: 10, medio_nombre: 'Transferencia', cupon_cliente: null })
+    const c = cuentasCambio({ pedido: p, lineas: [{ precio: 7990, cantidad: 2 }], progresivo: 2397, pagado: false })
+    expect(c.noCierra).toBe(false)
+    expect(c.cup).toBe(0)
+    expect(c.ahora).toBe(12224.7)
+  })
+  it('pagado y sube: la diferencia sale de la base guardada', () => {
+    const p = conDesglose(cambiado, { base: 7990, medio_pct: 10, cupon_cliente: null })
+    const c = cuentasCambio({ pedido: p, lineas: [{ precio: 9990, cantidad: 1 }], progresivo: 0, pagado: true, forma: 'Transferencia' })
+    expect(c.bruto).toBe(2000)
+    expect(c.dif).toBe(1800)
+  })
+  it('sin desglose (sin pagar ya cambiado): ⛔ se cambia', () => {
+    const c = cuentasCambio({ pedido: conDesglose(cambiado, null), lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: false })
+    expect(c.noCierra).toBe(true)
+  })
+  it('un cupón CON código es del cliente: ⛔ se toca', () => {
+    const conCodigo = { ...pedido, cupon: { monto: 500, codigo: 'BDI-1', tipo: 'absolute', valor: 500 } }
+    expect(conDesglose(conCodigo, null)).toBe(conCodigo)
+  })
+})
