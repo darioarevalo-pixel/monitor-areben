@@ -124,7 +124,9 @@ export function SolicitudPos({
   const lados = ladosConItems(s)
   const total = estadoPos(s)
   const ev = estadoPara(s, quien.vis)
-  const [fase, setFase] = useState<Modo>(modoInicial ?? (ev === 'pendiente' ? 'preparar' : 'recibir'))
+  // Cerrada sin que saliera nada (las viejas que se cerraron sin preparar): se ve lo pedido, ⛔ una recepción vacía.
+  const sinSalida = total === 'cerrada' && !(s.items || []).some((i) => enSalida(s, i) > 0)
+  const [fase, setFase] = useState<Modo>(modoInicial ?? (ev === 'pendiente' || sinSalida ? 'preparar' : 'recibir'))
   const [iniPrep, setIniPrep] = useState(modoInicial === 'preparar')
   const [iniRec, setIniRec] = useState(modoInicial === 'recibir')
   const dev = fase === 'recibir'
@@ -142,6 +144,28 @@ export function SolicitudPos({
   const [completos, setCompletos] = useState<Partial<Record<Origen, boolean>>>({})
   const [menu, setMenu] = useState(false)
   const [menuRenglon, setMenuRenglon] = useState<string | null>(null)
+  // Un menú ⋯ a la vez; se cierra tocando afuera o con Escape.
+  const hayMenu = menu || menuRenglon != null
+  useEffect(() => {
+    if (!hayMenu) return
+    const cerrar = () => {
+      setMenu(false)
+      setMenuRenglon(null)
+    }
+    const afuera = (e: PointerEvent) => {
+      const t = e.target as Element | null
+      if (!t?.closest('.sfp-menu, [data-menu-boton]')) cerrar()
+    }
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cerrar()
+    }
+    document.addEventListener('pointerdown', afuera)
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('pointerdown', afuera)
+      document.removeEventListener('keydown', tecla)
+    }
+  }, [hayMenu])
   const [hist, setHist] = useState(false)
   const [imprimir, setImprimir] = useState(false)
   const [cambio, setCambio] = useState<{ it: ItemSolicitud; sacar: boolean; n: string; motivo: string; nota: string } | null>(null)
@@ -259,6 +283,8 @@ export function SolicitudPos({
   const nPrepAb = (s.items || []).filter((i) => abiertosVis.includes(i.origen)).reduce((a, i) => a + val(i), 0)
   let prin: { txt: string; fn?: () => void; off?: boolean; listo?: boolean; sub?: string } | null = null
   if (soloMira) prin = null
+  // Las viejas con venta en Gestión Nube ⛔ guardaron cuánto salió de cada producto: salieron y se cerraron.
+  else if (sinSalida) prin = lados.some((o) => ladoDe(s, o).cerrada) ? { txt: PALABRAS.recibido, listo: true } : { txt: 'Sin salida', off: true }
   else if (total === 'cerrada') {
     const n = sinDevolver(s).reduce((a, x) => a + x.falta, 0)
     prin = n ? { txt: `${n} ${PALABRAS.sinDevolver.toLowerCase()}`, off: true, sub: quien.administracion ? `Se reciben desde «${PALABRAS.sinDevolver}».` : undefined } : { txt: PALABRAS.recibido, listo: true }
@@ -367,7 +393,7 @@ export function SolicitudPos({
               <IconoImpresora />
             </button>
             <div style={{ position: 'relative' }}>
-              <button type="button" className="repo-tbtn icono" onClick={() => setMenu((m) => !m)} aria-label="Más acciones" aria-expanded={menu}>
+              <button type="button" className="repo-tbtn icono" data-menu-boton="" onClick={() => { setMenuRenglon(null); setMenu((m) => !m) }} aria-label="Más acciones" aria-expanded={menu}>
                 ⋯
               </button>
               {menu && (
@@ -528,7 +554,7 @@ export function SolicitudPos({
               return (
                 <div key={i.vid} className="sfp-fila" style={{ padding: '8px 16px', background: ultimo?.vid === i.vid ? color.brandBg : '#fff' }}>
                   <Iniciales nombre={i.nombre} />
-                  <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  <div style={{ flex: '1 1 120px', minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 700 }}>
                       {i.nombre} <span style={{ fontWeight: 500, color: color.ink2 }}>· {i.variante}</span>
                     </div>
@@ -547,11 +573,11 @@ export function SolicitudPos({
                     </>
                   )}
                   <b style={{ minWidth: 54, textAlign: 'right', fontSize: 16, fontVariantNumeric: 'tabular-nums', color: ne ? color.dangerInk : n >= t ? color.successInk : n > 0 ? color.warningInk : color.ink2 }}>
-                    {n}/{ne ? i.qty : t}
+                    {sinSalida ? `${i.qty} u.` : `${n}/${ne ? i.qty : t}`}
                   </b>
                   {conMenu && (
                     <div style={{ position: 'relative' }}>
-                      <button type="button" className="sfp-bg" onClick={() => setMenuRenglon(menuRenglon === i.vid ? null : i.vid)} aria-label={`Más acciones de «${i.nombre}»`}>
+                      <button type="button" className="sfp-bg" data-menu-boton="" onClick={() => { setMenu(false); setMenuRenglon(menuRenglon === i.vid ? null : i.vid) }} aria-label={`Más acciones de «${i.nombre}»`}>
                         ⋯
                       </button>
                       {menuRenglon === i.vid && (
@@ -578,7 +604,7 @@ export function SolicitudPos({
                 <div style={{ padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'center', borderBottom: `1px solid ${color.bg2}`, flexWrap: 'wrap' }}>
                   <b style={{ fontSize: 15 }}>{LADO[o]}</b>
                   <span style={{ fontSize: 13, fontWeight: 700, color: hechos >= tot ? color.successInk : color.warningInk }}>
-                    {hechos} de {tot} {dev ? 'recibidos' : 'preparados'}
+                    {sinSalida ? `${its.reduce((a, i) => a + i.qty, 0)} u.` : `${hechos} de ${tot} ${dev ? 'recibidos' : 'preparados'}`}
                   </span>
                   <div style={{ flex: 1 }} />
                   {verEstado && (
@@ -684,8 +710,8 @@ export function SolicitudPos({
         </section>
 
         {/* el resumen fijo */}
-        <aside className="sfp-card" style={{ flex: '1 1 340px', maxWidth: 400, position: 'sticky', top: 72, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ padding: 16, display: 'grid', gap: 6, fontSize: 13.5 }}>
+        <aside className="sfp-card sfp-resumen" style={{ flex: '1 1 340px', maxWidth: 400, position: 'sticky', top: 72, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+          <div className="sfp-resumen-det" style={{ padding: 16, display: 'grid', gap: 6, fontSize: 13.5 }}>
             {lados
               .filter((o) => soloMira || quien.administracion || quien.vis.includes(o))
               .map((o) => {
@@ -700,7 +726,7 @@ export function SolicitudPos({
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span>{LADO[o]}</span>
                       <b style={{ fontVariantNumeric: 'tabular-nums', color: h >= t ? color.successInk : color.ink }}>
-                        {h} de {t}
+                        {sinSalida ? `${its.reduce((a, i) => a + i.qty, 0)} u.` : `${h} de ${t}`}
                       </b>
                     </div>
                     <div className="sfp-k">{l.cerrada ? [PALABRAS.preparada, detLado(s, o)].filter(Boolean).join(' · ') : total === 'cerrada' ? '' : parcial(o) ? 'Falta cerrar la preparación' : PALABRAS.sinPreparar}</div>
@@ -719,9 +745,9 @@ export function SolicitudPos({
           </div>
           <div style={{ borderTop: `1px solid ${color.line}`, background: '#f8fafc', padding: 16, display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <span className="sfp-sec">{dev ? 'RECIBIDO' : 'PREPARADO'}</span>
+              <span className="sfp-sec">{sinSalida ? 'UNIDADES' : dev ? 'RECIBIDO' : 'PREPARADO'}</span>
               <span style={{ fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-                {tHecho} de {tTot}
+                {sinSalida ? (s.items || []).reduce((x, i) => x + i.qty, 0) : `${tHecho} de ${tTot}`}
               </span>
             </div>
             {prin && <BotonGrande texto={ocupado ? 'Cerrando…' : prin.txt} onClick={prin.fn} off={prin.off || !prin.fn} listo={prin.listo} />}
