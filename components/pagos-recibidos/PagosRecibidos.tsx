@@ -38,6 +38,7 @@ import {
   weight,
 } from '@/components/ui'
 import { CuentaDeCobro } from './CuentaDeCobro'
+import { AvisosMp } from './AvisosMp'
 import { leerPagos, TEXTO_ORIGEN, type Pago, type Respuesta } from '@/lib/pagos-recibidos/cliente'
 
 /** Cada cuánto se le pregunta a Mercado Pago. */
@@ -223,6 +224,9 @@ export function PagosRecibidos() {
       {!r && error && <Notice tone="danger">{error}</Notice>}
 
       {r?.admin && <CuentaDeCobro marca={marca} cuentas={r.cuentas || []} onCambio={() => setTick((n) => n + 1)} />}
+      {r?.admin && r.avisos && (r.cuentas?.length ?? 0) > 0 && (
+        <AvisosMp marca={marca} cuentas={r.cuentas || []} avisos={r.avisos} onCambio={() => setTick((n) => n + 1)} />
+      )}
 
       {r?.admin && r.conectada && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: space[3] }}>
