@@ -1,6 +1,6 @@
 # AREBEN — LO COMÚN: las palabras y la forma de trabajo de todos los sistemas
 
-Versión: 2026-12-13 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
+Versión: 2026-12-13b (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
 Dueño: **Areben Gestión** (el ERP; repo `monitor-areben`). Decidido por Bruno el 23-nov-2026: *«ordenar todo desde ERP para
 el resto de los sistemas, y que sea uniforme la forma de trabajo»*.
 
@@ -553,6 +553,18 @@ como preaprobadas por mi, pero si, no quiero trabar el desarrollo»*): título `
 clave` · «· último aviso el 13/12 14:05» / «· ningún aviso recibido» · `Copiar dirección` · `Cargar clave` / `Cambiar clave` · la
 ventana `Clave de los avisos de <cuenta>`, el campo `Clave secreta` (adentro: «Mercado Pago › Webhooks › Clave secreta») y `Guardar`.
 Se publican así; pasan a fila (o se cambian) cuando las vea Darío. `components/pagos-recibidos/AvisosMp.tsx`.
+
+🟡 **PREAPROBADO por Bruno, falta Darío — Caja › «Validar transferencia» (ventana nueva)** (Bruno, 13-dic-2026: *«dale arma eso, y
+luego obvio las vamos a ir mejorando»*; salieron de cruzar la maqueta v6 con esta §5 y la §E.3): `Esperando transferencia` y abajo
+`Cuenta · <la cuenta>` (o `Sin Mercado Pago conectado`) · cada pago: `Mercado Pago` / `Otro banco`, `····1234`, `Coincide` / `− $ 80` /
+`+ $ 80` / `No coincide` (⛔ «monto exacto», «$ X de menos»), `Anterior a la venta` (⛔ «de antes de la venta») · `Elegir` (⛔ «Es
+éste») · las salidas `Comprobante verificado` (también en la tienda sin Mercado Pago, ⛔ «Transferencia confirmada»), `Cambiar cuenta`
+(⛔ «Transfirió a otra cuenta», ⛔ «¿A qué cuenta transfirió?») con `Areben Comercial` · `Darío Arévalo` · `Terceros`, y `Varios pagos`
+(⛔ «Completar con otro cobro»; ⛔ «Sumar pagos»: §1.3) con `Agregar` / `Sacar` y `Pendiente $ X` / `A favor $ X` · `Encargada` (la
+inicial) · `PIN` · `Nota`, `Banco` y `N° de operación` con «Opcional» adentro · `Cobrar` (⛔ «Autorizar y cobrar», ⛔ «Validar
+transferencia» como botón) · `Seguir vendiendo` (⛔ «… mientras llega») · `Cambiar forma de pago` · `¿Cancelar la venta?` + `Devolver
+$ X` · `Volver` / `Cancelar venta` · éxito `¡Listo! Venta cobrada` (Bruno 10-dic) · la línea de arriba `Venta <código> · Esperando
+transferencia` + `Ver venta`. `components/caja/EsperaTransferencia.tsx`.
 
 | se dice | ⛔ no se dice | app | dónde | por qué / desde |
 |---|---|---|---|---|

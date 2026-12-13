@@ -231,7 +231,13 @@ const autorizarPinDeVenta = vi.fn(async (..._a: unknown[]) => ({ autoriza: { usu
 // Las bikinis de Areben Gestión (`conjuntosDeCaja`): sin motor, la lista que pone el test.
 const kits = { conjuntos: [] as Fila[] }
 const conjuntosDeCaja = vi.fn(async () => ({ conjuntos: kits.conjuntos }))
-vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja }))
+// Las cuentas reales del ERP («Cambiar cuenta», 13-dic): las de Areben y Darío en Mercado Pago, y la «Terceros».
+const cuentasRealesDeCaja = vi.fn(async (..._a: unknown[]) => ({ cuentas: [
+  { id: 'real-areben', titular: 'areben', nombre: 'Cuenta Corriente', banco: 'Mercado Pago', activa: true },
+  { id: 'real-dario', titular: 'dario', nombre: 'Caja de Ahorro', banco: 'Mercado Pago', activa: true },
+  { id: 'real-terceros', titular: 'tercero', nombre: 'Terceros', banco: null, activa: true },
+] }) as { cuentas: Fila[] } | { error: string })
+vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja, cuentasRealesDeCaja }))
 // El canje de bikinis (2-dic): Canjes vive en la base maestra; acá, el canje que pone el test y quién lo entregó.
 const canjePos = { canje: null as null | { persona: string; bikinis: number } | { error: string } }
 const canjeParaCobrar = vi.fn(async (..._a: unknown[]) => canjePos.canje)
@@ -2276,42 +2282,70 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
     expect((await correr(req('POST', {}, { action: 'confirmar-varios', id: ID2, pagos: ['2'] }))).code).toBe(409)
   })
 
-  it('🔑 otra cuenta nuestra: Darío ⇒ Transferencia CG (20595), sale a GN y el mail a Darío y Bruno', async () => {
+  /** La venta guardada hace 11 s: «Comprobante verificado» y «Cambiar cuenta» se habilitan a los 10 s (Bruno 10/13-dic). */
+  const pasaron10s = (id = ID) => { base.ventas.get(id)!.creada_en = new Date(Date.now() - 11_000).toISOString() }
+
+  it('🔑 «Cambiar cuenta» (13-dic): Darío ⇒ su cuenta REAL de MP y la de GN CG (20595); PIN, mail en el momento', async () => {
     conSesion(CAJERA)
     process.env.MAILER_URL = 'https://mailer.test'
     process.env.MAILER_TICKET_KEY = 'llave'
     await correr(req('POST', {}, TRANSF))
-    expect((await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', banco: '' }))).code).toBe(400)
-    expect((await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'otro', banco: 'Galicia' }))).code).toBe(400)
-    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', banco: 'Galicia' }))
+    // 🔴 antes de los 10 s ⛔ (también el servidor).
+    const apurada = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', encargada: { persona: 'encargada', pin: '1234' } }))
+    expect(apurada.code).toBe(409)
+    expect(apurada.body?.error).toMatch(/Esperá/)
+    pasaron10s()
+    expect((await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario' }))).code).toBe(400)
+    expect((await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'bruno', encargada: { persona: 'encargada', pin: '1234' } }))).code).toBe(400)
+    // Banco opcional: sin banco sale igual.
+    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', nota: 'pagó al alias viejo', encargada: { persona: 'encargada', pin: '1234' } }))
     expect(r.code).toBe(200)
+    expect(autorizarPinDeVenta).toHaveBeenCalledWith(expect.anything(), 'encargada', '1234')
     expect((gn.posts[0] as { payments: Fila[] }).payments).toEqual([expect.objectContaining({ amount: 22900, account_id: 20595 })])
     const v = base.ventas.get(ID)!
     expect(v).toMatchObject({ estado: 'en_gn', mp_cruce: 'otra_cuenta' })
-    expect((v.pagos as Fila[])[0].cuenta).toBe(20595)
-    expect(v.confirmacion).toMatchObject({ titular: 'Darío Arévalo', banco: 'Galicia', por: 'cajera', mail: { a: ['brunoarevalo@arebensrl.com', 'darioarevalo@arebensrl.com'] } })
+    expect((v.pagos as Fila[])[0]).toMatchObject({ cuenta: 20595, cuenta_real: 'real-dario' })
+    expect(v.confirmacion).toMatchObject({ titular: 'Darío Arévalo', cuenta_real: 'real-dario', autoriza: 'encargada', nota: 'pagó al alias viejo', por: 'cajera', mail: { a: ['brunoarevalo@arebensrl.com', 'darioarevalo@arebensrl.com'] } })
     const aviso = mailer.posts.find((p) => p.url.endsWith('/api/externo/aviso'))!
-    expect(aviso.body).toMatchObject({ para: ['brunoarevalo@arebensrl.com', 'darioarevalo@arebensrl.com'], asunto: expect.stringMatching(/Darío Arévalo/) })
-    expect(String(aviso.body.texto)).toMatch(/Banco: Galicia/)
+    expect(aviso.body).toMatchObject({ para: ['brunoarevalo@arebensrl.com', 'darioarevalo@arebensrl.com'], asunto: expect.stringMatching(/Cambiar cuenta/) })
+    expect(String(aviso.body.texto)).toMatch(/Cuenta: Darío Arévalo/)
+    expect(String(aviso.body.texto)).toMatch(/Nota: pagó al alias viejo/)
   })
 
-  it('otra cuenta: Areben Comercial ⇒ Transferencia (13015); sin Mailer la venta sale igual y queda anotado', async () => {
+  it('«Cambiar cuenta»: Terceros ⇒ la cuenta real «Terceros», la de GN igual; sin Mailer sale igual y queda anotado', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
-    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'areben', banco: 'Santander' }))
+    pasaron10s()
+    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'terceros', banco: 'Santander', encargada: { persona: 'encargada', pin: '1234' } }))
     expect(r.code).toBe(200)
     expect((gn.posts[0] as { payments: Fila[] }).payments).toEqual([expect.objectContaining({ account_id: 13015 })])
-    expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ titular: 'Areben Comercial', mail: { error: expect.any(String) } })
+    expect((base.ventas.get(ID)!.pagos as Fila[])[0]).toMatchObject({ cuenta: 13015, cuenta_real: 'real-terceros' })
+    expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ titular: 'Terceros', banco: 'Santander', mail: { error: expect.any(String) } })
+  })
+
+  it('🔴 «Cambiar cuenta» sin la cuenta «Terceros» en Areben Gestión ⇒ 409 y la venta sigue esperando; PIN mal ⇒ ⛔ sale', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    pasaron10s()
+    cuentasRealesDeCaja.mockResolvedValueOnce({ cuentas: [{ id: 'real-dario', titular: 'dario', nombre: 'Caja de Ahorro', banco: 'Mercado Pago', activa: true }] })
+    const sin = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'terceros', encargada: { persona: 'encargada', pin: '1234' } }))
+    expect(sin.code).toBe(409)
+    expect(sin.body?.error).toMatch(/Todavía no disponible/)
+    autorizarPinDeVenta.mockResolvedValueOnce({ status: 403, error: 'PIN incorrecto' })
+    expect((await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', encargada: { persona: 'encargada', pin: '0000' } }))).code).toBe(403)
+    expect(base.ventas.get(ID)!.estado).toBe('esperando_pago')
+    expect(gn.posts).toHaveLength(0)
   })
 
   it('🔴 tanda del 769 (Bruno, 3-dic): «otra cuenta» con el pago del monto SÍ en MP ⇒ 409, ⛔ lo deja suelto', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
+    pasaron10s()
     // Un pago del monto que el cruce ofrece para elegir (hay otro igual): la cajera tocó «otra cuenta» igual (#32343).
     base.mpPagos = [pagoMP(1, 22900, -10_000), pagoMP(2, 22900, 30_000)]
-    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', banco: 'Brubank' }))
+    const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'dario', banco: 'Brubank', encargada: { persona: 'encargada', pin: '1234' } }))
     expect(r.code).toBe(409)
-    expect(r.body).toMatchObject({ yaEntro: true, error: expect.stringMatching(/SÍ entró en Mercado Pago/) })
+    expect(r.body).toMatchObject({ yaEntro: true, error: expect.stringMatching(/entró en Mercado Pago/) })
     expect(base.ventas.get(ID)!.estado).toBe('esperando_pago')
     expect(gn.posts).toHaveLength(0)
   })
@@ -2376,12 +2410,16 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
   it('🔑 «Comprobante verificado» (Bruno, 4-dic): sale YA sin el pago, y el cron lo ATA cuando aparece en MP', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
+    // 🔴 Ventana nueva (Bruno 10/13-dic): antes de los 10 s ⛔, y sin la encargada ⛔.
+    expect((await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, operacion: '555', encargada: { persona: 'encargada', pin: '1234' } }))).code).toBe(409)
+    pasaron10s()
+    expect((await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, operacion: '555' }))).code).toBe(400)
     // MP todavía ⛔ lo muestra (la demora del 4-dic): la venta sale igual, con la cuenta de siempre.
-    const r = await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, operacion: '555' }))
+    const r = await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, operacion: '555', nota: 'lo vi', encargada: { persona: 'encargada', pin: '1234' } }))
     expect(r.code).toBe(200)
     expect(base.ventas.get(ID)).toMatchObject({ estado: 'en_gn', mp_cruce: 'comprobante' })
     expect(base.ventas.get(ID)!.mp_pago_id ?? null).toBeNull()
-    expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ por: 'cajera', operacion: '555' })
+    expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ por: 'cajera', operacion: '555', autoriza: 'encargada', nota: 'lo vi' })
     expect((gn.posts[0] as { payments: Fila[] }).payments).toEqual([expect.objectContaining({ amount: 22900, account_id: 13015 })])
     // Aparece el pago (5 s después de la venta): una venta NUEVA del mismo monto ⛔ se lo lleva sola…
     base.mpPagos = [pagoMP(9, 22900, 5_000)]
@@ -2401,14 +2439,26 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
   it('«Comprobante verificado»: si el pago YA está lo ata en el momento; con dos del monto, que elija', async () => {
     conSesion(CAJERA)
     await correr(req('POST', {}, TRANSF))
+    pasaron10s()
     base.mpPagos = [pagoMP(1, 22900, -10_000), pagoMP(2, 22900, 30_000)]
-    const dos = await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID }))
+    const dos = await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, encargada: { persona: 'encargada', pin: '1234' } }))
     expect(dos.code).toBe(409)
     expect(dos.body).toMatchObject({ yaEntro: true })
     expect(base.ventas.get(ID)!.estado).toBe('esperando_pago')
     base.mpPagos = [pagoMP(2, 22900, 30_000)]
-    expect((await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID }))).code).toBe(200)
+    expect((await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, encargada: { persona: 'encargada', pin: '1234' } }))).code).toBe(200)
     expect(base.ventas.get(ID)).toMatchObject({ mp_cruce: 'comprobante', mp_pago_id: '2' })
+  })
+
+  it('🔑 «Comprobante verificado» con el pago que ELIGIÓ la cajera (era «Autoriza la encargada» + «Es éste»): se ata aunque ⛔ sea del monto', async () => {
+    conSesion(CAJERA)
+    await correr(req('POST', {}, TRANSF))
+    pasaron10s()
+    base.mpPagos = [pagoMP(8, 20000, 30_000)]
+    const r = await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, pago: '8', encargada: { persona: 'encargada', pin: '1234' } }))
+    expect(r.code).toBe(200)
+    expect(base.ventas.get(ID)).toMatchObject({ mp_cruce: 'comprobante', mp_pago_id: '8', mp_diferencia: -2900 })
+    expect(base.ventas.get(ID)!.confirmacion).toMatchObject({ autoriza: 'encargada', atado: { id: '8', monto: 20000 } })
   })
 
   it('🔴 comprobante sin pago en una hora ⇒ mail a Dirección UNA vez, y se sigue buscando', async () => {
@@ -2417,7 +2467,11 @@ describe('caja · cobros sumados, otra cuenta y cambio de forma de pago (12-oct)
     process.env.MAILER_TICKET_KEY = 'llave'
     process.env.CRON_SECRET = 'cron'
     await correr(req('POST', {}, TRANSF))
-    await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID }))
+    pasaron10s()
+    await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, encargada: { persona: 'encargada', pin: '1234' } }))
+    // El mail EN EL MOMENTO (Bruno 10-dic) sale al cobrar; el de la hora es otro.
+    expect(mailer.posts.filter((p) => p.url.endsWith('/api/externo/aviso')).map((p) => String(p.body.asunto))).toEqual([expect.stringMatching(/Comprobante verificado/)])
+    mailer.posts.length = 0
     const v = base.ventas.get(ID)!
     v.creada_en = new Date(Date.now() - 61 * 60_000).toISOString()
     const { default: atar } = await import('../api/_caja-atar.js')
