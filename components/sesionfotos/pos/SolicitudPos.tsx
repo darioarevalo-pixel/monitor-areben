@@ -693,6 +693,8 @@ export function SolicitudPos({
                 const its = (s.items || []).filter((i) => i.origen === o && (!dev || enSalida(s, i) > 0))
                 const t = its.reduce((a, i) => a + tope(i), 0)
                 const h = its.reduce((a, i) => a + Math.min(val(i), tope(i)), 0)
+                // Recibiendo, un lado sin nada en la salida ⛔ se muestra («0 de 0»).
+                if (dev && !t) return null
                 return (
                   <div key={o}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -701,7 +703,7 @@ export function SolicitudPos({
                         {h} de {t}
                       </b>
                     </div>
-                    <div className="sfp-k">{l.cerrada ? `${PALABRAS.preparada} · ${detLado(s, o)}` : parcial(o) ? 'Falta cerrar la preparación' : PALABRAS.sinPreparar}</div>
+                    <div className="sfp-k">{l.cerrada ? [PALABRAS.preparada, detLado(s, o)].filter(Boolean).join(' · ') : total === 'cerrada' ? '' : parcial(o) ? 'Falta cerrar la preparación' : PALABRAS.sinPreparar}</div>
                   </div>
                 )
               })}
