@@ -75,7 +75,7 @@ export type HistorialSolicitudes<T> = {
   cargado: boolean
   recargar: () => void
   /** `silencioso`: sin cartel si falla — lo usa el reintento automático, que ya muestra su propio aviso. */
-  persistir: (mutar: (l: T[]) => T[], opts?: { silencioso?: boolean }) => Promise<boolean>
+  persistir: (mutar: (l: T[]) => T[], opts?: { silencioso?: boolean; alGuardar?: (guardada: T[]) => void }) => Promise<boolean>
   crearVentasDe: (s: T, cred: Credencial) => Promise<ResultadoCrearGen>
   cerrarAnuladas: () => Promise<number>
 }
@@ -137,7 +137,7 @@ export function useHistorialSolicitudes<T extends SolBase>(linea: Linea, opts: O
   }, [linea, tick, kind])
 
   const persistir = useCallback(
-    async (mutar: (l: T[]) => T[], opts?: { silencioso?: boolean }): Promise<boolean> => {
+    async (mutar: (l: T[]) => T[], opts?: { silencioso?: boolean; alGuardar?: (guardada: T[]) => void }): Promise<boolean> => {
       const avisar = (m: string) => {
         if (!opts?.silencioso) toast.error(m)
       }
@@ -161,6 +161,8 @@ export function useHistorialSolicitudes<T extends SolBase>(linea: Linea, opts: O
         return false
       }
       if (lineaRef.current === lineaAlGuardar) setData(merged)
+      // Lo que quedó guardado (la lista re-leída con el cambio): para quien necesita el resultado, ⛔ el optimista.
+      opts?.alGuardar?.(merged)
       return true
     },
     [cargado, kind, noLeido, toast],

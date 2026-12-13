@@ -25,7 +25,8 @@ const MktVentas = dynamic(() => import('@/components/mkt-ventas/MktVentas').then
 const Tncat = dynamic(() => import('@/components/tncat/Tncat').then((m) => m.Tncat), { loading: Cargando })
 const Ubicaciones = dynamic(() => import('@/components/ubicaciones/Ubicaciones').then((m) => m.Ubicaciones), { loading: Cargando })
 const FundasModelo = dynamic(() => import('@/components/fundas/FundasModelo').then((m) => m.FundasModelo), { loading: Cargando })
-const SesionFotos = dynamic(() => import('@/components/sesionfotos/SesionFotos').then((m) => m.SesionFotos), { loading: Cargando })
+// Desde el 13-dic-2026 Sesión de fotos tiene la forma del POS (`pos/SesionFotosPos.tsx`); `SesionFotos.tsx` sigue siendo el motor de Solicitudes internas.
+const SesionFotos = dynamic(() => import('@/components/sesionfotos/pos/SesionFotosPos').then((m) => m.SesionFotosPos), { loading: Cargando })
 const Resumen = dynamic(() => import('@/components/resumen/Resumen').then((m) => m.Resumen), { loading: Cargando })
 const VentasMensuales = dynamic(() => import('@/components/ventas-mensuales/VentasMensuales').then((m) => m.VentasMensuales), { loading: Cargando })
 const ProductosTable = dynamic(() => import('@/components/productos/ProductosTable').then((m) => m.ProductosTable), { loading: Cargando })

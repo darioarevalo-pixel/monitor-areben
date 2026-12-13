@@ -317,6 +317,82 @@ export function sinDevolver(s: SolicitudPos): Array<ItemSolicitud & { falta: num
 /** ¿Se puede eliminar? Sólo un admin, y sólo mientras no tenga salida. */
 export const puedeEliminar = (s: SolicitudPos, admin: boolean): boolean => admin && !conSalida(s)
 
+// ── Editar un renglón (el ⋯, con motivo) ──────────────────────────────────────
+
+/**
+ * ¿Se puede tocar el renglón? Sólo mientras su lado ⛔ cerró y la solicitud ⛔ está cerrada. Lo que ya salió en una tanda
+ * anterior ⛔ se saca ni se baja: está en una salida de Areben Gestión (para eso está «Agregar productos» y la recepción).
+ */
+export function bloqueoRenglon(s: SolicitudPos, it: ItemSolicitud): string | null {
+  if (estadoPos(s) === 'cerrada') return 'La solicitud está cerrada.'
+  if (ladoDe(s, it.origen).cerrada) return `La preparación de ${NOMBRE_LADO[it.origen]} ya se cerró.`
+  return null
+}
+
+/** «Cambiar cantidad» (con motivo): nunca por debajo de lo que ya salió. Lo preparado se topea a la nueva cantidad. */
+export function cambiarCantidadPos(s: SolicitudPos, vid: string, nueva: number, datos: { por: string; ts: number; motivo: string }): SolicitudPos {
+  const it = (s.items || []).find((i) => i.vid === vid)
+  if (!it || bloqueoRenglon(s, it)) return s
+  const q = Math.max(1, enSalida(s, it), Math.floor(Number(nueva) || 0))
+  if (q === it.qty) return s
+  const sol: SolicitudPos = { ...s, items: s.items.map((i) => (i.vid === vid ? { ...i, qty: q } : i)) }
+  if (prep(s, it) > q) sol.verif = { ...(s.verif || {}), [vid]: q }
+  return conEstadoPos(registrar(sol, { ts: datos.ts, por: datos.por, accion: 'cambió cantidad', detalle: `${it.nombre} · ${it.variante}: ${it.qty} → ${q}`, motivo: datos.motivo }))
+}
+
+/** «Sacar de la solicitud» (con motivo): sólo lo que ⛔ salió todavía. Queda en `eliminados` y en el historial. */
+export function sacarPos(s: SolicitudPos, vid: string, datos: { por: string; ts: number; motivo: string; fecha: string }): SolicitudPos {
+  const it = (s.items || []).find((i) => i.vid === vid)
+  if (!it || bloqueoRenglon(s, it) || enSalida(s, it) > 0) return s
+  const sin = <T extends Record<string, unknown>>(o: T | undefined) => {
+    if (!o || !(vid in o)) return o
+    const c = { ...o }
+    delete c[vid]
+    return c
+  }
+  const sol: SolicitudPos = {
+    ...s,
+    items: s.items.filter((i) => i.vid !== vid),
+    eliminados: [...(s.eliminados || []), { vid: it.vid, pid: it.pid, nombre: it.nombre, variante: it.variante, sku: it.sku || '', qty: it.qty, origen: it.origen, fecha: datos.fecha, por: datos.por, motivo: datos.motivo }],
+  }
+  const verif = sin(s.verif)
+  const noEncontrado = sin(s.noEncontrado)
+  if (verif) sol.verif = verif
+  if (noEncontrado) sol.noEncontrado = noEncontrado
+  return conEstadoPos(registrar(sol, { ts: datos.ts, por: datos.por, accion: 'sacó', detalle: `${it.nombre} · ${it.variante} (${it.qty})`, motivo: datos.motivo }))
+}
+
+// ── Quién mira ────────────────────────────────────────────────────────────────
+
+/**
+ * Lo que puede cada uno en la pantalla (Bruno 12-dic, probado en el prototipo con los 4 roles):
+ *  · **Marketing** mira: ve cada lado y el No encontrado, pide, ⛔ escanea.
+ *  · **Local / Depósito** preparan y reciben SU lado (el Local recibe en el Local).
+ *  · **Administración** (admin o la función) ve los dos lados, prepara y recibe, elige el Destino, cierra la recepción y
+ *    tiene «Sin devolver» y los «Verificar stock» de la Agenda.
+ * Quien ⛔ tiene función (las cuentas viejas) trabaja como quien ve todo, sin lo de Administración.
+ */
+export type QuienPos = {
+  vis: Origen[]
+  prepara: Origen[]
+  recibe: boolean
+  administracion: boolean
+  pide: boolean
+  admin: boolean
+}
+
+export function quienPos(f: { admin: boolean; funciones: string[]; puedePedir: boolean }): QuienPos {
+  const tiene = (x: string) => f.funciones.includes(x)
+  const sector = (['deposito', 'local'] as Origen[]).filter((o) => tiene(o))
+  const administracion = f.admin || tiene('administracion')
+  const veTodo = administracion || tiene('direccion') || tiene('marketing') || !sector.length
+  const vis: Origen[] = veTodo ? ['deposito', 'local'] : sector
+  // Marketing (y Dirección) sin sector ni Administración: miran.
+  const mira = !administracion && !sector.length && (tiene('marketing') || tiene('direccion'))
+  const prepara: Origen[] = mira ? [] : sector.length && !administracion ? sector : vis
+  return { vis, prepara, recibe: !mira, administracion, pide: f.puedePedir, admin: f.admin }
+}
+
 // ── La lista ──────────────────────────────────────────────────────────────────
 
 export type Pestana = 'abiertas' | 'preparadas' | 'cerradas' | 'sindev'
@@ -347,4 +423,58 @@ export function botonFila(s: SolicitudPos, quien: { vis: Origen[]; prepara: Orig
     return { texto: hayRecepcion(s) ? PALABRAS.seguirRecibiendo : PALABRAS.recibir, accion: 'recibir' }
   }
   return null
+}
+
+// ── Guardar sin pisar al otro lado ────────────────────────────────────────────
+
+/**
+ * 🔴 El Local y el Depósito preparan la MISMA solicitud a la vez (cada uno su parte): guardar la copia de trabajo entera
+ * borraría lo que escaneó el otro. Lo que la pantalla escanea (`verif`, `devuelto`, `destinos`) se guarda como lo que
+ * CAMBIÓ desde la última vez que se guardó (`base` → `mia`), aplicado sobre lo que está en la base ahora (`fresca`).
+ * Lo demás (cerrar un lado, agregar, cerrar la recepción…) ⛔ pasa por acá: va como una acción sobre la fresca.
+ */
+export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: SolicitudPos): SolicitudPos {
+  const conteo = (k: 'verif' | 'devuelto') => {
+    const out: Record<string, number> = { ...(fresca[k] || {}) }
+    let cambio = false
+    for (const vid of new Set([...Object.keys(base[k] || {}), ...Object.keys(mia[k] || {})])) {
+      const d = n((mia[k] || {})[vid]) - n((base[k] || {})[vid])
+      if (!d) continue
+      out[vid] = Math.max(0, n(out[vid]) + d)
+      cambio = true
+    }
+    return cambio ? out : fresca[k]
+  }
+  let destinos = fresca.destinos
+  for (const vid of new Set([...Object.keys(base.destinos || {}), ...Object.keys(mia.destinos || {})])) {
+    const b = (base.destinos || {})[vid] || []
+    const m = (mia.destinos || {})[vid] || []
+    if (b.length === m.length) continue
+    const f = (fresca.destinos || {})[vid] || []
+    destinos = { ...(destinos || {}), [vid]: m.length > b.length ? [...f, ...m.slice(b.length)] : f.slice(0, Math.max(0, f.length - (b.length - m.length))) }
+  }
+  const sol: SolicitudPos = { ...fresca }
+  const verif = conteo('verif')
+  const devuelto = conteo('devuelto')
+  if (verif) sol.verif = verif
+  if (devuelto) sol.devuelto = devuelto
+  if (destinos) sol.destinos = destinos
+  const nuevos = (mia.cambios || []).slice((base.cambios || []).length)
+  if (nuevos.length) sol.cambios = [...(fresca.cambios || []), ...nuevos]
+  if (mia.recibio && !base.recibio && !fresca.recibio) sol.recibio = mia.recibio
+  const out = conEstadoPos(sol)
+  // Se cerró sola con lo que se recibió ahora (y ⛔ antes): queda quién.
+  if (out.estado === 'cerrada' && estadoPos(fresca) !== 'cerrada' && !out.recibio) out.recibio = mia.recibio || { por: '', ts: Date.now() }
+  return out
+}
+
+/**
+ * La solicitud vista como la leen el PDF y el texto de faltantes de siempre (`lib/sesionfotos/pdf.ts`, que cuentan con
+ * `faltantes()` del ciclo viejo): lo que «salió» de cada producto es lo que está en sus salidas. Así «Sin devolver» imprime
+ * lo mismo que muestra la pantalla.
+ */
+export function paraFaltantes(s: SolicitudPos): Solicitud {
+  const verif: Record<string, number> = {}
+  for (const it of s.items || []) verif[it.vid] = enSalida(s, it)
+  return { ...s, verif }
 }

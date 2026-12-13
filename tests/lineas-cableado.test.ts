@@ -63,7 +63,7 @@ const conSelector = archivos.filter((a) => a.src.includes('<SelectorLinea') && !
 const llamanTn = archivos.filter((a) => argumentos(a.src).length > 0)
 
 describe('lo que corta por línea se pide por LÍNEA donde hay selector', () => {
-  it('las pantallas con selector existen y son las trece conocidas', () => {
+  it('las pantallas con selector existen y son las catorce conocidas', () => {
     // Si este número cambia sin que cambie la lista de abajo, alguien agregó un selector y no miró
     // qué más había que cortar. Es exactamente lo que pasó el 22-ago con las cinco de plata.
     // ⚠️ **En Norte el selector es PARCIAL y a propósito**: corta sólo el bloque de Metas —el
@@ -78,6 +78,8 @@ describe('lo que corta por línea se pide por LÍNEA donde hay selector', () => 
       '/components/reposicion/ReposicionZattia.tsx',
       '/components/resumen/Resumen.tsx',
       '/components/sesionfotos/SesionFotos.tsx',
+      // La de la forma del POS (13-dic-2026): ⛔ llama a los hooks de Tienda Nube.
+      '/components/sesionfotos/pos/SesionFotosPos.tsx',
       '/components/tncat/AsignarCard.tsx',
       '/components/tncat/ColaCard.tsx',
       '/components/tncat/ExplorarCategoriaCard.tsx',

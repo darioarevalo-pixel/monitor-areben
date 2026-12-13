@@ -224,7 +224,7 @@ export async function idsParaCerrarCon<T extends SolCerrable>(
  * 🆕 «Cerrar preparación» de un lado (Sesión de fotos con la forma del POS): el pedido de su salida en Areben Gestión, sólo con lo
  * escaneado que todavía ⛔ salió (`pedidoDeLado`). `null` si no hay nada con variante: el lado cierra sin salida.
  */
-export function pedidoCierreLado(s: Solicitud, origen: Origen, pedido: { tanda: number; items: Array<{ product_id: string; size_id: string; quantity: number }> }, ctx: CtxVenta): PedidoVenta | null {
+export function pedidoCierreLado(s: Solicitud, origen: Origen, pedido: { tanda: number; items: Array<{ product_id: string; size_id: string; quantity: number }> }, ctx: { store: string; cred?: Credencial }): PedidoVenta | null {
   if (!pedido.items.length) return null
   return {
     store: ctx.store,
@@ -234,8 +234,8 @@ export function pedidoCierreLado(s: Solicitud, origen: Origen, pedido: { tanda: 
     solicitudId: s.id,
     salida: { kind: 'sesionfotos' },
     tanda: pedido.tanda,
-    ...ctx.cred,
-  }
+    ...(ctx.cred || {}),
+  } as PedidoVenta
 }
 
 /** Las salidas que contestó Areben Gestión (una por línea). Una respuesta sin `docs` (un servidor viejo) trae una sola. */
@@ -243,4 +243,44 @@ export function docsDeRespuesta(r: RespuestaEnvio, ref: string): Array<{ linea: 
   if (r.erp?.docs?.length) return r.erp.docs.map((d) => ({ linea: d.linea, numero: d.numero, ref: d.ref }))
   if (r.erp?.salida && r.erp.linea) return [{ linea: r.erp.linea, numero: r.erp.salida, ref }]
   return []
+}
+
+/**
+ * 🆕 El envío de «Cerrar preparación»: con la SESIÓN (`apiFetch` manda `x-monitor-auth`, que `crear-venta.js` acepta en
+ * `exigirUsuario`), ⛔ con contraseña — la pantalla nueva ⛔ la pide (Bruno 12-dic: «sin contraseña»). Mismo formato de
+ * respuesta y de error que `enviarVentaFetch`.
+ */
+export const enviarConSesion: EnviarVenta = async (pedido) => {
+  try {
+    const r = await apiFetch(SF_CREAR_VENTA_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pedido) })
+    const d = await r.json()
+    if (d.ok) return { ok: true, venta: d.venta, ...(d.erp ? { erp: d.erp } : {}) }
+    return { ok: false, error: `${d.error || ''}${d.detalle ? ' — ' + JSON.stringify(d.detalle).slice(0, 200) : ''}` }
+  } catch {
+    return { ok: false, error: 'error de conexión' }
+  }
+}
+
+/**
+ * La salida de UN lado al cerrar su preparación: arma el pedido (sólo lo escaneado que ⛔ salió), lo manda y devuelve las
+ * salidas que anotó Areben Gestión. `docs: []` = no había nada con variante (cierra sin salida). ⛔ Persiste: lo hace quien
+ * llama, con `cerrarPreparacion` sobre la solicitud re-leída.
+ *
+ * 🔴 Una respuesta OK SIN salida del ERP (la venta de GN de antes del corte) ⛔ se acepta: la forma del POS es sólo para las
+ * líneas que ya van por Areben Gestión, y dejar el lado cerrado sin salida sería mover stock sin documento.
+ */
+export async function salidaDeLado(
+  s: Solicitud,
+  origen: Origen,
+  pedido: { tanda: number; items: Array<{ product_id: string; size_id: string; quantity: number }> },
+  ctx: { store: string; refFallback: string },
+  enviar: EnviarVenta = enviarConSesion,
+): Promise<{ docs: Array<{ linea: string; numero?: number; ref: string }> } | { error: string }> {
+  const p = pedidoCierreLado(s, origen, pedido, { store: ctx.store })
+  if (!p) return { docs: [] }
+  const r = await enviar(p)
+  if (!r.ok) return { error: r.error || 'Areben Gestión no contestó.' }
+  const docs = docsDeRespuesta(r, ctx.refFallback)
+  if (!docs.length) return { error: 'Areben Gestión no anotó la salida: no se cerró la preparación.' }
+  return { docs }
 }
