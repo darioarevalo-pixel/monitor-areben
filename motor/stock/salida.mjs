@@ -161,7 +161,8 @@ async function leerAbierta(db, id) {
 const contada = (r) => r.devuelta + r.consumida + r.danada + r.perdida
 
 /**
- * Anota lo que VOLVIÓ (puede ser en varias veces). `renglones: [{ n, cantidad }]`. Con `mueve_libro` la prenda entra al libro.
+ * Anota lo que VOLVIÓ (puede ser en varias veces). `renglones: [{ n, cantidad, deposito? }]`. Con `mueve_libro` la prenda entra al libro,
+ * al `deposito` del renglón de la entrada (otro de la misma línea) o, sin él, al que salió.
  * Devolver de más ⛔ entra.
  */
 export async function devolver(db, e, { ahora = new Date() } = {}) {
@@ -174,19 +175,26 @@ export async function devolver(db, e, { ahora = new Date() } = {}) {
     if (!entrada.length) return falla('ENTRADA_INVALIDA', 'No hay nada que devolver', 'renglones')
     const porN = new Map(l.renglones.map((r) => [r.n, r]))
     const mueve = await vueltaMueve(db, l.salida, ahora)
+    // 🆕 13-dic (Sesión de fotos, Bruno 12-dic): lo que vuelve puede ENTRAR A OTRO depósito de la misma línea que del que salió
+    // («Administración elige el Destino, el Local recibe en el Local»). Sin `deposito`, vuelve a donde salió, como siempre.
+    const depositos = entrada.some((d) => d && d.deposito != null && d.deposito !== '')
+      ? (await q(db, 'select id from deposito where marca = $1', [l.salida.linea])).map((x) => x.id)
+      : []
     const movimientos = []
     const nuevas = new Map()
     for (const d of entrada) {
       const r = porN.get(Number(d?.n))
       if (!r) return falla('ENTRADA_INVALIDA', `No hay un renglón ${d?.n}`, 'renglones')
       if (!entero(d.cantidad) || Number(d.cantidad) <= 0) return falla('ENTRADA_INVALIDA', `Falta la cantidad devuelta de ${r.sku || claveDe(r)}`, 'renglones')
+      const destino = d.deposito != null && d.deposito !== '' ? String(d.deposito) : r.deposito
+      if (destino !== r.deposito && !depositos.includes(destino)) return falla('ENTRADA_INVALIDA', `Depósito desconocido para ${l.salida.linea}: ${destino}`, 'renglones')
       const antes = nuevas.get(r.n) ?? r.devuelta
       const despues = antes + Number(d.cantidad)
       if (despues + r.consumida + r.danada + r.perdida > r.cantidad) {
         return falla('DEVUELVE_DE_MAS', `${r.sku || claveDe(r)}: salieron ${r.cantidad} y ya hay ${contada({ ...r, devuelta: antes })} contadas`, 'renglones')
       }
       nuevas.set(r.n, despues)
-      if (mueve) movimientos.push(movimientoDe(l.salida, r, { cantidad: Number(d.cantidad), tipo: 'vuelta', clave: `${l.salida.id}:${r.n}:vuelve:${despues}`, ahora }))
+      if (mueve) movimientos.push(movimientoDe(l.salida, { ...r, deposito: destino }, { cantidad: Number(d.cantidad), tipo: 'vuelta', clave: `${l.salida.id}:${r.n}:vuelve:${despues}`, ahora }))
     }
     for (const [n, dev] of nuevas) await db.query('update salida_renglon set devuelta = $3 where salida_id = $1 and n = $2', [l.salida.id, n, dev])
     await escribirMovimientos(db, movimientos)

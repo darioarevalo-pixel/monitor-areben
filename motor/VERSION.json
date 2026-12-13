@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "356ecd7dea66899a02ae5fb50870b352eca9dfce",
-  "traido_en": "2026-12-12T16:29:16.981Z",
+  "commit": "ceeaf0c06f04eb32b7a705c4d799120a24d04928",
+  "traido_en": "2026-12-13T15:34:33.130Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -47,7 +47,7 @@
     "stock/interruptores.mjs": "aa08ed1ff19812949617eddd01af87c08d907434256ea84258368173e715bb58",
     "stock/permisos-rol.mjs": "3acdf41fa5b87a7c89f9752932547672c46d508c40a21940a48f4025ff1f13da",
     "stock/pin.mjs": "0e52c94713326f46d3be95ee398dded821d64b498d854e501796b4468cdf5243",
-    "stock/salida.mjs": "65736bdd60c44828abec71cadf8c6adbbd15a446c8215eadce4294a9e3b5ecdd",
+    "stock/salida.mjs": "dd4f281ba7a9407a80eca1c49fc9b2ce6ae2559de7919a24e75d584bb940ed5e",
     "stock/transferencia.mjs": "bbce08c62fc3c93e5e724610c9fed832ae0989c5a9d3dcc8c11112121dd3f28b",
     "stock/ubicacion.mjs": "a8b25286e86cea530c938c9378dd18aa9fb2ddd9a1dc55c842fb65b395f17950",
     "supabase-ca.mjs": "c55ad63e00c3880f29cec190050c8cdfa118921a02b69be84914f60c0703a87e",
