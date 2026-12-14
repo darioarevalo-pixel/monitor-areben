@@ -220,7 +220,7 @@ describe('api/_mp-aviso.js', () => {
     expect(bases.zattia.mp_aviso[0]).toMatchObject({ pago_id: '888', monto: 45000, estado: 'aprobado' })
   })
 
-  it('IPN con otro topic ⛔ se lee', async () => {
+  it('IPN con otro topic ⛔ se lee; con x-signature igual cuenta como IPN', async () => {
     enMp['888'] = pagoMp(888)
     const { default: handler } = await import('../api/_mp-aviso.js')
     let status = 0

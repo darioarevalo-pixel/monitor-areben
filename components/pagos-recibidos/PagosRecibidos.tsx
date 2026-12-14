@@ -225,7 +225,7 @@ export function PagosRecibidos() {
 
       {r?.admin && <CuentaDeCobro marca={marca} cuentas={r.cuentas || []} onCambio={() => setTick((n) => n + 1)} />}
       {r?.admin && r.avisos && (r.cuentas?.length ?? 0) > 0 && (
-        <AvisosMp marca={marca} cuentas={r.cuentas || []} avisos={r.avisos} onCambio={() => setTick((n) => n + 1)} />
+        <AvisosMp cuentas={r.cuentas || []} avisos={r.avisos} />
       )}
 
       {r?.admin && r.conectada && (
