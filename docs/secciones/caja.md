@@ -339,7 +339,32 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   porque Vercel guarda los logs ~1 h): cuántos pagos leyó, los del monto (id, monto, hora, si estaba tomado), las
   competidoras y el resultado (`intentoDeCruce`/`sumarIntento`, `lib/caja/cruce.core.js`). Lo mismo cada 5 s ⛔ escribe:
   corre `hasta` una vez por minuto; quedan 40 y el primero siempre. Sin la columna, el cruce anda igual.
-- 🔑 **Cuando ⛔ llega justa, cinco salidas (Bruno, 12-oct, segunda tanda; la cuarta el 3-dic, la quinta el 4-dic)** en el mismo modal (y en el cartel ámbar):
+- 🔑 **VENTANA NUEVA (Bruno 10/13-dic, Tablero 2529; maqueta https://claude.ai/artifact/7DZGoMr8YZxAFgPQGovGur)** —
+  `components/caja/EsperaTransferencia.tsx` (antes en `partes.tsx`, que la reexporta). «Esperando transferencia» + la cuenta; los
+  pagos; TRES salidas: **«Comprobante verificado»** (absorbe «Autoriza la encargada»: el pago que elige la cajera viaja como `pago`)
+  y **«Cambiar cuenta»** (era «Transfirió a otra cuenta») — las dos **bloqueadas 10 s desde `creada_en`** (`ESPERA_SALIDA_MS`, lo
+  cumple también el servidor: 409 «Esperá unos segundos.») + **PIN de la encargada** (botoncitos con la inicial, `leerEncargadas`) +
+  nota opcional + **mail a Darío y Bruno EN EL MOMENTO** (`mailAlerta`, Mailer/SES; el de la hora sigue) — y **«Varios pagos»**
+  (era «Completar con otro cobro»). 🔑 **«Cambiar cuenta» va sobre la CUENTA REAL** (Bruno 13-dic): Areben Comercial ⇒ su Cuenta
+  Corriente de MP, Darío ⇒ su Caja de Ahorro de MP, **Terceros ⇒ la cuenta real «Terceros»** (`cuentaRealDe`; se da de alta en el
+  DASHBOARD: `cuenta_real` se copia de ahí y lo que ⛔ viene se desactiva). Bruno ⛔ es opción. El pago guarda `cuenta_real`; como la
+  ruta del local fija la cuenta y `registrarVenta` ⛔ acepta otra, `registrarEnErp` la corrige DESPUÉS (`cuentaRealDeLaCaja` ⇒
+  `corregirMedioCobro`, excepción `FUERA_DE_RUTA`, con motivo). Antes «otra cuenta» ⛔ cambiaba la cuenta real (el 131, a mano).
+  Mientras se sigue vendiendo, la venta es una LÍNEA arriba (`compacta`, sigue mirando MP) con «Ver venta». `confirmar-con-pin` queda
+  en el servidor (una pestaña con la versión vieja) pero la pantalla ⛔ lo usa.
+  🔑 **El CAMBIO usa LA MISMA ventana** (13-dic): la pieza común es `VentanaTransferencia` (dibuja y lleva las vistas; quién la usa
+  pregunta y registra por `acciones`); `EsperaTransferencia` es la de la venta (polling, compacta, cancelar) y `EsperaCambio`
+  (`partesCambio.tsx`) la del cambio. 🔴 **El cambio ⛔ se guarda esperando**: `useCambio.mandar` reenvía el cambio entero cada 5 s y
+  cada salida viaja como `salida` del pedido (`leerSalidaCambio`); el servidor (`salidaDelCambio` en `api/_erp.js`) aplica las MISMAS
+  reglas (10 s desde `desde`, PIN con `verificarPin`, pago del monto en MP ⇒ ⛔ «Cambiar cuenta») y el mail (`mailAlerta` con
+  `tipo: 'cambio'`). «Cambiar cuenta» en el cambio va AL REGISTRAR: el pago de transferencia lleva `cuenta_real` + `fuera_de_ruta`
+  (motor `cobroReal`, areben-motor #34), porque un cambio ⛔ se corrige después (`ES_CAMBIO`). «Varios pagos» guarda
+  `detalle.mp.pagos` y los reclamados los leen. ⛔ El cron de la hora ⛔ mira cambios: el comprobante sin pago lo avisa el mail del
+  momento. Sin «Cancelar venta» en el cambio (⛔ hay nada guardado).
+- 🔑 **Corregir el MONTO de un cobro** (Bruno 13-dic, la #32623: cobró $45.000, entraron $42.500): ERP › Ventas › ficha › «Corregir
+  monto del cobro…», sólo **Administración** (`corregir-monto`). Motor `corregirMontoCobro` (migración **102**: monto antes/después
+  en `venta_pago_correccion`; `venta_pago_vigente` toma el último). El precio va aparte («Corregir precio»): con los dos ⛔ queda diferencia.
+- 🔑 **Cuando ⛔ llega justa, cinco salidas — HASTA EL 13-DIC (lo de abajo es la historia de cada una) (Bruno, 12-oct, segunda tanda; la cuarta el 3-dic, la quinta el 4-dic)** en el mismo modal (y en el cartel ámbar):
   - **«Comprobante verificado»** (Bruno, 4-dic: «no pueden esperar pq tienen el cliente ahí»). 🔴 **La búsqueda de MP
     (`/v1/payments/search`) muestra un pago con MINUTOS de demora**: el de $99.400 de Jose (#32379, 14:14:21) ⛔ aparecía a
     las ~14:25 y sí a las 14:30; a Cami le aparecen en segundos. La cajera mira el comprobante en el teléfono, nº de operación

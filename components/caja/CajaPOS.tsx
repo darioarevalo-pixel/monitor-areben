@@ -1297,7 +1297,7 @@ function POS() {
 pendientes
             .filter((v) => v.estado === 'esperando_pago' && v.id !== validando?.id)
             .map((v) => (
-              <EsperaTransferencia key={v.id} venta={v} reglas={reglas} onLlego={llegoTransferencia} onCambio={refrescarPendientes} onCambiarPago={volverAlCarrito} />
+              <EsperaTransferencia key={v.id} venta={v} reglas={reglas} onLlego={llegoTransferencia} onCambio={refrescarPendientes} compacta onVer={() => setValidando(v)} />
             ))
   )
   // El precio LOCAL de Stunned del ERP (28-oct) ⛔ se pudo leer: la Caja cobra el de Tienda Nube, y lo dice.
@@ -1459,8 +1459,9 @@ pendientes
                 venta={validando}
                 reglas={reglas}
                 onLlego={(v) => {
-                  setValidando(null)
+                  // «¡Listo! Venta cobrada» (Bruno 10-dic) se ve un momento; el ticket sale ya.
                   llegoTransferencia(v)
+                  setTimeout(() => setValidando((x) => (x && x.id === v.id ? null : x)), 1500)
                 }}
                 onCambio={() => {
                   setValidando(null)

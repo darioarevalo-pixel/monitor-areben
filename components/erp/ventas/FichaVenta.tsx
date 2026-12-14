@@ -9,12 +9,12 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Button, Field, MenuAcciones, Modal, Notice, Select, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
+import { Button, Field, Input, MenuAcciones, Modal, Notice, Select, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
 import { DatoFicha, FichaCostado, type HechoHistorial, type PieFicha } from '@/components/ui/FichaCostado'
 import { usePantallaAngosta } from '@/lib/movil'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
-  anularVenta, corregirMedioDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
+  anularVenta, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
   type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
@@ -82,6 +82,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const [medioAbierto, setMedioAbierto] = useState(false)
   const [medioNuevo, setMedioNuevo] = useState('')
   const [motivoMedio, setMotivoMedio] = useState('')
+  // Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): la #32623 cobró $45.000 y entraron $42.500.
+  const [montoAbierto, setMontoAbierto] = useState(false)
+  const [montoNuevo, setMontoNuevo] = useState('')
+  const [motivoMonto, setMotivoMonto] = useState('')
   const [cuentaReal, setCuentaReal] = useState('')
   const puedeErp = usePuedeErp(marca)
   const [precios, setPrecios] = useState<Record<number, string>>({})
@@ -182,6 +186,14 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     onCambio(`Venta ${fila.ref}: el cobro de ${plata(r.correccion.monto)} pasó de ${r.correccion.cuenta_antes} a ${r.correccion.cuenta_despues}.`)
   }, 'No se pudo corregir la forma de pago.')
 
+  const cobrosEnPlata = (ficha?.pagos ?? []).filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo' && p.medio !== 'entrega')
+  const montoLeido = Number(String(montoNuevo).replace(/\./g, '').replace(',', '.'))
+  const confirmarMonto = () => correr(async () => {
+    const r = await corregirMontoDeVenta(marca, fila.id, { monto: montoLeido, motivo: motivoMonto })
+    setMontoAbierto(false)
+    onCambio(`Venta ${fila.ref}: el cobro pasó de ${plata(r.correccion.monto_antes)} a ${plata(r.correccion.monto_despues)}.`)
+  }, 'No se pudo corregir el monto.')
+
   async function hacerNC() {
     const ok = await confirmar({
       titulo: `¿Hacer la nota de crédito de la venta ${fila.ref}?`,
@@ -204,6 +216,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     ...(puede.corregir && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'precio', label: 'Corregir precio…', icono: 'lapiz' as const, disabled: !extra || !ficha, onClick: abrirCorregir }] : []),
     ...(puede.corregirProductos && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && !['tn', 'ml', 'mayorista'].includes(fila.origen) ? [{ key: 'productos', label: 'Corregir productos…', icono: 'lapiz' as const, onClick: () => setCorrigiendoProductos(true) }] : []),
     ...(puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'medio', label: 'Corregir forma de pago…', icono: 'pesos' as const, disabled: !extra, onClick: () => { setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } }] : []),
+    ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'monto', label: 'Corregir monto del cobro…', icono: 'pesos' as const, disabled: !ficha, onClick: () => { setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } }] : []),
     ...(puedeErp('anular') ? [{ key: 'anular', label: 'Anular…', icono: 'anular' as const, tone: 'danger' as const, disabled: !!ficha?.puedeAnular || fila.anulada, hint: ficha?.puedeAnular ?? undefined, onClick: () => setAnulando(true) }] : []),
   ]
   // 📱 En el celular los botones de arriba bajan al pie: la principal es cobrar; lo demás, al «⋯».
@@ -515,6 +528,26 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         </div>
         <Field label="Motivo" required>
           <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivoMedio} onChange={(e) => setMotivoMedio(e.target.value)} />
+        </Field>
+      </Modal>
+      <Modal
+        abierto={montoAbierto} onCerrar={() => setMontoAbierto(false)} titulo={`Corregir el monto del cobro de la venta ${fila.ref}`}
+        pie={<>
+          <Button variant="outline" onClick={() => setMontoAbierto(false)}>Cancelar</Button>
+          <Button disabled={trabajando || !(montoLeido > 0) || cobrosEnPlata.length !== 1 || motivoMonto.trim().length < MOTIVO_MINIMO} onClick={() => void confirmarMonto()}>Corregir monto</Button>
+        </>}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
+          <Notice tone="neutral">
+            Figura: {cobrosEnPlata.map((p) => `${p.cuenta ?? p.medio ?? 'pago'} ${plata(p.monto)}`).join(' · ') || '—'}. El precio se corrige aparte.
+          </Notice>
+          {cobrosEnPlata.length > 1 && <Notice tone="warning">La venta tiene más de un cobro: todavía no disponible.</Notice>}
+          <Field label="Monto" required>
+            <Input inputMode="decimal" value={montoNuevo} onChange={(e) => setMontoNuevo(e.target.value)} style={{ maxWidth: 200 }} />
+          </Field>
+        </div>
+        <Field label="Motivo" required>
+          <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivoMonto} onChange={(e) => setMotivoMonto(e.target.value)} />
         </Field>
       </Modal>
     </FichaCostado>

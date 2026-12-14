@@ -701,3 +701,8 @@
 
 /* «Actualizar» (BotonActualizar, PiezasLista): la flecha gira mientras lee. */
 @keyframes mo-girar { to { transform: rotate(360deg) } }
+
+/* «Esperando transferencia» (Caja, ventana nueva 13-dic): el punto late mientras se mira Mercado Pago. */
+@keyframes mo-latido { 50% { opacity: .25 } }
+.caja-latido { animation: mo-latido 1.4s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .caja-latido { animation: none } }

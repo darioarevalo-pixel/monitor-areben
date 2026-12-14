@@ -98,8 +98,11 @@ function validarPagos(pagos, conf, marca, total, { base = null, comisionConocida
       comision = num(p.comision)
       if (!(Number.isFinite(comision) && comision >= 0 && comision <= f.monto)) return { error: fallo('ENTRADA_INVALIDA', 'La comisión va de 0 al monto del pago', `pagos[${i}].comision`) }
     }
+    // «Cambiar cuenta» (Bruno 13-dic): la plata fue a otra cuenta real que la de la ruta, autorizado (`cobroReal`, `fueraDeRuta`).
+    if (p.fuera_de_ruta != null && typeof p.fuera_de_ruta !== 'boolean') return { error: fallo('ENTRADA_INVALIDA', 'fuera_de_ruta es sí o no', `pagos[${i}].fuera_de_ruta`) }
+    if (p.fuera_de_ruta === true && !p.cuenta_real) return { error: fallo('ENTRADA_INVALIDA', 'Fuera de ruta sin la cuenta real', `pagos[${i}].cuenta_real`) }
     filas.push(f)
-    cuentas.push({ cuenta, elegida: p.cuenta_real ?? null, tipo_pago, cuotas, comision })
+    cuentas.push({ cuenta, elegida: p.cuenta_real ?? null, fueraDeRuta: p.fuera_de_ruta === true, tipo_pago, cuotas, comision })
   }
   const suma = filas.reduce((s, p) => s + p.monto, 0)
   if (base != null) {
@@ -118,8 +121,8 @@ function validarPagos(pagos, conf, marca, total, { base = null, comisionConocida
 function pagosConCuenta(p, conf, venta) {
   const pagos = []
   for (const [i, f] of p.filas.entries()) {
-    const { cuenta, elegida, tipo_pago, cuotas, comision } = p.cuentas[i]
-    const r = cobroReal({ monto: f.monto, elegida, tipo_pago, cuotas, comision }, cuenta, { marca: venta.marca, canal: venta.canal, en: venta.ocurrida_en }, conf)
+    const { cuenta, elegida, fueraDeRuta, tipo_pago, cuotas, comision } = p.cuentas[i]
+    const r = cobroReal({ monto: f.monto, elegida, fueraDeRuta, tipo_pago, cuotas, comision }, cuenta, { marca: venta.marca, canal: venta.canal, en: venta.ocurrida_en }, conf)
     if (!r.ok) return { error: fallo(r.codigo, r.mensaje, `pagos[${i}].cuenta_real`) }
     pagos.push({ id: randomUUID(), venta_id: venta.id, ...f, ...r.cobro })
   }

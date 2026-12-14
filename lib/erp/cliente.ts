@@ -357,8 +357,18 @@ export type ClienteCambio = { doc: string; nombre: string; whatsapp?: string | n
 export type CruceCambio = { estado: string; motivo?: string }
 export type PagoMp = { id: string; monto: number; cuando: string; origen?: string; coincide: boolean; diferencia: number }
 export type RespuestaCambio =
-  | { ok: true; esperando?: false; venta: { id: string; numero: number; diferencia?: number }; total: number; aFavor: number; desestimado?: number; saldo: number | null; ncPendiente: boolean; yaExistia: boolean }
-  | { ok: true; esperando: true; espera: number; total: number; desde: string; cruce: CruceCambio; recientes?: PagoMp[] }
+  | { ok: true; esperando?: false; venta: { id: string; numero: number; diferencia?: number }; total: number; aFavor: number; desestimado?: number; saldo: number | null; ncPendiente: boolean; yaExistia: boolean; mail?: { error?: string } }
+  | { ok: true; esperando: true; espera: number; total: number; desde: string; cruce: CruceCambio; recientes?: PagoMp[]; cuentaMp?: string | null }
+
+/**
+ * Las salidas de «Validar transferencia» en el cambio (ventana nueva, Bruno 10/13-dic, Tablero 2529): las mismas de la venta. El
+ * servidor las valida y registra el cambio (`leerSalidaCambio`).
+ */
+export type SalidaCambio =
+  | { tipo: 'comprobante'; encargada: { persona: string; pin: string }; nota?: string; operacion?: string; pago?: string | null }
+  | { tipo: 'cuenta'; encargada: { persona: string; pin: string }; nota?: string; titular: string; banco?: string }
+  | { tipo: 'varios'; pagos: string[] }
+  | { tipo: 'sin_cuenta'; operacion?: string }
 
 /**
  * El cambio. Con transferencia contesta `esperando` hasta que llega el pago: la pantalla repite el MISMO
@@ -377,6 +387,8 @@ export const cambiarVenta = (marca: MarcaErp, c: {
   desestimar?: boolean
   devueltas: Array<{ lineaId: string; cantidad: number } | DevueltaSuelta>; items: PrendaNueva[]
   pagos: Array<{ cuenta: number; base?: number }>; total: number; desde?: string | null; pago?: string | null; comprobante?: string | null; cliente?: ClienteCambio | null; saldo?: number
+  /** Una salida de la ventana de la transferencia; `todos`: la lista de pagos larga (comprobante, varios pagos). */
+  salida?: SalidaCambio; todos?: boolean
 }) =>
   pedir<RespuestaCambio>(post({ accion: 'cambiar', marca, ...c }), '', 'No se pudo registrar el cambio.')
 
@@ -636,6 +648,10 @@ export const corregirProductosDeVenta = (marca: MarcaErp, ventaId: string, c: Pr
 export type MedioCorregido = { medio_antes: string; medio_despues: string; cuenta_antes: string; cuenta_despues: string; monto: number; comision_despues: number | null }
 export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string }) =>
   pedir<{ ok: true; correccion: MedioCorregido; avisos: string[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
+export type MontoCorregido = { monto_antes: number; monto_despues: number; cuenta: string | null }
+/** Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): el precio se corrige aparte. */
+export const corregirMontoDeVenta = (marca: MarcaErp, ventaId: string, c: { monto: number; motivo: string; pagoId?: string }) =>
+  pedir<{ ok: true; correccion: MontoCorregido }>(post({ accion: 'corregir-monto', marca, ventaId, ...c }), '', 'No se pudo corregir el monto.')
 export const guardarNotaDeVenta = (marca: MarcaErp, ventaId: string, texto: string, reemplazaId: string | null) =>
   pedir<{ ok: true }>(post({ accion: 'nota-venta', marca, ventaId, texto, reemplazaId }), '', 'No se pudo guardar la nota.')
 export const cobrarVentaErp = (marca: MarcaErp, c: { ventaId: string; clienteId: string; linea: string; monto: number; saldo: number; cuenta: string; cuentaReal?: string; canal: string | null; fecha: string; ref: string; prueba: boolean; cheque?: ChequeACobrar }) =>

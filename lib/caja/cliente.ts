@@ -307,20 +307,19 @@ export const cruzarVenta = (id: string, pago?: string, todos?: boolean) =>
 /** Transfirió de menos y mandó el resto: los pagos de MP que juntos completan la venta (Bruno, 12-oct). */
 export const confirmarVarios = (id: string, pagos: string[]) =>
   post<Resultado>({ action: 'confirmar-varios', id, pagos }, 'No se pudieron confirmar los cobros.')
-/** Transfirió a OTRA cuenta nuestra (Bruno, 12-oct): se confirma ya y sale un mail a Darío y Bruno. */
-export const confirmarOtraCuenta = (id: string, titular: string, banco: string) =>
-  post<Resultado & { mail?: { error?: string } }>({ action: 'confirmar-otra-cuenta', id, titular, banco }, 'No se pudo confirmar la transferencia.')
+/** Lo que piden «Comprobante verificado» y «Cambiar cuenta» (ventana nueva, Bruno 10/13-dic): la encargada con su PIN y una nota opcional. */
+export type Autorizacion = { encargada: { persona: string; pin: string }; nota?: string }
+
+/** «Cambiar cuenta» (Bruno 10/13-dic): transfirió a otra cuenta (Areben Comercial, Darío o Terceros). Banco opcional. */
+export const confirmarOtraCuenta = (id: string, d: Autorizacion & { titular: string; banco?: string }) =>
+  post<Resultado & { mail?: { error?: string } }>({ action: 'confirmar-otra-cuenta', id, titular: d.titular, encargada: d.encargada, ...(d.banco ? { banco: d.banco } : {}), ...(d.nota ? { nota: d.nota } : {}) }, 'No se pudo cobrar la venta.')
 
 /**
- * La plata llegó y el sistema ⛔ la conecta (ítem 769, Bruno 3-dic): autoriza la encargada con su PIN y sale el ticket.
- * `pago`: el de la lista que es de esta clienta (aunque ⛔ sea del monto); sin él, el servidor ata el del monto si hay uno solo.
+ * «Comprobante verificado» (Bruno 4-dic; con PIN y nota desde la ventana nueva, 10/13-dic): la venta sale ya; `pago` = el de la
+ * lista que eligió la cajera (puede ⛔ ser del monto); sin él, el servidor ata el único del monto o lo ata el cron cuando aparece.
  */
-export const confirmarConPin = (id: string, d: { encargada: { persona: string; pin: string }; motivo: string; operacion?: string; pago?: string | null }) =>
-  post<Resultado>({ action: 'confirmar-con-pin', id, encargada: d.encargada, motivo: d.motivo, ...(d.operacion ? { operacion: d.operacion } : {}), ...(d.pago ? { pago: d.pago } : {}) }, 'No se pudo confirmar la venta.')
-
-/** «Comprobante verificado» (Bruno, 4-dic): la venta sale ya y el pago de MP se ata solo cuando aparece. */
-export const confirmarComprobante = (id: string, operacion?: string) =>
-  post<Resultado>({ action: 'confirmar-comprobante', id, ...(operacion ? { operacion } : {}) }, 'No se pudo cobrar la venta.')
+export const confirmarComprobante = (id: string, d: Autorizacion & { operacion?: string; pago?: string | null }) =>
+  post<Resultado & { mail?: { error?: string } }>({ action: 'confirmar-comprobante', id, encargada: d.encargada, ...(d.operacion ? { operacion: d.operacion } : {}), ...(d.nota ? { nota: d.nota } : {}), ...(d.pago ? { pago: d.pago } : {}) }, 'No se pudo cobrar la venta.')
 
 /** `cambio_pago`: la clienta paga de otra forma y el carrito vuelve al POS (Bruno, 12-oct). */
 export const cancelarVenta = (id: string, motivo?: 'cambio_pago') => post<{ venta: Venta }>({ action: 'cancelar', id, ...(motivo ? { motivo } : {}) }, 'No se pudo cancelar la venta.')

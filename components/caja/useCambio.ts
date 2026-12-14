@@ -15,14 +15,14 @@
  * Zattia 23-nov), ⛔ «sólo Stunned»: el servidor decide igual con la línea del PRODUCTO (`marcaDelCambio`). Un cambio es de UNA marca.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { baseParaMonto, cuentaDeMedio, renglones } from '@/lib/caja/core.core.js'
 import { aNumero } from '@/lib/caja/textos'
 import { hoyIso } from '@/lib/fechas/dia'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import type { Config, Stock, Variante } from '@/lib/caja/cliente'
-import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type VentaGnCambio } from '@/lib/erp/cliente'
+import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type SalidaCambio, type VentaGnCambio } from '@/lib/erp/cliente'
 import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, nuevasDelCambio } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
 import { deVentas } from '@/lib/erp/ticket-erp'
@@ -89,7 +89,7 @@ export type PreguntaBikini =
   | { tipo: 'devuelve'; indice: number; nombre: string; clave: string; parte: string }
   | { tipo: 'lleva'; variante: Variante; opciones: ConjuntoCaja[]; stock?: Stock }
 export type Hecho = { numero: number; cobrado: number; aFavor: number; /** Lo que la clienta dejó (desestimado con PIN). */ desestimado: number; saldo: number | null; ncPendiente: boolean; /** Para imprimir (y reimprimir) el comprobante del cambio. */ comprobante: ComprobanteCambio }
-export type Espera = { desde: string; monto: number; cruce: CruceCambio; recientes: PagoMp[] }
+export type Espera = { desde: string; monto: number; cruce: CruceCambio; recientes: PagoMp[]; /** La cuenta de Mercado Pago que mira (su nombre). */ cuentaMp: string | null }
 
 const nuevoId = () => crypto.randomUUID()
 export const claveDePrenda = (productId: number, sizeId: number) => `${productId}_${sizeId}`
@@ -207,6 +207,9 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   /** Bruno (14-nov): la clienta DEJA lo que queda a favor ⇒ ⛔ se guarda saldo ni se pide la clienta, pero sí el PIN de la encargada. */
   const [desestima, setDesestima] = useState(false)
   const [id, setId] = useState(nuevoId)
+  /** El cambio que está en pantalla (para descartar la respuesta de uno que ya ⛔ está) y si la ventana pide la lista larga. */
+  const idVivo = useRef<string | null>(id)
+  const verTodos = useRef(false)
   /** 🩱 La pregunta abierta de una bikini, y lo que ya se contestó de cada bikini de la venta («completa» o «otro talle»). */
   const [preguntaBikini, setPreguntaBikini] = useState<PreguntaBikini | null>(null)
   const [decididas, setDecididas] = useState<Record<number, 'completa' | 'talle'>>({})
@@ -250,7 +253,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     setDesestima(false)
     setPreguntaBikini(null)
     setDecididas({})
-    setId(nuevoId())
+    const nuevo = nuevoId()
+    idVivo.current = nuevo
+    verTodos.current = false
+    setId(nuevo)
   }
 
   /** Con una venta elegida (gn o erp) no se devuelve de más: la regla de la Caja, contando lo ya cambiado. */
@@ -620,12 +626,15 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     }
   }
 
-  /** El pedido del cambio: el mismo cada vez (mismo `id`), así repetirlo no duplica. */
-  async function mandar(extra: { pago?: string | null; comprobante?: string | null } = {}) {
+  /** El pedido del cambio: el mismo cada vez (mismo `id`), así repetirlo no duplica. Una salida de la ventana de la transferencia
+   *  (`salida`) TIRA con el error para la cajera. Una respuesta de un cambio que ya ⛔ está en pantalla (se registró o se empezó
+   *  otro mientras viajaba) se descarta: ⛔ vuelve a abrir la espera. */
+  async function mandar(extra: { pago?: string | null; comprobante?: string | null; salida?: SalidaCambio } = {}) {
     if (!venta) return
+    const deEste = id
     const comun = {
       id, items,
-      pagos: resto > 0 ? pedidos : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado,
+      pagos: resto > 0 ? pedidos : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado, ...(verTodos.current ? { todos: true } : {}),
       cliente: pideClienta ? { doc: clienta.doc, nombre: clienta.nombre, whatsapp: clienta.whatsapp || null } : null,
       ...(desestimaSaldo ? { desestimar: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...extra,
@@ -639,18 +648,20 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       : venta.origen.tipo === 'gn'
         ? { ...comun, gnVentaId: venta.origen.id, devueltas: suelta }
         : { ...comun, sinTicket: true, pin: encargada.pin, pinPersona: encargada.persona.trim(), devueltas: suelta })
+    if (idVivo.current !== deEste) return
     if (r.esperando) {
-      setEspera({ desde: r.desde, monto: r.espera, cruce: r.cruce, recientes: r.recientes ?? [] })
+      setEspera({ desde: r.desde, monto: r.espera, cruce: r.cruce, recientes: r.recientes ?? [], cuentaMp: r.cuentaMp ?? null })
       return
     }
+    idVivo.current = null
     setHecho({ numero: r.venta.numero, cobrado: r.total, aFavor: r.aFavor, desestimado: r.desestimado ?? 0, saldo: r.saldo, ncPendiente: r.ncPendiente, comprobante: comprobanteDe(r) })
     empezarDeNuevo()
   }
 
   const confirmar = (extra?: { pago?: string | null; comprobante?: string | null }) => correr(() => mandar(extra), 'No se pudo registrar el cambio.')
 
-  // Mientras se espera la transferencia, se vuelve a mirar Mercado Pago cada 5 s (como la Caja).
-  const esperando = !!espera && espera.cruce.estado === 'esperando'
+  // Mientras se espera la transferencia, se vuelve a mirar Mercado Pago cada 5 s (como la Caja), también con pagos para elegir.
+  const esperando = !!espera && espera.cruce.estado !== 'sin_cuenta'
   useEffect(() => {
     if (!esperando) return
     // Un error se MUESTRA y el sondeo sigue (el cambio de estado vuelve a armar el efecto): callado se cortaba.
@@ -664,6 +675,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,
+    /** Para la ventana de la transferencia: manda el cambio (con una salida) y TIRA con el error; y pide la lista larga de pagos. */
+    mandar, verTodos: (si: boolean) => { verTodos.current = si; if (si && espera) void mandar().catch(() => {}) },
     preguntaBikini, setPreguntaBikini, devolverBikiniCompleta, devolverSoloLaParte, llevarBikini, problemaBikini, decididas,
     /** Lo que se lleva, en pesos (los importes de `renglones`). */
     seLleva: Math.round(filas.reduce((s, f) => s + f.importe, 0) * 100) / 100,

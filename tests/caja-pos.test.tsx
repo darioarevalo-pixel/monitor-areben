@@ -31,6 +31,8 @@ vi.mock('@/store/useAgenda', () => {
   return { useAgenda: Object.assign((sel: (s: unknown) => unknown) => sel(st), { getState: () => st }) }
 })
 vi.mock('@/components/layout/acciones', () => ({ HeaderAcciones: ({ children }: { children: React.ReactNode }) => children }))
+// Las encargadas de la marca (los botoncitos con la inicial de la ventana nueva, Bruno 10-dic).
+vi.mock('@/lib/erp/cliente', async (orig) => ({ ...(await orig<object>()), leerEncargadas: vi.fn(async () => ({ encargadas: [{ usuario: 'josefina', nombre: 'Josefina' }, { usuario: 'cami', nombre: 'Cami' }] })) }))
 vi.mock('@/lib/caja/cliente', async (orig) => ({
   ...(await orig<typeof import('@/lib/caja/cliente')>()),
   leerConfig: vi.fn(async () => ({ reglas: { redondeo: 100, cuentas: {} }, politica_cambio: null })),
@@ -42,6 +44,7 @@ vi.mock('@/lib/caja/cliente', async (orig) => ({
   cruzarVenta: vi.fn(async () => ({ venta: null, cruce: { estado: 'esperando' }, recientes: [{ id: '998812', monto: 12300, cuando: new Date().toISOString(), origen: 'banco', coincide: false }], cuentaMp: 'Areben Comercial' })),
   confirmarVarios: vi.fn(),
   confirmarOtraCuenta: vi.fn(),
+  confirmarComprobante: vi.fn(),
   cancelarVenta: vi.fn(),
   elegirVariante: vi.fn(),
   leerVentasTurno: vi.fn(),
@@ -397,14 +400,20 @@ describe('POS · paso «Validar transferencia» (Bruno, 12-oct)', () => {
     await act(async () => fin.click())
     await act(async () => new Promise((r) => setTimeout(r, 10)))
     const t = document.body.textContent || ''
-    expect(t).toContain('Transferencia pendiente de')
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Seguir vendiendo mientras llega')
-    expect(t).toContain('Últimos pagos en Mercado Pago (Areben Comercial)')
-    expect(t).toContain('operación ····8812')
+    // Ventana nueva (Bruno 10/13-dic): «Esperando transferencia» y abajo, más sutil, la cuenta que se mira.
+    expect(t).toContain('Esperando transferencia')
+    expect(t).toContain('Cuenta · Areben Comercial')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Seguir vendiendo')
+    expect(t).toContain('Otro banco')
+    expect(t).toContain('····8812')
+    // 🔴 recién guardada: «Comprobante verificado» y «Cambiar cuenta» bloqueados los primeros 10 s; «Varios pagos» ⛔.
+    const tile = (x: string) => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.startsWith(x)) as HTMLButtonElement
+    expect(tile('Comprobante verificado').disabled).toBe(true)
+    expect(tile('Cambiar cuenta').disabled).toBe(true)
+    expect(tile('Varios pagos').disabled).toBe(false)
     // «Seguir vendiendo» cierra el paso: la venta queda esperando en el cartel de arriba.
-    await act(async () => boton('Seguir vendiendo mientras llega').click())
-    // La venta sigue esperando en el cartel de arriba, ya ⛔ en el modal.
-    expect(document.body.textContent).not.toContain('Seguir vendiendo mientras llega')
+    await act(async () => boton('Seguir vendiendo').click())
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 })
 
@@ -418,56 +427,81 @@ describe('POS · la transferencia que ⛔ llega justa (Bruno, 12-oct, segunda ta
   const VENTA = { id: '0d6c1c2e-1111-4222-8333-944445555666', estado: 'esperando_pago', espera_monto: 13400, total: 13400, subtotal: 14900, creada_en: new Date(Date.now() - 60_000).toISOString(), renglones: [{ product_id: 1, size_id: 1, cantidad: 1, precio: 14900, nombre: 'PRENDA 1', talle: 'M' }], pagos: [{ cuenta: 13015, monto: 13400 }], email: null, usuario: 'Sofi' }
   const reciente = (id: string, monto: number, diferencia: number, coincide = false) => ({ id, monto, cuando: new Date().toISOString(), origen: 'mp', coincide, diferencia })
 
-  it('🔑 «Completar con otro cobro»: suma pagos, dice cuánto falta y confirma con los dos', async () => {
+  it('🔑 «Varios pagos» (era «Completar con otro cobro»): agrega pagos, dice el pendiente y cobra con los dos', async () => {
     const { cruzarVenta, confirmarVarios } = await import('@/lib/caja/cliente')
     vi.mocked(cruzarVenta).mockResolvedValue({ venta: VENTA, cruce: { estado: 'esperando' }, recientes: [reciente('111', 13300, -100, true), reciente('222', 100, -13300)], cuentaMp: 'Areben Comercial' } as never)
     vi.mocked(confirmarVarios).mockResolvedValueOnce({ venta: { ...VENTA, estado: 'en_gn', gn_number: 30100 } } as never)
     const onLlego = vi.fn()
     await montar(<EsperaTransferencia venta={VENTA as never} reglas={null} onLlego={onLlego} onCambio={() => {}} />)
-    await hastaQue(() => (document.body.textContent || '').includes('de menos'))
-    // La tolerancia: el de $13.300 se marca «de menos», ⛔ «monto exacto».
-    expect(document.body.textContent).toContain('$100 de menos')
-    await act(async () => boton('Completar con otro cobro').click())
-    const sumar = () => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Sumar')
-    await hastaQue(() => sumar().length === 2)
+    await hastaQue(() => (document.body.textContent || '').includes('− $100'))
+    // La tolerancia: el de $13.300 se marca «− $100», ⛔ «Coincide»; el de $100 ⛔ coincide.
+    expect(document.body.textContent).toContain('− $100')
+    expect(document.body.textContent).toContain('No coincide')
+    await act(async () => boton('Varios pagos').click())
+    const agregar = () => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Agregar')
+    await hastaQue(() => agregar().length === 2)
     expect(vi.mocked(cruzarVenta)).toHaveBeenLastCalledWith(VENTA.id, undefined, true)
-    await act(async () => sumar()[0].click())
-    expect(document.body.textContent).toContain('Elegidos $13.300 · falta $100')
-    await act(async () => sumar()[0].click())
-    expect(document.body.textContent).toContain('Elegidos $13.400 · completo')
-    await act(async () => boton('Confirmar con estos 2 cobros').click())
+    await act(async () => agregar()[0].click())
+    expect(document.body.textContent).toContain('Pendiente $100')
+    expect(boton('Cobrar').disabled).toBe(false) // $100 cae en la tolerancia
+    await act(async () => agregar()[0].click())
+    expect(document.body.textContent).toContain('Pendiente $0')
+    await act(async () => boton('Cobrar').click())
     expect(vi.mocked(confirmarVarios)).toHaveBeenCalledWith(VENTA.id, ['111', '222'])
     expect(onLlego).toHaveBeenCalledWith(expect.objectContaining({ gn_number: 30100 }))
+    expect(document.body.textContent).toContain('¡Listo! Venta cobrada')
   })
 
-  it('🔑 «Transfirió a otra cuenta»: titular y banco, recién ahí confirma', async () => {
+  /** Escribe en un input como lo haría la cajera (React escucha el `input`). */
+  const escribir = async (el: HTMLInputElement, v: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+
+  it('🔑 «Cambiar cuenta»: la cuenta, la inicial de la encargada y el PIN; banco y nota opcionales', async () => {
     const { cruzarVenta, confirmarOtraCuenta } = await import('@/lib/caja/cliente')
     vi.mocked(cruzarVenta).mockResolvedValue({ venta: VENTA, cruce: { estado: 'esperando' }, recientes: [], cuentaMp: null } as never)
     vi.mocked(confirmarOtraCuenta).mockResolvedValueOnce({ venta: { ...VENTA, estado: 'en_gn' } } as never)
     const onLlego = vi.fn()
     const { REGLAS_INICIALES } = await import('@/lib/caja/core.core.js')
     await montar(<EsperaTransferencia venta={VENTA as never} reglas={REGLAS_INICIALES as never} onLlego={onLlego} onCambio={() => {}} />)
-    await act(async () => boton('Transfirió a otra cuenta').click())
-    const confirmar = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Validar transferencia') as HTMLButtonElement
-    expect(confirmar().disabled).toBe(true)
+    await act(async () => boton('Cambiar cuenta').click())
+    // Bruno 13-dic: Areben Comercial, Darío y Terceros (⛔ Bruno).
+    expect(boton('Areben Comercial')).toBeTruthy()
+    expect(boton('Terceros')).toBeTruthy()
+    expect(boton('Bruno Arévalo')).toBeFalsy()
+    expect(boton('Cobrar').disabled).toBe(true)
     await act(async () => boton('Darío Arévalo').click())
-    const banco = document.querySelector('input[placeholder^="Galicia"]') as HTMLInputElement
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(banco, 'Galicia')
-      banco.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    expect(confirmar().disabled).toBe(false)
-    await act(async () => confirmar().click())
-    expect(vi.mocked(confirmarOtraCuenta)).toHaveBeenCalledWith(VENTA.id, 'dario', 'Galicia')
+    await hastaQue(() => !!document.querySelector('button[aria-label="Josefina"]'))
+    await act(async () => (document.querySelector('button[aria-label="Josefina"]') as HTMLButtonElement).click())
+    expect(document.body.textContent).toContain('Josefina')
+    expect(boton('Cobrar').disabled).toBe(true)
+    await escribir(document.querySelector('input[type="password"]') as HTMLInputElement, '1234')
+    expect(boton('Cobrar').disabled).toBe(false)
+    await act(async () => boton('Cobrar').click())
+    expect(vi.mocked(confirmarOtraCuenta)).toHaveBeenCalledWith(VENTA.id, { titular: 'dario', encargada: { persona: 'josefina', pin: '1234' }, nota: '', banco: '' })
     expect(onLlego).toHaveBeenCalled()
   })
 
-  it('V4: una tienda sin titulares cargados ⛔ ofrece «Transfirió a otra cuenta»', async () => {
-    const { cruzarVenta } = await import('@/lib/caja/cliente')
-    vi.mocked(cruzarVenta).mockResolvedValue({ venta: VENTA, cruce: { estado: 'esperando' }, recientes: [], cuentaMp: null } as never)
-    await montar(<EsperaTransferencia venta={VENTA as never} reglas={{ redondeo: 100, cuentas: {} }} onLlego={vi.fn()} onCambio={() => {}} />)
-    await hastaQue(() => !!boton('Completar con otro cobro'))
-    expect(boton('Transfirió a otra cuenta')).toBeFalsy()
+  it('🔑 «Comprobante verificado»: con PIN y nota; el pago que elige la cajera viaja (era «Es éste»)', async () => {
+    const { cruzarVenta, confirmarComprobante } = await import('@/lib/caja/cliente')
+    vi.mocked(cruzarVenta).mockResolvedValue({ venta: VENTA, cruce: { estado: 'esperando' }, recientes: [reciente('333', 12000, -1400)], cuentaMp: 'Darío Arévalo' } as never)
+    vi.mocked(confirmarComprobante).mockResolvedValueOnce({ venta: { ...VENTA, estado: 'en_gn' } } as never)
+    const onLlego = vi.fn()
+    await montar(<EsperaTransferencia venta={VENTA as never} reglas={null} onLlego={onLlego} onCambio={() => {}} />)
+    await hastaQue(() => !!boton('Comprobante verificado'))
+    await act(async () => boton('Comprobante verificado').click())
+    await hastaQue(() => !!boton('Elegir'))
+    await act(async () => boton('Elegir').click())
+    // Con un pago elegido, ⛔ pide el N° de operación.
+    expect(document.body.textContent).not.toContain('N° de operación')
+    await hastaQue(() => !!document.querySelector('button[aria-label="Cami"]'))
+    await act(async () => (document.querySelector('button[aria-label="Cami"]') as HTMLButtonElement).click())
+    await escribir(document.querySelector('input[type="password"]') as HTMLInputElement, '4321')
+    await escribir(document.querySelector('input[placeholder="Opcional"]') as HTMLInputElement, 'pagó $12.000')
+    await act(async () => boton('Cobrar').click())
+    expect(vi.mocked(confirmarComprobante)).toHaveBeenCalledWith(VENTA.id, { encargada: { persona: 'cami', pin: '4321' }, nota: 'pagó $12.000', operacion: '', pago: '333' })
+    expect(onLlego).toHaveBeenCalled()
   })
 
   it('🔑 «Cambiar forma de pago» en el POS: cancela con motivo y las prendas vuelven al carrito', async () => {
@@ -477,6 +511,10 @@ describe('POS · la transferencia que ⛔ llega justa (Bruno, 12-oct, segunda ta
     vi.mocked(elegirVariante).mockResolvedValue({ variante: PRENDA.variante, stock: PRENDA.stock } as never)
     vi.mocked(cancelarVenta).mockResolvedValue({ venta: { ...VENTA, estado: 'cancelada' } } as never)
     await montar(<CajaPOS />)
+    // Mientras se sigue vendiendo la venta es una línea arriba; «Ver venta» abre la ventana (13-dic).
+    await hastaQue(() => !!boton('Ver venta'))
+    expect(document.body.textContent).toContain('Esperando transferencia')
+    await act(async () => boton('Ver venta').click())
     await hastaQue(() => !!boton('Cambiar forma de pago'))
     await act(async () => boton('Cambiar forma de pago').click())
     await act(async () => new Promise((r) => setTimeout(r, 10)))
@@ -496,7 +534,9 @@ describe('POS · la transferencia que ⛔ llega justa (Bruno, 12-oct, segunda ta
     disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-otra', renglones: [PRENDA], email: '' }))
     await montar(<CajaPOS />)
     // El carrito guardado se lee aparte: hasta que llega, el carrito está vacío.
-    await hastaQue(() => !!boton('Cambiar forma de pago') && (document.body.textContent || '').includes('PRENDA 1'))
+    await hastaQue(() => !!boton('Ver venta') && (document.body.textContent || '').includes('PRENDA 1'))
+    await act(async () => boton('Ver venta').click())
+    await hastaQue(() => !!boton('Cambiar forma de pago'))
     await act(async () => boton('Cambiar forma de pago').click())
     await hastaQue(() => (document.body.textContent || '').includes('Hay otra venta en el carrito'))
     await act(async () => new Promise((r) => setTimeout(r, 400)))

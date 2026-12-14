@@ -6,7 +6,7 @@
  * (`lib/tn.ts`). El objetivo por defecto es 130% de markup.
  */
 
-import { esStunned, type Linea } from '@/lib/lineas'
+import { esStunned, skuParaLinea, type Linea } from '@/lib/lineas'
 import type { Producto } from './etl/tipos'
 import { matchTn, type IndiceTn } from './tn'
 
@@ -56,12 +56,16 @@ export function ocultosPorFaltaDeCosto(productos: Producto[]): number {
  *
  * ⚠️ El corte por SKU es `esStunned` (`lib/lineas.core.js`), la misma regla que usan el memo, Norte,
  * los conteos y el filtro del ETL — antes estaba escrita acá por tercera vez y **haciendo otra cosa**.
+ *
+ * 🔴 Va con `skuParaLinea` (el proveedor STUNNED cuando el SKU del producto falta), ⛔ con el SKU pelado: el 13-dic-2026
+ * las remeras del Drop 3 de Stunned tenían el SKU vacío en el producto ⇒ `filtrarPorLinea` ya las dejaba en Stunned y
+ * este segundo corte las volvía a sacar (20 de 23 con stock, costo y precio), y en Gerencial de Zattia entraban como Zattia.
  */
 export function computarFilas(productos: Producto[], promoIdx: IndiceTn, objetivo: number, linea: Linea): FilaMargen[] {
   const quiereStunned = linea === 'stunned'
   return productos
     .filter((p) => (p.stock || 0) > 0 && p.unit_cost > 0 && p.retailer_price > 0)
-    .filter((p) => linea === 'bdi' || esStunned(p.sku) === quiereStunned)
+    .filter((p) => linea === 'bdi' || esStunned(skuParaLinea(p)) === quiereStunned)
     .map((p) => {
       const tn = matchTn(p, promoIdx)
       const promo = tn && (tn.promo_price ?? 0) > 0 ? tn.promo_price! : null

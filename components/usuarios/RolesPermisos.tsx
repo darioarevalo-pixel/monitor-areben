@@ -13,7 +13,7 @@ import { Card, Notice, color, space } from '@/components/ui'
 const MARCAS: { id: MarcaErp; nombre: string }[] = [{ id: 'bdi', nombre: 'Bendito Delirio' }, { id: 'zattia', nombre: 'Zattia y Stunned' }]
 const TEXTO: Record<string, string> = {
   'editar-venta': 'Editar los datos de una venta', cobrar: 'Cobrar una venta', cambiar: 'Hacer un cambio', anular: 'Anular una venta',
-  'corregir-precio': 'Corregir el precio de una venta', 'corregir-medio': 'Corregir el medio de un cobro',
+  'corregir-precio': 'Corregir el precio de una venta', 'corregir-medio': 'Corregir el medio de un cobro', 'corregir-monto': 'Corregir el monto de un cobro',
   desarmar: 'Confirmar que volvió la prenda de una anulada', 'facturar-venta': 'Facturar una venta', facturacion: 'Facturación del mes y notas de crédito',
   proveedores: 'Proveedores', ajustar: 'Cargar ajustes y transferencias de stock', 'aprobar-ajuste': 'Aprobar ajustes de stock', 'ajustar-local': 'Ajustar el stock del Local (con PIN)', cuentas: 'Ver las cuentas corrientes',
 }
