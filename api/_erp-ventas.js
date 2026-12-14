@@ -694,10 +694,12 @@ export async function extraDeVenta({ marca, id }, deps = {}) {
     ...(fg ? [{ numero: fg.numero, tipo: 'factura', de: 'gn', cuando: null }] : []),
   ]
   // La «Alerta de stock» de un cambio «Sin stock» de este pedido (Bruno 13-dic): vive en Alertas (base de BDI), se lee sólo si hubo uno.
-  const huboSinStock = o && (delMotor.correcciones?.correcciones || []).some((k) => k.detalle?.cambio_tn && k.detalle?.sin_stock)
+  // Lo que se cambió cuando era PEDIDO (motor sql/103): sigue en el historial de la venta (Bruno 13-dic).
+  const cambiosPedido = o ? await cambiosDelPedido(sb, o.tienda, o.tn_id) : []
+  const huboSinStock = o && ((delMotor.correcciones?.correcciones || []).some((k) => k.detalle?.cambio_tn && k.detalle?.sin_stock) || cambiosPedido.some((k) => k.detalle?.ajuste))
   const alertasStock = huboSinStock ? await alertasStockDe(marca, o, deps) : []
   return {
-    alertasStock,
+    alertasStock, cambiosPedido,
     clienteGn: g?.client_name ?? null, gnNumero: g?.number ?? null, gnEstado: v.detalle?.sale_state ?? g?.sale_state ?? null,
     vendedor: v.vendedor ?? null, entrega: v.entrega ?? null, facturar: v.facturar ?? null, clienteId: v.cliente_id ?? null,
     // 🔑 La ENTREGA QUE COBRA (motor sql/039): si Logística cobró al entregar, la venta lo lleva en `detalle.entrega` (quién, cuándo, con qué; la transferencia queda «por verificar»).
@@ -705,6 +707,36 @@ export async function extraDeVenta({ marca, id }, deps = {}) {
     tn: o ? { numero: o.numero, estado: o.estado, envioTipo: v.detalle?.cobro_erp?.retira_local ? 'pickup' : o.envio_tipo, creadaEn: o.creada_en, actualizadaEn: o.actualizada_en, link: ADMIN[o.tienda] ? `${ADMIN[o.tienda]}/orders/${o.tn_id}` : null } : null,
     facturas, cuentas, ...destinos, ...delMotor,
   }
+}
+
+/** Los «Cambiar producto» de un pedido de TN (motor `pedido_cambio`, sql/103); sin la tabla o si falla, ninguno (la ficha ⛔ se rompe). */
+async function cambiosDelPedido(sb, tienda, tnId) {
+  try {
+    const { data, error } = await sb.from('pedido_cambio').select('en, numero, motivo, usuario, sale, entra, total_antes, total_despues, detalle')
+      .eq('tienda', tienda).eq('tn_id', tnId).order('en')
+    if (error) throw error
+    return data || []
+  } catch (e) {
+    console.error('[erp] historial: cambios del pedido', e?.message ?? e)
+    return []
+  }
+}
+
+/**
+ * EL HISTORIAL DE UN PEDIDO DE TN SIN PAGAR (Bruno 13-dic: «aunque sea pedido, se pueda ver el historial»), `id` = `tn:<tienda>:<tn_id>`:
+ * cuándo entró, cada «Cambiar producto» y sus Alertas de stock. Lo arma `historialDePedido` (lib/erp/ventas-lista.core.js) en la ficha.
+ */
+export async function historialPedidoErp({ marca, id }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  const [, tienda, tnId] = String(id || '').split(':')
+  if (!['bdi', 'zattia', 'stunned'].includes(tienda) || !/^\d+$/.test(tnId ?? '')) return { status: 400, error: 'Pedido inválido' }
+  const sb = deps.sb || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
+  const [{ data: o }, cambiosPedido] = await Promise.all([
+    sb.from('tn_orden').select('tienda, tn_id, numero, creada_en').eq('tienda', tienda).eq('tn_id', tnId).maybeSingle(),
+    cambiosDelPedido(sb, tienda, tnId),
+  ])
+  const alertasStock = o && cambiosPedido.some((k) => k.detalle?.ajuste) ? await alertasStockDe(marca, o, deps) : []
+  return { tn: o ? { numero: o.numero, creadaEn: o.creada_en } : null, cambiosPedido, alertasStock }
 }
 
 /** Las «Alerta de stock» del pedido; si ⛔ se pueden leer, ninguna (la ficha ⛔ se rompe por esto). */

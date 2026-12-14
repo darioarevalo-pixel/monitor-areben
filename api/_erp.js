@@ -152,7 +152,7 @@ import { ACCIONES_DEPOSITO, accionDeDeposito, depositosDeLinea } from './_erp-de
 import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
-import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
+import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
@@ -2672,6 +2672,10 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET' && req.query.vista === 'ventas-buscar') {
       const r = await buscarEnVentas({ marca: String(req.query.marca || ''), linea: String(req.query.linea || ''), q: String(req.query.q || ''), desde: String(req.query.desde || ''), hasta: String(req.query.hasta || '') })
+      return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+    }
+    if (req.method === 'GET' && req.query.vista === 'pedido-historial') {
+      const r = await historialPedidoErp({ marca: String(req.query.marca || ''), id: String(req.query.id || '') })
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'venta-extra') {
