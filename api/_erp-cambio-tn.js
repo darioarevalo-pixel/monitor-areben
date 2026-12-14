@@ -162,10 +162,13 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   if (c.pideForma && !c.forma) return { status: 400, error: 'Falta la forma de pago.' }
 
   // Los productos en el ERP: lo que sale y lo que entra, con el mismo cruce que la venta de TN.
+  /** Los valores de cada variante (modelo de funda, color): van en el ajuste y en la «Alerta de stock». */
+  let valoresTN = new Map()
   const cruce = await deps.conMotor(b.marca, 'Cambiar producto · cruce', async (pg) => {
     const indice = await indiceDe(pg)
     const ids = [...pedido.productos.map((p) => p.variant_id), ...agregar.map((a) => Number(a.variant_id))]
-    const tvs = (await pg.query('select variant_id::text, sku, barcode from tn_variante where tienda = $1 and variant_id = any($2::bigint[])', [b.tienda, ids])).rows
+    const tvs = (await pg.query('select variant_id::text, sku, barcode, valores from tn_variante where tienda = $1 and variant_id = any($2::bigint[])', [b.tienda, ids])).rows
+    valoresTN = new Map(tvs.map((tv) => [Number(tv.variant_id), Array.isArray(tv.valores) ? tv.valores : []]))
     return new Map(tvs.map((tv) => [Number(tv.variant_id), deTN(indice, tv)]))
   })
   if (cruce?.status) return cruce
@@ -176,7 +179,10 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     if (n <= 0) continue
     const erp = cruce.get(p.variant_id)
     if (!erp) return { status: 409, error: `${p.nombre ?? 'Ese producto'} no está vinculado en Areben Gestión.` }
-    sale.push({ product_id: Number(erp.product_id), size_id: Number(erp.size_id), cantidad: n, nombre: p.nombre })
+    // «STAR CASE · iPhone 16 Pro Max · Gris»: el nombre de TN sin su «(…)» y la variante (Bruno 13-dic: «tambien poner la variante de modelo de funda»).
+    const valores = valoresTN.get(p.variant_id) ?? []
+    const nombre = valores.length ? [String(p.nombre ?? '').replace(/\s*\(.*\)\s*$/, ''), ...valores].filter(Boolean).join(' · ') : p.nombre
+    sale.push({ product_id: Number(erp.product_id), size_id: Number(erp.size_id), cantidad: n, nombre })
   }
   const entra = []
   for (const a of agregar) {

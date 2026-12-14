@@ -60,6 +60,8 @@ const Dot = ({ valores }: { valores: string[] }) => <span className="dot" style=
 /** Los chips de la variante: cada valor (modelo, color, talle). */
 export const ChipsVar = ({ valores }: { valores: string[] }) => <>{valores.map((v, i) => <span key={i} className="mini">{colorDe([v]) ? <Dot valores={[v]} /> : null}{v}</span>)}</>
 
+/** El producto con su variante (modelo de funda, color): «STAR CASE · iPhone 16 Pro Max · Gris». */
+const conVariante = (p: ProductoPedidoTN) => [p.nombreProducto ?? p.nombre ?? '', ...p.valores].filter(Boolean).join(' · ')
 type Ren = { p: ProductoPedidoTN; estado: '' | 'eliminado' | 'cambiado'; por: ItemCatalogoTN | null }
 type Estado = { ren: Ren[]; nuevos: ItemCatalogoTN[]; motivo: string; tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; notificar: boolean; bonif: boolean; bonifM: number | null; forma: string | null; busca: number | 'nuevo' | null; q: string }
 
@@ -225,8 +227,8 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
               <div className="tiles">{MOTIVOS.map((m: string, k: number) => <button key={m} className={`tile ${E.motivo === m ? 'on' : ''}`} onClick={() => set((e) => ({ ...e, motivo: m }))}><Cu k={['cajavacia', 'pide', 'puntos'][k]} tono="ne" tam="s" />{m}</button>)}</div>
               {ajustes.map(({ r, quedan }, k) => (
                 <div key={k}>
-                  <div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(depVenta)}</span><span>{r.p.nombreProducto ?? r.p.nombre}</span></span><span className="q">− {r.p.cantidad}</span></div>
-                  <AlertaUb quedan={quedan} nombre={r.p.nombreProducto ?? r.p.nombre ?? ''} />
+                  <div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(depVenta)}</span><span>{conVariante(r.p)}</span></span><span className="q">− {r.p.cantidad}</span></div>
+                  <AlertaUb quedan={quedan} nombre={conVariante(r.p)} />
                 </div>
               ))}
             </section>
@@ -284,8 +286,8 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
                 {cuentas.bonificacion > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>Bonificación</span><span className="num">− {plata(cuentas.bonificacion)}</span></div>}
               </div>
               {ajustes.map(({ r, quedan }, k) => (
-                <div key={`a${k}`}><div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(depVenta)}</span><span>{r.p.nombreProducto ?? r.p.nombre}</span></span><span className="q">− {r.p.cantidad}</span></div>
-                  <AlertaUb quedan={quedan} nombre={r.p.nombreProducto ?? r.p.nombre ?? ''} /></div>
+                <div key={`a${k}`}><div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(depVenta)}</span><span>{conVariante(r.p)}</span></span><span className="q">− {r.p.cantidad}</span></div>
+                  <AlertaUb quedan={quedan} nombre={conVariante(r.p)} /></div>
               ))}
               {E.notificar && <div className="rq" style={{ color: 'var(--mo-info)', fontWeight: 600 }}><I k="campana" c="ic16" />Notificar al cliente por e-mail</div>}
             </div>
