@@ -65,6 +65,7 @@ import { BusquedaGlobal, HojaDeAtajos, useAtajosErp, type DestinoBusqueda } from
 import { HistorialPrenda } from './stock/HistorialPrenda'
 import { periodoDeVenta } from '@/lib/erp/busqueda-global.core.js'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
+import { unirLugar, useLugarReporte } from '@/lib/reportes/lugar'
 import { diaArgentino } from '@/lib/envios/portal.core.js'
 
 type Item = {
@@ -273,6 +274,8 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   // Una dirección a algo que el rol ⛔ abre (el menú la llevaba a la primera vista: Facturas, Con Tienda Nube…) ⇒ la primera que SÍ
   // (las ocultas cuentan: el local entra a Facturación por «Facturar una venta»); si ninguna, al Inicio.
   const vistaActual = itemActual?.vistas?.find((v) => v.key === vista)
+  // «Reportar un problema» (Bruno 13-dic): el reporte dice la marca y la pestaña, ⛔ «erp» a secas. La ficha abierta suma lo suyo.
+  useLugarReporte(unirLugar(['Areben Gestión', marca === 'bdi' ? 'BDI' : lineaVista === 'stunned' ? 'Stunned' : 'Zattia', seccion.titulo, itemActual?.label, vistaActual?.label]))
   const otra = itemActual && deja(itemActual) ? itemActual.vistas?.find(deja) : undefined
   const bloqueada = !!itemActual && (!deja(itemActual) || (!!vistaActual && !deja(vistaActual)))
   useEffect(() => {

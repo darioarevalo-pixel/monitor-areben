@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react'
 
 import { Badge, Button, Field, Modal, Notice, color, font, radius, space, weight } from '@/components/ui'
 import { crearReporte, leerReportes, marcarReporte, type Reporte, type TipoReporte } from '@/lib/reportes/cliente'
+import { lugarDelReporte, lugarParaMostrar } from '@/lib/reportes/lugar'
 
 const fechaCorta = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
 
@@ -37,7 +38,8 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
     setGuardando(true)
     setMsg(null)
     try {
-      await crearReporte({ tipo, texto, seccion, url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
+      // La pantalla abierta dice dónde está (el ERP: la pestaña y la venta); si no dijo nada, la sección del monitor.
+      await crearReporte({ tipo, texto, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
       setTexto('')
       setMsg({ tono: 'success', texto: 'Guardado. Queda registrado para revisarlo.' })
       if (admin) setLista(await leerReportes())
@@ -129,7 +131,7 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                       <Badge tone={r.tipo === 'problema' ? 'danger' : 'warning'}>{r.tipo === 'problema' ? 'Problema' : 'Mejora'}</Badge>
                       <b>{r.autor}</b>
                       <span style={{ color: color.mut }}>{fechaCorta(r.creado_en)}</span>
-                      {r.seccion && <span style={{ color: color.mut }}>· {r.seccion}</span>}
+                      {lugarParaMostrar(r.seccion, r.url) && <span style={{ color: color.mut }} title={r.url ?? undefined}>· {lugarParaMostrar(r.seccion, r.url)}</span>}
                       <span style={{ flex: 1 }} />
                       <Button size="sm" variant="ghost" onClick={() => marcar(r)}>
                         {r.estado === 'abierto' ? 'Marcar resuelto' : 'Reabrir'}
