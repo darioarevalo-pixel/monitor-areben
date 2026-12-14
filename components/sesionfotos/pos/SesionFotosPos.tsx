@@ -19,7 +19,7 @@ import { construirMapaBc } from '@/lib/sesionfotos/escaneo'
 import { mapaDeCodigos, vincularSolicitudes } from '@/lib/sesionfotos/vincular'
 import { tomarPuenteFotos, tomarVerSolicitud, type SeleccionFotos } from '@/lib/sesionfotos/puente'
 import { estadoLado, ladosConItems, quienPos, type SolicitudPos } from '@/lib/sesionfotos/pos'
-import type { Linea } from '@/lib/lineas'
+import { lineaDe, type Linea } from '@/lib/lineas'
 import type { Solicitud } from '@/lib/sesionfotos/tipos'
 import type { DatosETL } from '@/lib/etl/tipos'
 import { BarraRepo } from '@/components/reposicion/partes'
@@ -31,7 +31,7 @@ import { useAccionesPos } from './useAccionesPos'
 import { ListaPos } from './ListaPos'
 import { SolicitudPos as VistaSolicitud } from './SolicitudPos'
 import { NuevaPos } from './NuevaPos'
-import { ESTILOS, IconoInfo, LADO } from './partes'
+import { ESTILOS, IconoCamara, IconoInfo, LADO } from './partes'
 
 const COMO_DEV: Record<string, { admin: boolean; funciones: string[]; puedePedir: boolean }> = {
   marketing: { admin: false, funciones: ['marketing'], puedePedir: true },
@@ -77,9 +77,20 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
   const variantes = useMemo(() => datos?.allVariantes ?? [], [datos])
   const mapaBc = useMemo(() => construirMapaBc(variantes), [variantes])
   const acciones = useAccionesPos(sf, linea)
-  // Las fotos salen de Tienda Nube por SKU (o nombre), como en Reposición.
+  // Las fotos salen de Tienda Nube por SKU (o nombre), como en Reposición. 🔴 Zattia y Stunned tienen cada una su Tienda
+  // Nube y una solicitud de Zattia trae productos de Stunned (medido el 13-dic: 32 renglones `STU-…` sin foto en Zattia)
+  // ⇒ cada producto se busca primero en la tienda de SU línea (por el SKU) y después en la otra.
   const tnIdx = useTnImages(linea)
-  const fotoDe = useCallback((x: { sku?: string | null; nombre: string }) => (tnIdx ? imagenDe({ sku: x.sku || null, name: x.nombre }, tnIdx) : null), [tnIdx])
+  const tnHermana = useTnImages(linea === 'zattia' ? 'stunned' : linea === 'stunned' ? 'zattia' : linea)
+  const fotoDe = useCallback(
+    (x: { sku?: string | null; nombre: string }) => {
+      const clave = { sku: x.sku || null, name: x.nombre }
+      const propia = linea === 'bdi' || lineaDe('zattia', x.sku) === linea
+      const [primero, segundo] = propia ? [tnIdx, tnHermana] : [tnHermana, tnIdx]
+      return (primero && imagenDe(clave, primero)) || (segundo && segundo !== primero ? imagenDe(clave, segundo) : null) || null
+    },
+    [tnIdx, tnHermana, linea],
+  )
   const persistir = sf.persistir as unknown as (m: (l: SolicitudPos[]) => SolicitudPos[], o?: { silencioso?: boolean }) => Promise<boolean>
   const data = (sf.data ?? null) as SolicitudPos[] | null
 
@@ -107,6 +118,9 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
           <Link href="/inicio" className="repo-tbtn" aria-label="Volver al monitor" style={{ textDecoration: 'none' }}>
             ‹ Monitor
           </Link>
+          <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 8, background: '#4f46e5', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            <IconoCamara />
+          </span>
           <div style={{ fontSize: font.xl, fontWeight: 800, color: color.sideActiveInk }}>Sesión de fotos</div>
           {selector}
         </>

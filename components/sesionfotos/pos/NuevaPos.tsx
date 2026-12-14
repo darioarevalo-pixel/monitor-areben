@@ -26,7 +26,7 @@ import { BarraRepo } from '@/components/reposicion/partes'
 import { color } from '@/components/ui'
 import { AgregarDesdeOC } from '../AgregarDesdeOC'
 import { FotoProducto } from '@/components/reposicion/partes'
-import { ahora, BotonGrande, Etiqueta, IconoInfo, Iniciales, sonar, type FotoDe } from './partes'
+import { ahora, BotonGrande, Etiqueta, IconoInfo, Iniciales, PastillaLado, sonar, TINTA_LADO, Vacio, type FotoDe } from './partes'
 
 const nuevoId = () => `${ahora().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const hoyISO = () => new Date(ahora() - 3 * 3600_000).toISOString().slice(0, 10)
@@ -207,7 +207,7 @@ export function NuevaPos({
                   {r.vars.map((v) => {
                   const vv = variantes.find((x) => x.id === v.vid)
                   return (
-                    <button key={v.vid} type="button" className="sfp-b" style={{ height: 30, fontSize: 12 }} onClick={() => setDraft((d) => traerVariante(d, r.pid, v.vid, variantes, productos))} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
+                    <button key={v.vid} type="button" className="sfp-tal" onClick={() => setDraft((d) => traerVariante(d, r.pid, v.vid, variantes, productos))} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
                       {v.size} ({v.stock})
                     </button>
                   )
@@ -241,10 +241,11 @@ export function NuevaPos({
           </div>
 
           <div className="sfp-card" style={{ overflow: 'hidden' }}>
-            <div style={{ padding: '12px 16px', borderBottom: `1px solid ${color.bg2}` }}>
-              <b>Agregados · {tot} u.</b>
+            <div style={{ padding: '12px 16px', borderBottom: '1px solid #e0e7ff', background: '#f8f9ff', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <b style={{ color: '#3730a3' }}>Agregados</b>
+              <Etiqueta tono="br">{tot} u.</Etiqueta>
             </div>
-            {!tot && !draft.prods.length && <div style={{ padding: '20px 16px', color: color.mut, fontSize: 13.5 }}>Sin productos agregados.</div>}
+            {!tot && !draft.prods.length && <Vacio dibujo="bolsa">Sin productos agregados.</Vacio>}
             {draft.prods.map((p) => (
               <div key={p.pid} className="sfp-fila" style={{ flexWrap: 'nowrap' }}>
                 <FotoProducto src={fotoDe({ sku: p.variantes[0]?.sku, nombre: p.name })} nombre={p.name} size={44} />
@@ -299,14 +300,14 @@ export function NuevaPos({
               <textarea className="sfp-in" rows={3} placeholder="Sesión de fotos del Drop 3 · video para redes · evento en el local…" value={motivo} onChange={(e) => setMotivo(e.target.value)} style={{ height: 'auto', padding: '8px 10px', resize: 'vertical', borderColor: color.brandSolid }} />
             </label>
           </div>
-          <div style={{ borderTop: `1px solid ${color.line}`, background: '#f8fafc', padding: 16, display: 'grid', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
-              <span>Depósito</span>
-              <b>{dep} u.</b>
+          <div style={{ borderTop: '1px solid #e0e7ff', background: '#f8f9ff', padding: 16, display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5 }}>
+              <PastillaLado o="deposito" />
+              <b style={{ color: TINTA_LADO.deposito }}>{dep} u.</b>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
-              <span>Local</span>
-              <b>{loc} u.</b>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5 }}>
+              <PastillaLado o="local" />
+              <b style={{ color: TINTA_LADO.local }}>{loc} u.</b>
             </div>
             {esc > 0 && <div className="sfp-k">{esc >= tot ? `Las ${tot} u. se escanearon: salen ya preparadas.` : `${esc} de ${tot} u. se escanearon: ésas salen preparadas.`}</div>}
             <BotonGrande texto={guardando ? 'Guardando…' : 'Guardar'} onClick={() => void guardar()} off={!!falta || guardando} />

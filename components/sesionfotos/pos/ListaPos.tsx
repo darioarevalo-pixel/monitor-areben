@@ -18,7 +18,7 @@ import { faltaRecibir } from '@/lib/sesionfotos/pos.core.js'
 import type { ItemSolicitud, Origen } from '@/lib/sesionfotos/tipos'
 import { color, useConfirmar, useToast } from '@/components/ui'
 import { FotoProducto } from '@/components/reposicion/partes'
-import { ahora, CampoEscaneo, CartelRojo, Etiqueta, IconoPapelera, LADO, Segmento, sonar, type FotoDe, type Tono } from './partes'
+import { ahora, Almanaque, CampoEscaneo, CartelRojo, Etiqueta, IconoPapelera, LADO, Segmento, sonar, Vacio, type FotoDe, type Tono } from './partes'
 
 const ESTADO: Record<string, [string, Tono]> = { pendiente: [PALABRAS.pendiente, 'wa'], preparada: [PALABRAS.preparada, 'br'], cerrada: [PALABRAS.cerrada, 'ne'] }
 const fechaCorta = (f: string) => (/^\d{4}-\d{2}-\d{2}/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : f)
@@ -127,7 +127,7 @@ export function ListaPos({
           </div>
         )}
 
-        {(actual === 'sindev' ? !sd.length : !filas.length) && <div style={{ padding: '20px 16px', color: color.mut, fontSize: 13.5 }}>{vacio}</div>}
+        {(actual === 'sindev' ? !sd.length : !filas.length) && <Vacio>{vacio}</Vacio>}
 
         {actual === 'sindev' &&
           sd.map(({ s, it }) => (
@@ -170,7 +170,7 @@ export function ListaPos({
             const boton = botonFila(s, { vis: quien.vis, prepara: quien.prepara, recibe: quien.recibe })
             return (
               <div key={s.id} className="sfp-fila">
-                <span style={{ width: 44, fontSize: 13, color: color.mut, fontVariantNumeric: 'tabular-nums' }}>{fechaCorta(s.fecha)}</span>
+                <Almanaque fecha={s.fecha} estado={e} />
                 <button type="button" onClick={() => onAbrir(s.id)} style={{ flex: '1 1 280px', minWidth: 0, height: 'auto', textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: 'inherit' }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     <b style={{ fontSize: 14 }}>{s.descripcion || 'Sin motivo'}</b>
