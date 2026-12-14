@@ -206,4 +206,38 @@ describe('api/_mp-aviso.js', () => {
     expect((await avisar({ id: '777', body: { type: 'payment', user_id: 1, data: { id: '777' } } })).json).toMatchObject({ ignorado: 'otra cuenta' })
     expect(leidos).toEqual([])
   })
+
+  it('IPN (sin firma, topic=payment&id=): lee el pago de MP y lo guarda, aunque la cuenta ⛔ tenga clave', async () => {
+    bases.zattia.mp_cuentas[0].secreto_aviso = null
+    enMp['888'] = pagoMp(888)
+    const { default: handler } = await import('../api/_mp-aviso.js')
+    let status = 0
+    const res = { status: (s: number) => ((status = s), res), json: () => res }
+    await handler({ method: 'POST', query: { recurso: 'mp-aviso', cuenta: String(DARIO), topic: 'payment', id: '888' }, headers: {}, body: {} }, res)
+    expect(status).toBe(200)
+    expect(bases.zattia.mp_aviso[0]).toMatchObject({ pago_id: '888', monto: 45000, estado: 'aprobado' })
+  })
+
+  it('IPN ⛔ abre la puerta a lo firmado mal: con x-signature tiene que validar, y otro topic ⛔ se lee', async () => {
+    enMp['888'] = pagoMp(888)
+    const { default: handler } = await import('../api/_mp-aviso.js')
+    let status = 0
+    const res = { status: (s: number) => ((status = s), res), json: () => res }
+    await handler({ method: 'POST', query: { cuenta: String(DARIO), topic: 'payment', id: '888' }, headers: { 'x-signature': 'ts=1,v1=' + '0'.repeat(64) }, body: {} }, res)
+    expect(status).toBe(401)
+    await handler({ method: 'POST', query: { cuenta: String(DARIO), topic: 'merchant_order', id: '888' }, headers: {}, body: {} }, res)
+    expect(status).toBe(200)
+    expect(leidos).toEqual([])
+    expect(bases.zattia.mp_aviso).toBeUndefined()
+  })
+
+  it('IPN de un pago que SALE de la cuenta o que ⛔ es transferencia: ⛔ se guarda (el id falso ⛔ sirve de nada)', async () => {
+    enMp['9'] = pagoMp(9, { collector_id: 42 })
+    const { default: handler } = await import('../api/_mp-aviso.js')
+    let status = 0
+    const res = { status: (s: number) => ((status = s), res), json: () => res }
+    await handler({ method: 'POST', query: { cuenta: String(DARIO), topic: 'payment', id: '9' }, headers: {}, body: {} }, res)
+    expect(status).toBe(200)
+    expect(bases.zattia.mp_aviso).toBeUndefined()
+  })
 })
