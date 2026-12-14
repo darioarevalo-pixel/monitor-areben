@@ -14,9 +14,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   agregarProducto, bloqueoRenglon, cambiarCantidadPos, cerrarRecepcion, destinoPara, enSalida, escanearPrep, escanearRec, estadoLado,
-  estadoPara, estadoPos, hayRecepcion, ajustarPrep, ladoDe, ladosConItems, mezclarConteos, PALABRAS, paraFaltantes, porRecibir,
+  baseConfirmada, estadoPara, estadoPos, hayRecepcion, ajustarPrep, ladoDe, ladosConItems, mezclarConteos, PALABRAS, paraFaltantes, porRecibir,
   puedeEliminar, recibirUno, reiniciarRecepcion, resumenCierre, sacarPos, sacarRecibido, sinDevolver, topePrep,
-  type QuienPos, type SolicitudPos,
+  type GuardadoEnVuelo, type QuienPos, type SolicitudPos,
 } from '@/lib/sesionfotos/pos'
 import { destinoDe } from '@/lib/sesionfotos/pos.core.js'
 import { buscarProductos } from '@/lib/sesionfotos/draft'
@@ -36,6 +36,9 @@ import { ahora, BotonGrande, CampoEscaneo, CartelRojo, COLOR_ESTADO, cuando, Eti
 type Modo = 'preparar' | 'recibir'
 /** Lo último guardado de cada solicitud abierta: la base de `mezclarConteos`. Se vacía al abrir la vista. */
 const BASES = new Map<string, SolicitudPos>()
+/** Los guardados mandados sin respuesta todavía (ver `baseConfirmada`): si llegaron, ⛔ se vuelven a sumar. */
+const EN_VUELO = new Map<string, GuardadoEnVuelo[]>()
+const nuevaMarca = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 const ORDEN = [
   ['pendiente', PALABRAS.pendiente],
   ['preparada', PALABRAS.preparada],
@@ -96,12 +99,19 @@ export function SolicitudPos({
   // Al abrir se arranca de lo que se abrió. ⛔ Se vacía al salir: el guardado de salida (`useAutosave`) la usa después.
   useEffect(() => {
     BASES.delete(sid)
+    EN_VUELO.delete(sid)
   }, [sid])
   const persistUno = useCallback(
     async (w: SolicitudPos, opts?: { silencioso?: boolean }) => {
       const b = BASES.get(w.id) ?? s0
-      const ok = await persistir((l) => l.map((x) => (x.id === w.id ? mezclarConteos(x, b, w) : x)), opts)
-      if (ok) BASES.set(w.id, w)
+      const vuelo = EN_VUELO.get(w.id) ?? []
+      const marca = nuevaMarca()
+      EN_VUELO.set(w.id, [...vuelo, { marca, mia: w }])
+      const ok = await persistir((l) => l.map((x) => (x.id === w.id ? mezclarConteos(x, baseConfirmada(x, b, vuelo), w, marca) : x)), opts)
+      if (ok) {
+        BASES.set(w.id, w)
+        EN_VUELO.delete(w.id)
+      }
       return ok
     },
     [persistir, s0],
@@ -114,9 +124,11 @@ export function SolicitudPos({
   const accion = async (fn: (x: SolicitudPos) => SolicitudPos): Promise<SolicitudPos | null> => {
     const w = work
     const b = BASES.get(w.id) ?? s0
-    const r = await acciones.aplicar(w.id, (x) => fn(mezclarConteos(x, b, w)))
+    const vuelo = EN_VUELO.get(w.id) ?? []
+    const r = await acciones.aplicar(w.id, (x) => fn(mezclarConteos(x, baseConfirmada(x, b, vuelo), w)))
     if (r) {
       BASES.set(r.id, r)
+      EN_VUELO.delete(r.id)
       setWork(r)
     }
     return r

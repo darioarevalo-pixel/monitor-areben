@@ -56,6 +56,8 @@ export type SolicitudPos = Solicitud & {
   destinos?: Record<string, Origen[]>
   /** Quién cerró la recepción (a mano o sola, cuando volvió todo). */
   recibio?: { por: string; ts: number; aMano?: boolean }
+  /** Las marcas de los últimos guardados que llegaron a la base (ver `baseConfirmada`). */
+  guardados?: string[]
 }
 
 export const ladoDe = (s: SolicitudPos, o: Origen): Lado => ladoDeJs(s, o) as Lado
@@ -433,7 +435,7 @@ export function botonFila(s: SolicitudPos, quien: { vis: Origen[]; prepara: Orig
  * CAMBIÓ desde la última vez que se guardó (`base` → `mia`), aplicado sobre lo que está en la base ahora (`fresca`).
  * Lo demás (cerrar un lado, agregar, cerrar la recepción…) ⛔ pasa por acá: va como una acción sobre la fresca.
  */
-export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: SolicitudPos): SolicitudPos {
+export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: SolicitudPos, marca?: string): SolicitudPos {
   const conteo = (k: 'verif' | 'devuelto') => {
     const out: Record<string, number> = { ...(fresca[k] || {}) }
     let cambio = false
@@ -465,7 +467,26 @@ export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: So
   const out = conEstadoPos(sol)
   // Se cerró sola con lo que se recibió ahora (y ⛔ antes): queda quién.
   if (out.estado === 'cerrada' && estadoPos(fresca) !== 'cerrada' && !out.recibio) out.recibio = mia.recibio || { por: '', ts: Date.now() }
+  // La marca de este guardado: si la respuesta se pierde, el reintento la encuentra en la base y ⛔ vuelve a sumar.
+  if (marca && JSON.stringify(out) !== JSON.stringify(fresca)) out.guardados = [...(fresca.guardados || []), marca].slice(-MARCAS_GUARDADAS)
   return out
+}
+
+const MARCAS_GUARDADAS = 30
+
+/** Un guardado mandado del que todavía ⛔ volvió la respuesta: con qué marca fue y qué copia de trabajo llevaba. */
+export type GuardadoEnVuelo = { marca: string; mia: SolicitudPos }
+
+/**
+ * 🔴 14-dic-2026 (Recepción del Drop 3 de Stunned): el guardado LLEGABA a la base pero la respuesta se perdía («Failed to
+ * fetch»). La pantalla lo daba por no guardado y el reintento volvía a sumar lo mismo sobre la base, que ya lo tenía:
+ * una remera que salió 1 quedó con 6 recibidas. Ahora cada guardado lleva una marca; antes de mezclar se mira en la base
+ * cuál fue el último que llegó, y se mezcla desde ESA copia (lo que llegó ya está sumado) y ⛔ desde la última confirmada.
+ */
+export function baseConfirmada(fresca: SolicitudPos, base: SolicitudPos, enVuelo: GuardadoEnVuelo[]): SolicitudPos {
+  const llegaron = new Set(fresca.guardados || [])
+  for (let i = enVuelo.length - 1; i >= 0; i--) if (llegaron.has(enVuelo[i].marca)) return enVuelo[i].mia
+  return base
 }
 
 /**
