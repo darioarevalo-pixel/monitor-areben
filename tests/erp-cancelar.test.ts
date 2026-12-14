@@ -72,11 +72,28 @@ const pg = {
   }),
 }
 const anular = vi.fn()
+// La Agenda (agenda_items): una consulta encadenada mínima, filtrando por `datos->devolucionPendiente->>ventaId` y `activo`.
+type Fila = { id: string, activo: boolean, cuerpo?: string, datos: { devolucionPendiente?: { ventaId?: string } }, [k: string]: unknown }
+let agenda: Fila[] = []
+const campo = (f: Fila, c: string) => (c === 'activo' ? f.activo : f.datos?.devolucionPendiente?.ventaId)
+const consulta = (cambio?: Record<string, unknown>) => {
+  const filtros: Array<[string, unknown]> = []
+  const correr = () => {
+    const xs = agenda.filter((f) => filtros.every(([c, v]) => campo(f, c) === v))
+    if (cambio) xs.forEach((f) => Object.assign(f, cambio))
+    return { data: xs.map((f) => ({ id: f.id })), error: null }
+  }
+  type Q = { eq: (c: string, v: unknown) => Q, select: () => Q, then: (ok: (x: unknown) => unknown) => Promise<unknown> }
+  const q: Q = { eq: (c: string, v: unknown) => { filtros.push([c, v]); return q }, select: () => q, then: (ok: (x: unknown) => unknown) => Promise.resolve(correr()).then(ok) }
+  return q
+}
 const supabase = () => ({
-  from: () => ({
-    select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: h.alertas.find((a) => a.clave === v) ?? null }) }) }),
-    upsert: async (fila: Record<string, unknown>) => { h.alertas.push(fila); return { error: null } },
-  }),
+  from: (tabla: string) => (tabla === 'agenda_items'
+    ? { select: () => consulta(), update: (c: Record<string, unknown>) => consulta(c), insert: async (f: Fila) => { agenda.push(f); return { error: null } } }
+    : {
+      select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: h.alertas.find((a) => a.clave === v) ?? null }) }) }),
+      upsert: async (fila: Record<string, unknown>) => { h.alertas.push(fila); return { error: null } },
+    }),
 })
 const deps = { conMotor: async (_m: string, _q: string, fn: (p: typeof pg) => unknown) => fn(pg), anular, supabase }
 const pedir = (o: Record<string, unknown> = {}) => cancelarVentaPropia({ marca: 'zattia', usuario: 'Gise', body: { ventaId: V, motivo: 'sin_stock', sinStock: [L1], devolucion: { forma: 'plata' }, ...o } }, deps)
@@ -86,6 +103,7 @@ beforeEach(() => {
   venta = { id: V, numero: '32822', marca: 'zattia', origen: 'tn', origen_ref: 'zattia:1234', deposito: 'local', estado: 'confirmada' }
   sqls.length = 0
   h.alertas = []
+  agenda = []
   h.ajuste.mockReset().mockResolvedValue({ ok: true, ajuste: { numero: 81 } })
   h.tareas.mockClear()
   anular.mockReset().mockResolvedValue({ ok: true, vuelta: 'ya', devolucion: { forma: 'plata', monto: 46791, pagos: [{ medio: 'Pago Nube', monto: 46791 }] }, saldo: null, ncPendiente: false })
@@ -140,6 +158,29 @@ describe('cancelar (el servidor)', () => {
   it('si el ajuste falla, la venta YA está cancelada: se dice', async () => {
     h.ajuste.mockResolvedValue({ ok: false, error: { codigo: 'X', mensaje: 'Sin permiso' } })
     expect(await pedir()).toMatchObject({ ok: true, ajuste: { error: 'Sin permiso' }, alertas: [] })
+  })
+})
+
+describe('la tarea de Administración (Bruno 14-dic)', () => {
+  it('cancelar con la plata pendiente le abre UNA tarea; registrar la devolución la termina', async () => {
+    await pedir()
+    expect(agenda).toHaveLength(1)
+    expect(agenda[0]).toMatchObject({ clase: 'pendiente', activo: true, destino: { tipo: 'roles', roles: ['administracion'] }, marcas: [],
+      titulo: 'Devolver la plata: Tienda Nube #7722 · $ 46.791 · Zattia', datos: { arrastra: true, devolucionPendiente: { marca: 'zattia', ventaId: V } } })
+    expect(agenda[0].cuerpo).toContain('Cancelá el pedido #7722 en Tienda Nube y devolvé $ 46.791 (Pago Nube) ahí.')
+    expect(agenda[0].cuerpo).toContain('«Registrar devolución»')
+    expect(await registrarDevolucionPropia({ marca: 'zattia', usuario: 'Lore', body: { ventaId: V } }, deps)).toEqual({ ok: true, monto: 46791 })
+    expect(agenda[0].activo).toBe(false)
+  })
+  it('saldo a favor ⇒ ⛔ tarea', async () => {
+    anular.mockResolvedValue({ ok: true, vuelta: 'ya', devolucion: { forma: 'saldo', monto: 46791 }, saldo: 46791, ncPendiente: false })
+    await pedir({ devolucion: { forma: 'saldo' } })
+    expect(agenda).toHaveLength(0)
+  })
+  it('si la Agenda falla, la venta YA está cancelada y pendiente: se dice', async () => {
+    const r = await cancelarVentaPropia({ marca: 'zattia', usuario: 'Gise', body: { ventaId: V, motivo: 'arrepentimiento', devolucion: { forma: 'plata' } } },
+      { ...deps, supabase: () => ({ from: () => { throw new Error('caída') } }) })
+    expect(r).toMatchObject({ ok: true, pendiente: { monto: 46791, tarea: { error: 'No se pudo crear la tarea de Administración.' } } })
   })
 })
 
