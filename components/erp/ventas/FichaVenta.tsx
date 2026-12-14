@@ -227,7 +227,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     : {
         principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu],
+        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu],
       }
   const hechos: Hecho[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as Hecho[]) : []
   const nota = extra?.nota ?? fila.nota
@@ -308,7 +308,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         {puedeErp('cambiar') && (!esPedido || pedidoTN) && (cerradoTN ? <>
           <button type="button" className="b" disabled title={cerradoTN}><I k="candado" c="ic16" />Cambiar producto</button>
           {EMPAQUETADO.includes(fila.estadoKey) && <span className="pill t-ne" title={cerradoTN}><I k="caja" />Empaquetado</span>}
-        </> : <button type="button" className="b suave" disabled={fila.anulada || (fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
+        </> : <button type="button" className="b suave" disabled={fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
         {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
       </div>}

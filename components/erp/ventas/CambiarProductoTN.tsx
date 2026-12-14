@@ -46,7 +46,8 @@ export const fotoChica = (src: string) => src.replace(/-\d+-\d+\.(png|jpe?g|webp
 /** El buscador de fotos de una línea: por SKU y si no por nombre (`imagenDe`); `null` mientras baja el catálogo o si no hay foto. */
 export function useFotoTN(linea: string): (nombre: string | null | undefined, sku?: string | null) => string | null {
   const idx = useTnImages(linea as Linea)
-  return (nombre, sku) => (idx && (nombre || sku) ? imagenDe({ sku: sku || null, name: nombre ?? '' }, idx) : null)
+  // El renglón de TN trae la variante en el nombre («STAR CASE (iPhone 12, Rosa)»): se busca por el nombre del producto.
+  return (nombre, sku) => (idx && (nombre || sku) ? imagenDe({ sku: sku || null, name: String(nombre ?? '').replace(/\s*\(.*\)\s*$/, '') }, idx) : null)
 }
 /** La foto, o lo de antes (la funda dibujada) mientras no hay. */
 export function Miniatura({ foto, w = 40, si_no }: { foto: string | null; w?: number; si_no: React.ReactNode }) {
