@@ -19,6 +19,8 @@ function base({ aCuenta, previas = [], pedido = null }: { aCuenta: boolean; prev
       const rows = (r: unknown[]) => ({ rows: r })
       if (/^(begin|commit|rollback)$/.test(s)) return rows([])
       if (s.startsWith('select to_regclass')) return rows([{ hay: true }])
+      // el motor pregunta si `pedido_mayorista` tiene `venta_id` (la de Zattia ⛔ la tiene, areben-motor #36): acá sí
+      if (s.startsWith('select 1 from information_schema.columns')) return rows([{ '?column?': 1 }])
       if (s.startsWith('select id, empresa_id, marca, numero')) return rows([{ id: V, empresa_id: 'areben', marca: 'bdi', numero: '33952', tipo: 'venta', estado: 'confirmada', total: 1000, prueba: false }])
       if (s.startsWith('select id::text, empresa_id, numero, estado')) return rows([{ id: V, empresa_id: 'areben', numero: '33952', estado: 'confirmada' }])
       if (s.startsWith('select 1 from venta_factura')) return rows([])
