@@ -164,6 +164,11 @@ describe('cancelar desde la ficha', () => {
       devolucion: { ...YA, pendiente, devoluciones: [{ forma: 'plata', cuenta: 'Pago Nube', medio: 'pagonube', monto: 25000, usuario: 'Gise', en: '2026-12-14T15:00:00Z' }] } })
     await montar(fila({ estado: 'anulada', aDevolver: 25000 }))
     expect(todo()).toContain('Pendiente de devolución · $ 25.000')
+    // Lo que hay que hacer, en pasos, con el botón adentro (Bruno 14-dic: «que se vea el accionable»).
+    const bloque = document.querySelector('[aria-label="Falta devolver la plata"]')!
+    expect(bloque.textContent).toContain('Devolvé $ 25.000 por Pago Nube')
+    expect(bloque.textContent).toContain('Registrá la devolución: el cobro pasa a «Devuelta».')
+    expect(bloque.querySelector('button.b.p')?.textContent).toBe('Registrar devolución')
     expect(todo()).not.toContain('Se devolvieron')
     expect(boton('Cancelar')).toBeUndefined()
     await clic(boton('Registrar devolución'))
