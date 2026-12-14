@@ -207,6 +207,8 @@ type Opcion = { key: 'bdi' | 'zattia' | 'stunned'; titulo: string }
 
 /** La venta que «Facturar» lleva a su pantalla: `Erp` se remonta al cambiar de pestaña, así que viaja en el módulo, como `pedidoDeBusqueda`. */
 let ventaAFacturarPendiente: string | null = null
+/** El número de la venta desde la que se fue a «Cambio»: sobrevive al cambio de ruta (como `ventaAFacturarPendiente`). */
+let ventaACambiarPendiente: string | null = null
 
 /** «Ver como»: mientras el Admin mira con otro rol, todo lo de adentro recibe ese perfil. La `key` rearma las pantallas al cambiar. */
 /** Si cada línea ya pasó al ERP (`erp_corte`), leído una vez por pestaña del navegador: la sección ⛔ parpadea al volver a entrar. */
@@ -232,7 +234,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const [aAjustar, setAAjustarEstado] = useState<PrendaAAjustar | null>(() => prendaAAjustarPendiente)
   const setAAjustar = (p: PrendaAAjustar | null) => { prendaAAjustarPendiente = p; setAAjustarEstado(p) }
   // El estado ya la tomó: el módulo la suelta (si no, reaparecería en el próximo remonte, por ejemplo al volver por el menú).
-  useEffect(() => { prendaAAjustarPendiente = null; pedidoDeBusqueda = null; ventaAFacturarPendiente = null }, [])
+  useEffect(() => { prendaAAjustarPendiente = null; pedidoDeBusqueda = null; ventaAFacturarPendiente = null; ventaACambiarPendiente = null }, [])
   const ir = (s: string, p?: string | null, v?: string | null) => router.push(hrefErp(s, p, v))
   // Búsqueda global (⌘K) y atajos (?). Lo que se elige viaja en memoria (como `aAjustar`): la lista que lo abre lo recibe y lo suelta.
   const [panel, setPanel] = useState<'buscar' | 'atajos' | null>(null)
@@ -244,7 +246,8 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   // Cada pedido de la búsqueda remonta la lista que lo recibe (ya montada, no volvería a leer ni a mirar `abrir`).
   const [pedidoN, setPedidoN] = useState(0)
   /** El número de la venta desde la que se fue a «Cambio» (la ficha): la pantalla arranca con ella cargada. */
-  const [cambioDe, setCambioDe] = useState<string | null>(null)
+  const [cambioDe, setCambioDeEstado] = useState<string | null>(() => ventaACambiarPendiente)
+  const setCambioDe = (n: string | null) => { ventaACambiarPendiente = n; setCambioDeEstado(n) }
   const [aFacturar, setAFacturarEstado] = useState<string | null>(() => ventaAFacturarPendiente)
   const setAFacturar = (id: string | null) => { ventaAFacturarPendiente = id; setAFacturarEstado(id) }
   const [prendaGlobal, setPrendaGlobal] = useState<{ marca: Marca; producto: string; talle: string } | null>(null)
