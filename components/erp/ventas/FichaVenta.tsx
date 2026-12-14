@@ -24,7 +24,7 @@ import { textoDeVuelta } from '@/lib/erp/desarme.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { CorregirProductos } from './CorregirProductos'
-import { CambiarProductoTN, ChipsVar, Cu, Funda, I } from './CambiarProductoTN'
+import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 
@@ -72,6 +72,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
 }) {
   const [ficha, setFicha] = useState<FichaDeVenta | null>(null)
   const [extra, setExtra] = useState<ExtraDeVenta | null>(null)
+  const fotoDe = useFotoTN(fila.linea)
   const [error, setError] = useState<string | null>(null)
   const [anulando, setAnulando] = useState(accionInicial === 'anular')
   const [corrigiendo, setCorrigiendo] = useState(false)
@@ -240,9 +241,9 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const ultimoCambioTN = [...(corr?.correcciones ?? [])].reverse().find((k) => k.detalle?.cambio_tn)
   const conBorde = angosta ? 'var(--ctn-pad, 16px)' : '24px'
   const esFunda = fila.linea === 'bdi'
-  const Producto = ({ nombre, valores, cantidad, precio, marcas }: { nombre: string; valores: string[]; cantidad: number; precio?: number; marcas?: React.ReactNode }) => (
+  const Producto = ({ nombre, sku, valores, cantidad, precio, marcas }: { nombre: string; sku?: string | null; valores: string[]; cantidad: number; precio?: number; marcas?: React.ReactNode }) => (
     <div className="prod">
-      {esFunda ? <Funda valores={valores} w={34} /> : <Cu k="bolsa" tono="ne" tam="s" />}
+      <Miniatura foto={fotoDe(nombre, sku)} w={34} si_no={esFunda ? <Funda valores={valores} w={34} /> : <Cu k="bolsa" tono="ne" tam="s" />} />
       <div className="x" style={{ minWidth: 0 }}>
         <div className="n">{nombre}</div>
         <div className="m"><ChipsVar valores={valores} />{cantidad > 1 && <span className="mini">× {cantidad}</span>}{marcas}</div>
@@ -320,7 +321,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
           <section>
             <div className="h3">{fila.entregadoSinCobrar ? 'Productos' : 'Productos reservados'}{fila.unidades != null && <span className="cnt">{fila.unidades}</span>}</div>
             {(fila.prendas ?? []).map((x, i) => (
-              <Producto key={`${x.sku ?? x.nombre}-${i}`} nombre={x.nombre ?? x.sku ?? 'Sin nombre'} valores={x.sku ? [x.sku] : []} cantidad={x.cantidad} />
+              <Producto key={`${x.sku ?? x.nombre}-${i}`} nombre={x.nombre ?? x.sku ?? 'Sin nombre'} sku={x.sku} valores={x.sku ? [x.sku] : []} cantidad={x.cantidad} />
             ))}
           </section>
           <div className="datos">
@@ -337,7 +338,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
             <div>
               <div className="h3">Productos <span className="cnt">{ficha.lineas.filter((l) => !l.devuelta).reduce((a, l) => a + l.cantidad, 0)}</span></div>
               {ficha.lineas.map((l) => (
-                <Producto key={l.id} nombre={l.nombre ?? 'Sin nombre'} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe}
+                <Producto key={l.id} nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe}
                   marcas={<>
                     {l.agregada && <span className="pill t-ok" title="Agregado" aria-label="Agregado"><I k="mas" /></span>}
                     {l.devuelta && <span className="mini">devuelta</span>}

@@ -12,6 +12,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { cambiarTN, cotizarCambioTN, leerCambioTN, type DatosCambioTN, type ItemCatalogoTN, type MarcaErp, type ProductoPedidoTN, type ResultadoCambioTN } from '@/lib/erp/cliente'
 import { cuentasCambio, listo as estaListo, MOTIVOS, queDiferencia } from '@/lib/erp/cambio-tn.core.js'
 import { ICONOS_CAMBIO, colorDe } from './iconosCambio'
+import { useTnImages } from '@/components/productos/useTnImages'
+import { imagenDe } from '@/lib/tn'
+import type { Linea } from '@/lib/lineas'
 
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const DEPOSITO_ONLINE: Record<string, string> = { bdi: 'deposito_minorista', zattia: 'local', stunned: 'local' }
@@ -34,6 +37,25 @@ export function Funda({ valores, w = 40 }: { valores: string[]; w?: number }) {
     </svg>
   )
 }
+/**
+ * La foto del producto en Tienda Nube, CHICA: `-100-0.webp` pesa ~3 KB contra ~1,1 MB de la original (medido 13-dic, STAR CASE).
+ * Sale del catálogo de la tienda que ya bajan Reposición, Márgenes y la Sesión de fotos (`useTnImages`: una bajada por pestaña,
+ * con caché de una hora del otro lado); el navegador baja sólo las fotos que se ven (`loading="lazy"`).
+ */
+export const fotoChica = (src: string) => src.replace(/-\d+-\d+\.(png|jpe?g|webp|gif)(\?.*)?$/i, '-100-0.webp')
+/** El buscador de fotos de una línea: por SKU y si no por nombre (`imagenDe`); `null` mientras baja el catálogo o si no hay foto. */
+export function useFotoTN(linea: string): (nombre: string | null | undefined, sku?: string | null) => string | null {
+  const idx = useTnImages(linea as Linea)
+  return (nombre, sku) => (idx && (nombre || sku) ? imagenDe({ sku: sku || null, name: nombre ?? '' }, idx) : null)
+}
+/** La foto, o lo de antes (la funda dibujada) mientras no hay. */
+export function Miniatura({ foto, w = 40, si_no }: { foto: string | null; w?: number; si_no: React.ReactNode }) {
+  const [rota, setRota] = useState(false)
+  if (!foto || rota) return <>{si_no}</>
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={fotoChica(foto)} alt="" width={w} height={Math.round(w * 1.35)} loading="lazy" decoding="async" onError={() => setRota(true)}
+    style={{ flex: 'none', objectFit: 'cover', borderRadius: 6, background: '#f1f5f9' }} />
+}
 const Dot = ({ valores }: { valores: string[] }) => <span className="dot" style={{ background: colorDe(valores) ?? '#cbd5e1' }} />
 /** Los chips de la variante: cada valor (modelo, color, talle). */
 export const ChipsVar = ({ valores }: { valores: string[] }) => <>{valores.map((v, i) => <span key={i} className="mini">{colorDe([v]) ? <Dot valores={[v]} /> : null}{v}</span>)}</>
@@ -53,6 +75,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
   const [confirmando, setConfirmando] = useState(false)
   const [aplicando, setAplicando] = useState(false)
   const ref = useRef<string | null>(null)
+  const fotoDe = useFotoTN(tienda)
 
   useEffect(() => {
     leerCambioTN({ marca, tienda, tnId, ventaId })
@@ -109,7 +132,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
   )
   const difPill = (dd: number) => dd > 0 ? <span className="pill t-wa"><I k="sube" />{plata(dd)}</span> : dd < 0 ? <span className="pill t-in"><I k="baja" />{plata(-dd)}</span> : <span className="pill t-ne"><I k="igual" />Mismo precio</span>
   const Lado = ({ nombre, valores, cls }: { nombre: string; valores: string[]; cls: string }) => (
-    <div className={`lado ${cls}`}><Funda valores={valores} w={28} /><div style={{ minWidth: 0 }}><div className="n">{nombre}</div><div className="s"><ChipsVar valores={valores} /></div></div></div>
+    <div className={`lado ${cls}`}><Miniatura foto={fotoDe(nombre)} w={28} si_no={<Funda valores={valores} w={28} />} /><div style={{ minWidth: 0 }}><div className="n">{nombre}</div><div className="s"><ChipsVar valores={valores} /></div></div></div>
   )
   const AlertaUb = ({ quedan, nombre }: { quedan: Record<string, number>; nombre: string }) => Object.values(quedan).some((n) => n > 0) ? (
     <div className="ajuste alerta"><Cu k="campana" tono="ro" tam="s" /><span className="x"><span>Alerta de stock</span><span>{nombre} · {Object.entries(quedan).map(([u, n]) => `${nombreUb(u)} ${n}`).join(' · ')}</span></span></div>
@@ -118,7 +141,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
   const renglon = (r: Ren, i: number) => {
     const nombre = r.p.nombreProducto ?? r.p.nombre ?? ''
     if (r.estado === 'eliminado') return (
-      <div key={i} className="tk fuera"><Funda valores={r.p.valores} w={30} /><div className="x"><div className="n">{nombre}</div><div className="m"><ChipsVar valores={r.p.valores} /></div></div>
+      <div key={i} className="tk fuera"><Miniatura foto={fotoDe(nombre, r.p.sku)} w={30} si_no={<Funda valores={r.p.valores} w={30} />} /><div className="x"><div className="n">{nombre}</div><div className="m"><ChipsVar valores={r.p.valores} /></div></div>
         <span className="pr">{plata(r.p.precio * r.p.cantidad)}</span><button className="ib gr" title="Deshacer" aria-label="Deshacer" onClick={() => set((e) => deshacer(e, i))}><I k="volver" c="ic16" /></button></div>
     )
     if (r.estado === 'cambiado' && r.por) return (
@@ -126,7 +149,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>{difPill(r.por.precio - r.p.precio)}<button className="ib gr" title="Deshacer" aria-label="Deshacer" onClick={() => set((e) => deshacer(e, i))}><I k="volver" c="ic16" /></button></div></div>
     )
     return (
-      <div key={i} className={`tk ${E.busca === i ? 'activo' : ''}`}><Funda valores={r.p.valores} w={30} /><div className="x"><div className="n">{nombre}</div><div className="m"><ChipsVar valores={r.p.valores} />{r.p.cantidad > 1 ? <span className="mini">× {r.p.cantidad}</span> : null}</div></div>
+      <div key={i} className={`tk ${E.busca === i ? 'activo' : ''}`}><Miniatura foto={fotoDe(nombre, r.p.sku)} w={30} si_no={<Funda valores={r.p.valores} w={30} />} /><div className="x"><div className="n">{nombre}</div><div className="m"><ChipsVar valores={r.p.valores} />{r.p.cantidad > 1 ? <span className="mini">× {r.p.cantidad}</span> : null}</div></div>
         <span className="pr">{plata(r.p.precio * r.p.cantidad)}</span>
         <button className="ib az" title="Cambiar" aria-label={`Cambiar ${nombre}`} onClick={() => set((e) => ({ ...e, busca: i, q: '' }))}><I k="cambio" c="ic16" /></button>
         <button className="ib ro" title="Eliminar" aria-label={`Eliminar ${nombre}`} onClick={() => set((e) => ({ ...e, busca: null, ren: e.ren.map((x, j) => (j === i ? { ...x, estado: 'eliminado', por: null } : x)) }))}><I k="sacar" c="ic16" /></button></div>
@@ -170,7 +193,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {E.ren.map(renglon)}
             {E.nuevos.map((n, j) => (
-              <div key={`n${j}`} className="tk nuevo"><Funda valores={n.valores} w={30} /><div className="x"><div className="n">{n.nombre}</div><div className="m"><ChipsVar valores={n.valores} /></div></div><span className="pr">{plata(n.precio)}</span>
+              <div key={`n${j}`} className="tk nuevo"><Miniatura foto={fotoDe(n.nombre, n.sku)} w={30} si_no={<Funda valores={n.valores} w={30} />} /><div className="x"><div className="n">{n.nombre}</div><div className="m"><ChipsVar valores={n.valores} /></div></div><span className="pr">{plata(n.precio)}</span>
                 <button className="ib ro" title="Eliminar" aria-label={`Eliminar ${n.nombre}`} onClick={() => set((e) => ({ ...e, nuevos: e.nuevos.filter((_, k) => k !== j), motivo: e.ren.some((x) => x.estado !== '') || e.nuevos.length > 1 ? e.motivo : '' }))}><I k="sacar" c="ic16" /></button></div>
             ))}
           </div>
@@ -182,7 +205,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
               <div className="lista-res">
                 {grupos.length ? grupos.map((g) => (
                   <div key={g.product_id} className="gp">
-                    <div className="gp-top"><Funda valores={g.items[0].valores} w={24} /><b>{g.nombre}</b><span className="p">{plata(g.precio)}</span><span style={{ marginLeft: 'auto' }}>{ref0 == null ? null : difPill(g.precio - ref0)}</span></div>
+                    <div className="gp-top"><Miniatura foto={fotoDe(g.nombre, g.items[0].sku)} w={24} si_no={<Funda valores={g.items[0].valores} w={24} />} /><b>{g.nombre}</b><span className="p">{plata(g.precio)}</span><span style={{ marginLeft: 'auto' }}>{ref0 == null ? null : difPill(g.precio - ref0)}</span></div>
                     {g.mods.map((m) => (
                       <div key={m.mod} className="mod"><span>{m.mod}</span><div className="vchips">
                         {m.items.map((it) => { const ok = it.disponible > 0 && !!it.erp && !enPedido.has(it.variant_id); return (
