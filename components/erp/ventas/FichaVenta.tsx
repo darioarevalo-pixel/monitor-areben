@@ -28,6 +28,10 @@ import { CorregirProductos } from './CorregirProductos'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
+import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
+
+/** `pagonube` → «Pago Nube» (varios, separados por coma). */
+const nombreMedio = (m: string) => m.split(', ').map((x) => (NOMBRE_MEDIO as Record<string, string>)[x] ?? x).join(', ')
 
 /** Los medios en que entra plata (`MEDIOS_COBRO` del motor, `correccion-medio.mjs`), con el nombre de la pantalla. */
 const MEDIOS_CORREGIR = [['efectivo', 'Efectivo'], ['debito', 'Débito'], ['credito', 'Crédito'], ['transferencia', 'Transferencia'], ['mp', 'Mercado Pago'], ['pagonube', 'Pago Nube']] as const
@@ -192,7 +196,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const pendienteDev = dev?.pendiente && !dev.pendiente.registradaEn ? dev.pendiente : null
   async function registrarDev() {
     if (!pendienteDev) return
-    const ok = await confirmar({ titulo: '¿Registrar la devolución?', mensaje: `${plata(pendienteDev.monto)}${pendienteDev.medio ? ` · ${pendienteDev.medio}` : ''}\nPendiente de devolución → Devuelta`, ok: 'Registrar devolución' })
+    const ok = await confirmar({ titulo: '¿Registrar la devolución?', mensaje: `${plata(pendienteDev.monto)}${pendienteDev.medio ? ` · ${nombreMedio(pendienteDev.medio)}` : ''}\nPendiente de devolución → Devuelta`, ok: 'Registrar devolución' })
     if (!ok) return
     await correr(async () => {
       const r = await registrarDevolucion(marca, fila.id)
@@ -341,7 +345,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
               {retira === true && <span className="pill t-br"><I k="tienda" />Retira</span>}
               {retira === false && <span className="pill t-ne"><I k="camion" />{extra?.entrega?.tipo === 'cadete' ? 'Cadete' : 'Envío'}</span>}
               {estadoChip && <span className={`pill t-${TONO[estadoChip[0]] ?? 'ne'}`}><I k="caja" />{estadoChip[1]}</span>}
-              {cobroChip && <span className={`pill t-${TONO[cobroChip[0]] ?? 'ne'}`}><I k="check" />{cobroChip[1]}</span>}
+              {cobroChip && <span className={`pill t-${TONO[cobroChip[0]] ?? 'ne'}`}><I k={fila.cobroKey === 'a_devolver' ? 'reloj' : 'check'} />{cobroChip[1]}</span>}
               {fila.prueba && <span className="pill t-wa">Prueba</span>}
             </div>
           </div>
@@ -368,8 +372,6 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         </> : <button type="button" className="b suave" disabled={fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
         {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
-        {puedeRegistrarDev && <button type="button" className="b p" disabled={trabajando} onClick={() => void registrarDev()}><I k="baja" c="ic16" />Registrar devolución</button>}
-        {pendienteDev && <span className="pill t-wa"><I k="reloj" />Pendiente de devolución · {plata(pendienteDev.monto)}</span>}
         {puedeCancelar && <><span style={{ flex: 1 }} />
           <button type="button" className="b ro" disabled={!ficha || !dev || !!frenoCancelar} title={frenoCancelar ?? undefined} onClick={() => setAnulando(true)}><I k="anular" c="ic16" />Cancelar</button></>}
       </div>}
@@ -383,6 +385,20 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
           {v?.prueba && <Notice tone="warning">Venta de prueba: no mueve el stock.</Notice>}
           {ficha.sinCreditoGN && <Notice tone="neutral">Vendida a cuenta a un cliente sin crédito.</Notice>}
           {ficha.anulacion && <Notice tone="danger">Anulada el {cuandoCorto(ficha.anulacion.anuladaEn)} por {ficha.anulacion.usuario}: «{ficha.anulacion.motivo}».</Notice>}
+          {pendienteDev && (
+            <div className="fv-devolver" role="region" aria-label="Falta devolver la plata">
+              <div className="cab"><Cu k="reloj" tono="wa" tam="s" /><b>Falta devolver la plata</b><span className="num">{plata(pendienteDev.monto)}</span></div>
+              <ol>
+                {fila.origen === 'tn' && <li><span>Cancelá el pedido{tnNumero ? ` #${tnNumero}` : ''} en Tienda Nube.</span>
+                  {fila.link && <button type="button" className="b" onClick={() => window.open(fila.link!, '_blank', 'noopener')}><I k="afuera" c="ic16" />Abrir en Tienda Nube</button>}</li>}
+                <li><span>Devolvé {plata(pendienteDev.monto)}{pendienteDev.medio ? ` por ${nombreMedio(pendienteDev.medio)}` : ''}{fila.origen === 'tn' ? ' desde Tienda Nube' : ''}.</span></li>
+                <li><span>Registrá la devolución: el cobro pasa a «Devuelta».</span>
+                  {puedeRegistrarDev
+                    ? <button type="button" className="b p" disabled={trabajando} onClick={() => void registrarDev()}><I k="baja" c="ic16" />Registrar devolución</button>
+                    : <span className="quien">Lo hace Administración.</span>}</li>
+              </ol>
+            </div>
+          )}
           {ficha.anulacion && ficha.anulacion.vuelta !== 'ya' && dev && !dev.volvio && (
             <DesarmeVenta marca={marca} ficha={ficha} refVenta={fila.ref} onListo={onCambio} />
           )}

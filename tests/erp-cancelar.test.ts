@@ -106,7 +106,7 @@ beforeEach(() => {
   agenda = []
   h.ajuste.mockReset().mockResolvedValue({ ok: true, ajuste: { numero: 81 } })
   h.tareas.mockClear()
-  anular.mockReset().mockResolvedValue({ ok: true, vuelta: 'ya', devolucion: { forma: 'plata', monto: 46791, pagos: [{ medio: 'Pago Nube', monto: 46791 }] }, saldo: null, ncPendiente: false })
+  anular.mockReset().mockResolvedValue({ ok: true, vuelta: 'ya', devolucion: { forma: 'plata', monto: 46791, pagos: [{ medio: 'pagonube', monto: 46791 }] }, saldo: null, ncPendiente: false })
 })
 
 describe('cancelar (el servidor)', () => {

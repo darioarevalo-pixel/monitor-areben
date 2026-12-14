@@ -208,3 +208,13 @@
 .ctn a.lnk:hover{background:#e0f2fe}
 @media(max-width:860px){.ctn .cv,.ctn .fb{grid-template-columns:minmax(0,1fr)}.ctn .hero{grid-template-columns:minmax(0,1fr)}.ctn .tot{text-align:left}.ctn .swap{grid-template-columns:minmax(0,1fr) auto}.ctn .swap .flecha{display:none}.ctn .mod{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.ctn .sw .tg,.ctn .sw .tg::after{transition:none}}
+
+/* «Falta devolver la plata» (Bruno 14-dic): lo que hay que hacer con una venta cancelada «Pendiente de devolución», en pasos. */
+.ctn .fv-devolver{border:1px solid var(--mo-warning-border);background:var(--mo-warning-bg);border-radius:12px;padding:12px 14px;color:var(--mo-warning-ink)}
+.ctn .fv-devolver .cab{display:flex;align-items:center;gap:10px;font-size:14.5px}
+.ctn .fv-devolver .cab .num{margin-left:auto;font-size:17px;font-weight:700}
+.ctn .fv-devolver ol{margin:10px 0 0;padding:0 0 0 22px;display:flex;flex-direction:column;gap:8px;color:var(--mo-ink, #1f2937)}
+.ctn .fv-devolver li{padding-left:4px}
+.ctn .fv-devolver li > span:first-child{display:inline-block;min-height:32px;line-height:32px;margin-right:10px}
+.ctn .fv-devolver li .b{vertical-align:middle}
+.ctn .fv-devolver .quien{color:var(--mo-warning-ink);font-weight:600}
