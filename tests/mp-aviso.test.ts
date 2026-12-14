@@ -159,17 +159,19 @@ describe('api/_mp-aviso.js', () => {
     expect(JSON.stringify(fila)).not.toContain('clienta@x.com')
   })
 
-  it('firma mala: 401, ⛔ lee MP ni guarda', async () => {
+  it('firma mala (13-dic: así llegaron los avisos reales): ⛔ frena, el pago se relee de MP y se guarda lo de MP', async () => {
     enMp['777'] = pagoMp(777)
-    const r = await avisar({ id: '777', firma: firmar('777', 'req-1', '1', 'clave-de-otro-00000000000000000') })
-    expect(r.status).toBe(401)
-    expect(leidos).toEqual([])
-    expect(bases.zattia.mp_aviso).toBeUndefined()
+    const r = await avisar({ id: '777', firma: firmar('777', 'req-1', '1', 'clave-de-otro-00000000000000000'), body: { type: 'payment', user_id: DARIO, data: { id: '777' }, transaction_amount: 1 } })
+    expect(r.status).toBe(200)
+    expect(leidos).toHaveLength(1)
+    expect(bases.zattia.mp_aviso[0]).toMatchObject({ pago_id: '777', monto: 45000 })
   })
 
-  it('sin clave cargada en la cuenta: 401 (la cuenta sigue con la búsqueda sola)', async () => {
+  it('sin clave cargada en la cuenta: igual se lee el pago de MP', async () => {
     bases.zattia.mp_cuentas[0].secreto_aviso = null
-    expect((await avisar({ id: '777' })).status).toBe(401)
+    enMp['777'] = pagoMp(777)
+    expect((await avisar({ id: '777' })).status).toBe(200)
+    expect(bases.zattia.mp_aviso).toHaveLength(1)
   })
 
   it('una cuenta que el monitor no tiene, o un aviso que no es de pago: 200 y nada', async () => {
@@ -218,13 +220,11 @@ describe('api/_mp-aviso.js', () => {
     expect(bases.zattia.mp_aviso[0]).toMatchObject({ pago_id: '888', monto: 45000, estado: 'aprobado' })
   })
 
-  it('IPN ⛔ abre la puerta a lo firmado mal: con x-signature tiene que validar, y otro topic ⛔ se lee', async () => {
+  it('IPN con otro topic ⛔ se lee', async () => {
     enMp['888'] = pagoMp(888)
     const { default: handler } = await import('../api/_mp-aviso.js')
     let status = 0
     const res = { status: (s: number) => ((status = s), res), json: () => res }
-    await handler({ method: 'POST', query: { cuenta: String(DARIO), topic: 'payment', id: '888' }, headers: { 'x-signature': 'ts=1,v1=' + '0'.repeat(64) }, body: {} }, res)
-    expect(status).toBe(401)
     await handler({ method: 'POST', query: { cuenta: String(DARIO), topic: 'merchant_order', id: '888' }, headers: {}, body: {} }, res)
     expect(status).toBe(200)
     expect(leidos).toEqual([])
