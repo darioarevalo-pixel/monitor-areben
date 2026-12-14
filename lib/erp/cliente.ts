@@ -324,7 +324,7 @@ export type CancelacionHecha = {
   ajuste: { numero: number } | { error: string } | null
   alertas: Array<{ titulo: string; quedan: Record<string, number> } | { error: string }>
   /** La plata quedó «Pendiente de devolución» (venta de Tienda Nube con «Devolver la plata»). */
-  pendiente: { monto: number } | null
+  pendiente: { monto: number; tarea?: { error: string } } | null
   /** La venta es de Tienda Nube: el pedido se cancela a mano en Tienda Nube. */
   tiendaNube: boolean
 }

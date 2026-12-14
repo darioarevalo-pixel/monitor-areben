@@ -129,7 +129,7 @@ describe('cancelar desde la ficha', () => {
     expect(todo()).toContain('Ajuste de stock · − Negativo 2')
     await clic(boton('Cancelar venta'))
     expect(cancelarVenta).toHaveBeenCalledWith('zattia', expect.objectContaining({ motivo: 'sin_stock', sinStock: ['l1'], devolucion: { forma: 'plata' } }))
-    expect(onCambio.mock.calls[0][0]).toBe('Venta #412 cancelada. Pendiente de devolución: $ 25.000. Falta cancelarlo en Tienda Nube.')
+    expect(onCambio.mock.calls[0][0]).toBe('Venta #412 cancelada. Pendiente de devolución: $ 25.000. Falta cancelarlo en Tienda Nube. Administración tiene la tarea.')
   })
   it('«Sin stock» con un solo producto: ya viene marcado', async () => {
     ficha = fichaDe({ devolucion: YA, lineas: [LINEAS[1]] })

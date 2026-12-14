@@ -180,6 +180,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     if (r.pendiente) partes.push(`Pendiente de devolución: ${plata(r.pendiente.monto)}.`)
     else if (r.devolucion?.monto) partes.push(r.devolucion.forma === 'saldo' ? `Quedaron ${plata(r.devolucion.monto)} de saldo a favor.` : `Devolvé ${plata(r.devolucion.monto)} (${r.devolucion.pagos.map((p) => p.medio ?? 'pago').join(', ')}).`)
     if (r.tiendaNube) partes.push('Falta cancelarlo en Tienda Nube.')
+    if (r.pendiente) partes.push(r.pendiente.tarea ? `${r.pendiente.tarea.error} Avisale a Administración.` : 'Administración tiene la tarea.')
     if (r.ajuste && 'numero' in r.ajuste) partes.push(`Ajuste de stock ${r.ajuste.numero}.`)
     if (r.ajuste && 'error' in r.ajuste) partes.push(`El ajuste de stock no se hizo: ${r.ajuste.error}`)
     const alertas = r.alertas.filter((a) => 'titulo' in a).length

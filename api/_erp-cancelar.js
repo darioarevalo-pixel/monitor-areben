@@ -17,6 +17,7 @@
  */
 import { frenoDeCancelar, leerCancelar, quedaPendienteDeDevolucion, renglonesSinStock } from '../lib/erp/cancelar.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
+import { abrirTareaDevolucion, cerrarTareaDevolucion } from './_erp-tarea-devolucion.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
 
@@ -100,8 +101,12 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
         return (await db.query(`insert into venta_devolucion_pendiente (venta_id, empresa_id, monto, medio, usuario)
             select id, empresa_id, $2, $3, $4 from venta where id = $1 on conflict (venta_id) do nothing`, [venta.id, monto, medio, usuario || 'monitor'])).rowCount
       })
-      if (n) pendiente = { monto }
-      else console.error(`[erp] ${que}: sin la tabla venta_devolucion_pendiente (motor sql/104)`)
+      if (n) {
+        pendiente = { monto }
+        // La tarea de Administración (Bruno 14-dic): «le llegue una tarea a administracion … si alguien cancela y devuelve, se le termina».
+        const t = await abrirTareaDevolucion({ marca, linea: venta.marca, ventaId: venta.id, numero: venta.numero, pedido, monto, medio, usuario, motivo: c.texto }, deps)
+        if ('error' in t) pendiente.tarea = t
+      } else console.error(`[erp] ${que}: sin la tabla venta_devolucion_pendiente (motor sql/104)`)
     } catch (e) {
       console.error(`[erp] ${que}: pendiente de devolución`, e)
     }
@@ -117,7 +122,7 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
 export async function registrarDevolucionPropia({ marca, body, usuario }, deps) {
   const ventaId = String(body?.ventaId ?? '')
   if (!UUID.test(ventaId)) return { status: 400, error: 'Venta inválida' }
-  return deps.conMotor(marca, 'Registrar devolución', async (db) => {
+  const r = await deps.conMotor(marca, 'Registrar devolución', async (db) => {
     const [{ hay }] = (await db.query("select to_regclass('public.venta_devolucion_pendiente') is not null as hay")).rows
     if (!hay) return { status: 409, error: 'Todavía no disponible.' }
     const r = await db.query(`update venta_devolucion_pendiente set registrada_por = $2, registrada_en = now() where venta_id = $1 and registrada_en is null returning monto`, [ventaId, usuario || 'monitor'])
@@ -125,6 +130,12 @@ export async function registrarDevolucionPropia({ marca, body, usuario }, deps) 
     const [ya] = (await db.query('select registrada_en from venta_devolucion_pendiente where venta_id = $1', [ventaId])).rows
     return ya ? { status: 409, error: 'Ya está registrada.' } : { status: 404, error: 'No tiene devolución pendiente.' }
   })
+  // Registrada (ahora o antes) ⇒ la tarea de Administración se termina.
+  if (r?.ok || (r?.status === 409 && r.error === 'Ya está registrada.')) {
+    const t = await cerrarTareaDevolucion({ ventaId }, deps)
+    if (r.ok && 'error' in t) return { ...r, tarea: t }
+  }
+  return r
 }
 
 /**
