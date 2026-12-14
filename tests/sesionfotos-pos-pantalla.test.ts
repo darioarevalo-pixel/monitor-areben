@@ -108,6 +108,24 @@ describe('guardar sin pisar al otro lado', () => {
     expect(m.destinos).toEqual({ '1_1': ['local', 'deposito', 'local'] })
     expect(mezclarConteos(fresca, base, base).devuelto).toBe(fresca.devuelto)
   })
+  it('un guardado que llegó pero sin respuesta ⛔ se vuelve a sumar en el reintento (Drop 3, 14-dic)', async () => {
+    const { mezclarConteos, baseConfirmada } = await import('@/lib/sesionfotos/pos')
+    const base = { ...sol(), devuelto: {} as Record<string, number> }
+    const mia1 = { ...base, devuelto: { '1_1': 1 } }
+    // 1er intento: llega a la base, la respuesta se pierde.
+    const tras1 = mezclarConteos(base, baseConfirmada(base, base, []), mia1, 'm1')
+    expect(tras1.devuelto).toEqual({ '1_1': 1 })
+    // reintentos con la misma copia: ⛔ suman de nuevo.
+    const vuelo = [{ marca: 'm1', mia: mia1 }]
+    const tras2 = mezclarConteos(tras1, baseConfirmada(tras1, base, vuelo), mia1, 'm2')
+    expect(tras2.devuelto).toEqual({ '1_1': 1 })
+    // escanea otro mientras tanto: suma sólo lo nuevo.
+    const mia2 = { ...mia1, devuelto: { '1_1': 1, '2_1': 1 } }
+    const tras3 = mezclarConteos(tras2, baseConfirmada(tras2, base, [...vuelo, { marca: 'm2', mia: mia1 }]), mia2, 'm3')
+    expect(tras3.devuelto).toEqual({ '1_1': 1, '2_1': 1 })
+    // sin la marca (el de antes) se duplicaba:
+    expect(mezclarConteos(tras1, base, mia1).devuelto).toEqual({ '1_1': 2 })
+  })
   it('el PDF de Sin devolver cuenta lo que salió, ⛔ lo pedido', async () => {
     const { paraFaltantes } = await import('@/lib/sesionfotos/pos')
     const { faltantes } = await import('@/lib/sesionfotos/core')
