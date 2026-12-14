@@ -59,6 +59,9 @@ local** → Credenciales de producción. 🔴 En Zattia, al nacer, era la cuenta
   13-dic). Todas las cuentas cargadas pueden avisar (Bruno 13-dic); los prende en MP quien maneja la cuenta (Darío la
   suya, Bruno la de Areben Comercial). **La medición**: `mp_aviso.recibido_en` (el primer aviso) contra `en_busqueda_en`
   (cuando la búsqueda lo mostró). Migración: `sql/migrate-mp-avisos.sql`, en las DOS bases.
+  🔴 **Webhooks ⛔ avisa las TRANSFERENCIAS** (13-dic: dos reales de $100 a Areben, cero llamadas; el resto del camino
+  se probó con un aviso firmado a mano y anduvo). Por eso el receptor acepta también **IPN** (`topic=payment&id=`, SIN firma:
+  sólo si llega sin `x-signature`); lo seguro es que el pago se relee de MP con la llave. El log dice por cuál llegó.
 - 🔴 **El cartel rojo de «no se está actualizando» es la parte más importante.** Una lista vieja
   que parece nueva hace que la empleada niegue un pago que entró. A los 60 s sin lectura buena la
   lista se tapa.

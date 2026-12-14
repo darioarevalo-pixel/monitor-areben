@@ -3,7 +3,14 @@
 // se guarda en `mp_aviso` y `pagosDelDia` (`api/_pagos-recibidos.js`) lo suma: la Caja, el cambio del ERP, el cron de
 // los comprobantes y Pagos recibidos lo ven sin tocar sus reglas. La búsqueda queda de RESPALDO.
 //
-//   POST /api/datos?recurso=mp-aviso&cuenta=<cuenta_id>&data.id=<pago>&type=payment   (lo llama MP)
+//   POST /api/datos?recurso=mp-aviso&cuenta=<cuenta_id>&data.id=<pago>&type=payment   (Webhooks, firmado)
+//   POST /api/datos?recurso=mp-aviso&cuenta=<cuenta_id>&topic=payment&id=<pago>        (IPN, sin firma)
+//
+// 🔴 **Webhooks ⛔ avisa las TRANSFERENCIAS** (medido 13-dic: dos transferencias reales de $100 a Areben, cero llamadas):
+// avisa los pagos que pasan por la aplicación. Por eso se acepta también **IPN** (Bruno 13-dic: «dale si hagamos eso y
+// probemos»), que es el aviso viejo por cuenta y ⛔ viene firmado. Se acepta SIN firma sólo si llega SIN `x-signature`
+// y con `topic=payment`: lo que protege es que del aviso sólo se usa el id y el pago se RELEE de MP con la llave (lo
+// peor que logra un aviso falso es que el monitor lea un pago real nuestro). Un aviso CON firma tiene que validar.
 //
 // Cada cuenta de MP tiene cargada su propia dirección (con `cuenta=`) y su clave de firma (`mp_cuentas.secreto_aviso`,
 // se carga en Pagos recibidos junto a la llave). Todas las cuentas cargadas en el monitor (Bruno 13-dic: «Todas las
@@ -48,6 +55,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Sólo POST (lo llama Mercado Pago).' })
   const q = req.query || {}
   const b = (req.body && typeof req.body === 'object') ? req.body : {}
+  // IPN: `topic` + `id` en la dirección y SIN firma. Webhooks: `type` + `data.id` y firmado.
+  const esIpn = !req.headers['x-signature'] && String(q.topic || '') === 'payment'
   const tipo = String(q.type || q.topic || b.type || '')
   const dataId = String(q['data.id'] || q.id || (b.data && b.data.id) || '')
   const cuentaId = Number(q.cuenta)
@@ -68,7 +77,7 @@ export default async function handler(req, res) {
       const c = await cuentaEn(sb, cuentaId)
       if (!c) continue
       conocida = true
-      if (!firmaValida({ secreto: c.secreto_aviso, cabecera: req.headers['x-signature'], requestId: req.headers['x-request-id'], dataId })) continue
+      if (!esIpn && !firmaValida({ secreto: c.secreto_aviso, cabecera: req.headers['x-signature'], requestId: req.headers['x-request-id'], dataId })) continue
       firmada = true
       const crudo = await leerPago(c.token, dataId)
       const { pagos, devueltos } = limpiarPagos(crudo ? [crudo] : [], cuentaId)
@@ -86,6 +95,8 @@ export default async function handler(req, res) {
         : await sb.from('mp_aviso').insert({ ...cambios, recibido_en })
       if (w.error) throw new Error(w.error.message)
       marcas[store] = estado
+      // Por cuál de los dos llegó (Vercel guarda ~1 h): es lo que se está midiendo.
+      console.info('[mp-aviso]', store, esIpn ? 'ipn' : 'webhook', nueva.pago_id, estado)
     } catch (e) {
       console.warn('[mp-aviso]', store, e && e.message)
       return res.status(e.status || 500).json({ error: 'No se pudo guardar el aviso.' })
