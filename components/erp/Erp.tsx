@@ -243,6 +243,8 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const setAAbrir = (v: AAbrir) => { pedidoDeBusqueda = v; setAAbrirEstado(v) }
   // Cada pedido de la búsqueda remonta la lista que lo recibe (ya montada, no volvería a leer ni a mirar `abrir`).
   const [pedidoN, setPedidoN] = useState(0)
+  /** El número de la venta desde la que se fue a «Cambio» (la ficha): la pantalla arranca con ella cargada. */
+  const [cambioDe, setCambioDe] = useState<string | null>(null)
   const [aFacturar, setAFacturarEstado] = useState<string | null>(() => ventaAFacturarPendiente)
   const setAFacturar = (id: string | null) => { ventaAFacturarPendiente = id; setAFacturarEstado(id) }
   const [prendaGlobal, setPrendaGlobal] = useState<{ marca: Marca; producto: string; talle: string } | null>(null)
@@ -467,7 +469,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {seccion.key === 'inicio' && <InicioErp key={marca} href={hrefErp} />}
             {seccion.vacia && <EmptyState title={seccion.vacia} />}
             {/* `key`: al cambiar de marca se cierra la ficha abierta (era de la otra marca) y se vuelve a leer. */}
-            {vista === 'ventas' && <VentasErp key={`${marca}/${pedidoN}`} irACaja={(que, ventaId) => { if (que === 'cambio') { ir('ventas', 'cambio'); return } setAFacturar(ventaId ?? null); ir('ventas', 'facturacion', 'factura') }} abrir={aAbrir?.tipo === 'venta' ? aAbrir : null} alAbrir={() => setAAbrir(null)} />}
+            {vista === 'ventas' && <VentasErp key={`${marca}/${pedidoN}`} irACaja={(que, ventaId) => { if (que === 'cambio') { setCambioDe(ventaId ?? null); ir('ventas', 'cambio'); return } setAFacturar(ventaId ?? null); ir('ventas', 'facturacion', 'factura') }} abrir={aAbrir?.tipo === 'venta' ? aAbrir : null} alAbrir={() => setAAbrir(null)} />}
             {vista === 'por-producto' && <PorProductoErp key={marca} />}
             {vista === 'cheques' && <ChequesErp key={marca} />}
             {vista === 'cobros' && <CobrosErp
@@ -480,7 +482,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             
             {vista === 'facturacion' && <Facturacion key={marca} onFacturar={puede('facturar-venta') ? () => { setAFacturar(null); ir('ventas', 'facturacion', 'factura') } : undefined} />}
             {vista === 'factura' && <FacturaCaja key={aFacturar ?? 'buscar'} ventaInicial={aFacturar} />}
-            {pestania === 'cambio' && <CambioCaja />}
+            {pestania === 'cambio' && <CambioCaja key={cambioDe ?? 'buscar'} ventaInicial={cambioDe} />}
             {pestania === 'cajas' && <CajasErp key={marca} />}
             {vista === 'stock' && <StockErp key={marca} ajustar={ajustarPrenda} irA={(p, v) => ir('stock', p, v)} />}
             {vista === 'movimientos' && <MovimientosStock key={marca} ajustar={ajustarPrenda} />}

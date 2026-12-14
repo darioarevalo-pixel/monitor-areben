@@ -16,7 +16,7 @@
  */
 
 import { useTiendaErp } from '@/lib/erp/linea-erp'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Badge, Button, EmptyState, Field, Input, MoneyText, Notice, NumberField, PasoCantidad, SectionCard, Select, TableWrap, TBody, Td, Th, THead, Tr, space,
 } from '@/components/ui'
@@ -35,7 +35,8 @@ import { DesestimarSaldo, PreguntaBikiniCambio } from '@/components/caja/partesC
 /** Cómo se lee la forma de pago en pantalla, como en Cobros. */
 const NOMBRE_MEDIO_CAMBIO: Record<string, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito' }
 
-export function CambioCaja() {
+/** `ventaInicial`: el número de la venta desde la que se llegó («Cambiar producto» de la ficha, Bruno 13-dic): se busca y, si es una sola, se abre. */
+export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | null } = {}) {
   const { marca: delShell } = useSesion()
   // La marca de la Caja ANTES de pedir nada (`lib/caja/cliente.ts` la lee en cada pedido), como la pestaña Caja.
   const store = marcaParaPOS(null, delShell) as MarcaErp
@@ -78,13 +79,18 @@ export function CambioCaja() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store])
 
-  const buscar = () => c.correr(async () => {
-    if (!agregando) c.empezarDeNuevo()
-    c.setHecho(null)
-    const r = await buscarVentasDelCambio(store, q, { gn: conCorte, lineas: tienda === 'bdi' ? undefined : [tienda] })
-    setVentas(r.filas)
-    setAviso(r.aviso)
-  }, 'No se pudo buscar.')
+  const buscar = async (texto = q): Promise<FilaVenta[]> => {
+    let filas: FilaVenta[] = []
+    await c.correr(async () => {
+      if (!agregando) c.empezarDeNuevo()
+      c.setHecho(null)
+      const r = await buscarVentasDelCambio(store, texto, { gn: conCorte, lineas: tienda === 'bdi' ? undefined : [tienda] })
+      setVentas(r.filas)
+      setAviso(r.aviso)
+      filas = r.filas
+    }, 'No se pudo buscar.')
+    return filas
+  }
 
   const abrir = (f: FilaVenta) => c.correr(async () => {
     if (agregando) {
@@ -96,6 +102,20 @@ export function CambioCaja() {
     c.empezarDeNuevo()
     c.elegirVenta(await f.abrir())
   }, 'No se pudo leer la venta.')
+
+  // Desde la ficha de una venta: la venta ya cargada, sin volver a buscarla. Espera la config (de ella sale `conCorte`).
+  const arrancada = useRef(false)
+  useEffect(() => {
+    if (!ventaInicial || !config || arrancada.current) return
+    arrancada.current = true
+    void (async () => {
+      setQ(ventaInicial)
+      const filas = await buscar(ventaInicial)
+      const de = filas.filter((f) => f.rotulo === 'Areben Gestión' && String(f.numero) === ventaInicial)
+      if (de.length === 1) await abrir(de[0])
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ventaInicial, config])
 
   const volver = () => { setAgregando(false); c.empezarDeNuevo() }
 
