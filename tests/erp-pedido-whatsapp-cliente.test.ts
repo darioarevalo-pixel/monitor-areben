@@ -18,7 +18,7 @@ describe('whatsappDesdeElPedido', () => {
   it('completa la ficha vacía con el teléfono de la nota del pedido', async () => {
     poner.mockClear()
     await whatsappDesdeElPedido(base([{ empresa_id: 'areben', cliente_id: 'c1', telefono: '3834063111' }]) as never, 'p1')
-    expect(poner).toHaveBeenCalledWith(expect.anything(), { empresa_id: 'areben', cliente_id: 'c1', whatsapp: '3834063111' })
+    expect(poner).toHaveBeenCalledWith(expect.anything(), { empresa_id: 'areben', cliente_id: 'c1', whatsapp: '5493834063111' }) // ya armado (549 + 10)
   })
   it('con WhatsApp ya cargado la consulta no devuelve nada y no se toca', async () => {
     poner.mockClear()

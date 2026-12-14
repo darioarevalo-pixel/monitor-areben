@@ -16,6 +16,10 @@ import { destinosDeCobro } from './_erp-ventas.js'
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { aTupla } from '../lib/erp/clientes-lista.core.js'
+import { numeroWhatsapp as waDelMonitor } from '../lib/erp/resumen-cuenta.core.js'
+/** El número ya armado (549 + 10) antes de pasarlo al motor: el monitor entiende «9 261 …» (el 9 sin el 54, pedido M-0198 14-dic)
+ * y la copia del motor todavía no. Lo que no se entiende pasa como vino (el motor lo rechaza con su mensaje). */
+export const waParaMotor = (crudo) => waDelMonitor(crudo) ?? crudo
 import { nombresDeVentas } from '../lib/erp/cuenta-corriente.core.js'
 import { SQL_CTE_LINEA_GN, sqlVentaDeLinea } from '../lib/erp/linea-gn.core.js'
 import { BCRA_URL, cuitParaBcra, leerRespuestaBcra, resumirBcra } from '../lib/erp/bcra.core.js'
@@ -269,7 +273,7 @@ export async function ponerContactoCliente({ marca, body, usuario }, deps) {
     const [c] = (await pg.query('select empresa_id from cliente where id = $1', [body.clienteId])).rows
     if (!c) return { status: 404, error: 'No se pudo: volvé a intentar.' }
     const { ponerContactoCliente: poner } = await import('../motor/venta/cliente.mjs')
-    const r = await poner(pg, { empresa_id: c.empresa_id, cliente_id: body.clienteId, whatsapp: body.whatsapp, email: body.email })
+    const r = await poner(pg, { empresa_id: c.empresa_id, cliente_id: body.clienteId, whatsapp: body.whatsapp == null ? body.whatsapp : waParaMotor(body.whatsapp), email: body.email })
     return r.ok ? { ok: true, contacto: { whatsapp: r.cliente.whatsapp, email: r.cliente.email } } : { status: r.error?.codigo === 'FALTA_CLIENTE' ? 404 : 400, error: r.error?.mensaje ?? 'No se pudo guardar el contacto.' }
   })
 }
@@ -326,7 +330,7 @@ export async function cuentaDelPanel({ gnId = '', tel = '', prueba: pedida = fal
   if (!(deps.prendido ?? await panelAbierto(usuario))) return { prendido: false }
   const prueba = pedida && await libroDePruebaDelPanel({ cortes: deps.cortes })
   const gn = /^\d{1,12}$/.test(String(gnId)) ? String(gnId) : null
-  const wa = String(tel || '').replace(/\D/g, '').slice(0, 20)
+  const wa = String(waParaMotor(String(tel || '')) || '').replace(/\D/g, '').slice(0, 20)
   if (!gn && !wa) return { prendido: true, prueba, cliente: null }
   return deps.conMotor('bdi', 'La cuenta corriente', async (pg) => {
     // 🔴 Darío 25-nov: el cliente que nace en el ERP (creado al elegir cliente de un pedido) ⛔ tiene número de GN: el panel lo
@@ -384,7 +388,7 @@ export async function anotarWhatsappPanel({ body, usuario, quien = usuario }, de
     if (typeof anotarWhatsapp !== 'function') return { status: 409, error: 'Todavía no se pueden anotar números.' }
     const [c] = (await pg.query('select empresa_id from cliente where id = $1', [body.clienteId])).rows
     if (!c) return { status: 404, error: 'No se pudo: volvé a intentar.' }
-    const r = await anotarWhatsapp(pg, { empresa_id: c.empresa_id, cliente_id: body.clienteId, whatsapp: String(body.whatsapp ?? ''), nombre: body.nombre, usuario })
+    const r = await anotarWhatsapp(pg, { empresa_id: c.empresa_id, cliente_id: body.clienteId, whatsapp: waParaMotor(String(body.whatsapp ?? '')), nombre: body.nombre, usuario })
     if (r.ok) return { ok: true, persona: r.persona, yaEstaba: r.ya_estaba }
     return { status: r.error?.codigo === 'YA_ANOTADO' ? 409 : r.error?.codigo === 'FALTA_CLIENTE' ? 404 : 400, error: r.error?.mensaje ?? 'No se pudo anotar el número.' }
   })
@@ -451,7 +455,7 @@ export async function clienteNuevoPanel({ body, usuario, quien = usuario }, deps
     const crudo = String(body?.doc ?? '').trim()
     const doc = crudo ? docValido(crudo) : null
     if (crudo && !doc) return { status: 400, error: 'El documento es un DNI (7 u 8 números) o un CUIT válido (11)' }
-    if (!numeroWhatsapp(body?.whatsapp)) return { status: 400, error: 'Falta el número del chat' }
+    if (!numeroWhatsapp(waParaMotor(String(body?.whatsapp ?? '')))) return { status: 400, error: 'Falta el número del chat' }
     const [m] = (await pg.query(`select empresa_id from marca where id = 'bdi'`)).rows
     if (!m) return { status: 409, error: 'La marca no está en Areben Gestión.' }
     if (doc) {
@@ -462,14 +466,14 @@ export async function clienteNuevoPanel({ body, usuario, quien = usuario }, deps
     try {
       const c = doc ? await guardarCliente(pg, { empresa_id: m.empresa_id, doc, nombre }) : await crearClienteSinDoc(pg, { empresa_id: m.empresa_id, nombre })
       if (!c.ok) { await pg.query('rollback'); return { status: 400, error: c.error?.mensaje ?? 'No se pudo cargar el cliente.' } }
-      const w = await anotarWhatsapp(pg, { empresa_id: m.empresa_id, cliente_id: String(c.cliente.id), whatsapp: String(body.whatsapp), nombre: body.persona, usuario })
+      const w = await anotarWhatsapp(pg, { empresa_id: m.empresa_id, cliente_id: String(c.cliente.id), whatsapp: waParaMotor(String(body.whatsapp)), nombre: body.persona, usuario })
       if (!w.ok) { await pg.query('rollback'); return { status: w.error?.codigo === 'YA_ANOTADO' ? 409 : 400, error: w.error?.mensaje ?? 'No se pudo anotar el número.' } }
       await pg.query('commit')
       // El número del chat es también el WhatsApp de la ficha: es el que Logística recibe con el pedido (Darío 17-nov,
       // Lucila Reales quedó sin él). Después del commit: si falla, la ficha ya quedó creada igual.
       try {
         const { ponerContactoCliente } = await import('../motor/venta/cliente.mjs')
-        await ponerContactoCliente(pg, { empresa_id: m.empresa_id, cliente_id: String(c.cliente.id), whatsapp: String(body.whatsapp) })
+        await ponerContactoCliente(pg, { empresa_id: m.empresa_id, cliente_id: String(c.cliente.id), whatsapp: waParaMotor(String(body.whatsapp)) })
       } catch (e) { console.warn('[erp-clientes] cliente nuevo sin WhatsApp en la ficha:', e?.message) }
       return { ok: true, cliente: { id: String(c.cliente.id), nombre: c.cliente.nombre, doc: doc ?? null }, persona: w.persona }
     } catch (e) {

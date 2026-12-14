@@ -9,6 +9,7 @@ describe('WhatsApp de la cuenta corriente', () => {
     expect(numeroWhatsapp('11 5555-1234')).toBe('5491155551234')
     expect(numeroWhatsapp('011 15 5555-1234')).toBe('5491155551234')
     expect(numeroWhatsapp('0351 15 555-1234')).toBe('5493515551234')
+    expect(numeroWhatsapp('9 261 579-4160')).toBe('5492615794160') // el 9 del móvil sin el 54 (pedido M-0198, 14-dic)
   })
   it('⛔ adivina: lo que no cierra da null', () => {
     for (const crudo of ['', null, undefined, '555-1234', '12345', 'no tiene', '1155551234567890']) expect(numeroWhatsapp(crudo), String(crudo)).toBeNull()
