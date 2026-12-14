@@ -8,6 +8,9 @@ import { salidaDeLado, type PedidoVenta } from '@/lib/sesionfotos/ventas'
 import type { ItemSolicitud, Origen } from '@/lib/sesionfotos/tipos'
 
 const item = (pid: number, origen: Origen, qty = 1): ItemSolicitud => ({ vid: `${pid}_1`, pid: String(pid), sid: '1', nombre: `P${pid}`, variante: 'M', sku: `S${pid}`, qty, origen })
+/** Con salida: del Local salieron 3 del 1_1 y del Depósito 1 del 2_1 (lo que se puede recibir). */
+const conSalida = (s: SolicitudPos): SolicitudPos =>
+  ({ ...s, lados: { local: { salidas: [{ tanda: 1, docs: [], items: { '1_1': 3 } }] }, deposito: { salidas: [{ tanda: 1, docs: [], items: { '2_1': 1 } }] } } }) as unknown as SolicitudPos
 const sol = (): SolicitudPos => ({ id: 's1', fecha: '2026-12-13', creado: 1, creadoPor: 'Sofi', descripcion: 'Drop', estado: 'pendiente', items: [item(1, 'local', 3), item(2, 'deposito', 2)], verif: { '1_1': 2 } })
 const datos = { por: 'Lorena', ts: 1, motivo: 'Sin stock' }
 
@@ -100,7 +103,7 @@ describe('guardar sin pisar al otro lado', () => {
   })
   it('lo recibido suma y los destinos se agregan al final; sin cambios ⛔ toca nada', async () => {
     const { mezclarConteos } = await import('@/lib/sesionfotos/pos')
-    const base = { ...sol(), devuelto: { '1_1': 1 }, destinos: { '1_1': ['local' as Origen] } }
+    const base = { ...conSalida(sol()), devuelto: { '1_1': 1 }, destinos: { '1_1': ['local' as Origen] } }
     const fresca = { ...base, devuelto: { '1_1': 2 }, destinos: { '1_1': ['local', 'deposito'] as Origen[] } }
     const mia = { ...base, devuelto: { '1_1': 2 }, destinos: { '1_1': ['local', 'local'] as Origen[] } }
     const m = mezclarConteos(fresca, base, mia)
@@ -110,7 +113,7 @@ describe('guardar sin pisar al otro lado', () => {
   })
   it('un guardado que llegó pero sin respuesta ⛔ se vuelve a sumar en el reintento (Drop 3, 14-dic)', async () => {
     const { mezclarConteos, baseConfirmada } = await import('@/lib/sesionfotos/pos')
-    const base = { ...sol(), devuelto: {} as Record<string, number> }
+    const base = { ...conSalida(sol()), devuelto: {} as Record<string, number> }
     const mia1 = { ...base, devuelto: { '1_1': 1 } }
     // 1er intento: llega a la base, la respuesta se pierde.
     const tras1 = mezclarConteos(base, baseConfirmada(base, base, []), mia1, 'm1')
@@ -125,6 +128,19 @@ describe('guardar sin pisar al otro lado', () => {
     expect(tras3.devuelto).toEqual({ '1_1': 1, '2_1': 1 })
     // sin la marca (el de antes) se duplicaba:
     expect(mezclarConteos(tras1, base, mia1).devuelto).toEqual({ '1_1': 2 })
+  })
+  it('lo recibido ⛔ pasa de lo que salió: escanear y «Cerrar» enseguida (DESFILE, 14-dic)', async () => {
+    const { mezclarConteos } = await import('@/lib/sesionfotos/pos')
+    const base = { ...conSalida(sol()), devuelto: {} as Record<string, number>, destinos: {} as Record<string, Origen[]> }
+    const mia = { ...base, devuelto: { '2_1': 1 }, destinos: { '2_1': ['deposito'] as Origen[] } }
+    // El escaneo ya llegó por el autoguardado; el cierre lo vuelve a mezclar desde la base vieja.
+    const yaLlego = mezclarConteos(base, base, mia)
+    const m = mezclarConteos(yaLlego, base, mia)
+    expect(m.devuelto).toEqual({ '2_1': 1 })
+    expect(m.destinos).toEqual({ '2_1': ['deposito'] })
+    // Si ya estaba de más, ⛔ se le resta ni se le suma.
+    const deMas = { ...yaLlego, devuelto: { '2_1': 3 } }
+    expect(mezclarConteos(deMas, base, mia).devuelto).toEqual({ '2_1': 3 })
   })
   it('el PDF de Sin devolver cuenta lo que salió, ⛔ lo pedido', async () => {
     const { paraFaltantes } = await import('@/lib/sesionfotos/pos')
