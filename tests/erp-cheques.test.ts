@@ -48,6 +48,8 @@ describe('El núcleo', () => {
   })
   it('«Cargar venta» ⛔ ofrece la cuenta «Cheque» (entra por Cobrar)', () => {
     expect(cuentasSueltas({ formas: [], cuentas: [{ id: 'x', medio: 'cheque' }, { id: 'y', medio: 'otro' }] }).map((c: { id: string }) => c.id)).toEqual(['y'])
+    // La gift card (motor sql/104) tampoco: se paga sólo desde la Caja, escaneando la tarjeta.
+    expect(cuentasSueltas({ formas: [], cuentas: [{ id: 'g', medio: 'gift' }, { id: 'y', medio: 'otro' }] }).map((c: { id: string }) => c.id)).toEqual(['y'])
   })
 })
 

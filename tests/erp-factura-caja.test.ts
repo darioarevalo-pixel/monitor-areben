@@ -4,7 +4,7 @@
  * prueba facturada en producción, o un PDF cuyos renglones ⛔ suman lo facturado.
  */
 import { describe, it, expect } from 'vitest'
-import { armarFacturaDelCambio, claveDeFactura, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, seOfreceParaFacturar } from '../lib/erp/factura.core.js'
+import { armarFacturaDelCambio, pagadoConGift, totalAFacturar, claveDeFactura, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, seOfreceParaFacturar } from '../lib/erp/factura.core.js'
 import { CBTE, COND_IVA, DOC } from '../motor/arca/arca.core.js'
 
 const ID = '0b5e7a52-6d1c-4b8e-9a51-2f6c7d8e9f01'
@@ -215,5 +215,31 @@ describe('el CAMBIO facturado: NC por lo devuelto + factura por lo nuevo', () =>
     expect(puedeFacturarCambio(c, original, { ambiente: 'produccion', facturaOriginal: { ...facturaOriginal, ambiente: 'produccion' } })).toBe('Cambio de prueba: no se factura.')
     expect(puedeFacturarCambio(c, original, { ambiente: 'produccion', facturaOriginal })).toBe('Cambio de prueba: no se factura.')
     expect(puedeFacturarCambio({ ...c, prueba: false }, original, { ambiente: 'produccion', facturaOriginal })).toMatch(/no está autorizada en este modo de ARCA/)
+  })
+})
+
+describe('gift card (sql/104 del motor): lo pagado con la tarjeta ⛔ se factura de nuevo', () => {
+  const nombres = new Map([['1/10', { nombre: 'Remera', talle: 'M' }]])
+  const base = { estado: 'confirmada', tipo: 'venta', origen: 'caja', prueba: false, lineas: [{ product_id: 1, size_id: 10, cantidad: 1, importe: 30000 }] }
+  it('se factura sólo lo que entró en plata y el PDF suma eso', () => {
+    const f = { ...base, total: 30000, pagos: [{ medio: 'gift', cuenta: 'Gift card', monto: 20000 }, { medio: 'debito', cuenta: 'Debito', monto: 10000 }] }
+    expect(pagadoConGift(f)).toBe(20000)
+    expect(totalAFacturar(f)).toBe(10000)
+    expect(puedeFacturar(f, { ambiente: 'produccion', facturada: false })).toBeNull()
+    const r = renglonesDeVenta(f, nombres)
+    expect(r).toEqual([
+      { descripcion: 'Remera - M', cantidad: 1, unitario: 30000, importe: 30000 },
+      { descripcion: 'Pagado con gift card', cantidad: 1, unitario: -20000, importe: -20000 },
+    ])
+    expect(r.reduce((s: number, x: { importe: number }) => s + x.importe, 0)).toBe(10000)
+  })
+  it('pagada toda con gift card ⛔ se factura: ya se facturó al vender la tarjeta', () => {
+    const f = { ...base, total: 30000, pagos: [{ medio: 'gift', cuenta: 'Gift card', monto: 30000 }] }
+    expect(totalAFacturar(f)).toBe(0)
+    expect(puedeFacturar(f, { ambiente: 'produccion', facturada: false })).toMatch(/gift card/)
+  })
+  it('sin gift card, todo igual', () => {
+    const f = { ...base, total: 30000, pagos: [{ medio: 'efectivo', cuenta: 'Efectivo', monto: 30000 }] }
+    expect([pagadoConGift(f), totalAFacturar(f), pagadoConGift({ total: 1 })]).toEqual([0, 30000, 0])
   })
 })
