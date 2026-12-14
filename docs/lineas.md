@@ -182,8 +182,21 @@ pero **el día que carguen uno de Stunned sin SKU, su plata cae en Zattia sin qu
 🔴 **Ese día llegó (13-dic-2026)**: las 23 remeras del Drop 3 de Stunned tienen `sku` NULL en el producto
 y `STU-REM-…` en cada talle, y en Sesión de fotos de Stunned ⛔ aparecían. **Sí había otra columna**: el
 SKU de los talles en `inventario`. `filtrarPorLinea` decide el producto sin SKU por sus talles (algún
-talle STU ⇒ Stunned). ⚠️ Lo que lee `lineaDe(store, sku)` sobre `venta_detalles` (Memo, Norte) y el SQL de
-línea del ERP siguen mirando el SKU del producto: esos todavía no lo ven `¿?`.
+talle STU ⇒ Stunned).
+
+📏 **Medido el 13-dic-2026 contra producción, el resto de los cortes**: los 23 tienen proveedor `STUNNED` ⇒
+- Memo, Norte, el parte y `api/_erp-corte.js` usan `skuParaLinea` (proveedor como respaldo): ✅ los ven.
+- El SQL de línea del ERP (`lib/erp/linea-gn.core.js`, `SQL_RENGLON_STU`) tiene el mismo respaldo: ✅.
+- Las ventas que nacen en el motor: 14 ventas confirmadas con esos productos, **las 14 con `venta.marca = 'stunned'`** ✅.
+- `producto.marca` del motor (Proveedores, Clientas): **23 de 23 `stunned`** ✅.
+- Exhibición, Reposición, Caja, sync TN y el conteo miran el SKU del TALLE (`inventario`): ✅.
+- 🔴 **Márgenes (y el detector de precios de Gerencial) NO**: `computarFilas` (`lib/margenes.ts`) volvía a cortar por el
+  SKU pelado del producto ⇒ 20 de los 23 (los que tienen stock, costo y precio) se caían de Stunned y entraban en
+  Gerencial de Zattia. Arreglado con `skuParaLinea`; lo fija `tests/margenes.test.ts`.
+
+⚠️ Todo esto se apoya en que el proveedor diga `STUNNED`. Un producto de Stunned sin SKU **y** con otro proveedor
+vuelve a caer en Zattia en esos lugares (`filtrarPorLinea` lo salvaría por los talles). El arreglo de fondo es cargar
+el SKU en el producto al darlo de alta; quién: `¿?`.
 
 ## 🔴 El `|| BDI` que había en `lib/tienda.core.js`
 
