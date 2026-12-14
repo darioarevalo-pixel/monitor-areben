@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { Button, Field, Input, MenuAcciones, Modal, Notice, Select, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
 import { DatoFicha, FichaCostado, type HechoHistorial, type PieFicha } from '@/components/ui/FichaCostado'
 import { usePantallaAngosta } from '@/lib/movil'
+import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   anularVenta, leerHistorialDePedido, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
@@ -129,6 +130,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const [trabajando, setTrabajando] = useState(false)
   const { confirmar } = useConfirmar()
   const esPedido = fila.kind === 'pedido'
+  // «Reportar un problema» (Bruno 13-dic): con la ficha abierta, el reporte dice cuál es.
+  useLugarReporte(esPedido ? `Pedido ${fila.ref}` : `Venta ${fila.numero ?? fila.ref}`, 'detalle')
   // «Cambiar producto» de Tienda Nube (Bruno 13-dic): una venta de la tienda o un pedido sin pagar se cambian EN el pedido de TN
   // (`CambiarProductoTN`); el resto sigue yendo a la Caja.
   const [cambiandoTN, setCambiandoTN] = useState(false)
