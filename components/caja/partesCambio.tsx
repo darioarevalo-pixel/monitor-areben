@@ -12,6 +12,9 @@ import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { ESTILO_MEDIO, SiNo, StockDelLocal, VariosPagos } from '@/components/caja/partes'
+import { VentanaTransferencia, hora } from '@/components/caja/EsperaTransferencia'
+import { titularesDe } from '@/lib/caja/otra-cuenta.core.js'
+import type { Cruce, PagoReciente } from '@/lib/caja/cliente'
 import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
 
 const tabular = { fontVariantNumeric: 'tabular-nums' as const }
@@ -393,7 +396,7 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
           {!espera && <Button variant="solid" tone="success" disabled={!c.listo || c.trabajando || (resto > 0 && !c.cuenta)} loading={c.trabajando} onClick={() => void c.confirmar()}>{cobrado.espera > 0 ? 'Esperar la transferencia' : 'Confirmar cambio'}</Button>}
         </>
       }>
-      <div style={{ display: 'grid', gap: space[3] }}>
+      {espera ? <EsperaCambio c={c} /> : <div style={{ display: 'grid', gap: space[3] }}>
         <div style={{ fontSize: font.lg }}>
           {diferencia > 0
             ? <>
@@ -471,28 +474,38 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
         {c.faltaClienta && <Notice tone="action">El saldo a favor va a nombre de la clienta: cargá su DNI y su nombre.</Notice>}
         {c.errorCobro && <Notice tone="warning">{c.errorCobro}</Notice>}
         {c.error && <Notice tone="danger" onClose={() => c.setError(null)}>{c.error}</Notice>}
-        {espera && (
-          <div style={{ display: 'grid', gap: space[2] }}>
-            <Notice tone="action">
-              Esperando la transferencia de <b>{plata(espera.monto)}</b>.{' '}
-              {espera.cruce.motivo ?? 'Se mira Mercado Pago cada 5 segundos: el cambio se registra solo cuando llega.'}
-            </Notice>
-            {espera.recientes.map((p) => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: space[2] }}>
-                <span>{cuandoCorto(p.cuando)}</span><b style={tabular}>{plata(p.monto)}</b>
-                {p.coincide && <><Badge tone="success">Coincide</Badge><Button variant="outline" disabled={c.trabajando} onClick={() => void c.confirmar({ pago: p.id })}>Elegir este pago</Button></>}
-              </div>
-            ))}
-            {espera.cruce.estado === 'sin_cuenta' && (
-              <form onSubmit={(e) => { e.preventDefault(); void c.confirmar({ comprobante: c.comprobante }) }} style={{ display: 'flex', gap: space[2], alignItems: 'flex-end' }}>
-                <Field label="Número de operación del comprobante"><Input value={c.comprobante} onChange={(e) => c.setComprobante(e.target.value)} /></Field>
-                <Button type="submit" disabled={c.trabajando || c.comprobante.trim().length < 4}>Validar transferencia</Button>
-              </form>
-            )}
-            <div><Button variant="outline" onClick={() => c.setEspera(null)}>Cambiar la forma de pago</Button></div>
-          </div>
-        )}
-      </div>
+      </div>}
     </Modal>
+  )
+}
+
+/**
+ * El cambio que espera la transferencia: LA MISMA ventana que la venta (Bruno 10/13-dic, Tablero 2529: «El cambio, igual que la
+ * venta», el cambio 131). El cambio ⛔ se guarda mientras espera: `useCambio` reenvía el cambio entero cada 5 s y cada salida viaja
+ * en ese pedido (`salida`); el servidor la valida y registra el cambio. Sin «Cancelar venta»: ⛔ hay nada guardado (el «Volver» del
+ * pie vuelve al cambio).
+ */
+function EsperaCambio({ c }: { c: Cambio }) {
+  const espera = c.espera
+  if (!espera) return null
+  return (
+    <VentanaTransferencia
+      titulo={`Cambio · ${hora(espera.desde)}`}
+      desde={espera.desde}
+      monto={espera.monto}
+      cruce={espera.cruce as Cruce}
+      recientes={{ lista: espera.recientes as PagoReciente[], cuenta: espera.cuentaMp }}
+      error={c.error}
+      titulares={titularesDe((c.reglas ?? null) as Parameters<typeof titularesDe>[0])}
+      acciones={{
+        elegir: (pago) => c.mandar({ pago }),
+        comprobante: (a) => c.mandar({ salida: { tipo: 'comprobante', encargada: a.encargada, nota: a.nota, operacion: a.operacion, pago: a.pago } }),
+        cuenta: (a) => c.mandar({ salida: { tipo: 'cuenta', encargada: a.encargada, nota: a.nota, titular: a.titular, banco: a.banco } }),
+        varios: (pagos) => c.mandar({ salida: { tipo: 'varios', pagos } }),
+        sinCuenta: (operacion) => c.mandar({ salida: { tipo: 'sin_cuenta', operacion } }),
+        verTodos: c.verTodos,
+      }}
+      arriba={[{ texto: 'Cambiar forma de pago', onClick: () => c.setEspera(null) }]}
+    />
   )
 }

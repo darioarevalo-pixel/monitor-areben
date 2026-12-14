@@ -162,7 +162,10 @@ const centavos = (x) => Math.round(x * 100) / 100
  * La COMISIÓN sale de `tasa_cobro` (concepto `medio`, por tipo y cuotas, sql/061) y, si ⛔ hay, de la tasa de la ruta. El
  * COSTO DE PLATAFORMA (concepto `plataforma`, lo que se queda TN) va APARTE en `costo_plataforma`: ⛔ se suma a la comisión
  * (Bruno, 30-oct: el resultado ⛔ oculta ningún gasto). Con Pago Nube es 0 (TN ⛔ lo cobra); sin tasa cargada, null.
- * @param {{ monto: number, elegida?: string|null, tipo_pago?: string|null, cuotas?: number|null, comision?: number|null }} pago  `comision`: la REAL
+ * 🔑 `fueraDeRuta` (Bruno 13-dic, «Cambiar cuenta» de la Caja): la plata fue a OTRA cuenta que la de la ruta y alguien lo
+ * autorizó. Es la EXCEPCIÓN de `corregirMedioCobro` (TN #135, el 131) dicha al registrar: la cuenta es la elegida y la tasa y
+ * el plazo de la ruta ⛔ se aplican (son de la cuenta de la ruta). Sin `elegida` ⛔ hay excepción.
+ * @param {{ monto: number, elegida?: string|null, fueraDeRuta?: boolean, tipo_pago?: string|null, cuotas?: number|null, comision?: number|null }} pago  `comision`: la REAL
  *   que informa la plataforma (Mercado Libre); manda sobre la tasa.
  * @param {{ medio: string, nombre?: string }} cuenta  la `cuenta_cobro` del pago
  * @param {{ marca: string, canal: string, en: Date|string }} venta
@@ -177,6 +180,16 @@ export function cobroReal(pago, cuenta, venta, conf) {
   const medio = medioDeCuenta(cuenta) ?? (venta.canal === 'ml' ? 'mp' : null)
   const ruta = medio ? rutaVigente(conf.rutas ?? [], { marca: venta.marca, canal: venta.canal, medio, en: venta.en }) : null
   const elegida = pago.elegida ?? null
+  if (pago.fueraDeRuta === true) {
+    if (elegida == null) return { ok: false, codigo: 'ENTRADA_INVALIDA', mensaje: 'Fuera de ruta sin la cuenta real' }
+    const c = (conf.cuentasReales ?? []).find((x) => x.id === elegida)
+    if (!c || !c.activa) return { ok: false, codigo: 'CUENTA_REAL_DESCONOCIDA', mensaje: `La cuenta ${elegida} no está o está inactiva` }
+    // Con la ruta abierta ⛔ es excepción: es la cuenta elegida, con la tasa de la ruta.
+    if (ruta && ruta.cuenta_real_id == null) return cobroReal({ ...pago, fueraDeRuta: false }, cuenta, venta, conf)
+    const r = cobroReal({ ...pago, elegida: null, fueraDeRuta: false }, cuenta, venta, conf)
+    if (!r.ok) return r
+    return { ok: true, cobro: { ...r.cobro, cuenta_real_id: elegida, comision: null, acredita_el: null }, fueraDeRuta: true }
+  }
   if (elegida != null) {
     if (!ruta || ruta.cuenta_real_id != null) {
       return { ok: false, codigo: 'CUENTA_REAL_NO_SE_ELIGE', mensaje: `La cuenta de ${medio ?? 'este cobro'} la pone la ruta de gerencia, no el cobro` }

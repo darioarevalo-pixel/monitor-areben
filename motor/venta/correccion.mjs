@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { movimientoDe, mueveStock, porArmado } from './armar.mjs'
 import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { fuentePagos } from './pagos-fuente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -19,6 +20,8 @@ const UUID = /^[0-9a-f-]{36}$/i
 const pesos = (n) => Math.round(Number(n) * 100) / 100
 const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 /** ¿La base tiene esa tabla? (una base sin la 017 o la 025 ⛔ tiene pedidos ni cuenta corriente: ⛔ se consulta, rompería la transacción). */
+/** Lo COBRADO de una venta: con la corrección de monto de un cobro encima (sql/102, `venta_pago_vigente`) si la base la tiene. */
+const cobradoDe = async (db, ventaId) => (await q(db, `select coalesce(sum(monto), 0)::float as cobrado from ${await fuentePagos(db)} where venta_id = $1`, [ventaId]))[0].cobrado
 const hay = async (db, tabla) => (await q(db, 'select to_regclass($1) is not null as hay', [tabla]))[0]?.hay === true
 
 /** El precio y el importe VIGENTES de cada línea (el de la última corrección, o el original). */
@@ -86,7 +89,7 @@ async function dentro(db, e, motivo, usuario, pedidas) {
   const totalAntes = pesos(ult ? ult.t : v.total)
   const totalDespues = pesos(totalAntes + filas.reduce((s, x) => s + x.importe_despues - x.importe_antes, 0))
   if (totalDespues < 0) return falla('ENTRADA_INVALIDA', 'El total no puede quedar en negativo', 'lineas')
-  const [{ cobrado: pagado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [v.id])
+  const pagado = await cobradoDe(db, v.id)
   // A CUENTA (Darío 25-nov, pedido M-124 de Fabio): la diferencia la toma la cuenta corriente, como al cambiar un pedido
   // (`cambiarPedido`) ⇒ lo «cobrado» acompaña al total y ⛔ queda diferencia suelta. Sin esto la venta decía un total y la cuenta otro.
   const compra = await compraACuenta(db, v)
@@ -200,7 +203,7 @@ export async function correccionesDe(db, { venta_id }) {
         from venta_correccion_linea cl join venta_linea l on l.id = cl.venta_linea_id where cl.correccion_id = k.id) as lineas
     from venta_correccion k where k.venta_id = $1 order by k.creada_en, k.id`, [venta_id])
   for (const k of correcciones) if (k.tipo === 'productos') k.renglones = await renglonesDe(db, k.id)
-  const [{ cobrado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [venta_id])
+  const cobrado = await cobradoDe(db, venta_id)
   const total = correcciones.length ? correcciones.at(-1).total_despues : v.total
   // A CUENTA (25-nov): lo que falta lo tiene la cuenta corriente ⇒ ⛔ «faltan cobrar» en la ficha.
   const [a] = await hay(db, 'cuenta_movimiento') ? await q(db, `select 1 from cuenta_movimiento where ref = $1 and tipo = 'compra' limit 1`, [`venta:${venta_id}`]) : []
@@ -316,7 +319,7 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   // ⛔ la suma de los precios de lista; es el mismo que quedó en el pedido de TN (el cupón, `lib/tn/editar-pedido.mjs`).
   const totalDespues = tn ? tn.total : pesos(totalAntes + nuevas.reduce((s, x) => s + x.importe, 0))
   if (totalDespues < 0) return falla('ENTRADA_INVALIDA', 'El total no puede quedar en negativo', 'sacar')
-  const [{ cobrado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [v.id])
+  const cobrado = await cobradoDe(db, v.id)
   const diferencia = pesos(totalDespues - cobrado)
   const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, ref, detalle)
     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'productos', $11, $12::jsonb) returning id::text`,
@@ -475,7 +478,7 @@ export async function corregirPedidoDentro(db, e) {
   const cambiaDetalle = detalle && Object.entries(detalle).some(([key, val]) => JSON.stringify(detalleAntes[key] ?? null) !== JSON.stringify(val ?? null))
   if (!nuevas.length && cent(total) === cent(totalAntes) && !cambiaDetalle) return { ok: true, sin_cambios: true, movimientos: 0, avisos: [], delta: 0 }
   const delta = pesos(total - totalAntes)
-  const [{ cobrado }] = await q(db, 'select coalesce(sum(monto), 0)::float as cobrado from venta_pago where venta_id = $1', [v.id])
+  const cobrado = await cobradoDe(db, v.id)
   // La mayorista es toda a cuenta: la diferencia la toma la cuenta corriente (abajo) ⇒ lo «cobrado» acompaña al total.
   const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, detalle)
     values ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, 'pedido', $10::jsonb) returning id::text`,

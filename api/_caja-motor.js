@@ -52,6 +52,46 @@ export async function notaDeLaCaja(db, ventaId, venta, deps = {}) {
   }
 }
 
+/**
+ * «Cambiar cuenta» (Bruno 13-dic): adónde fue la plata lo dice la cuenta REAL. La ruta del local ya la fija (Darío en Zattia,
+ * Areben en BDI) y `registrarVenta` ⛔ acepta otra ⇒ va DESPUÉS, como la corrección de forma de pago (`corregirMedioCobro`:
+ * la excepción `FUERA_DE_RUTA`, con quién y por qué; así se corrigió el 131). Un pago de transferencia por cada `cuenta_real`.
+ * Si falla, la venta ya entró ⇒ se avisa en el log y ⛔ frena a la cajera (el mail ya dice adónde fue).
+ */
+export async function cuentaRealDeLaCaja(db, ventaId, venta, deps = {}) {
+  const conReal = ((venta && venta.pagos) || []).filter((p) => p && p.cuenta_real);
+  if (!conReal.length || !ventaId) return [];
+  const out = [];
+  try {
+    const m = deps.correccion || (await import('../motor/venta/correccion-medio.mjs'));
+    const pagos = (await m.pagosVigentes(db, String(ventaId))).filter((p) => (p.medio ?? p.cuenta_medio) === 'transferencia');
+    const usados = new Set();
+    for (const c of conReal) {
+      const p = pagos.find((x) => !usados.has(x.id) && Math.abs(Number(x.monto) - Number(c.monto)) < 0.01) || pagos.find((x) => !usados.has(x.id));
+      if (!p) { console.warn('[caja] cambiar cuenta: la venta no tiene el pago de transferencia'); continue; }
+      usados.add(p.id);
+      const conf = venta.confirmacion || {};
+      const r = await m.corregirMedioCobro(db, {
+        venta_id: String(ventaId), pago_id: p.id, medio: 'transferencia', cuenta: p.cuenta_cobro_id, cuenta_real: String(c.cuenta_real),
+        motivo: `Cambiar cuenta (Caja): ${conf.titular || 'otra cuenta'}${conf.banco ? ` · ${conf.banco}` : ''}${conf.autoriza ? ` · autorizó ${conf.autoriza}` : ''}`,
+        usuario: venta.usuario || 'Caja',
+      });
+      if (!r.ok) console.warn('[caja] cambiar cuenta:', r.error && r.error.mensaje);
+      out.push(r);
+    }
+  } catch (e) {
+    console.warn('[caja] cambiar cuenta:', e && e.message);
+  }
+  return out;
+}
+
+/** Las cuentas REALES del ERP (para «Cambiar cuenta», `cuentaRealDe`). `{ cuentas }` o `{ error }`; ⛔ lanza. */
+export async function cuentasRealesDeCaja(store) {
+  const r = await conMotor(store, async (db) => ({ cuentas: (await db.query('select id::text, titular, nombre, banco, activa from cuenta_real')).rows }));
+  if (r.sinConexion) return { error: 'Areben Gestión no está conectado.' };
+  return r;
+}
+
 async function anotarCada(db, registrarVenta, ventas) {
   const r = { anotadas: 0, yaEstaban: 0, fallidas: [] }
   for (const v of ventas) {
@@ -154,6 +194,7 @@ export async function registrarEnErp(store, venta, { reglas }) {
   const r = await conMotor(store, async (db, registrarVenta) => {
     const out = await registrarVenta(db, entradaDelMotorErp(venta, { marca, reglas }));
     if (out.ok && !out.ya_existia) await notaDeLaCaja(db, out.venta?.id, venta);
+    if (out.ok && !out.ya_existia) await cuentaRealDeLaCaja(db, out.venta?.id, venta);
     return out.ok ? { ok: true, numero: Number(out.venta?.numero) || null } : { ok: false, error: `${out.error.codigo}: ${out.error.mensaje}`, reintentable: out.error.codigo !== 'CONFLICTO_IDEMPOTENCIA' };
   });
   if (r.sinConexion) return { ok: false, error: 'Areben Gestión no está conectado (falta DATABASE_URL en Vercel).', reintentable: true };
