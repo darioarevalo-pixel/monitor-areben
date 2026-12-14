@@ -114,7 +114,10 @@ async function dentro(db, e, motivo, usuario, pedidas) {
  * Queda en el historial del pedido como `edicion`. Dentro de la transacción del que llama.
  */
 async function precioAlPedido(db, v, filas, totalDespues, usuario) {
-  if (!await hay(db, 'pedido_mayorista')) return
+  // 🔴 La base de ZATTIA tiene `pedido_mayorista` SIN `venta_id` (13-dic: «Corregir precio» de la #32623 daba «column venta_id does
+  // not exist» y ninguna venta de Zattia se podía corregir) ⇒ se pregunta por la COLUMNA, ⛔ sólo por la tabla.
+  const [col] = await q(db, `select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'pedido_mayorista' and column_name = 'venta_id'`)
+  if (!col) return
   const [p] = await q(db, `select id::text, empresa_id, total::float as total, unidades, lineas from pedido_mayorista
     where venta_id = $1 and anulado_en is null for update`, [v.id])
   if (!p || !Array.isArray(p.lineas)) return

@@ -31,7 +31,7 @@ import { Modal, color, useConfirmar, useToast } from '@/components/ui'
 import { AvisoGuardado, unaSola, useAutosave } from '../autosave'
 import type { AccionesPos } from './useAccionesPos'
 import { FotoProducto } from '@/components/reposicion/partes'
-import { ahora, BotonGrande, CampoEscaneo, CartelRojo, cuando, Etiqueta, IconoImpresora, IconoInfo, LADO, Segmento, sonar, type FotoDe, type Tono } from './partes'
+import { ahora, BotonGrande, CampoEscaneo, CartelRojo, COLOR_ESTADO, cuando, Etiqueta, IconoImpresora, IconoInfo, LADO, PastillaLado, Segmento, sonar, type FotoDe, type Tono } from './partes'
 
 type Modo = 'preparar' | 'recibir'
 /** Lo último guardado de cada solicitud abierta: la base de `mezclarConteos`. Se vacía al abrir la vista. */
@@ -320,6 +320,9 @@ export function SolicitudPos({
   const delGrande = (s.items || []).filter((i) => (dev || soloMira || quien.vis.includes(i.origen)) && (!dev || enSalida(s, i) > 0))
   const tTot = delGrande.reduce((a, i) => a + tope(i), 0)
   const tHecho = delGrande.reduce((a, i) => a + Math.min(val(i), tope(i)), 0)
+  // El pie del resumen: índigo mientras falta, verde al completar (la barrita de avance va adentro).
+  const pieListo = !sinSalida && tTot > 0 && tHecho >= tTot
+  const pie = { ...(pieListo ? COLOR_ESTADO.cerrada : COLOR_ESTADO.preparada), listo: pieListo }
 
   const resultados = useMemo(() => (agregarQ && agregarQ.trim().length >= 2 ? buscarProductos(variantes, agregarQ, new Set((s.items || []).map((i) => String(i.pid)))) : []), [agregarQ, variantes, s.items])
   const agregar = async (pid: string, nombre: string, vid: string) => {
@@ -430,7 +433,7 @@ export function SolicitudPos({
       />
 
       {/* los pasos */}
-      <nav aria-label="Pasos" style={{ background: '#fff', borderBottom: `1px solid ${color.line}`, margin: '0 -16px', padding: '10px 16px', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <nav aria-label="Pasos" style={{ background: '#f8f9ff', borderBottom: '1px solid #e0e7ff', margin: '0 -16px', padding: '10px 16px', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         {ORDEN.map(([k, t], i) => {
           const idx = ORDEN.findIndex(([x]) => x === ev)
           const hecho = i < idx || ev === 'cerrada'
@@ -485,7 +488,9 @@ export function SolicitudPos({
                 const [t, tono]: [string, Tono] = total === 'cerrada' ? [PALABRAS.cerrada, 'ne'] : l.cerrada ? [PALABRAS.preparada, 'br'] : parcial(o) ? [`${el.hecho} de ${el.total}`, 'wa'] : [PALABRAS.sinPreparar, 'wa']
                 return (
                   <div key={o} style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 13.5 }}>
-                    <b style={{ width: 80 }}>{LADO[o]}</b>
+                    <span style={{ width: 80 }}>
+                      <PastillaLado o={o} />
+                    </span>
                     <Etiqueta tono={tono}>{t}</Etiqueta>
                     {l.cerrada && <span className="sfp-k">{detLado(s, o)}</span>}
                   </div>
@@ -555,7 +560,7 @@ export function SolicitudPos({
               const ne = !dev && noEnc(i) > 0
               const conMenu = pide && !dev && !bloqueoRenglon(s, i)
               return (
-                <div key={i.vid} className="sfp-fila" style={{ padding: '8px 16px', background: ultimo?.vid === i.vid ? color.brandBg : '#fff' }}>
+                <div key={i.vid} className="sfp-fila" style={{ padding: '8px 16px', background: ultimo?.vid === i.vid ? color.brandBg : n > 0 && n < t ? '#fffcf5' : '#fff' }}>
                   <FotoProducto src={i.manual ? null : fotoDe({ sku: i.sku, nombre: i.nombre })} nombre={i.nombre} size={40} />
                   <div style={{ flex: '1 1 120px', minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 700 }}>
@@ -602,10 +607,12 @@ export function SolicitudPos({
                 </div>
               )
             }
+            // La banda: ámbar mientras falta algo, verde cuando está todo (sin salida, neutra).
+            const banda = sinSalida ? { background: '#fff', borderBottom: `1px solid ${color.bg2}` } : hechos >= tot && tot > 0 ? { background: COLOR_ESTADO.cerrada.bg, borderBottom: `1px solid ${COLOR_ESTADO.cerrada.borde}` } : { background: COLOR_ESTADO.pendiente.bg, borderBottom: `1px solid ${COLOR_ESTADO.pendiente.borde}` }
             return (
               <div key={o} className="sfp-card">
-                <div style={{ padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'center', borderBottom: `1px solid ${color.bg2}`, flexWrap: 'wrap' }}>
-                  <b style={{ fontSize: 15 }}>{LADO[o]}</b>
+                <div style={{ padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderRadius: '14px 14px 0 0', ...banda }}>
+                  <PastillaLado o={o} grande />
                   <span style={{ fontSize: 13, fontWeight: 700, color: hechos >= tot ? color.successInk : color.warningInk }}>
                     {sinSalida ? `${its.reduce((a, i) => a + i.qty, 0)} u.` : `${hechos} de ${tot} ${dev ? 'recibidos' : 'preparados'}`}
                   </span>
@@ -626,7 +633,7 @@ export function SolicitudPos({
                 {!faltan.length && <div style={{ padding: '12px 16px', color: color.successInk, fontWeight: 600, fontSize: 13.5 }}>{dev ? 'Volvió todo.' : 'Está todo preparado.'}</div>}
                 {listos.length > 0 && (
                   <>
-                    <button type="button" onClick={() => setCompletos((c) => ({ ...c, [o]: !c[o] }))} style={{ width: '100%', height: 34, textAlign: 'left', border: 0, background: '#f8fafc', padding: '0 16px', fontSize: 12, fontWeight: 800, color: color.successInk, letterSpacing: '.04em', cursor: 'pointer', borderRadius: completos[o] ? 0 : '0 0 14px 14px' }}>
+                    <button type="button" onClick={() => setCompletos((c) => ({ ...c, [o]: !c[o] }))} style={{ width: '100%', height: 34, textAlign: 'left', border: 0, borderTop: `1px solid ${COLOR_ESTADO.cerrada.borde}`, background: COLOR_ESTADO.cerrada.bg, padding: '0 16px', fontSize: 12, fontWeight: 800, color: color.successInk, letterSpacing: '.04em', cursor: 'pointer', borderRadius: completos[o] ? 0 : '0 0 14px 14px' }}>
                       {completos[o] ? '▾' : '▸'} COMPLETOS · {listos.length}
                     </button>
                     {completos[o] && listos.map(fila)}
@@ -659,7 +666,7 @@ export function SolicitudPos({
                       {r.vars.map((v) => {
                         const vv = variantes.find((x) => x.id === v.vid)
                         return (
-                          <button key={v.vid} type="button" className="sfp-b" style={{ height: 30, fontSize: 12 }} onClick={() => void agregar(r.pid, r.name, v.vid)} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
+                          <button key={v.vid} type="button" className="sfp-tal" onClick={() => void agregar(r.pid, r.name, v.vid)} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
                             {v.size} ({v.stock})
                           </button>
                         )
@@ -726,8 +733,8 @@ export function SolicitudPos({
                 if (dev && !t) return null
                 return (
                   <div key={o}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span>{LADO[o]}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <PastillaLado o={o} />
                       <b style={{ fontVariantNumeric: 'tabular-nums', color: h >= t ? color.successInk : color.ink }}>
                         {sinSalida ? `${its.reduce((a, i) => a + i.qty, 0)} u.` : `${h} de ${t}`}
                       </b>
@@ -746,13 +753,18 @@ export function SolicitudPos({
               </div>
             )}
           </div>
-          <div style={{ borderTop: `1px solid ${color.line}`, background: '#f8fafc', padding: 16, display: 'grid', gap: 10 }}>
+          <div style={{ borderTop: `1px solid ${pie.borde}`, background: pie.bg, padding: 16, display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <span className="sfp-sec">{sinSalida ? 'UNIDADES' : dev ? 'RECIBIDO' : 'PREPARADO'}</span>
-              <span style={{ fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+              <span className="sfp-sec" style={{ color: pie.tinta }}>{sinSalida ? 'UNIDADES' : dev ? 'RECIBIDO' : 'PREPARADO'}</span>
+              <span style={{ fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: pie.tinta }}>
                 {sinSalida ? (s.items || []).reduce((x, i) => x + i.qty, 0) : `${tHecho} de ${tTot}`}
               </span>
             </div>
+            {!sinSalida && tTot > 0 && (
+              <div style={{ height: 8, borderRadius: 99, background: pie.borde, overflow: 'hidden' }}>
+                <div style={{ height: '100%', borderRadius: 99, width: `${Math.round((Math.min(tHecho, tTot) / tTot) * 100)}%`, background: pie.listo ? '#067647' : '#4f46e5' }} />
+              </div>
+            )}
             {prin && <BotonGrande texto={ocupado ? 'Cerrando…' : prin.txt} onClick={prin.fn} off={prin.off || !prin.fn} listo={prin.listo} />}
             {prin?.sub && (
               <div className="sfp-k" style={{ textAlign: 'center' }}>

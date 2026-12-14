@@ -77,7 +77,11 @@ export default async function handler(req, res) {
       const c = await cuentaEn(sb, cuentaId)
       if (!c) continue
       conocida = true
-      if (!esIpn && !firmaValida({ secreto: c.secreto_aviso, cabecera: req.headers['x-signature'], requestId: req.headers['x-request-id'], dataId })) continue
+      // 🔴 13-dic: los avisos REALES de las transferencias llegaron (1 s después del pago) y la firma dio MAL, aunque el
+      // simulador de MP pasaba ⇒ la firma ⛔ frena (Bruno: «quiero mejorar pq me esta fallando»): se anota en el log y se
+      // sigue. Lo que protege es lo mismo que en IPN: del aviso sólo el id, el pago se relee de MP con la llave.
+      const firma = esIpn ? 'sin' : (firmaValida({ secreto: c.secreto_aviso, cabecera: req.headers['x-signature'], requestId: req.headers['x-request-id'], dataId }) ? 'ok' : 'mala')
+      if (firma === 'mala') console.info('[mp-aviso] firma mala', JSON.stringify({ query: Object.keys(q), cabeceras: Object.keys(req.headers || {}).filter((h) => h.startsWith('x-')), tipo, tieneBody: !!(b && b.type), bodyKeys: Object.keys(b || {}), conClave: !!c.secreto_aviso }))
       firmada = true
       const crudo = await leerPago(c.token, dataId)
       const { pagos, devueltos } = limpiarPagos(crudo ? [crudo] : [], cuentaId)
@@ -96,7 +100,7 @@ export default async function handler(req, res) {
       if (w.error) throw new Error(w.error.message)
       marcas[store] = estado
       // Por cuál de los dos llegó (Vercel guarda ~1 h): es lo que se está midiendo.
-      console.info('[mp-aviso]', store, esIpn ? 'ipn' : 'webhook', nueva.pago_id, estado)
+      console.info('[mp-aviso]', store, esIpn ? 'ipn' : 'webhook', 'firma', firma, nueva.pago_id, estado)
     } catch (e) {
       console.warn('[mp-aviso]', store, e && e.message)
       return res.status(e.status || 500).json({ error: 'No se pudo guardar el aviso.' })

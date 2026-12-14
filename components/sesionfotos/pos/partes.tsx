@@ -25,6 +25,13 @@ export const ESTILOS = `
   .sfp-fila { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid ${color.bg2}; flex-wrap: wrap; }
   .sfp-menu { position: absolute; right: 0; top: 36px; z-index: 40; min-width: 240px; padding: 6px; display: grid; background: #fff; border: 1px solid ${color.line}; border-radius: 12px; box-shadow: 0 12px 30px rgba(16,24,40,.18); }
   .sfp-menu button { height: 34px; text-align: left; }
+  /* El color de la propuesta aprobada el 13-dic («Con color» en el prototipo): Depósito azul, Local violeta, los talles en pastilla índigo y el vacío con dibujo. */
+  .sfp-lado { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+  .sfp-dep { color: #175cd3; background: #eff8ff; border-color: #b2ddff; }
+  .sfp-loc { color: #5925dc; background: #f4f3ff; border-color: #d9d6fe; }
+  .sfp-tal { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .sfp-tal:hover { background: #e0e7ff; border-color: #a5b4fc; }
+  .sfp-vacio { margin: 14px 16px; padding: 18px 16px; border: 1.5px dashed #c7d2fe; border-radius: 12px; background: #f8f9ff; color: #4338ca; font-size: 13.5px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
   /* Teléfono: el resumen queda pegado abajo con el botón principal (arriba de «Reportar un problema»); el detalle por lado se ve en los bloques. */
   @media (max-width: 760px) {
     .sfp-resumen { position: sticky !important; top: auto !important; bottom: 60px; max-width: none !important; z-index: 15; box-shadow: 0 -8px 24px rgba(16,24,40,.12); }
@@ -184,6 +191,62 @@ export function cuando(ts?: number): string {
 }
 
 export const LADO: Record<Origen, string> = { deposito: 'Depósito', local: 'Local' }
+
+/** El color de cada lado: Depósito azul, Local violeta (la tinta, para el número de al lado). */
+export const TINTA_LADO: Record<Origen, string> = { deposito: '#175cd3', local: '#5925dc' }
+
+/** Depósito / Local en su pastilla de color. */
+export function PastillaLado({ o, grande }: { o: Origen; grande?: boolean }) {
+  return (
+    <span className={`sfp-lado ${o === 'deposito' ? 'sfp-dep' : 'sfp-loc'}`} style={grande ? { fontSize: 13.5, fontWeight: 800, padding: '3px 11px' } : undefined}>
+      {LADO[o]}
+    </span>
+  )
+}
+
+/** Los colores de cada estado (almanaque de la lista): ámbar, índigo y verde. */
+export const COLOR_ESTADO: Record<'pendiente' | 'preparada' | 'cerrada', { bg: string; borde: string; tinta: string }> = {
+  pendiente: { bg: '#fffaeb', borde: '#fedf89', tinta: '#b54708' },
+  preparada: { bg: '#eef2ff', borde: '#c7d2fe', tinta: '#3730a3' },
+  cerrada: { bg: '#ecfdf3', borde: '#abefc6', tinta: '#067647' },
+}
+const MESES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
+
+/** La fecha como almanaque (día grande y mes) del color del estado. `fecha` = `2026-12-13`. */
+export function Almanaque({ fecha, estado }: { fecha: string; estado: keyof typeof COLOR_ESTADO }) {
+  const c = COLOR_ESTADO[estado]
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(fecha || '')
+  return (
+    <div aria-label={fecha} style={{ width: 46, flex: 'none', textAlign: 'center', borderRadius: 10, padding: '4px 0', border: `1px solid ${c.borde}`, background: c.bg, color: c.tinta }}>
+      <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{m ? m[2] : '–'}</div>
+      <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em' }}>{m ? MESES[Number(m[1]) - 1] : ''}</div>
+    </div>
+  )
+}
+
+export const IconoCamara = ({ size = 17 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+    <circle cx="12" cy="13" r="3.5" />
+  </svg>
+)
+
+const IconoBolsa = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 8h12l-1 12H7z" />
+    <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+  </svg>
+)
+
+/** El vacío con dibujo (la cámara en la lista, la bolsa en Agregados). */
+export function Vacio({ children, dibujo = 'camara' }: { children: ReactNode; dibujo?: 'camara' | 'bolsa' }) {
+  return (
+    <div className="sfp-vacio">
+      {dibujo === 'camara' ? <IconoCamara size={20} /> : <IconoBolsa />}
+      {children}
+    </div>
+  )
+}
 
 /** El ⓘ de la barra. */
 export const IconoInfo = () => (
