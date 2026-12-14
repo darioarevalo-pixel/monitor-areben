@@ -56,7 +56,8 @@ export default async function handler(req, res) {
   const q = req.query || {}
   const b = (req.body && typeof req.body === 'object') ? req.body : {}
   // IPN: `topic` + `id` en la dirección y SIN firma. Webhooks: `type` + `data.id` y firmado.
-  const esIpn = !req.headers['x-signature'] && String(q.topic || '') === 'payment'
+  // 🔑 13-dic: el IPN real llega CON `x-signature` y esa firma ⛔ valida (ni con la clave de Webhooks) ⇒ `topic` alcanza.
+  const esIpn = String(q.topic || '') === 'payment'
   const tipo = String(q.type || q.topic || b.type || '')
   const dataId = String(q['data.id'] || q.id || (b.data && b.data.id) || '')
   const cuentaId = Number(q.cuenta)

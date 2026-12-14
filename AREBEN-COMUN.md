@@ -549,10 +549,9 @@ positivo y negativo» · «y dar de baja no, otro término»), y el botón dice 
 Sin fila: «Entrada / Salida» siguen siendo las columnas de Movimientos, e «Ingresos», la mercadería que entra.
 
 🟡 **PREAPROBADO por Bruno, falta Darío — Pagos recibidos › «Avisos de Mercado Pago»** (sólo admin; Bruno, 13-dic-2026: *«guardalas
-como preaprobadas por mi, pero si, no quiero trabar el desarrollo»*): título `Avisos de Mercado Pago` · `Clave cargada` / `Sin
-clave` · «· último aviso el 13/12 14:05» / «· ningún aviso recibido» · `Copiar dirección` · `Cargar clave` / `Cambiar clave` · la
-ventana `Clave de los avisos de <cuenta>`, el campo `Clave secreta` (adentro: «Mercado Pago › Webhooks › Clave secreta») y `Guardar`.
-Se publican así; pasan a fila (o se cambian) cuando las vea Darío. `components/pagos-recibidos/AvisosMp.tsx`.
+como preaprobadas por mi, pero si, no quiero trabar el desarrollo»*; el mismo día: *«corregí el cartel de sin clave»* ⇒ la clave ya ⛔ se
+muestra): título `Avisos de Mercado Pago` · `Activos` / `Sin avisos` (de «Activa / Inactiva» y «Sin X.») · «· último aviso el 13/12 14:05» ·
+`Copiar dirección`. Se publican así; pasan a fila (o se cambian) cuando las vea Darío. `components/pagos-recibidos/AvisosMp.tsx`.
 
 🟡 **PREAPROBADO por Bruno, falta Darío — Caja › «Validar transferencia» (ventana nueva)** (Bruno, 13-dic-2026: *«dale arma eso, y
 luego obvio las vamos a ir mejorando»*; salieron de cruzar la maqueta v6 con esta §5 y la §E.3): `Esperando transferencia` y abajo
