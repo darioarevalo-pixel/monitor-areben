@@ -42,6 +42,14 @@ describe('computarFilas · disponibles + exclusiones', () => {
     expect(computarFilas(productos, indexarTn([]), 130, 'stunned').map((f) => f.p.id)).toEqual(['5'])
   })
 
+  // 🔴 13-dic-2026: las remeras del Drop 3 de Stunned tenían el SKU vacío en el producto (proveedor STUNNED). Con el SKU
+  // pelado caían en Zattia: el ETL ya las dejaba en Stunned y este corte las volvía a sacar.
+  it('🔴 el producto sin SKU con proveedor STUNNED es de Stunned, ⛔ de Zattia', () => {
+    const conSinSku = [...productos, prod({ id: '6', name: 'REMERA RACING', sku: null, proveedor: 'STUNNED', stock: 3, unit_cost: 100, retailer_price: 250 })]
+    expect(computarFilas(conSinSku, indexarTn([]), 130, 'stunned').map((f) => f.p.id)).toEqual(['5', '6'])
+    expect(computarFilas(conSinSku, indexarTn([]), 130, 'zattia').map((f) => f.p.id)).toEqual(['1'])
+  })
+
   it('en BDI no hay corte: el prefijo STU no significa nada ahí', () => {
     expect(computarFilas(productos, indexarTn([]), 130, 'bdi').map((f) => f.p.id)).toEqual(['1', '5'])
   })
