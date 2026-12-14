@@ -104,10 +104,11 @@ export function SolicitudPos({
   const persistUno = useCallback(
     async (w: SolicitudPos, opts?: { silencioso?: boolean }) => {
       const b = BASES.get(w.id) ?? s0
-      const vuelo = EN_VUELO.get(w.id) ?? []
       const marca = nuevaMarca()
-      EN_VUELO.set(w.id, [...vuelo, { marca, mia: w }])
-      const ok = await persistir((l) => l.map((x) => (x.id === w.id ? mezclarConteos(x, baseConfirmada(x, b, vuelo), w, marca) : x)), opts)
+      EN_VUELO.set(w.id, [...(EN_VUELO.get(w.id) ?? []), { marca, mia: w }])
+      // Los guardados en vuelo se leen AL MEZCLAR (⛔ antes): otro guardado pudo salir y llegar mientras se esperaba.
+      const enVuelo = () => (EN_VUELO.get(w.id) ?? []).filter((v) => v.marca !== marca)
+      const ok = await persistir((l) => l.map((x) => (x.id === w.id ? mezclarConteos(x, baseConfirmada(x, b, enVuelo()), w, marca) : x)), opts)
       if (ok) {
         BASES.set(w.id, w)
         EN_VUELO.delete(w.id)
@@ -124,8 +125,8 @@ export function SolicitudPos({
   const accion = async (fn: (x: SolicitudPos) => SolicitudPos): Promise<SolicitudPos | null> => {
     const w = work
     const b = BASES.get(w.id) ?? s0
-    const vuelo = EN_VUELO.get(w.id) ?? []
-    const r = await acciones.aplicar(w.id, (x) => fn(mezclarConteos(x, baseConfirmada(x, b, vuelo), w)))
+    // Los guardados en vuelo se leen AL MEZCLAR: escanear y «Cerrar» enseguida manda el escaneo mientras se confirma el cierre.
+    const r = await acciones.aplicar(w.id, (x) => fn(mezclarConteos(x, baseConfirmada(x, b, EN_VUELO.get(w.id) ?? []), w)))
     if (r) {
       BASES.set(r.id, r)
       EN_VUELO.delete(r.id)

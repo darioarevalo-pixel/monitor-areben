@@ -436,14 +436,22 @@ export function botonFila(s: SolicitudPos, quien: { vis: Origen[]; prepara: Orig
  * Lo demás (cerrar un lado, agregar, cerrar la recepción…) ⛔ pasa por acá: va como una acción sobre la fresca.
  */
 export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: SolicitudPos, marca?: string): SolicitudPos {
+  // 🔴 14-dic-2026: lo recibido ⛔ pasa de lo que salió (si ya estaba de más, ⛔ se le suma). Es el tope de `recibirUno`, que
+  // en la mezcla se perdía: dos guardados con el mismo escaneo (un reintento, o escanear y «Cerrar» enseguida) lo sumaban dos veces.
+  const topeRec = (vid: string, antes: number) => {
+    const it = (fresca.items || []).find((i) => i.vid === vid)
+    return it ? Math.max(antes, enSalida(fresca, it)) : Infinity
+  }
   const conteo = (k: 'verif' | 'devuelto') => {
     const out: Record<string, number> = { ...(fresca[k] || {}) }
     let cambio = false
     for (const vid of new Set([...Object.keys(base[k] || {}), ...Object.keys(mia[k] || {})])) {
       const d = n((mia[k] || {})[vid]) - n((base[k] || {})[vid])
       if (!d) continue
-      out[vid] = Math.max(0, n(out[vid]) + d)
-      cambio = true
+      const antes = n(out[vid])
+      const v = Math.max(0, antes + d)
+      out[vid] = k === 'devuelto' && d > 0 ? Math.min(v, topeRec(vid, antes)) : v
+      if (out[vid] !== antes) cambio = true
     }
     return cambio ? out : fresca[k]
   }
@@ -453,7 +461,9 @@ export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: So
     const m = (mia.destinos || {})[vid] || []
     if (b.length === m.length) continue
     const f = (fresca.destinos || {})[vid] || []
-    destinos = { ...(destinos || {}), [vid]: m.length > b.length ? [...f, ...m.slice(b.length)] : f.slice(0, Math.max(0, f.length - (b.length - m.length))) }
+    // Lo que se suma ⛔ pasa del tope de lo recibido (mismo tope que `devuelto`).
+    const lugar = Math.max(0, topeRec(vid, f.length) - f.length)
+    destinos = { ...(destinos || {}), [vid]: m.length > b.length ? [...f, ...m.slice(b.length).slice(0, lugar)] : f.slice(0, Math.max(0, f.length - (b.length - m.length))) }
   }
   const sol: SolicitudPos = { ...fresca }
   const verif = conteo('verif')
