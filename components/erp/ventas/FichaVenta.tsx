@@ -62,7 +62,7 @@ const Dato = ({ k, tono, titulo, children }: { k: string; tono: string; titulo: 
 export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
-  accionInicial?: 'anular'
+  accionInicial?: 'anular' | 'cambiar'
   puede: QueSabeElMotor
   onCerrar: () => void
   onCambio: (aviso: string) => void
@@ -104,9 +104,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     const [t, id] = esPedido ? fila.id.split(':').slice(1) : fila.origen === 'tn' ? String(ficha?.venta?.origenRef ?? '').split(':') : []
     return t && /^\d+$/.test(id ?? '') ? { tienda: t, tnId: Number(id) } : null
   })()
-  const cambiar = () => (pedidoTN ? setCambiandoTN(true) : irACaja('cambio'))
+  const cambiar = () => (pedidoTN ? setCambiandoTN(true) : irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined))
   // Empaquetado (Bruno 13-dic: «Candado, como la maqueta»): Tienda Nube ⛔ deja editar el pedido; ya salido, tampoco.
+  // Desde «Cambiar producto» de la lista: la ventana de Tienda Nube se abre sola apenas se sabe el pedido (una vez).
+  const [autoCambio, setAutoCambio] = useState(accionInicial === 'cambiar')
   const cerradoTN = !pedidoTN ? null : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
+  const ventanaTN = cambiandoTN || (autoCambio && !!pedidoTN && !cerradoTN && !fila.anulada)
 
   useEffect(() => {
     if (esPedido) return
@@ -269,9 +272,9 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     <FichaCostado abierta ventana sinMargen onCerrar={onCerrar} etiqueta={`Ficha de la venta ${fila.ref}`} pie={pie}
       titulo={<span className="ctn" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Cu k="bolsa" tono="br" tam="s" /><b style={{ fontSize: 15, color: 'var(--mo-ink)' }}>{esPedido ? `Pedido ${fila.ref}` : `Venta ${fila.ref}`}</b><span>{cuandoCorto(fila.pedidoEn)}</span></span>}>
       <div className="ctn ficha-venta">
-      {cambiandoTN && pedidoTN && (
+      {ventanaTN && pedidoTN && (
         <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref}
-          onCerrar={() => setCambiandoTN(false)} onCambio={(texto) => { setCambiandoTN(false); onCambio(texto) }} />
+          onCerrar={() => { setCambiandoTN(false); setAutoCambio(false) }} onCambio={(texto) => { setCambiandoTN(false); setAutoCambio(false); onCambio(texto) }} />
       )}
 
       <div className="hero" style={angosta ? { padding: '16px' } : undefined}>

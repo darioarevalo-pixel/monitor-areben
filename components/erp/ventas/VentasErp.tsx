@@ -76,6 +76,7 @@ function bajarCsv(filas: FilaVentaLista[]) {
 }
 
 export function VentasErp({ irACaja, abrir, alAbrir }: {
+  /** `factura`: el id de la venta; `cambio`: su NÚMERO (la pantalla Cambio la busca por número). */
   irACaja: (que: 'cambio' | 'factura', ventaId?: string) => void
   /** Desde la búsqueda global (⌘K): la venta que se abre sola cuando llega la lista (en su período). */
   abrir?: { id: string; numero: number; periodo: string } | null
@@ -104,7 +105,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   // Lo guardado por usuario (la sección es sólo de navegador: `localStorage` existe; si falla, las de siempre).
   const [prefs, setPrefsState] = useState<Prefs>(() => normalizarPrefs(typeof window === 'undefined' ? null : leerPrefsDeLista('erp-ventas', usuario)))
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
-  const [ficha, setFicha] = useState<{ fila: FilaVentaLista; accion?: 'anular' } | null>(null)
+  const [ficha, setFicha] = useState<{ fila: FilaVentaLista; accion?: 'anular' | 'cambiar' } | null>(null)
   const [ventana, setVentana] = useState<Ventana>(null)
   // Sube con cada guardado: la ficha abierta se vuelve a leer.
   const [version, setVersion] = useState(0)
@@ -257,7 +258,10 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const vendedores = useMemo(() => [...new Set((datos?.filas ?? []).map((f) => f.vendio).filter((x) => x && x !== '—' && x !== 'Tienda Nube' && x !== 'Sistema anterior'))].sort(), [datos])
   const nombrePeriodo = periodos.find(([k]) => k === periodo)?.[1] ?? ''
 
-  const abrirFicha = (fila: FilaVentaLista, accion?: 'anular') => { setVentana(null); setFicha({ fila, accion }) }
+  const abrirFicha = (fila: FilaVentaLista, accion?: 'anular' | 'cambiar') => { setVentana(null); setFicha({ fila, accion }) }
+  // «Cambiar producto» (Bruno 13-dic): lo de Tienda Nube se cambia EN el pedido (la ficha abre su ventana); lo demás va al cambio de
+  // la Caja con la venta ya cargada (antes abría la búsqueda vacía: «una ventana de cambios de no sé dónde»).
+  const cambiarProducto = (f: FilaVentaLista) => (f.origen === 'tn' || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
   const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => setVentana({ tipo, fila, desdeFicha })
   const cerrarVentana = () => setVentana(null)
   const despuesDeGuardar = (texto: string) => { setAviso(texto); setVentana(null); setVersion((v) => v + 1); cargar() }
@@ -327,7 +331,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           // que el ⋯ de la ficha: el flujo de la Caja (A/B, la clienta en el momento) con esa venta elegida.
           ...(rol('facturar-venta') && !f.facturada && !f.anulada && f.tipo === 'venta' ? [{ key: 'fac', label: 'Facturar', icono: 'factura' as const, onClick: () => irACaja('factura', f.id) }] : []),
           { key: 'imprimir', label: 'Imprimir', icono: 'impresora', onClick: () => imprimir(f) },
-          ...(rol('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: () => irACaja('cambio'), disabled: f.anulada }] : []),
+          ...(rol('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: () => cambiarProducto(f), disabled: f.anulada }] : []),
           ...(f.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir' as const, onClick: () => window.open(f.link!, '_blank', 'noopener') }] : []),
           ...(rol('anular') ? [{ key: 'anular', label: 'Anular…', icono: 'anular' as const, tone: 'danger' as const, onClick: () => abrirFicha(f, 'anular'), disabled: f.anulada }] : []),
         ]
@@ -435,7 +439,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         ? <VentanaCobroPedido marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />
         : <VentanaCobro marca={marca} fila={ventana.fila} puede={puede} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />)}
       {ventana?.tipo === 'imprimir' && <ModalImprimir marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} />}
-      {ventana?.tipo === 'editar' && <VentanaEditar marca={marca} fila={ventana.fila} puede={puede} vendedores={vendedores} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} irACaja={irACaja} abrirCobro={() => setVentana({ ...ventana, tipo: 'cobro' })} anular={() => abrirFicha(ventana.fila, 'anular')} />}
+      {ventana?.tipo === 'editar' && <VentanaEditar marca={marca} fila={ventana.fila} puede={puede} vendedores={vendedores} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} irACaja={(que, id) => (que === 'cambio' ? cambiarProducto(ventana.fila) : irACaja(que, id))} abrirCobro={() => setVentana({ ...ventana, tipo: 'cobro' })} anular={() => abrirFicha(ventana.fila, 'anular')} />}
     </div>
   )
 }

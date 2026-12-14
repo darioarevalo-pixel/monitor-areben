@@ -168,7 +168,7 @@ describe('la ficha y las ventanas', () => {
     expect(todo()).toContain('Para cambiar productos, precios o cobros:')
     expect((boton('Guardar') as HTMLButtonElement).disabled).toBe(true)
     await clic(boton('Cambiar producto'))
-    expect(irACaja).toHaveBeenCalledWith('cambio')
+    expect(irACaja).toHaveBeenCalledWith('cambio', '301') // con el número: la pantalla Cambio arranca con esa venta (13-dic)
   })
 
   it('una anulada ⛔ se edita', async () => {
