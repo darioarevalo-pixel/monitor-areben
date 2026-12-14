@@ -154,6 +154,7 @@ import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
+import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -965,11 +966,13 @@ export async function ticketDeVentaErp({ marca, id }) {
 async function devolucionDeVenta(sb, f) {
   const { vueltaDe, pagosDePlata, pinEn } = await import('../motor/venta/devolucion.core.mjs')
   const [tienda, tnId] = f.origen === 'tn' ? String(f.origen_ref || '').split(':') : []
-  const [pagos, orden, devs, volvio] = await Promise.all([
+  const [pagos, orden, devs, volvio, pend] = await Promise.all([
     sb.from('venta_pago').select('monto, cuenta:cuenta_cobro_id (medio)').eq('venta_id', f.id),
     tienda && /^\d+$/.test(tnId || '') ? sb.from('tn_orden').select('estado').eq('tienda', tienda).eq('tn_id', tnId).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('venta_devolucion').select('forma, medio, monto, usuario, ocurrida_en, cuenta:cuenta_cobro_id (nombre)').eq('venta_id', f.id).order('ocurrida_en'),
     sb.from('venta_vuelta').select('usuario, vuelta_en').eq('venta_id', f.id).maybeSingle(),
+    // «Pendiente de devolución» (motor sql/104). Sin la tabla (otra base) ⛔ hay ninguna.
+    sb.from('venta_devolucion_pendiente').select('monto, medio, usuario, creada_en, registrada_por, registrada_en').eq('venta_id', f.id).maybeSingle(),
   ])
   if (pagos.error) throw new Error(`venta_pago: ${pagos.error.message}`)
   if (orden.error) throw new Error(`tn_orden: ${orden.error.message}`)
@@ -977,6 +980,7 @@ async function devolucionDeVenta(sb, f) {
   return devolucionDeFicha({
     plata, subtotal: Number(f.subtotal), total: Number(f.total), vueltaSiAnula: vueltaDe(orden.data?.estado ?? null), pin: pinEn(f.marca),
     devoluciones: devs.error ? [] : devs.data, volvio: volvio.error ? null : volvio.data, conDevolucion: !devs.error,
+    pendiente: pend?.error ? null : pend?.data ?? null,
   })
 }
 
@@ -2810,6 +2814,17 @@ export default async function handler(req, res) {
     }
     if (body.accion === 'anular') {
       const r = await anularVentaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    // «Cancelar» con motivo (Bruno 14-dic): la anulación de arriba + el ajuste «Sin stock», la alerta y la devolución pendiente.
+    if (body.accion === 'cancelar') {
+      if (!MARCAS.includes(String(body.marca || ''))) return res.status(400).json({ error: 'Marca inválida' })
+      const r = await cancelarVentaPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor, anular: anularVentaPropia })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'registrar-devolucion') {
+      if (!MARCAS.includes(String(body.marca || ''))) return res.status(400).json({ error: 'Marca inválida' })
+      const r = await registrarDevolucionPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio') {

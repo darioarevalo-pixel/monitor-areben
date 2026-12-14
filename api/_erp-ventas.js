@@ -5,6 +5,7 @@
  * Lo arma `lib/erp/ventas-lista.core.js`; lo llama `api/_erp.js` (`vista=ventas-lista` y `vista=venta-extra`).
  */
 
+import { devolucionesPendientes } from './_erp-cancelar.js'
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
@@ -208,7 +209,9 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // tiene que hacer algo. Sin la 028 (otra base) la vista ⛔ está y ⛔ hay ninguna.
   const pendientes028 = deps.sb || ids ? { data: [] } : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
   const vueltas = new Map((pendientes028.error ? [] : pendientes028.data).map((x) => [x.venta_id, x.vuelta]))
-  const fuera = [...vueltas.keys()].filter((id) => !ventas.some((v) => v.id === id))
+  // «Pendiente de devolución» (Bruno 14-dic, motor sql/104): también de cualquier mes, hasta que Administración la registra.
+  const aDevolver = deps.sb ? new Map() : await devolucionesPendientes(sb)
+  const fuera = [...new Set([...vueltas.keys(), ...(ids ? [] : aDevolver.keys())])].filter((id) => !ventas.some((v) => v.id === id))
   if (fuera.length) ventas.push(...await enTandas(fuera, (t) => leerTodo(sb, 'venta_ficha', (q) => deLinea(q.select(COLUMNAS_LISTA).in('id', t)).order('id'))))
   const numeros = new Map(ventas.map((v) => [v.id, v.numero]))
   const faltan = ventas.map((v) => v.venta_original_id).filter((id) => id && !numeros.has(id))
@@ -228,7 +231,7 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // Una venta de TN sin nombre ni del ERP ni de GN (Stunned no tiene GN detrás) ⛔ queda «sin nombre» para siempre: se lee de TN EN VIVO,
   // como el pedido sin pagar (Bruno, 26-oct). Desde la sql/059 del motor la venta `tn` nace con la ficha del comprador ⇒ esto
   // queda para las que todavía ⛔ la tienen.
-  const crudas = ventas.map((v) => ({ ...filaCruda(v, a, numeros), origen_ref: v.origen_ref }))
+  const crudas = ventas.map((v) => ({ ...filaCruda(v, a, numeros), origen_ref: v.origen_ref, aDevolver: aDevolver.get(v.id) ?? 0 }))
   const sinNombre = deps.compradores ? ventasDeTnSinNombre(crudas) : []
   if (sinNombre.length) {
     const nombres = await deps.compradores(sinNombre.map(({ tienda, tnId }) => ({ tienda, tnId })))

@@ -333,7 +333,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           { key: 'imprimir', label: 'Imprimir', icono: 'impresora', onClick: () => imprimir(f) },
           ...(rol('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: () => cambiarProducto(f), disabled: f.anulada }] : []),
           ...(f.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir' as const, onClick: () => window.open(f.link!, '_blank', 'noopener') }] : []),
-          ...(rol('anular') ? [{ key: 'anular', label: 'Anular…', icono: 'anular' as const, tone: 'danger' as const, onClick: () => abrirFicha(f, 'anular'), disabled: f.anulada }] : []),
+          ...(rol('anular') ? [{ key: 'anular', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, onClick: () => abrirFicha(f, 'anular'), disabled: f.anulada }] : []),
         ]
     return (
       <>

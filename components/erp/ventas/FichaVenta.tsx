@@ -10,20 +10,20 @@
 
 import { useEffect, useState } from 'react'
 import { Button, Field, Input, MenuAcciones, Modal, Notice, Select, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
-import { DatoFicha, FichaCostado, type HechoHistorial, type PieFicha } from '@/components/ui/FichaCostado'
+import { FichaCostado, type HechoHistorial, type PieFicha } from '@/components/ui/FichaCostado'
 import { usePantallaAngosta } from '@/lib/movil'
 import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
-  anularVenta, leerHistorialDePedido, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
+  type CancelacionHecha, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
-import { textoDeVuelta } from '@/lib/erp/desarme.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
+import { CancelarVenta } from './CancelarVenta'
 import { CorregirProductos } from './CorregirProductos'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import './cambio-tn.css'
@@ -48,7 +48,7 @@ function iconoDe(h: Hecho): [string, string] {
   if (h.titulo.startsWith('A devolver')) return ['baja', 'in']
   const k: Record<string, [string, string]> = {
     ventas: ['check', 'br'], 'tienda-nube': ['bolsa', 'in'], efectivo: ['tarjeta', TONO[h.tono] ?? 'ok'], factura: ['factura', 'ne'], envios: ['caja', TONO[h.tono] ?? 'ne'],
-    cambios: ['cambio', 'br'], lapiz: ['lapiz', 'br'], nota: ['lapiz', 'wa'], anular: ['x', 'ro'], deposito: ['ajuste', 'am'], pesos: ['regalo', 'pk'], alertas: ['campana', 'ro'],
+    cambios: ['cambio', 'br'], lapiz: ['lapiz', 'br'], nota: ['lapiz', 'wa'], anular: ['x', 'ro'], deposito: ['ajuste', 'am'], pesos: ['regalo', 'pk'], alertas: ['campana', 'ro'], reloj: ['reloj', 'wa'],
   }
   return k[h.icono] ?? ['check', TONO[h.tono] ?? 'ne']
 }
@@ -123,10 +123,6 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const puedeErp = usePuedeErp(marca)
   const [precios, setPrecios] = useState<Record<number, string>>({})
   const [motivoPrecio, setMotivoPrecio] = useState('')
-  const [motivo, setMotivo] = useState('')
-  const [forma, setForma] = useState<'plata' | 'saldo'>('plata')
-  const [cliDoc, setCliDoc] = useState('')
-  const [cliNombre, setCliNombre] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const { confirmar } = useConfirmar()
   const esPedido = fila.kind === 'pedido'
@@ -177,21 +173,31 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   }
 
   const dev = ficha?.devolucion ?? null
-  // §17: sin plata pagada ⛔ hay qué elegir (va «plata» con 0). Saldo a favor sin clienta en la venta ⇒ se pide.
-  const hayQueElegir = !!dev && dev.pagadoEnPlata > 0
-  const formaElegida = hayQueElegir ? forma : 'plata'
-  const pideClienta = formaElegida === 'saldo' && !ficha?.cliente
-  const faltaClienta = pideClienta && !(cliDoc.trim() && cliNombre.trim())
-  const confirmarAnular = () => correr(async () => {
-    const r = await anularVenta(marca, fila.id, motivo, { forma: formaElegida }, pideClienta ? { doc: cliDoc.trim(), nombre: cliNombre.trim() } : undefined)
+  // «Cancelar» (Bruno 14-dic): lo que pasó, corto. Una venta de Tienda Nube se cancela A MANO en Tienda Nube (Administración).
+  const cancelada = (r: CancelacionHecha) => {
     setAnulando(false)
-    setMotivo('')
-    const plataTexto = r.devolucion?.monto
-      ? r.devolucion.forma === 'saldo' ? ` Quedaron ${plata(r.devolucion.monto)} de saldo a favor.` : ` Devolvé ${plata(r.devolucion.monto)} (${r.devolucion.pagos.map((p) => p.medio ?? 'pago').join(', ')}).`
-      : ''
-    const vueltaTexto = r.vuelta === 'a_desarmar' ? ' Queda «A desarmar».' : r.vuelta === 'a_recibir' ? ' Queda «A recibir».' : ''
-    onCambio(`Venta ${fila.ref} anulada.${plataTexto}${vueltaTexto}${r.ncPendiente ? ' Tenía factura: falta la nota de crédito.' : ''}`)
-  }, 'No se pudo anular.')
+    const partes = [`Venta ${fila.ref} cancelada.`]
+    if (r.pendiente) partes.push(`Pendiente de devolución: ${plata(r.pendiente.monto)}.`)
+    else if (r.devolucion?.monto) partes.push(r.devolucion.forma === 'saldo' ? `Quedaron ${plata(r.devolucion.monto)} de saldo a favor.` : `Devolvé ${plata(r.devolucion.monto)} (${r.devolucion.pagos.map((p) => p.medio ?? 'pago').join(', ')}).`)
+    if (r.tiendaNube) partes.push('Falta cancelarlo en Tienda Nube.')
+    if (r.ajuste && 'numero' in r.ajuste) partes.push(`Ajuste de stock ${r.ajuste.numero}.`)
+    if (r.ajuste && 'error' in r.ajuste) partes.push(`El ajuste de stock no se hizo: ${r.ajuste.error}`)
+    const alertas = r.alertas.filter((a) => 'titulo' in a).length
+    if (alertas) partes.push(alertas === 1 ? 'Alerta de stock abierta.' : `${alertas} alertas de stock abiertas.`)
+    if (r.vuelta === 'a_desarmar') partes.push('Queda «A desarmar».')
+    if (r.ncPendiente) partes.push('Tenía factura: falta la nota de crédito.')
+    onCambio(partes.join(' '))
+  }
+  const pendienteDev = dev?.pendiente && !dev.pendiente.registradaEn ? dev.pendiente : null
+  async function registrarDev() {
+    if (!pendienteDev) return
+    const ok = await confirmar({ titulo: '¿Registrar la devolución?', mensaje: `${plata(pendienteDev.monto)}${pendienteDev.medio ? ` · ${pendienteDev.medio}` : ''}\nPendiente de devolución → Devuelta`, ok: 'Registrar devolución' })
+    if (!ok) return
+    await correr(async () => {
+      const r = await registrarDevolucion(marca, fila.id)
+      onCambio(`Devolución de ${plata(r.monto)} registrada.`)
+    }, 'No se pudo registrar la devolución.')
+  }
 
   // Precio vigente de cada línea = el de la última corrección (el motor las guarda aparte: la venta ⛔ se edita).
   const corr = extra?.correcciones
@@ -262,8 +268,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     ...(puede.corregirProductos && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && !['tn', 'ml', 'mayorista'].includes(fila.origen) ? [{ key: 'productos', label: 'Corregir productos…', icono: 'lapiz' as const, onClick: () => setCorrigiendoProductos(true) }] : []),
     ...(puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'medio', label: 'Corregir forma de pago…', icono: 'pesos' as const, disabled: !extra, onClick: () => { setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } }] : []),
     ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'monto', label: 'Corregir monto del cobro…', icono: 'pesos' as const, disabled: !ficha, onClick: () => { setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } }] : []),
-    ...(puedeErp('anular') ? [{ key: 'anular', label: 'Anular…', icono: 'anular' as const, tone: 'danger' as const, disabled: !!ficha?.puedeAnular || fila.anulada, hint: ficha?.puedeAnular ?? undefined, onClick: () => setAnulando(true) }] : []),
   ]
+  // «Cancelar» (Bruno 14-dic): rojo de borde y separado; se apaga si el pedido ya salió (es una devolución) o si ⛔ se puede anular.
+  const frenoCancelar = fila.anulada ? null : ficha?.puedeAnular ?? (SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null)
+  const puedeCancelar = !esPedido && puedeErp('anular') && !fila.anulada
+  const puedeRegistrarDev = !!pendienteDev && puedeErp('registrar-devolucion')
   // 📱 En el celular los botones de arriba bajan al pie: la principal es cobrar; lo demás, al «⋯».
   const angosta = usePantallaAngosta()
   const verEnTn: AccionMenu[] = fila.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir', onClick: () => window.open(fila.link!, '_blank', 'noopener') }] : []
@@ -272,7 +281,9 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     : {
         principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu],
+        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
+          ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
+          ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
   const hechos: Hecho[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as Hecho[]) : []
   const nota = extra?.nota ?? fila.nota
@@ -356,6 +367,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         </> : <button type="button" className="b suave" disabled={fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
         {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
+        {puedeRegistrarDev && <button type="button" className="b p" disabled={trabajando} onClick={() => void registrarDev()}><I k="baja" c="ic16" />Registrar devolución</button>}
+        {pendienteDev && <span className="pill t-wa"><I k="reloj" />Pendiente de devolución · {plata(pendienteDev.monto)}</span>}
+        {puedeCancelar && <><span style={{ flex: 1 }} />
+          <button type="button" className="b ro" disabled={!ficha || !dev || !!frenoCancelar} title={frenoCancelar ?? undefined} onClick={() => setAnulando(true)}><I k="anular" c="ic16" />Cancelar</button></>}
       </div>}
 
       <div className="fv-avisos" style={{ padding: `0 ${conBorde}` }}>
@@ -464,46 +479,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
       )}
       </div>
 
-      <Modal
-        abierto={anulando} onCerrar={() => setAnulando(false)} titulo={`Anular la venta ${fila.ref}`}
-        pie={<>
-          <Button variant="outline" onClick={() => setAnulando(false)}>Cancelar</Button>
-          <Button tone="danger" disabled={trabajando || !ficha || motivo.trim().length < MOTIVO_MINIMO || !!ficha?.puedeAnular || faltaClienta} onClick={() => void confirmarAnular()}>Anular venta</Button>
-        </>}
-      >
-        {ficha?.puedeAnular ? <Notice tone="warning">{ficha.puedeAnular}</Notice> : !dev ? <span style={{ color: color.mut }}>Leyendo…</span> : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
-            <DatoFicha titulo="Los productos">{textoDeVuelta(dev.vueltaSiAnula, { deposito: NOMBRE_DEPOSITO[v!.deposito as keyof typeof NOMBRE_DEPOSITO] ?? v!.deposito, prueba: !!v?.prueba })}</DatoFicha>
-            {hayQueElegir ? (
-              <div role="radiogroup" aria-label="Cómo se devuelve lo pagado" style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
-                <span style={{ fontSize: font.sm, color: color.mut }}>Devolución</span>
-                {([
-                  ['plata', `Devolver la plata · ${plata(dev.pagadoEnPlata)}`, `Por la misma forma de pago con que pagó (${ficha!.pagos.filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo').map((p) => p.cuenta ?? p.medio).join(', ')}).`],
-                  ['saldo', `Dejar saldo a favor · ${plata(dev.aLista)}`, 'A precio de lista, para usar en otra compra.'],
-                ] as const).map(([k, t, d]) => (
-                  <button
-                    key={k} type="button" role="radio" aria-checked={forma === k} onClick={() => setForma(k)}
-                    style={{ height: 'auto', textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer', background: forma === k ? color.brandBg : color.surface, border: `1px solid ${forma === k ? color.brandBorder : color.line}` }}
-                  >
-                    <div style={{ fontWeight: weight.semibold }}>{t}</div>
-                    <div style={{ fontSize: font.sm, color: color.mut }}>{d}</div>
-                  </button>
-                ))}
-              </div>
-            ) : <DatoFicha titulo="Lo pagado">No entró plata: no hay nada que devolver.</DatoFicha>}
-            {pideClienta && (
-              <div style={{ display: 'flex', gap: space[2] }}>
-                <Field label="Documento de la clienta" required><input className="mo-input" value={cliDoc} onChange={(e) => setCliDoc(e.target.value)} /></Field>
-                <Field label="Nombre" required><input className="mo-input" value={cliNombre} onChange={(e) => setCliNombre(e.target.value)} /></Field>
-              </div>
-            )}
-            <span style={{ fontSize: font.sm, color: color.ink2 }}>No se deshace.{ficha?.facturada && ' Tiene factura: después va la nota de crédito.'}</span>
-          </div>
-        )}
-        <Field label="Motivo" required>
-          <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-        </Field>
-      </Modal>
+      {anulando && ficha && dev && !fila.anulada && (
+        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} onCerrar={() => setAnulando(false)} onListo={cancelada}
+          renglon={(l, extra) => <Producto nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe} marcas={extra} />}
+          onCambiarProducto={pedidoTN && puedeErp('cambiar') && !cerradoTN ? () => { setAnulando(false); cambiar() } : null} />
+      )}
       <Modal
         abierto={corrigiendo} onCerrar={() => setCorrigiendo(false)} titulo={`Corregir el precio de la venta ${fila.ref}`}
         pie={<>

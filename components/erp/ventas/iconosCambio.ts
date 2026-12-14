@@ -27,6 +27,10 @@ export const ICONOS_CAMBIO: Record<string, string> = {
   'sube': '<path d="M12 19V5M6 11l6-6 6 6"/>',
   'baja': '<path d="M12 5v14M6 13l6 6 6-6"/>',
   'igual': '<path d="M5 9h14M5 15h14"/>',
+  // «Cancelar» con motivo (maqueta 14-dic): el botón, Arrepentimiento / Vuelve a, Pendiente de devolución.
+  'anular': '<circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/>',
+  'retorno': '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  'reloj': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   'etiqueta': '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.2"/>',
   'flecha': '<path d="M5 12h14M13 6l6 6-6 6"/>',
   'candado': '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',

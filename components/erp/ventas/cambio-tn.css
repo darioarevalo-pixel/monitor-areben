@@ -12,6 +12,11 @@
 .ctn .b:hover{background:var(--mo-bg2)}
 .ctn .b.p{background:var(--mo-brand-solid);border-color:var(--mo-brand-solid);color:#fff}
 .ctn .b.p:hover{background:var(--mo-brand-solid-hover)}
+/* «Cancelar» (maqueta 14-dic): rojo de borde en la ficha, rojo sólido en la ventana. */
+.ctn .b.ro{border-color:var(--mo-danger-border);color:var(--mo-danger-ink)}
+.ctn .b.ro:hover{background:var(--mo-danger-bg)}
+.ctn .b.ro-solid{background:var(--mo-danger);border-color:var(--mo-danger);color:#fff}
+.ctn .b.ro-solid:disabled{background:var(--mo-bg);border-color:var(--mo-line);color:var(--mo-mut2);cursor:not-allowed}
 .ctn .b.suave{background:var(--mo-brand-bg);border-color:var(--mo-brand-border);color:var(--mo-brand)}
 .ctn .b.suave:hover{background:var(--mo-brand-bg2)}
 .ctn .b:disabled,.ctn .b.p:disabled,.ctn .b.suave:disabled{background:var(--mo-bg);border-color:var(--mo-line);color:var(--mo-mut2);cursor:not-allowed}

@@ -397,7 +397,7 @@ function FormEditar({ marca, fila, puede, vendedores, onCerrar, onHecho, irACaja
           <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
             {rol('cambiar') && <Button size="sm" variant="outline" onClick={() => irACaja('cambio')}>Cambiar producto</Button>}
             {rol('cobrar') && <Button size="sm" variant="outline" disabled={!(fila.saldo > 0)} onClick={abrirCobro}>Registrar cobro</Button>}
-            {rol('anular') && <Button size="sm" variant="outline" tone="danger" onClick={anular}>Anular…</Button>}
+            {rol('anular') && <Button size="sm" variant="outline" tone="danger" onClick={anular}>Cancelar</Button>}
           </div>
         </div>
       </div>

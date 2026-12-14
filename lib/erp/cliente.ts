@@ -309,7 +309,31 @@ export type DevolucionDeVenta = {
   aLista: number
   devoluciones: Array<{ forma: 'plata' | 'saldo'; cuenta: string | null; medio: string | null; monto: number; usuario: string; en: string }>
   volvio: { usuario: string; en: string } | null
+  /** «Pendiente de devolución» (motor sql/104): la plata de TN que devuelve Administración. `registradaEn` = ya la devolvió. */
+  pendiente?: { monto: number; medio: string | null; usuario: string; en: string; registradaPor: string | null; registradaEn: string | null } | null
 }
+
+/** Lo que devuelve «Cancelar venta» (`api/_erp-cancelar.js`). */
+export type CancelacionHecha = {
+  ok: true
+  vuelta: Vuelta
+  devolucion: { forma: string; monto: number; pagos: Array<{ medio: string | null; monto: number }> } | null
+  saldo: number | null
+  ncPendiente: boolean
+  /** El ajuste «Sin stock», o null. `error` = la venta se canceló pero el ajuste ⛔ se hizo. */
+  ajuste: { numero: number } | { error: string } | null
+  alertas: Array<{ titulo: string; quedan: Record<string, number> } | { error: string }>
+  /** La plata quedó «Pendiente de devolución» (venta de Tienda Nube con «Devolver la plata»). */
+  pendiente: { monto: number } | null
+  /** La venta es de Tienda Nube: el pedido se cancela a mano en Tienda Nube. */
+  tiendaNube: boolean
+}
+
+export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; devolucion: { forma: 'plata' | 'saldo' }; cliente?: { doc: string; nombre: string } }) =>
+  pedir<CancelacionHecha>(post({ accion: 'cancelar', marca, ...x }), '', 'No se pudo cancelar.')
+
+export const registrarDevolucion = (marca: MarcaErp, ventaId: string) =>
+  pedir<{ ok: true; monto: number }>(post({ accion: 'registrar-devolucion', marca, ventaId }), '', 'No se pudo registrar la devolución.')
 
 export const anularVenta = (marca: MarcaErp, ventaId: string, motivo: string, devolucion: { forma: 'plata' | 'saldo' }, cliente?: { doc: string; nombre: string }) =>
   pedir<{ ok: true; movimientos: number; ncPendiente: boolean; vuelta: Vuelta; devolucion: { forma: string; monto: number; pagos: Array<{ medio: string | null; monto: number }> } | null; saldo: number | null }>(

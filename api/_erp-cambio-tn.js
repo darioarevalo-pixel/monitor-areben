@@ -18,11 +18,9 @@
  *   3. La «Alerta de stock» (Bruno 13-dic): si después del ajuste quedan unidades en CUALQUIER ubicación ⇒ Alertas + tarea de Lorena.
  * La cuenta se rehace acá con el MISMO núcleo que la ventana (`lib/erp/cambio-tn.core.js`): ⛔ se confía en el total del navegador.
  */
-import { createClient } from '@supabase/supabase-js'
-import { cfgDeMarca } from './_recepciones-base.js'
 import { listaDeStock } from './_erp-stock.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
-import { alertaDeCambio, claveStock } from '../lib/alertas/stock-cambio.core.js'
+import { alertasSinStock } from './_erp-alerta-sin-stock.js'
 import { NOMBRE_DEPOSITO } from '../lib/erp/stock.core.js'
 
 const MOTOR = 'https://erp.arebensrl.com/api/tn-pedido-editar'
@@ -264,45 +262,11 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     }
   }
 
-  // 3. LA ALERTA DE STOCK: con «Sin stock», si después del ajuste quedan unidades en CUALQUIER ubicación (Bruno 13-dic).
-  const alertas = []
-  if (sinStock && sale.length) {
-    try {
-      const quedanEn = await deps.conMotor(b.marca, 'Cambiar producto · alerta', async (pg) => {
-        const out = []
-        for (const s of sale) {
-          const rows = (await pg.query(`select deposito, sum(cantidad)::int as n from stock_movimiento where linea = $1 and product_id = $2 and size_id = $3 group by deposito`, [b.tienda, s.product_id, s.size_id])).rows
-          const [v] = (await pg.query('select sku from variante where product_id = $1 and size_id = $2 limit 1', [s.product_id, s.size_id])).rows
-          out.push({ ...s, sku: v?.sku ?? null, quedan: Object.fromEntries(rows.filter((r) => r.deposito !== 'deposito_mayorista').map((r) => [r.deposito, Number(r.n)])) })
-        }
-        return out
-      })
-      const conQuedan = Array.isArray(quedanEn) ? quedanEn.filter((x) => Object.values(x.quedan).some((n) => n > 0)) : []
-      if (conQuedan.length) {
-        const cfg = cfgDeMarca('bdi')
-        const sb = (deps.supabase ?? createClient)(cfg.url, cfg.key)
-        const ahora = new Date().toISOString()
-        for (const x of conQuedan) {
-          const clave = claveStock(b.marca, x.product_id, x.size_id)
-          const { data: previa } = await sb.from('alertas').select('*').eq('clave', clave).maybeSingle()
-          const fila = alertaDeCambio({ store: b.marca, linea: b.tienda, pid: x.product_id, sid: x.size_id, sku: x.sku, titulo: x.nombre ?? x.sku ?? `Producto ${x.product_id}`,
-            deposito, quedan: x.quedan, pedido: pedido.numero, venta: correccion?.numero ?? null, persona: usuario }, previa ?? null, ahora)
-          if (!fila) continue
-          const { id: _id, ...sinId } = fila
-          const { error } = await sb.from('alertas').upsert(sinId, { onConflict: 'clave' })
-          if (error) throw error
-          alertas.push({ titulo: fila.titulo, quedan: x.quedan })
-        }
-        // ⛔ import fijo: `_alertas.js` trae el motor (`motor/tn/paquete.mjs` ⇒ `db.mjs`), y `_erp.js` lo arrastraría entero.
-        const { tareasDeAgenda } = await import('./_alertas.js')
-        await tareasDeAgenda(sb)
-      }
-    } catch (e) {
-      // El cambio ya está hecho: la alerta que ⛔ se pudo abrir se dice, ⛔ deshace nada.
-      console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: alerta de stock`, e)
-      alertas.push({ error: 'No se pudo abrir la alerta de stock.' })
-    }
-  }
+  // 3. LA ALERTA DE STOCK: con «Sin stock», si después del ajuste quedan unidades en CUALQUIER ubicación (Bruno 13-dic). La misma que
+  // la de «Cancelar» con «Sin stock» (`api/_erp-alerta-sin-stock.js`).
+  const alertas = sinStock && sale.length
+    ? await alertasSinStock({ marca: b.marca, linea: b.tienda, deposito, items: sale, pedido: pedido.numero, venta: correccion?.numero ?? null, usuario, que: `cambio-tn ${b.tienda} ${pedido.numero}` }, deps)
+    : []
 
   return { status: 200, pedido: tn.pedido, aviso: tn.aviso ?? null, correccion, ajuste, alertas, cuentas: { antes: c.antes, ahora: c.ahora, dif: c.dif, forma: c.forma, bonificacion: c.bonificacion } }
 }
