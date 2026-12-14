@@ -260,7 +260,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
         return null
       })
     } catch (e) {
-      console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: el historial del pedido ⛔ se guardó: ${e?.message ?? e}`)
+      console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: el historial del pedido no se guardó: ${e?.message ?? e}`)
     }
   }
 
