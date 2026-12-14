@@ -599,6 +599,8 @@ export const leerVentasAnteriores = (marca: MarcaErp, antes: string, limite: num
 export type ExtraDeVenta = {
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
+  /** Lo que se cambió cuando era pedido (motor sql/103). */
+  cambiosPedido?: CambioDePedido[]
   clienteGn: string | null; gnNumero: string | null; gnEstado: string | null; clienteId: string | null
   vendedor: string | null; entrega: { tipo: 'retira' | 'envio' | 'cadete'; direccion?: string } | null; facturar: { doc: string; condicion_iva: number } | null
   tn: { numero: number; estado: string | null; envioTipo: string | null; creadaEn: string; actualizadaEn: string | null; link: string | null } | null
@@ -627,6 +629,12 @@ export type ExtraDeVenta = {
   /** null = el motor contestó; si no, por qué el historial ⛔ trae ediciones ni notas. */
   motor: string | null
 }
+/** Un «Cambiar producto» hecho sobre un PEDIDO de TN (motor `pedido_cambio`, sql/103). */
+export type CambioDePedido = { en: string; numero: number | string; motivo: string; usuario: string; sale: Array<{ nombre: string; cantidad: number }>; entra: Array<{ nombre: string; cantidad: number; precio?: number }>; total_antes: number | string | null; total_despues: number | string | null; detalle: Record<string, unknown> | null }
+export type HistorialDePedido = { tn: { numero: number; creadaEn: string } | null; cambiosPedido: CambioDePedido[]; alertasStock: Array<{ cuando: string; titulo: string; quedan: string | null }> }
+/** El historial de un pedido de TN sin pagar (`id` = `tn:<tienda>:<tn_id>`). */
+export const leerHistorialDePedido = (marca: MarcaErp, id: string) =>
+  pedir<HistorialDePedido>(null, `&vista=pedido-historial&marca=${marca}&id=${encodeURIComponent(id)}&nc=${Date.now()}`, 'No se pudo leer el historial.')
 export const leerExtraDeVenta = (marca: MarcaErp, id: string) =>
   pedir<ExtraDeVenta>(null, `&vista=venta-extra&marca=${marca}&id=${id}&nc=${Date.now()}`, 'No se pudo leer el historial.')
 

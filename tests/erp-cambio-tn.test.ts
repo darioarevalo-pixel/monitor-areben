@@ -157,3 +157,27 @@ describe('el historial muestra lo que salió → lo que entró y la Alerta de st
     expect(t.indexOf('Alerta de stock')).toBeGreaterThan(t.indexOf('Ajuste de stock · Depósito minorista'))
   })
 })
+
+import { historialDePedido } from '@/lib/erp/ventas-lista.core.js'
+
+describe('el historial del PEDIDO (sql/103) y, nacida la venta, el completo (Bruno 13-dic)', () => {
+  const cambio = { en: '2026-12-14T02:11:19Z', numero: 22887, motivo: 'El cliente pidió otro', usuario: 'Bruno',
+    sale: [{ nombre: 'STAR CASE · iPhone 16 Pro Max · Gris', cantidad: 1 }], entra: [{ nombre: 'ACID CASE · iPhone 16 Pro Max', cantidad: 1, precio: 9990 }],
+    total_antes: '12224.70', total_despues: 13754.7, detalle: { notificar: true, ajuste: null, bonificacion: null } }
+  it('el pedido sin pagar: entró → producto cambiado (salió → entró, antes → ahora)', () => {
+    const h = historialDePedido({ tn: { numero: 22887, creadaEn: '2026-12-14T00:43:00Z' }, cambiosPedido: [cambio], alertasStock: [] })
+    expect(h.map((x) => x.titulo)).toEqual(['Entró el pedido', 'Producto cambiado · El cliente pidió otro'])
+    expect(h[1].sale).toEqual(['STAR CASE · iPhone 16 Pro Max · Gris'])
+    expect(h[1].entra).toEqual(['ACID CASE · iPhone 16 Pro Max'])
+    expect(h[1].detalle).toBe('pedido 22887 · Bruno · cliente avisado')
+  })
+  it('con «Sin stock»: el ajuste en su ubicación', () => {
+    const h = historialDePedido({ cambiosPedido: [{ ...cambio, motivo: 'Sin stock', detalle: { ajuste: { numero: 9, deposito: 'deposito_minorista' } } }] })
+    expect(h.map((x) => x.titulo)).toEqual(['Producto cambiado · Sin stock', 'Ajuste de stock · Depósito minorista'])
+  })
+  it('nacida la venta, lo del pedido sigue en su historial, antes de la venta', () => {
+    const ficha = { venta: { ocurridaEn: '2026-12-14T03:00:00Z', origen: 'tn', tipo: 'venta', usuario: 'Tienda Nube', deposito: 'deposito_minorista' }, lineas: [], correcciones: [] }
+    const t = historialDeVenta(ficha as never, { tn: { numero: 22887, creadaEn: '2026-12-14T00:43:00Z' } as never, cambiosPedido: [cambio] } as never).map((x) => x.titulo)
+    expect(t.slice(0, 3)).toEqual(['Entró el pedido', 'Producto cambiado · El cliente pidió otro', 'Venta realizada'])
+  })
+})

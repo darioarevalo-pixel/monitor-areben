@@ -14,10 +14,10 @@ import { DatoFicha, FichaCostado, type HechoHistorial, type PieFicha } from '@/c
 import { usePantallaAngosta } from '@/lib/movil'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
-  anularVenta, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
+  anularVenta, leerHistorialDePedido, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
   type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
-import { COBRO, ESTADO, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
+import { COBRO, ESTADO, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
 import { textoDeVuelta } from '@/lib/erp/desarme.core.js'
@@ -59,6 +59,36 @@ const Dato = ({ k, tono, titulo, children }: { k: string; tono: string; titulo: 
   <div className="dato"><Cu k={k} tono={tono} tam="s" /><span style={{ minWidth: 0 }}><span className="k">{titulo}</span><span className="v" title={typeof children === 'string' ? children : undefined}>{children}</span></span></div>
 )
 
+/** El historial (la maqueta v6.6): ícono por hecho, lo que salió → lo que entró y Antes → Ahora. Lo usan la venta y el pedido. */
+function ListaHechos({ hechos }: { hechos: Hecho[] }) {
+  return (
+    <ol className="hist">
+      {hechos.map((h, i) => {
+        const [k, tono] = iconoDe(h)
+        return (
+          <li key={i}>
+            <div className="col"><Cu k={k} tono={tono} tam="s" /><span className="ln" /></div>
+            <div className="tx" style={{ minWidth: 0 }}>
+              <span><span className="t">{h.titulo}</span><span className="w">{cuandoCorto(h.cuando)}</span></span>
+              {h.detalle && <span className="d">{h.detalle}</span>}
+              {h.sale || h.entra ? (
+                <span className="adx">
+                  {(h.sale ?? []).map((x, j) => <span key={`s${j}`} className="pill t-ro" style={{ textDecoration: 'line-through' }}>{x}</span>)}
+                  <span style={{ color: 'var(--mo-mut2)' }}><I k="flecha" c="ic14" /></span>
+                  {(h.entra?.length ? h.entra : ['—']).map((x, j) => <span key={`e${j}`} className="pill t-ok">{x}</span>)}
+                  {h.antes != null && <span className="d" style={{ marginLeft: 4 }}><s>{h.antes}</s> → {h.despues}</span>}
+                </span>
+              ) : h.antes != null ? (
+                <span className="d"><s>{h.antes}</s> → <b style={{ color: 'var(--mo-ink)', fontWeight: 500 }}>{h.despues}</b></span>
+              ) : null}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
@@ -72,6 +102,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
 }) {
   const [ficha, setFicha] = useState<FichaDeVenta | null>(null)
   const [extra, setExtra] = useState<ExtraDeVenta | null>(null)
+  /** El historial del PEDIDO sin pagar (Bruno 13-dic): entró, cada «Cambiar producto» y sus Alertas de stock. */
+  const [histPedido, setHistPedido] = useState<Hecho[] | null>(null)
   const fotoDe = useFotoTN(fila.linea)
   const [error, setError] = useState<string | null>(null)
   const [anulando, setAnulando] = useState(accionInicial === 'anular')
@@ -110,6 +142,13 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const [autoCambio, setAutoCambio] = useState(accionInicial === 'cambiar')
   const cerradoTN = !pedidoTN ? null : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
   const ventanaTN = cambiandoTN || (autoCambio && !!pedidoTN && !cerradoTN && !fila.anulada)
+
+  useEffect(() => {
+    if (!esPedido) return
+    let vivo = true
+    leerHistorialDePedido(marca, fila.id).then((x) => { if (vivo) setHistPedido(historialDePedido(x) as Hecho[]) }).catch(() => { if (vivo) setHistPedido([]) })
+    return () => { vivo = false }
+  }, [marca, fila.id, esPedido, version])
 
   useEffect(() => {
     if (esPedido) return
@@ -345,6 +384,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
             <div className="dato"><Cu k="tarjeta" tono="ok" tam="s" /><span style={{ minWidth: 0 }}><span className="k">Eligió pagar con</span><span className="v">{fila.medio ?? '—'}</span></span></div>
             <div className="dato"><Cu k="tienda" tono="vi" tam="s" /><span style={{ minWidth: 0 }}><span className="k">Tienda</span><span className="v">{LINEA[fila.linea] ?? fila.linea}</span></span></div>
           </div>
+          {histPedido && histPedido.length > 0 && (
+            <section style={{ gridColumn: '1 / -1' }}>
+              <div className="h3">Historial</div>
+              <ListaHechos hechos={histPedido} />
+            </section>
+          )}
         </div>
       ) : !ficha ? (
         <div style={{ padding: conBorde, color: color.mut }}>Leyendo…</div>
@@ -407,30 +452,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
             </div>
             <section>
               <div className="h3">Historial</div>
-              <ol className="hist">
-                {hechos.map((h, i) => {
-                  const [k, tono] = iconoDe(h)
-                  return (
-                    <li key={i}>
-                      <div className="col"><Cu k={k} tono={tono} tam="s" /><span className="ln" /></div>
-                      <div className="tx" style={{ minWidth: 0 }}>
-                        <span><span className="t">{h.titulo}</span><span className="w">{cuandoCorto(h.cuando)}</span></span>
-                        {h.detalle && <span className="d">{h.detalle}</span>}
-                        {h.sale || h.entra ? (
-                          <span className="adx">
-                            {(h.sale ?? []).map((x, j) => <span key={`s${j}`} className="pill t-ro" style={{ textDecoration: 'line-through' }}>{x}</span>)}
-                            <span style={{ color: 'var(--mo-mut2)' }}><I k="flecha" c="ic14" /></span>
-                            {(h.entra?.length ? h.entra : ['—']).map((x, j) => <span key={`e${j}`} className="pill t-ok">{x}</span>)}
-                            {h.antes != null && <span className="d" style={{ marginLeft: 4 }}><s>{h.antes}</s> → {h.despues}</span>}
-                          </span>
-                        ) : h.antes != null ? (
-                          <span className="d"><s>{h.antes}</s> → <b style={{ color: 'var(--mo-ink)', fontWeight: 500 }}>{h.despues}</b></span>
-                        ) : null}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ol>
+              <ListaHechos hechos={hechos} />
               {extra?.motor && <span style={{ fontSize: font.sm, color: color.mut2 }}>No se pudo leer el historial.</span>}
               {!puede.editar && !extra?.motor && <span style={{ fontSize: font.sm, color: color.mut2 }}>Editar todavía no está disponible.</span>}
             </section>

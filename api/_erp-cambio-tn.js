@@ -164,11 +164,14 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   // Los productos en el ERP: lo que sale y lo que entra, con el mismo cruce que la venta de TN.
   /** Los valores de cada variante (modelo de funda, color): van en el ajuste y en la «Alerta de stock». */
   let valoresTN = new Map()
+  /** El nombre del producto de cada variante (lo que entra va así al historial del pedido). */
+  let nombreTN = new Map()
   const cruce = await deps.conMotor(b.marca, 'Cambiar producto · cruce', async (pg) => {
     const indice = await indiceDe(pg)
     const ids = [...pedido.productos.map((p) => p.variant_id), ...agregar.map((a) => Number(a.variant_id))]
-    const tvs = (await pg.query('select variant_id::text, sku, barcode, valores from tn_variante where tienda = $1 and variant_id = any($2::bigint[])', [b.tienda, ids])).rows
+    const tvs = (await pg.query('select v.variant_id::text, v.sku, v.barcode, v.valores, p.nombre from tn_variante v left join tn_producto p on p.tienda = v.tienda and p.tn_id = v.tn_product_id where v.tienda = $1 and v.variant_id = any($2::bigint[])', [b.tienda, ids])).rows
     valoresTN = new Map(tvs.map((tv) => [Number(tv.variant_id), Array.isArray(tv.valores) ? tv.valores : []]))
+    nombreTN = new Map(tvs.map((tv) => [Number(tv.variant_id), tv.nombre ?? null]))
     return new Map(tvs.map((tv) => [Number(tv.variant_id), deTN(indice, tv)]))
   })
   if (cruce?.status) return cruce
@@ -238,6 +241,28 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   }
   correccion = escrito.correccion
   ajuste = escrito.ajuste
+
+  // 3. EL HISTORIAL DEL PEDIDO (motor sql/103; Bruno 13-dic: «aunque sea pedido, se pueda ver el historial»). Sobre una venta ya queda en
+  // `venta_correccion`; sobre un pedido ⛔ quedaba nada. Si falla, ⛔ se rompe el cambio (TN y el stock ya están): se avisa en el log.
+  if (!b.venta_id) {
+    try {
+      const nombreCon = (vid) => [nombreTN.get(Number(vid)), ...(valoresTN.get(Number(vid)) ?? [])].filter(Boolean).join(' · ') || `Producto ${vid}`
+      await deps.conMotor(b.marca, 'Cambiar producto · historial del pedido', async (pg) => {
+        const [{ hay }] = (await pg.query("select to_regclass('public.pedido_cambio') is not null as hay")).rows
+        if (!hay) return null
+        await pg.query(`insert into pedido_cambio (empresa_id, tienda, tn_id, numero, motivo, usuario, sale, entra, total_antes, total_despues, detalle)
+          select empresa_id, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11::jsonb from marca where id = $1`,
+        [b.tienda, b.tienda, Number(b.tn_id), Number(pedido.numero), b.motivo, usuario,
+          JSON.stringify(sale.map((x) => ({ nombre: x.nombre, cantidad: x.cantidad }))),
+          JSON.stringify(agregar.map((a) => ({ nombre: nombreCon(a.variant_id), cantidad: a.cantidad, precio: precioNuevo(a.variant_id) }))),
+          num(pedido.total), c.ahora,
+          JSON.stringify({ bonificacion: c.bonificacion || null, cupon: tn.cupon ?? null, notificar: b.notificar === true, ajuste: ajuste ? { numero: ajuste.numero, deposito: ajuste.deposito } : null })])
+        return null
+      })
+    } catch (e) {
+      console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: el historial del pedido no se guardó: ${e?.message ?? e}`)
+    }
+  }
 
   // 3. LA ALERTA DE STOCK: con «Sin stock», si después del ajuste quedan unidades en CUALQUIER ubicación (Bruno 13-dic).
   const alertas = []
