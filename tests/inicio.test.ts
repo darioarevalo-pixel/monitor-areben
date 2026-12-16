@@ -142,7 +142,7 @@ describe('inicio/core — pendientes de trabajo', () => {
   it('una solicitud de FOTOS en «aprobada» se lee Pendiente, no la palabra cruda', () => {
     const r = resumenFoto(sol({ estado: 'aprobada', tipo: 'retornable', motivo: 'Sesión de fotos' }), 'bdi')
     expect(r.estadoLabel).toBe('Pendiente')
-    expect(r.estadoTag).toBe('sin venta GN')
+    expect(r.estadoTag).toBeUndefined()
     expect(pendientesDeTrabajo([r])).toHaveLength(1)
   })
 

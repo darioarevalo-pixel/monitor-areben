@@ -21,9 +21,9 @@ describe('solicitudes/overview — estado', () => {
     const r = resumenFoto(foto({ estado: 'cargada', items: [item({ origen: 'deposito' })], ventas: { deposito: { id: 1 } }, retirado: { deposito: true } }), 'bdi')
     expect(r.estadoLabel).toBe('Retirado')
   })
-  it('foto devuelta con venta sin anular → tag "falta anular venta GN"', () => {
+  it('foto devuelta → sin aviso de venta: el stock vuelve al escanear la devolución', () => {
     const r = resumenFoto(foto({ estado: 'devuelta', ventas: { local: { id: 2 } } }), 'bdi')
-    expect(r.estadoTag).toBe('falta anular venta GN')
+    expect(r.estadoTag).toBeUndefined()
     expect(r.grupo).toBe('devuelta')
   })
   it('interna pendiente → "Pendiente de aprobar"', () => {
@@ -31,6 +31,19 @@ describe('solicitudes/overview — estado', () => {
     expect(r.estadoLabel).toBe('Pendiente de aprobar')
     expect(r.subtitulo).toContain('Interna')
     expect(r.seccion).toBe('solicitudes-internas')
+  })
+})
+
+describe('solicitudes/overview — ningún rótulo nombra Gestión Nube (Tablero 947)', () => {
+  const estados = ['pendiente', 'aprobada', 'preparada', 'cargada', 'retirada', 'devuelta', 'cerrada', 'rechazada'] as const
+  it.each(estados)('%s', (estado) => {
+    const ventas = { local: { id: 'erp:S-1', erp: 'S-1' } }
+    for (const r of [resumenFoto(foto({ estado, ventas }), 'bdi'), resumenInterna(interna({ estado, ventas } as Partial<SolicitudInterna>), 'zattia')])
+      expect(`${r.estadoLabel} ${r.estadoTag ?? ''}`).not.toMatch(/\bGN\b|Gestión Nube|venta/i)
+  })
+  it('interna aprobada → «sin separar»; con el stock descontado → «Separado»', () => {
+    expect(resumenInterna(interna({ estado: 'aprobada' }), 'zattia').estadoTag).toBe('sin separar')
+    expect(resumenInterna(interna({ estado: 'retirada' }), 'zattia').estadoLabel).toBe('Separado')
   })
 })
 

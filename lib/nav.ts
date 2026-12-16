@@ -110,8 +110,10 @@ export const KEYS_CROSS_MARCA = new Set(['meta-ads'])
  * Secciones OCULTAS para todos —admins incluidos—, sin borrarlas: ⛔ salen en el menú y la URL rebota a Inicio.
  * 🔴 `integraciones` (Bruno, 29-oct): era el puente GN↔TN de Stunned (mapeo, stock, importar ventas a GN); desde el corte
  * del 28-oct Stunned vive en el ERP y ninguna pestaña sirve — dejarla a mano sólo invita a un clic que pisa TN o GN.
+ * `solicitudes-internas` (Bruno, 16-dic: «saca solicitudes internas»): 6 en total, la última del 3-ago, todas cerradas. Los
+ * datos y el código quedan; «Nueva solicitud» ofrece sólo los motivos de Sesión de fotos.
  */
-export const KEYS_OCULTAS = new Set(['integraciones'])
+export const KEYS_OCULTAS = new Set(['integraciones', 'solicitudes-internas'])
 
 const PERM_POR_KEY = new Map<string, PermCat>(PERM_CAT.map((p) => [p.key, p]))
 
@@ -504,7 +506,7 @@ export const DESCRIPCIONES: Record<string, string> = {
   atencion: 'Links y mensajes listos para copiar y pegar en Instagram y WhatsApp.',
   cupones: 'Descuentos por cliente y los canjes que se retiran en el local.',
   'solicitudes-internas': 'Retiros de uso interno (muestras, video, consumo) con aprobación.',
-  solicitudes: 'Estado unificado de todas las solicitudes (fotos + internas), filtrado por tu función.',
+  solicitudes: 'Estado de todas las solicitudes de Sesión de fotos, filtrado por tu función.',
   clientes: 'Clientes mayoristas: ranking, seguimiento y banco de mensajes.',
   'fundas-modelo': 'Ranking y demanda de fundas por modelo de iPhone, con simulador de pedido.',
   ingresos: 'Importaciones de fundas por llegar: diseños, cantidades, proveedor y estado.',
