@@ -2191,17 +2191,9 @@ pendientes
             </div>
             {/* El pie SIEMPRE a la vista (prototipo del 6-oct): con el pedido vacío, TOTAL $0 y el cobro apagado. */}
             <div style={{ flexShrink: 0, display: 'grid', gap: space[2], padding: `${space[3]}px ${space[4]}px ${space[4]}px`, borderTop: `1px solid ${color.line}`, background: color.bg }}>
-                {enPublicidad ? (
-                  // Con Publicidad, en un renglón: la franja de arriba ya ocupa lugar y tienen que verse los productos (Bruno, 16-dic).
-                  <label style={{ display: 'flex', alignItems: 'baseline', gap: space[2], fontSize: font.xs, color: color.mut, fontWeight: weight.medium, whiteSpace: 'nowrap' }}>
-                    Mail para el ticket (opcional)
-                    <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} corto />
-                  </label>
-                ) : (
-                  <Field label="Mail para el ticket (opcional)">
-                    <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
-                  </Field>
-                )}
+                <Field label="Mail para el ticket (opcional)">
+                  <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
+                </Field>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: font.md, color: color.ink2 }}>
                   <span>Subtotal</span>
                   <b style={{ fontVariantNumeric: 'tabular-nums' }}>{bor.renglones.length === 0 ? plata(0) : subtotalFilas != null ? plata(subtotalFilas) : '—'}</b>

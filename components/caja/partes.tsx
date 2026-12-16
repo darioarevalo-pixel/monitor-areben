@@ -1433,13 +1433,12 @@ export function TransferenciasEnEspera({ ventas, onCambio }: { ventas: Venta[]; 
  * pie del pedido y el cobro: un mail a medio escribir apaga «Finalizar venta» / «Validar transferencia», y
  * en el cobro se corrige ahí mismo o se cobra «Sin mail» (⛔ hay que volver al pedido).
  */
-export function CampoMail({ valor, onCambio, sinMail = false, corto = false }: { valor: string; onCambio: (m: string) => void; /** El botón «Sin mail» (el cobro). */ sinMail?: boolean; /** En un renglón: los dominios salen recién al escribir (el pedido con Publicidad). */ corto?: boolean }) {
+export function CampoMail({ valor, onCambio, sinMail = false }: { valor: string; onCambio: (m: string) => void; /** El botón «Sin mail» (el cobro). */ sinMail?: boolean }) {
   const ok = mailOk(valor)
-  const conDominios = !corto || (valor.trim() !== '' && !valor.includes('@'))
   return (
-    <div style={{ display: 'grid', gap: space[1], ...(corto ? { flex: 1, minWidth: 0 } : {}) }}>
-      <Input type="email" autoComplete="off" spellCheck={false} value={valor} invalid={!ok} onChange={(e) => onCambio(e.target.value)} placeholder="nombre@mail.com" style={corto ? { height: 32, width: '100%', minWidth: 0 } : undefined} />
-      {conDominios && <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>
+    <div style={{ display: 'grid', gap: space[1] }}>
+      <Input type="email" autoComplete="off" spellCheck={false} value={valor} invalid={!ok} onChange={(e) => onCambio(e.target.value)} placeholder="nombre@mail.com" />
+      <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>
         {DOMINIOS_MAIL.map((d) => (
           <Button key={d} variant="outline" size="sm" onClick={() => onCambio(completarMail(valor, d))}>
             @{d}
@@ -1450,7 +1449,7 @@ export function CampoMail({ valor, onCambio, sinMail = false, corto = false }: {
             Sin mail
           </Button>
         )}
-      </div>}
+      </div>
     </div>
   )
 }

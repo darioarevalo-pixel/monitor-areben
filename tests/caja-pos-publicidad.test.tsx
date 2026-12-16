@@ -76,7 +76,6 @@ async function escribir(input: HTMLInputElement, v: string) {
 }
 const persona = () => document.querySelector<HTMLInputElement>('input[placeholder="Nombre, DNI o @instagram"]')!
 const aFavor = () => document.querySelector<HTMLInputElement>('input[placeholder="$ 0"]')!
-const mail = () => document.querySelector<HTMLInputElement>('.pos-der input[type="email"]')!
 
 describe('POS · Publicidad: el botón de cobrar a la vista', () => {
   it('🔑 el alto del pedido descuenta lo que mide de verdad lo de arriba, y al salir vuelve a lo de siempre', async () => {
@@ -113,16 +112,5 @@ describe('POS · Publicidad: el botón de cobrar a la vista', () => {
     expect(texto()).toContain('Falta cuánto tiene a favor.')
     await escribir(aFavor(), '75000')
     expect(texto()).not.toMatch(/Falta (la persona|cuánto)/)
-  })
-
-  it('el mail: con Publicidad, los dominios salen recién al escribir; en la venta común están siempre', async () => {
-    await montar()
-    expect(boton('@gmail.com')).toBeTruthy()
-    await act(async () => boton('Publicidad')!.click())
-    expect(boton('@gmail.com')).toBeUndefined()
-    await escribir(mail(), 'modelo')
-    await act(async () => boton('@gmail.com')!.click())
-    expect(mail().value).toBe('modelo@gmail.com')
-    expect(boton('@gmail.com')).toBeUndefined()
   })
 })

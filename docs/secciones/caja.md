@@ -126,8 +126,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   ⚠️ El mail del ticket (`areben-mailer`) todavía dice «Descuento en la venta». Tests `caja-publicidad`, `caja-pos-falla`, `caja-handler`.
   🔴 **El botón de cobrar a la vista (16-dic)**: el alto del pedido descontaba 56 px fijos de cabecera y con la franja de Publicidad
   «Continuar al cobro» quedaba debajo del borde de la pantalla. Con Publicidad se descuenta lo que mide de verdad lo de arriba
-  (`useAltoDeArriba` ⇒ `--pos-arriba`); la venta común, Cambios y Falla siguen con los 56 px. La franja va en un renglón, el mail también (dominios
-  al escribir) y el aviso dice qué falta (`faltaEnPublicidad`). Test `caja-pos-publicidad`.
+  (`useAltoDeArriba` ⇒ `--pos-arriba`); la venta común, Cambios y Falla siguen con los 56 px. La franja va en un renglón y el aviso
+  dice qué falta (`faltaEnPublicidad`). El mail del pie queda igual en todas las vistas (Bruno, 16-dic). Test `caja-pos-publicidad`.
 - 🔑 **LO ACORDADO DE CANJES EN LA PUBLICIDAD (bikinis; Bruno 1/2-dic, para el evento del 4/12)**: «al poner el nombre, que traiga solo lo
   acordado». Bruno eligió: las invitadas se cargan en **Cupones › Canjes** (canje de la marca, tope por **unidades**) y lo acordado es una
   **cantidad de bikinis**. En la banda de Publicidad, al escribir el nombre, @ o CJ- salen los canjes de la marca en `enviada|acuerdo|preparando`
