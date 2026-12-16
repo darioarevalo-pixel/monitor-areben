@@ -95,8 +95,9 @@ import {
 } from '@/lib/caja/cliente'
 import { BandaCambio, ModalCobroCambio, ModalEncargada, ModalVentaOriginal, PedidoCambio, PreguntaBikiniCambio } from '@/components/caja/partesCambio'
 import { BandaFalla, PedidoFalla, RenglonesFalla } from '@/components/caja/partesFalla'
+import { useAltoDeArriba } from '@/components/caja/useAltoDeArriba'
 import { BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
-import { aFavorDeCanje, cubreTodo, descuentoDePublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
+import { aFavorDeCanje, cubreTodo, descuentoDePublicidad, faltaEnPublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
 import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
@@ -206,6 +207,7 @@ function POS() {
   const { perfil } = useSesion()
   // 🔑 Vista de celular (`lib/caja/movil.ts`): el MISMO cobro, otra presentación. ⛔ Imprime ticket: va por mail.
   const movil = useEsMovil()
+  const [grilla, setGrilla] = useState<HTMLDivElement | null>(null)
   const [menuMovil, setMenuMovil] = useState(false)
   const imprimir: typeof imprimirTicket = (t, ms, que) => (movil ? Promise.resolve() : imprimirTicket(t, ms, que))
   const promos = useAgenda((st) => st.promos)
@@ -828,6 +830,7 @@ function POS() {
   // 🔑 «Publicidad» (Bruno, 25-nov, `lib/caja/publicidad.core.js`): lo a favor es el descuento a la venta en pesos, cortado en el
   // subtotal; reemplaza al descuento a mano y a la promo de compra. Si cubre todo, el total da $0 y ⛔ hay forma de pago.
   const enPublicidad = bor.publicidad != null
+  useAltoDeArriba(grilla, enPublicidad)
   // El canje de bikinis (2-dic): lo a favor = lo que valen en este ticket las N bikinis más caras (la MISMA cuenta que el servidor).
   const canjePub = enPublicidad ? bor.publicidad?.canje ?? null : null
   const canjeLleva = canjePub && filas ? aFavorDeCanje(canjePub.bikinis, conPromo.items, filas) : null
@@ -2045,7 +2048,7 @@ pendientes
         .pos-scan { border: 1.5px solid ${color.line2} !important; }
         .pos-scan:focus { border-color: ${color.brandSolid} !important; box-shadow: 0 0 0 4px ${color.brandRing} !important; }
         .pos-alt { font-size: ${font.xs}px; font-weight: ${weight.semibold}; background: rgba(255,255,255,.22); border-radius: 5px; padding: 1px 6px; margin-left: ${space[1]}px; }
-        .pos-der { position: sticky; top: ${space[4]}px; max-height: calc(100vh - 56px - ${2 * space[4]}px); display: flex; flex-direction: column; min-height: 0; }
+        .pos-der { position: sticky; top: ${space[4]}px; max-height: calc(100vh - var(--pos-arriba, 56px) - ${2 * space[4]}px); display: flex; flex-direction: column; min-height: 0; }
         .pos-renglones { flex: 1; min-height: 0; overflow: auto; }
         .caja-tarjeta { transition: border-color .12s, box-shadow .12s; }
         .caja-tarjeta:hover, .caja-tarjeta:focus-visible { border-color: ${color.brandBorder} !important; box-shadow: ${shadow.md}; }
@@ -2141,7 +2144,7 @@ pendientes
       {enCambio && (
         <BandaCambio paso={pasoCambio} c={cambio} onBuscar={() => setVerVentaOriginal(true)} onSiguiente={siguienteDelCambio} onVolver={() => setPasoCambio(1)} onSalir={salirDelCambio} />
       )}
-      <div className="pos-grid">
+      <div className="pos-grid" ref={setGrilla}>
         <div style={{ display: 'grid', gap: space[3], minWidth: 0 }}>
           {mirarJSX}
           {esperasJSX}
@@ -2188,9 +2191,17 @@ pendientes
             </div>
             {/* El pie SIEMPRE a la vista (prototipo del 6-oct): con el pedido vacío, TOTAL $0 y el cobro apagado. */}
             <div style={{ flexShrink: 0, display: 'grid', gap: space[2], padding: `${space[3]}px ${space[4]}px ${space[4]}px`, borderTop: `1px solid ${color.line}`, background: color.bg }}>
-                <Field label="Mail para el ticket (opcional)">
-                  <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
-                </Field>
+                {enPublicidad ? (
+                  // Con Publicidad, en un renglón: la franja de arriba ya ocupa lugar y tienen que verse los productos (Bruno, 16-dic).
+                  <label style={{ display: 'flex', alignItems: 'baseline', gap: space[2], fontSize: font.xs, color: color.mut, fontWeight: weight.medium, whiteSpace: 'nowrap' }}>
+                    Mail para el ticket (opcional)
+                    <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} corto />
+                  </label>
+                ) : (
+                  <Field label="Mail para el ticket (opcional)">
+                    <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
+                  </Field>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: font.md, color: color.ink2 }}>
                   <span>Subtotal</span>
                   <b style={{ fontVariantNumeric: 'tabular-nums' }}>{bor.renglones.length === 0 ? plata(0) : subtotalFilas != null ? plata(subtotalFilas) : '—'}</b>
@@ -2218,7 +2229,7 @@ pendientes
                 </div>
                 {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>El descuento de la forma de pago se ve al cobrar.</span>}
                 {sinPrecio && <Notice tone="warning">Producto sin precio: escribirlo en el renglón.</Notice>}
-                {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? 'Escaneá las bikinis acordadas.' : 'Falta la persona y cuánto tiene a favor.'}</span>}
+                {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? 'Escaneá las bikinis acordadas.' : faltaEnPublicidad(bor.publicidad?.persona, aFavorN)}</span>}
                 {publicidadCubre ? (
                   <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeRegistrarPublicidad} onClick={() => void confirmar()} style={{ height: 52 }}>
                     {enviando ? 'Registrando…' : 'Registrar publicidad'}
