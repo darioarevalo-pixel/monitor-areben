@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { faltaParaCancelar, frenoDeCancelar, leerCancelar, quedaPendienteDeDevolucion, renglonesSinStock, textoDelMotivo } from '@/lib/erp/cancelar.core.js'
 
 const h = vi.hoisted(() => ({ ajuste: vi.fn(), tareas: vi.fn(async (..._a: unknown[]) => {}), alertas: [] as Record<string, unknown>[] }))
-vi.mock('../motor/stock/ajuste.mjs', () => ({ crearAjuste: (...a: unknown[]) => h.ajuste(...a) }))
+vi.mock('../motor/stock/sin-stock.mjs', () => ({ descontarSinStock: (...a: unknown[]) => h.ajuste(...a) }))
 vi.mock('../api/_alertas.js', () => ({ tareasDeAgenda: (...a: unknown[]) => h.tareas(...a) }))
 vi.mock('../api/_recepciones-base.js', () => ({ cfgDeMarca: () => ({ url: 'x', key: 'y' }) }))
 
@@ -113,8 +113,8 @@ describe('cancelar (el servidor)', () => {
   it('el top square: anula con «Sin stock», ajusta −1 en el Local, abre la alerta y deja la plata pendiente', async () => {
     const r = await pedir()
     expect(anular).toHaveBeenCalledWith({ marca: 'zattia', usuario: 'Gise', body: { ventaId: V, motivo: 'Sin stock', devolucion: { forma: 'plata' } } })
-    expect(h.ajuste).toHaveBeenCalledWith(pg, expect.objectContaining({ linea: 'zattia', deposito: 'local', motivo: 'faltante_robo', ref: `cancelar-sin-stock:${V}`,
-      detalle: 'Sin stock: venta #32822', renglones: [{ product_id: 433, size_id: 7, cantidad: -1 }] }), { instantaneo: true })
+    expect(h.ajuste).toHaveBeenCalledWith(pg, expect.objectContaining({ linea: 'zattia', deposito: 'local', ref: `cancelar-sin-stock:${V}`,
+      detalle: 'Sin stock: venta #32822', faltan: [{ product_id: 433, size_id: 7, cantidad: 1 }] }))
     expect(h.alertas).toHaveLength(1)
     expect(h.alertas[0]).toMatchObject({ tipo: 'alerta-stock', linea: 'zattia' })
     expect(r).toMatchObject({ ok: true, ajuste: { numero: 81 }, pendiente: { monto: 46791 }, tiendaNube: true })
@@ -154,6 +154,12 @@ describe('cancelar (el servidor)', () => {
     anular.mockResolvedValue({ status: 409, error: 'Tiene un cambio: primero se anula el cambio.' })
     expect(await pedir()).toEqual({ status: 409, error: 'Tiene un cambio: primero se anula el cambio.' })
     expect(h.ajuste).not.toHaveBeenCalled()
+  })
+  it('el producto ya estaba en 0 (lo vendió otra venta): sin ajuste, ⛔ error, y la alerta se mira igual', async () => {
+    h.ajuste.mockResolvedValue({ ok: true, ajuste: null })
+    const r = await pedir()
+    expect(r).toMatchObject({ ok: true, ajuste: null })
+    expect(h.alertas).toHaveLength(1)
   })
   it('si el ajuste falla, la venta YA está cancelada: se dice', async () => {
     h.ajuste.mockResolvedValue({ ok: false, error: { codigo: 'X', mensaje: 'Sin permiso' } })

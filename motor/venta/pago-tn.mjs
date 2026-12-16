@@ -129,3 +129,6 @@ export const esEntregadoSinCobrarTN = (o) => o.status === 'closed' && !PAGADA.ha
 
 /** Lo que va en «Sin pagar» de la pantalla: lo sin pagar que retiene + lo entregado sin cobrar. */
 export const esPorCobrarTN = (o) => esSinPagarTN(o) || esEntregadoSinCobrarTN(o)
+
+/** El `grupo` de los movimientos del libro que escribe el armado de un pedido de TN (`lib/tn/armado.mjs`, `lib/stock/sin-stock.mjs`). */
+export const grupoTN = (tienda, tnId) => `tn:${tienda}:${tnId}`

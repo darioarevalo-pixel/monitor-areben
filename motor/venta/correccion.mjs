@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { movimientoDe, mueveStock, porArmado } from './armar.mjs'
 import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { ajustarSinStock } from '../stock/sin-stock.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -234,11 +235,12 @@ export async function correccionesDe(db, { venta_id }) {
  * Frena lo mismo que el precio (anulada, cambio, factura, ya cambiada) y además: la de TN/ML (se corrige en su plataforma),
  * la mayorista y la que dejó algo a cuenta (fase 2: la cuenta corriente), y la de GN (su stock lo movió GN).
  * `ref` (opcional): la misma en la misma venta devuelve la misma corrección (el «Guardar» dos veces).
+ * `seco`: hace TODO igual y lo deshace ⇒ dice si se puede ANTES de tocar Tienda Nube (16-dic: el 7773 cambió allá y acá ⛔).
  * @param {import('pg').ClientBase} db
  * @param {{ venta_id: string, motivo: string, usuario: string, ref?: string,
  *   sacar?: { linea_id: string, cantidad: number }[], agregar?: { product_id: number, size_id: number, cantidad: number, precio: number }[] }} e
  */
-export async function corregirProductos(db, e) {
+export async function corregirProductos(db, e, { seco = false } = {}) {
   if (!UUID.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   const motivo = texto(e.motivo)
   if (!motivo) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
@@ -263,7 +265,7 @@ export async function corregirProductos(db, e) {
   await db.query('begin')
   try {
     const r = await productosDentro(db, { venta_id: e.venta_id, motivo, usuario, ref, sacar, agregar, tn: tn?.tn ?? null })
-    await db.query(r.ok ? 'commit' : 'rollback')
+    await db.query(r.ok && !seco ? 'commit' : 'rollback')
     return r
   } catch (x) {
     await db.query('rollback').catch(() => {})
@@ -339,16 +341,18 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   // TN de después del corte: el libro lo mueve el ARMADO del pedido (TN avisa la edición ⇒ `lib/tn/armado.mjs`), ⛔ la corrección.
   const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, tn ? { mueveLibro: mueveStock(v) } : {})
   // «Sin stock» (Bruno 13-dic: «en principio resta lo que falto» · «del lugar donde vende»): lo que salió ⛔ existe ⇒ sale del libro
-  // con un ajuste APLICADO en el DEPÓSITO DE LA VENTA, en esta transacción (como el faltante del mayorista). La de prueba ⛔ ajusta.
+  // con un ajuste APLICADO en el DEPÓSITO DE LA VENTA, en esta transacción (`lib/stock/sin-stock.mjs`: queda en 0, ⛔ en negativo). La de prueba ⛔ ajusta.
   let ajuste = null
   if (tn?.sinStock && !v.prueba) {
-    const renglones = nuevas.filter((x) => x.cantidad < 0).map((x) => ({ product_id: x.product_id, size_id: x.size_id, sku: x.sku, cantidad: x.cantidad }))
-    if (renglones.length) {
-      const a = await guardarAjuste(db, { linea: v.marca, deposito: v.deposito, motivo: 'faltante_robo', usuario, ref: `cambio-sin-stock:${k.id}`,
-        detalle: `Sin stock: cambio del pedido ${tn.detalle.pedido ?? ''} (venta ${v.numero})`.replace('  ', ' '), renglones }, { instantaneo: true })
-      if (!a.ok) throw Object.assign(new Error(a.error?.mensaje ?? 'No se pudo hacer el ajuste'), { falla: a })
-      ajuste = { numero: Number(a.ajuste.numero), deposito: v.deposito, renglones: renglones.map((r) => ({ product_id: r.product_id, size_id: r.size_id, sku: r.sku, cantidad: r.cantidad })) }
-    }
+    // Lo que el pedido SIGUE llevando de esa variante (otra línea igual, o una de dos).
+    const quedan = new Map((await q(db, 'select product_id, size_id, sum(cantidad)::int as n from venta_linea where venta_id = $1 group by product_id, size_id', [v.id])).map((l) => [`${l.product_id}:${l.size_id}`, l.n]))
+    const [tienda, tnId] = String(v.origen_ref ?? '').split(':')
+    const a = await ajustarSinStock(db, { linea: v.marca, deposito: v.deposito, usuario, ref: `cambio-sin-stock:${k.id}`,
+      detalle: `Sin stock: cambio del pedido ${tn.detalle.pedido ?? ''} (venta ${v.numero})`.replace('  ', ' '),
+      pedido: tienda && /^\d+$/.test(tnId ?? '') ? { tienda, tn_id: tnId, numero: tn.detalle.pedido } : null,
+      faltan: nuevas.filter((x) => x.cantidad < 0).map((x) => ({ ...x, cantidad: -x.cantidad, quedan: Math.max(0, quedan.get(`${x.product_id}:${x.size_id}`) ?? 0) })) })
+    if (!a.ok) throw Object.assign(new Error(a.error?.mensaje ?? 'No se pudo hacer el ajuste'), { falla: a })
+    ajuste = a.ajuste
   }
   return { ok: true, ya_existia: false, correccion: await unaCorreccion(db, k.id), movimientos: movimientos.length, avisos, ...(tn ? { ajuste } : {}) }
 }

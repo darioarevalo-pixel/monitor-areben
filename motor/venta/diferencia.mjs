@@ -20,7 +20,8 @@
  */
 import { randomUUID } from 'node:crypto'
 import { cobroReal } from '../cuentas/cuentas.mjs'
-import { contrariosDe, guardarAjuste } from '../stock/ajuste.mjs'
+import { contrariosDe } from '../stock/ajuste.mjs'
+import { ajustarSinStock } from '../stock/sin-stock.mjs'
 import { cuentaDe } from './armar.mjs'
 import { cuentaDiferencia, estadoDiferencia, formasDe, FORMAS, pesos } from './diferencia.core.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
@@ -262,10 +263,14 @@ export const editarMotivo = (db, e) => sobre(db, e, async (l, x) => {
   if (!l.v.prueba && renglones.length && (motivo === 'Sin stock') !== (l.d.motivo === 'Sin stock')) {
     const vigente = await ajusteSinStock(db, l.v, l.d.cambio.id)
     if (motivo === 'Sin stock' && !vigente) {
-      const a = await guardarAjuste(db, { linea: l.v.marca, deposito: l.v.deposito, motivo: 'faltante_robo', usuario: x.usuario, ref: `cambio-sin-stock:${l.d.cambio.id}:${x.ref}`.slice(0, 120),
-        detalle: `Sin stock: cambio del pedido ${l.d.cambio.pedido ?? ''} (venta ${l.v.numero})`.replace('  ', ' '), renglones: renglones.map((r) => ({ ...r, cantidad: -r.cantidad })) }, { instantaneo: true })
+      const quedan = new Map((await q(db, 'select product_id, size_id, sum(cantidad)::int as n from venta_linea where venta_id = $1 group by product_id, size_id', [l.v.id])).map((r) => [`${r.product_id}:${r.size_id}`, r.n]))
+      const [tienda, tnId] = String(l.v.origen_ref ?? '').split(':')
+      const a = await ajustarSinStock(db, { linea: l.v.marca, deposito: l.v.deposito, usuario: x.usuario, ref: `cambio-sin-stock:${l.d.cambio.id}:${x.ref}`,
+        detalle: `Sin stock: cambio del pedido ${l.d.cambio.pedido ?? ''} (venta ${l.v.numero})`.replace('  ', ' '),
+        pedido: tienda && /^\d+$/.test(tnId ?? '') ? { tienda, tn_id: tnId, numero: l.d.cambio.pedido } : null,
+        faltan: renglones.map((r) => ({ ...r, quedan: Math.max(0, quedan.get(`${r.product_id}:${r.size_id}`) ?? 0) })) })
       if (!a.ok) return a
-      ajuste = { numero: Number(a.ajuste.numero), deposito: l.v.deposito, deshecho: false }
+      if (a.ajuste) ajuste = { numero: a.ajuste.numero, deposito: a.ajuste.deposito, deshecho: false }
     } else if (motivo !== 'Sin stock' && vigente) {
       const filas = (await q(db, 'select * from stock_ajuste_renglon where ajuste_id = $1 order by n', [vigente.id])).map((r) => ({ ...r, product_id: Number(r.product_id), size_id: Number(r.size_id) }))
       const ahora = new Date()

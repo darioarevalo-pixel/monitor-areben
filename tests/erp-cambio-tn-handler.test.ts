@@ -10,7 +10,7 @@ vi.mock('../motor/depositos.mjs', () => ({
   indiceDeVariantes: () => ({ piezasTN: () => null, porVarianteTN: (v: string) => ({ '101': { product_id: 1, size_id: 11 }, '202': { product_id: 2, size_id: 22 } } as Record<string, unknown>)[String(v)] ?? null, porBarcode: () => null, porSku: () => null }),
 }))
 vi.mock('../motor/venta/correccion.mjs', () => ({ corregirProductos: (...a: unknown[]) => h.corregir(...a) }))
-vi.mock('../motor/stock/ajuste.mjs', () => ({ crearAjuste: (...a: unknown[]) => h.ajuste(...a) }))
+vi.mock('../motor/stock/sin-stock.mjs', () => ({ descontarSinStock: (...a: unknown[]) => h.ajuste(...a) }))
 vi.mock('../api/_erp-stock.js', () => ({ listaDeStock: async () => ({ filas: [], depositos: ['deposito_minorista', 'local'] }) }))
 vi.mock('../api/_alertas.js', () => ({ tareasDeAgenda: (...a: unknown[]) => h.tareas(...a) }))
 vi.mock('../api/_recepciones-base.js', () => ({ cfgDeMarca: () => ({ url: 'x', key: 'y' }) }))
@@ -65,7 +65,8 @@ describe('aplicarCambioTN', () => {
     const r = await aplicarCambioTN({ body: { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'Lorena' }, deps)
     expect(r.status).toBe(200)
     expect(editado).toMatchObject({ tn_id: 1907, total: 7191, cambiar: [{ linea_id: 555, cantidad: 1 }] })
-    const [, e] = h.corregir.mock.calls[0]
+    expect(h.corregir.mock.calls.map((x) => x[2])).toEqual([{ seco: true }, { seco: false }])
+    const [, e] = h.corregir.mock.calls[1]
     expect(e).toMatchObject({ venta_id: base.venta_id, ref: base.ref, sacar: [{ linea_id: 'L1', cantidad: 1 }], agregar: [], tn: { total: 7191, sin_stock: true, pedido: 22861 } })
     expect(h.alertas).toHaveLength(1)
     expect(h.alertas[0]).toMatchObject({ clave: 'alerta-stock:bdi:1:11', tipo: 'alerta-stock', linea: 'bdi', estado: 'abierta' })
@@ -93,7 +94,7 @@ describe('aplicarCambioTN', () => {
       .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: false, error: { codigo: 'EMPAQUETADO', mensaje: 'Ya está empaquetado.' } }), { status: 409 }))
     const r = await aplicarCambioTN({ body: { ...base, motivo: 'Otro', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
     expect(r.status).toBe(409)
-    expect(h.corregir).not.toHaveBeenCalled()
+    expect(h.corregir.mock.calls.map((x) => x[2])).toEqual([{ seco: true }])
   })
 
   it('pedido SIN PAGAR con «Sin stock»: ⛔ venta, el ajuste en la ubicación de la tienda online', async () => {
@@ -101,7 +102,29 @@ describe('aplicarCambioTN', () => {
     expect(r.status).toBe(200)
     expect(editado).toMatchObject({ total: 7191 })
     expect(h.corregir).not.toHaveBeenCalled()
-    expect(h.ajuste.mock.calls[0][1]).toMatchObject({ linea: 'bdi', deposito: 'deposito_minorista', motivo: 'faltante_robo', renglones: [{ product_id: 1, size_id: 11, cantidad: -1 }] })
+    expect(h.ajuste.mock.calls[0][1]).toMatchObject({ linea: 'bdi', deposito: 'deposito_minorista', pedido: { tienda: 'bdi', tn_id: '1907' }, faltan: [{ product_id: 1, size_id: 11, cantidad: 1, quedan: 1 }] })
     expect(String(h.ajuste.mock.calls[0][1].ref)).toMatch(/^cambio-sin-stock:/)
+  })
+
+  // 16-dic, pedido 7773 de Zattia: Tienda Nube cambió y la venta ⛔ (el libro ya estaba en 0).
+  it('si la venta ⛔ se puede corregir, se sabe ANTES: Tienda Nube ⛔ se toca', async () => {
+    h.corregir.mockResolvedValue({ ok: false, error: { codigo: 'FACTURADA', mensaje: 'La venta 7 ya tiene factura' } })
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
+    expect(r).toMatchObject({ status: 409, error: 'La venta 7 ya tiene factura' })
+    expect(editado).toBeNull()
+  })
+
+  it('el producto ya estaba en 0 (lo vendió el local): el cambio se hace, sin ajuste', async () => {
+    h.corregir.mockResolvedValue({ ok: true, correccion: { numero: 7, total_despues: 0, diferencia: 0 }, ajuste: null })
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
+    expect(r).toMatchObject({ status: 200, ajuste: null })
+    expect(editado).not.toBeNull()
+  })
+
+  it('si igual se cae después de Tienda Nube, lo dice (⛔ «no se pudo» a secas)', async () => {
+    h.corregir.mockResolvedValueOnce({ ok: true, correccion: {}, ajuste: null }).mockRejectedValueOnce(new Error('se cortó la base'))
+    const r = await aplicarCambioTN({ body: { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
+    expect(r).toMatchObject({ status: 409, parcial: true })
+    expect((r as { error: string }).error).toContain('de Tienda Nube ya cambió, pero la venta no')
   })
 })

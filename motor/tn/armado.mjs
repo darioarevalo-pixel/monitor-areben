@@ -13,7 +13,7 @@
  * el repetido). Por eso ⛔ importa por qué camino llegó el pedido ni si la venta de antes ya bajó el libro: converge.
  * 🔴 Sólo DESPUÉS del corte de la tienda (`erp_corte`): lo de antes va por ajuste (Bruno 15-nov).
  */
-import { LOGISTICA_ARMADO, despuesDelCorteTN, enPaqueteTN, esEnBolsasTN, fueraDelEstanteTN, reservaSinLoArmado, salioDelEstanteTN } from '../venta/pago-tn.mjs'
+import { LOGISTICA_ARMADO, grupoTN, despuesDelCorteTN, enPaqueteTN, esEnBolsasTN, fueraDelEstanteTN, reservaSinLoArmado, salioDelEstanteTN } from '../venta/pago-tn.mjs'
 import { piezasDeLineaTN } from './cruce.mjs'
 import { DEPOSITO_ONLINE } from './venta.mjs'
 import { leerCortes } from '../llave-corte.mjs'
@@ -23,7 +23,7 @@ import { cargarAbiertas } from './guardar.mjs'
 import { HORAS_RESERVA, reservasTN } from './reserva.mjs'
 import { apartadoMayoristaDe, sumarApartado } from '../pedido/apartado.mjs'
 
-export const grupoTN = (tienda, tnId) => `tn:${tienda}:${tnId}`
+export { grupoTN }
 
 /** Cuándo y quién desarmó, de `events` de Logística (el último `disassembled`) o de su estado. null si no se desarmó. Puro. */
 export function desarmeDe({ estado, eventos, actualizado_en }) {

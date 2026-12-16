@@ -70,15 +70,19 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
   if (venta.origen === 'tn') await cerrarTareaDiferencia({ ventaId: venta.id }, deps)
 
   // 3. El ajuste «Sin stock»: sólo si lo vendido volvió al stock (con «A desarmar» lo frenó el paso 1).
-  let ajuste = null
+  let ajuste = null, falto = false
   if (renglones.length && a.vuelta === 'ya') {
     try {
       const r = await deps.conMotor(marca, `${que} · ajuste`, async (db) => {
-        const { crearAjuste } = await import('../motor/stock/ajuste.mjs')
-        return crearAjuste(db, { linea: venta.marca, deposito: venta.deposito, motivo: 'faltante_robo', usuario: usuario || 'monitor', ref: `cancelar-sin-stock:${venta.id}`,
-          detalle: `Sin stock: venta #${venta.numero}`, renglones }, { instantaneo: true })
+        const { descontarSinStock } = await import('../motor/stock/sin-stock.mjs')
+        const [tienda, tnId] = venta.origen === 'tn' ? String(venta.origen_ref || '').split(':') : []
+        return descontarSinStock(db, { linea: venta.marca, deposito: venta.deposito, usuario: usuario || 'monitor', ref: `cancelar-sin-stock:${venta.id}`,
+          detalle: `Sin stock: venta #${venta.numero}`, pedido: tienda && /^\d+$/.test(tnId || '') ? { tienda, tn_id: tnId, numero: pedido } : null,
+          faltan: renglones.map((x) => ({ ...x, cantidad: Math.abs(x.cantidad) })) })
       })
-      ajuste = r?.ok ? { numero: Number(r.ajuste.numero) } : { error: r?.error?.mensaje ?? r?.error ?? 'No se pudo hacer el ajuste.' }
+      falto = r?.ok === true
+      // El libro ya estaba en 0 (la última la vendió otra venta): ⛔ hay ajuste, y está bien.
+      ajuste = r?.ok ? (r.ajuste ? { numero: Number(r.ajuste.numero) } : null) : { error: r?.error?.mensaje ?? r?.error ?? 'No se pudo hacer el ajuste.' }
     } catch (e) {
       console.error(`[erp] ${que}: ajuste`, e)
       ajuste = { error: 'No se pudo hacer el ajuste.' }
@@ -86,7 +90,7 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
   }
 
   // 4. La alerta, la misma de «Cambiar producto».
-  const alertas = renglones.length && ajuste && !('error' in ajuste)
+  const alertas = falto
     ? await alertasSinStock({ marca, linea: venta.marca, deposito: venta.deposito, items: renglones.map((x) => ({ product_id: x.product_id, size_id: x.size_id, nombre: null })),
       pedido, venta: venta.numero, usuario, que }, deps)
     : []

@@ -11,10 +11,11 @@
  * tiene token de TN. El stock que se muestra es el de ERP › Stock (`listaDeStock`, el disponible), ⛔ el espejo de GN.
  *
  * Orden al aplicar (lo primero que falla frena lo que sigue):
+ *   0. El ENSAYO de 2 en seco: si la venta o el stock ⛔ lo permiten, Tienda Nube ⛔ se toca.
  *   1. Tienda Nube: la edición con UN cupón hasta el total de Areben Gestión (Bruno 13-dic: «lo que no vaya como descuento que vaya
  *      como cupon»). Si TN ⛔ lo acepta, NADA se escribe.
  *   2. La venta (si hay: un pedido sin pagar ⛔ tiene): `corregirProductos` con `tn`, MISMO número, total del «Ahora»; con «Sin stock»
- *      el ajuste en la ubicación de la venta. Sin venta y con «Sin stock», el ajuste solo.
+ *      el ajuste en la ubicación de la venta. Sin venta y con «Sin stock», el ajuste solo. El producto que falta queda en 0 (motor `stock/sin-stock.mjs`).
  *   3. La «Alerta de stock» (Bruno 13-dic): si después del ajuste quedan unidades en CUALQUIER ubicación ⇒ Alertas + tarea de Lorena.
  * La cuenta se rehace acá con el MISMO núcleo que la ventana (`lib/erp/cambio-tn.core.js`): ⛔ se confía en el total del navegador.
  */
@@ -201,17 +202,11 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     entra.push({ product_id: Number(erp.product_id), size_id: Number(erp.size_id), cantidad: a.cantidad, precio: precioNuevo(a.variant_id) })
   }
 
-  // 1. TIENDA NUBE. Si ⛔ lo acepta, ⛔ se escribe nada.
-  const ed = await alMotor({ tienda: b.tienda, tn_id: Number(b.tn_id), cambiar: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })),
-    agregar: agregar.map((a) => ({ product_id: Number(a.product_id), variant_id: Number(a.variant_id), cantidad: a.cantidad })),
-    total: c.ahora, notificar: b.notificar === true, motivo: `Cambio de producto (${b.motivo}) desde Areben Gestión` }, { ...deps, espera: 40_000 })
-  if (ed.status !== 200) return errorDelMotor(ed)
-  const tn = ed.cuerpo
-
-  // 2. LA VENTA (o el ajuste solo, sin venta). Si falla, TN YA cambió: se dice.
+  // LA VENTA (o el ajuste solo, sin venta). Con `seco` hace todo igual y ⛔ guarda nada.
   const deposito = DEPOSITO_ONLINE[b.tienda]
-  let correccion = null, ajuste = null
-  const escrito = await deps.conMotor(b.marca, 'Cambiar producto · venta', async (pg) => {
+  /** Lo que el pedido SIGUE llevando de una variante del ERP (de dos, sale una). */
+  const quedanDe = (s) => quedan.reduce((n, l) => { const e = cruce.get(l.variant_id); return n + (e && Number(e.product_id) === s.product_id && Number(e.size_id) === s.size_id ? l.cantidad : 0) }, 0)
+  const enLaVenta = (cupon, seco) => deps.conMotor(b.marca, `Cambiar producto · venta${seco ? ' (ensayo)' : ''}`, async (pg) => {
     if (b.venta_id) {
       const { corregirProductos } = await import('../motor/venta/correccion.mjs')
       // Lo que sale, contra las líneas VIGENTES de la venta (lo ya sacado por otra corrección ⛔ se vuelve a sacar).
@@ -229,18 +224,37 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
       }
       const r = await corregirProductos(pg, { venta_id: b.venta_id, motivo: b.motivo, usuario, ref, sacar, agregar: entra,
         tn: { total: c.ahora, sin_stock: sinStock, pedido: pedido.numero, bonificacion: c.bonificacion || null, forma: c.forma, porcentaje: c.porcentaje,
-          descuento_forma: c.descForma || null, cupon: tn.cupon ?? null, notificar: b.notificar === true, regla: c.regla } })
+          descuento_forma: c.descForma || null, cupon, notificar: b.notificar === true, regla: c.regla } }, { seco })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo cambiar la venta.' }
       return { correccion: r.correccion, ajuste: r.ajuste ?? null }
     }
     if (sinStock && sale.length) {
-      const { crearAjuste } = await import('../motor/stock/ajuste.mjs')
-      const r = await crearAjuste(pg, { linea: b.tienda, deposito, motivo: 'faltante_robo', usuario, ref: `cambio-sin-stock:pedido:${b.tienda}:${b.tn_id}:${ref}`.slice(0, 120),
-        detalle: `Sin stock: cambio del pedido ${pedido.numero}`, renglones: sale.map((s) => ({ product_id: s.product_id, size_id: s.size_id, cantidad: -s.cantidad })) }, { instantaneo: true })
+      const { descontarSinStock } = await import('../motor/stock/sin-stock.mjs')
+      const r = await descontarSinStock(pg, { linea: b.tienda, deposito, usuario, ref: `cambio-sin-stock:pedido:${b.tienda}:${b.tn_id}:${ref}`.slice(0, 120),
+        detalle: `Sin stock: cambio del pedido ${pedido.numero}`, pedido: { tienda: b.tienda, tn_id: String(b.tn_id), numero: Number(pedido.numero) },
+        faltan: sale.map((s) => ({ product_id: s.product_id, size_id: s.size_id, cantidad: s.cantidad, quedan: quedanDe(s) })) }, { seco })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo hacer el ajuste.' }
-      return { correccion: null, ajuste: { numero: Number(r.ajuste.numero), deposito, renglones: sale } }
+      return { correccion: null, ajuste: r.ajuste }
     }
     return { correccion: null, ajuste: null }
+  })
+
+  // 0. EL ENSAYO (16-dic, pedido 7773 de Zattia: TN cambió y la venta ⛔). Si acá ⛔ se puede, Tienda Nube ⛔ se toca.
+  const ensayo = await enLaVenta(null, true)
+  if (ensayo?.status) return ensayo
+
+  // 1. TIENDA NUBE. Si ⛔ lo acepta, ⛔ se escribe nada.
+  const ed = await alMotor({ tienda: b.tienda, tn_id: Number(b.tn_id), cambiar: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })),
+    agregar: agregar.map((a) => ({ product_id: Number(a.product_id), variant_id: Number(a.variant_id), cantidad: a.cantidad })),
+    total: c.ahora, notificar: b.notificar === true, motivo: `Cambio de producto (${b.motivo}) desde Areben Gestión` }, { ...deps, espera: 40_000 })
+  if (ed.status !== 200) return errorDelMotor(ed)
+  const tn = ed.cuerpo
+
+  // 2. LA VENTA, de verdad. Si igual falla (algo cambió en el medio), TN YA cambió: se dice.
+  let correccion = null, ajuste = null
+  const escrito = await enLaVenta(tn.cupon ?? null, false).catch((e) => {
+    console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}`, e)
+    return { status: 500, error: 'no se pudo guardar.' }
   })
   if (escrito?.status) {
     console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: TN cambió pero Areben Gestión no: ${escrito.error}`)
