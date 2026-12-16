@@ -100,6 +100,7 @@ import { promosDeCreditoEnMostrador } from '../lib/agenda/promos.core.js'
 import { TOLERANCIA_TRANSFERENCIA, cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
 import { aOtraCuenta, cuentaRealDe, mailAlerta, pasoLaEspera, titularDe } from '../lib/caja/otra-cuenta.core.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
+import { pagosDeDiferencias } from './_pagos-diferencias.js'
 import { cuentasDe, pagosDelDia, ponerEnUso, usosDe } from './_pagos-recibidos.js'
 import { diaArgentino } from '../lib/envios/portal.core.js'
 import { fechaLocal, normCode, sinSecretos } from '../lib/caja/gn.core.js'
@@ -120,7 +121,7 @@ import { ANTES_MANUAL_MS, AVISO_SIN_PAGO_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RE
 import { reglasDeHoy as reglasDeHoyDe } from './_caja-reglas.js'
 import { aplicarFormasDePago, cuentasDeReglas } from '../lib/caja/formas-pago.core.js'
 import { indicePorSku, ordenesSinLeer, pedidosSinArmar } from '../lib/caja/pedidos-web.core.js'
-import { anuladasEnGN, avisoDeCierre, cobrosDeERP, cobrosDeGN, diferencia, fotoDelCierre, recalcularCierre, puedeAnularMov, puedeMoverEfectivo, puedeUsarPOS, quienesSeEnteranDelCierre, resumenTurno, usuarioDe } from '../lib/caja/cierre.core.js'
+import { anuladasEnGN, avisoDeCierre, cobrosDeERP, diferenciasEnEfectivo, cobrosDeGN, diferencia, fotoDelCierre, recalcularCierre, puedeAnularMov, puedeMoverEfectivo, puedeUsarPOS, quienesSeEnteranDelCierre, resumenTurno, usuarioDe } from '../lib/caja/cierre.core.js'
 import { billetesDe, limpiarConteo, totalDeConteo } from '../lib/caja/conteo.core.js'
 import { anotarAnuladasDelCierre } from '../lib/caja/anuladas.js'
 import { FALTA_ARQUEO, armarArqueo, billetesDelSobre, faltaColumnaArqueo, leerCodigo, sobreEsperado } from '../lib/caja/arqueo.core.js'
@@ -450,17 +451,39 @@ export default async function handler(req, res) {
       .in('marca', lineas).or('origen.eq.tn,and(origen.eq.caja,tipo.eq.cambio)').eq('estado', 'confirmada').eq('prueba', false)
       .gte('ocurrida_en', turno.abierto_en).lt('ocurrida_en', hasta).limit(500)
     if (error) return null
-    if (!(data || []).length) return []
+    // La DIFERENCIA de un «Cambiar producto» cobrada (o devuelta) en efectivo está en el cajón del día en que se cobró, ⛔ el de la
+    // venta (Bruno 14-dic: si retira, la paga al retirar).
+    const deDif = await diferenciasDelTurno(lineas, turno.abierto_en, hasta)
+    if (!deDif) return null
+    if (!(data || []).length) return deDif
+    const aparte = await sb.from('venta_diferencia').select('venta_pago_id').in('que', ['cobro', 'devolucion']).in('venta_id', data.map((v) => v.id))
+    if (aparte.error && !sinTabla(aparte.error)) return null
+    const deLaDiferencia = new Set((aparte.data || []).map((x) => x.venta_pago_id))
     // 🔴 El pago como VALE HOY (`venta_pago_vigente`, ⛔ `venta_pago`): «Corregir medio» ⛔ edita el pago, agrega una corrección.
     // Eligió «Efectivo» en TN y pagó con tarjeta ⇒ corregido, ⛔ suma al cajón.
-    const pagos = await sb.from('venta_pago_vigente').select('venta_id, monto, cuenta_cobro_id').in('venta_id', data.map((v) => v.id))
+    const pagos = await sb.from('venta_pago_vigente').select('id, venta_id, monto, cuenta_cobro_id').in('venta_id', data.map((v) => v.id))
     if (pagos.error) return null
+    pagos.data = (pagos.data || []).filter((p) => !deLaDiferencia.has(p.id))
     const ids = [...new Set((pagos.data || []).map((p) => p.cuenta_cobro_id))]
     const cuentas = ids.length ? await sb.from('cuenta_cobro').select('id, medio').in('id', ids) : { data: [] }
     if (cuentas.error) return null
     const medio = new Map((cuentas.data || []).map((c) => [c.id, c.medio]))
     const ventas = data.map((v) => ({ ...v, venta_pago: (pagos.data || []).filter((p) => p.venta_id === v.id).map((p) => ({ monto: p.monto, cuenta: { medio: medio.get(p.cuenta_cobro_id) ?? null } })) }))
-    return cobrosDeERP({ ventas, desde: turno.abierto_en, hasta })
+    return [...cobrosDeERP({ ventas, desde: turno.abierto_en, hasta }), ...deDif]
+  }
+  /** La tabla de las diferencias todavía ⛔ está (antes de la migración del motor). */
+  const sinTabla = (e) => e.code === '42P01' || e.code === 'PGRST205'
+  /** Las diferencias cobradas o devueltas EN EFECTIVO en el turno. `null` si la base ⛔ contesta (el cierre frena). */
+  async function diferenciasDelTurno(lineas, desde, hasta) {
+    const d = await sb.from('venta_diferencia').select('venta_pago_id, en, detalle, venta:venta_id(numero, detalle)').in('marca', lineas).in('que', ['cobro', 'devolucion']).eq('prueba', false)
+      .gte('en', desde).lt('en', hasta).limit(500)
+    if (d.error) return sinTabla(d.error) ? [] : null
+    if (!(d.data || []).length) return []
+    const p = await sb.from('venta_pago_vigente').select('id, monto, cuenta_cobro_id').in('id', d.data.map((x) => x.venta_pago_id))
+    if (p.error) return null
+    const c = await sb.from('cuenta_cobro').select('id, medio').in('id', [...new Set(p.data.map((x) => x.cuenta_cobro_id))])
+    if (c.error) return null
+    return diferenciasEnEfectivo({ diferencias: d.data, pagos: p.data, cuentas: c.data })
   }
 
   /**
@@ -586,8 +609,10 @@ export default async function handler(req, res) {
     if (!usos.length) return null
     const desde = new Date(Date.parse(venta.creada_en) - 2 * 86400000).toISOString()
     const dias = diasDelCruce(Date.parse(venta.creada_en), Date.now())
-    const [porDia, unoSolo, sumados] = await Promise.all([
+    const [porDia, deDiferencias, unoSolo, sumados] = await Promise.all([
       Promise.all(dias.map((dia) => pagosDelDia(sb, usos, dia))),
+      // Los que cobraron la diferencia de un «Cambiar producto», de las dos marcas (Bruno 14-dic, Tablero 2556).
+      pagosDeDiferencias({ sb, store, desde }),
       sb.from('caja_venta').select('mp_pago_id').eq('store', store).not('mp_pago_id', 'is', null).gte('creada_en', desde),
       sb.from('caja_venta_mp').select('mp_pago_id').eq('store', store).gte('creado_en', desde),
     ])
@@ -596,7 +621,7 @@ export default async function handler(req, res) {
     if (sumados.error && sumados.error.code !== '42P01') throw new Error(sumados.error.message)
     const vistos = new Set()
     const pagos = porDia.flatMap((x) => x.pagos).filter((p) => !vistos.has(p.id) && vistos.add(p.id))
-    const reclamados = [...(unoSolo.data || []), ...((sumados.data) || [])].map((r) => r.mp_pago_id)
+    const reclamados = [...(unoSolo.data || []), ...((sumados.data) || [])].map((r) => r.mp_pago_id).concat(deDiferencias)
     return { pagos, reclamados }
   }
 

@@ -32,7 +32,7 @@ type Vista = 'espera' | 'comprobante' | 'cuenta' | 'sumar'
 type Encargada = { usuario: string; nombre: string }
 
 /** La inicial de cada encargada; si dos empiezan igual, las dos primeras letras (Bruno 10-dic: «botoncitos con J»). */
-function iniciales(lista: Encargada[]): Map<string, string> {
+export function iniciales(lista: Encargada[]): Map<string, string> {
   const primera = (n: string) => n.trim().charAt(0).toUpperCase()
   const veces = new Map<string, number>()
   for (const e of lista) veces.set(primera(e.nombre), (veces.get(primera(e.nombre)) ?? 0) + 1)

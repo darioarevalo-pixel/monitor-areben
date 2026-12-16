@@ -155,6 +155,8 @@ import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
+import { ACCIONES_DIFERENCIA, accionDeDiferencia, pagosDeLaDiferencia, ventasConPagoPosible } from './_erp-diferencia.js'
+import { pagosDeDiferencias } from './_pagos-diferencias.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -1779,10 +1781,12 @@ async function esperarTransferencia({ sb, db, marca, c, espera, usuario, reglas 
     return { llego: false, para: { desde, cruce: { estado: 'sin_cuenta', motivo: 'Esta tienda todavía no tiene la cuenta de Mercado Pago conectada: mirá el comprobante en el teléfono de la clienta y confirmá con el número de operación.' } } }
   }
   const hace2d = new Date(Date.parse(desde) - 2 * 86400000).toISOString()
-  const [porDia, unoSolo, sumados, deCambios] = await Promise.all([
+  const [porDia, unoSolo, sumados, deDiferencias, deCambios] = await Promise.all([
     Promise.all(diasDelCruce(Date.parse(desde), ahora).map((dia) => pagosDelDia(sb, usos, dia))),
     sb.from('caja_venta').select('mp_pago_id').eq('store', marca).not('mp_pago_id', 'is', null).gte('creada_en', hace2d),
     sb.from('caja_venta_mp').select('mp_pago_id').eq('store', marca).gte('creado_en', hace2d),
+    // Los que cobraron la diferencia de un «Cambiar producto», de las dos marcas (Bruno 14-dic).
+    pagosDeDiferencias({ sb, store: marca, desde: hace2d }),
     // El pago atado (`pago_id`) y los de «Varios pagos» (`pagos`).
     db.query(`select detalle->'mp'->>'pago_id' as id from venta where marca = $1 and estado = 'confirmada' and detalle->'mp'->>'pago_id' is not null and registrada_en >= $2
       union all select jsonb_array_elements_text(detalle->'mp'->'pagos') from venta where marca = $1 and estado = 'confirmada' and jsonb_typeof(detalle->'mp'->'pagos') = 'array' and registrada_en >= $2`, [marca, hace2d]),
@@ -1791,7 +1795,7 @@ async function esperarTransferencia({ sb, db, marca, c, espera, usuario, reglas 
   if (sumados.error && sumados.error.code !== '42P01') throw new Error(sumados.error.message)
   const vistos = new Set()
   const pagos = porDia.flatMap((x) => x.pagos).filter((p) => !vistos.has(p.id) && vistos.add(p.id))
-  const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id).concat(deCambios.rows.map((r) => r.id))
+  const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id).concat(deCambios.rows.map((r) => r.id), deDiferencias)
   if (c.salida) {
     const sal = await salidaDelCambio({ db, c, espera, desde, pagos, reclamados, usuario, reglas })
     if (sal) return sal
@@ -2407,6 +2411,19 @@ export default async function handler(req, res) {
     if (req.method === 'POST' && body.accion === 'cambiar-tn') {
       const r = await aplicarCambioTN({ body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor, pedidosParaStock })
       return res.status(r.status === 200 ? 200 : r.status || 200).json(r.status && r.status !== 200 ? { error: r.error, codigo: r.codigo, parcial: r.parcial } : r)
+    }
+    // Cobrar o devolver la diferencia de ese cambio (Bruno 14/16-dic, Tablero 2556): `api/_erp-diferencia.js`.
+    if (req.method === 'GET' && (req.query.vista === 'diferencia-pagos' || req.query.vista === 'diferencia-posibles')) {
+      const marca = String(req.query.marca || '')
+      const r = req.query.vista === 'diferencia-pagos'
+        ? await pagosDeLaDiferencia({ marca, id: String(req.query.id || ''), monto: req.query.monto }, { conMotor })
+        : await ventasConPagoPosible({ marca }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (req.method === 'POST' && ACCIONES_DIFERENCIA.includes(body.accion)) {
+      const r = await accionDeDiferencia({ accion: body.accion, body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor })
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
     if (req.method === 'POST' && body.accion === 'poner-vinculo') {
       const r = await ponerVinculoErp({ body, usuario: perfil.name || perfil.user || null }, { conMotor })

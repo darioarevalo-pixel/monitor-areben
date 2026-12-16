@@ -4,12 +4,12 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
-import { CAMPO_DEVOLUCION, tareaDeDevolucion } from '../lib/erp/tarea-devolucion.core.js'
+import { CAMPO_DEVOLUCION, CAMPO_DIFERENCIA, tareaDeDevolucion, tareaDeDiferencia } from '../lib/erp/tarea-devolucion.core.js'
 import { hoyAR } from '../lib/agenda/correo-diario.core.js'
 
 /** La Agenda vive en la base de BDI (como `tareasDeAgenda`). */
 const agenda = (deps) => { const cfg = cfgDeMarca('bdi'); return (deps?.supabase ?? createClient)(cfg.url, cfg.key) }
-const deLaVenta = (q, ventaId) => q.eq(`datos->${CAMPO_DEVOLUCION}->>ventaId`, ventaId)
+const deLaVenta = (q, ventaId, campo = CAMPO_DEVOLUCION) => q.eq(`datos->${campo}->>ventaId`, ventaId)
 
 /** Abre la tarea (una sola por venta: si ya hay una, ⛔ crea otra). @returns {Promise<{ ok: true } | { error: string }>} */
 export async function abrirTareaDevolucion(x, deps) {
@@ -28,11 +28,30 @@ export async function abrirTareaDevolucion(x, deps) {
   }
 }
 
-/** Apaga la tarea de la venta («Un ítem apagado no arrastra»). @returns {Promise<{ ok: true, apagadas: number } | { error: string }>} */
-export async function cerrarTareaDevolucion({ ventaId }, deps) {
+/** La de la DIFERENCIA de un «Cambiar producto»: una ABIERTA por venta (otro cambio, más adelante, puede pedir otra). */
+export async function abrirTareaDiferencia(x, deps) {
   try {
     const sb = agenda(deps)
-    const { data, error } = await deLaVenta(sb.from('agenda_items').update({ activo: false }), ventaId).eq('activo', true).select('id')
+    const { data: hay, error: e0 } = await deLaVenta(sb.from('agenda_items').select('id'), x.ventaId, CAMPO_DIFERENCIA).eq('activo', true)
+    if (e0) throw e0
+    if (hay?.length) return { ok: true }
+    const { error } = await sb.from('agenda_items').insert({ id: `it${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ...tareaDeDiferencia({ ...x, hoy: hoyAR() }) })
+    if (error) throw error
+    return { ok: true }
+  } catch (e) {
+    console.error('[erp] tarea de la diferencia: abrir', e)
+    return { error: 'No se pudo crear la tarea de Administración.' }
+  }
+}
+
+/** Apaga la de la diferencia. */
+export const cerrarTareaDiferencia = ({ ventaId }, deps) => cerrarTareaDevolucion({ ventaId, campo: CAMPO_DIFERENCIA }, deps)
+
+/** Apaga la tarea de la venta («Un ítem apagado no arrastra»). @returns {Promise<{ ok: true, apagadas: number } | { error: string }>} */
+export async function cerrarTareaDevolucion({ ventaId, campo = CAMPO_DEVOLUCION }, deps) {
+  try {
+    const sb = agenda(deps)
+    const { data, error } = await deLaVenta(sb.from('agenda_items').update({ activo: false }), ventaId, campo).eq('activo', true).select('id')
     if (error) throw error
     return { ok: true, apagadas: data?.length ?? 0 }
   } catch (e) {

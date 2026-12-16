@@ -50,6 +50,12 @@ const errorDelMotor = (r) => ({ status: r.status === 409 ? 409 : r.status === 40
 /** El desglose del último cambio de esta venta (motor `detalle.regla`), o null. */
 const SQL_REGLA = `select detalle->'regla' as regla from venta_correccion where venta_id = $1 and detalle->'regla' is not null and detalle->'regla' <> 'null'::jsonb order by creada_en desc limit 1`
 
+/**
+ * El total de la venta en Areben Gestión, si después de un cambio se le editó la DIFERENCIA (bonificación o forma de pago, motor sql/105):
+ * Tienda Nube ⛔ se entera ⇒ un segundo cambio tiene que partir de ÉSTE, ⛔ del del pedido (se perdía la bonificación).
+ */
+const SQL_TOTAL = `select total_despues::float as total from venta_correccion where venta_id = $1 and exists (select 1 from venta_correccion d where d.venta_id = $1 and to_jsonb(d)->>'tipo' = 'diferencia') order by creada_en desc, id desc limit 1`
+const conTotal = (pedido, total) => (total == null ? pedido : { ...pedido, total })
 /** El índice de variantes ERP ↔ TN (como `vinculo-db.mjs`): vínculo, código de barras, SKU. */
 async function indiceDe(pg) {
   const { indiceDeVariantes } = await import('../motor/depositos.mjs')
@@ -75,7 +81,8 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
           from tn_variante v join tn_producto p on p.tienda = v.tienda and p.tn_id = v.tn_product_id where v.tienda = $1 and p.publicado`, [tienda])).rows
       const venta = venta_id && UUID.test(venta_id) ? (await pg.query(`select numero, estado, deposito from venta where id = $1`, [venta_id])).rows[0] ?? null : null
       const regla = venta ? (await pg.query(SQL_REGLA, [venta_id])).rows[0]?.regla ?? null : null
-      return { filas: filas.map((f) => ({ ...f, erp: deTN(indice, f) })), venta, regla, indice }
+      const total = venta ? (await pg.query(SQL_TOTAL, [venta_id])).rows[0]?.total ?? null : null
+      return { filas: filas.map((f) => ({ ...f, erp: deTN(indice, f) })), venta, regla, total, indice }
     }),
     listaDeStock({ marca }, deps),
   ])
@@ -93,7 +100,7 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
     precio: precioDe(f), erp: f.erp ? { product_id: Number(f.erp.product_id), size_id: Number(f.erp.size_id) } : null, ...stockDe(f.erp),
   }))
   const porId = new Map(items.map((i) => [i.variant_id, i]))
-  const pedido = conDesglose(leido.cuerpo.pedido, catalogo.regla)
+  const pedido = conTotal(conDesglose(leido.cuerpo.pedido, catalogo.regla), catalogo.total)
   return {
     pedido: { ...pedido, productos: pedido.productos.map((p) => { const i = porId.get(p.variant_id); return { ...p, erp: i?.erp ?? null, valores: i?.valores ?? [], nombreProducto: i?.nombre ?? p.nombre, porUbicacion: i?.porUbicacion ?? {}, disponible: i?.disponible ?? 0 } }) },
     progresivo: leido.cuerpo.progresivo,
@@ -140,8 +147,10 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   // El pedido EN VIVO y el progresivo del carrito nuevo ⇒ la cuenta, con el mismo núcleo que la ventana.
   const leido = await alMotor({ accion: 'cotizar', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
   if (leido.status !== 200) return errorDelMotor(leido)
-  const regla = b.venta_id ? await deps.conMotor(b.marca, 'Cambiar producto · desglose', async (pg) => (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null) : null
-  const pedido = conDesglose(leido.cuerpo.pedido, regla && !regla.status ? regla : null)
+  const previo = b.venta_id ? await deps.conMotor(b.marca, 'Cambiar producto · desglose', async (pg) => ({
+    regla: (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null, total: (await pg.query(SQL_TOTAL, [b.venta_id])).rows[0]?.total ?? null })) : {}
+  if (previo.status) return previo
+  const pedido = conTotal(conDesglose(leido.cuerpo.pedido, previo.regla ?? null), previo.total)
   if (!pedido.editable) return { status: 409, error: `El pedido ${pedido.numero} ya está empaquetado.`, codigo: 'EMPAQUETADO' }
   const cantidad = new Map(pedido.productos.map((p) => [p.linea_id, p.cantidad]))
   for (const c of cambiar) {

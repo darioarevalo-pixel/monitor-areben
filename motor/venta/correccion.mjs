@@ -21,7 +21,13 @@ const pesos = (n) => Math.round(Number(n) * 100) / 100
 const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 /** ¿La base tiene esa tabla? (una base sin la 017 o la 025 ⛔ tiene pedidos ni cuenta corriente: ⛔ se consulta, rompería la transacción). */
 /** Lo COBRADO de una venta: con la corrección de monto de un cobro encima (sql/102, `venta_pago_vigente`) si la base la tiene. */
-const cobradoDe = async (db, ventaId) => (await q(db, `select coalesce(sum(monto), 0)::float as cobrado from ${await fuentePagos(db)} where venta_id = $1`, [ventaId]))[0].cobrado
+const cobradoDe = async (db, ventaId) => {
+  const [{ cobrado }] = await q(db, `select coalesce(sum(monto), 0)::float as cobrado from ${await fuentePagos(db)} where venta_id = $1`, [ventaId])
+  if (!await hay(db, 'venta_diferencia')) return cobrado
+  // Lo que quedó de SALDO A FAVOR por un cambio (sql/105) ya ⛔ es de esta venta: es de la próxima compra.
+  const [{ saldo }] = await q(db, `select coalesce(sum(monto), 0)::float as saldo from venta_diferencia where venta_id = $1 and que = 'saldo'`, [ventaId])
+  return pesos(cobrado - saldo)
+}
 const hay = async (db, tabla) => (await q(db, 'select to_regclass($1) is not null as hay', [tabla]))[0]?.hay === true
 
 /** El precio y el importe VIGENTES de cada línea (el de la última corrección, o el original). */
@@ -139,10 +145,13 @@ async function precioAlPedido(db, v, filas, totalDespues, usuario) {
       JSON.stringify({ total: totalDespues, unidades: Number(p.unidades), lineas, de: 'corregir-precio' }), usuario])
 }
 
-/** La compra de la venta en la cuenta corriente (la mayorista y la que dejó algo a cuenta), o null. */
+/**
+ * La compra de la venta en la cuenta corriente (la mayorista y la que dejó algo a cuenta), o null. El cliente es el de la VENTA, ⛔ el
+ * de la fila: el pedido que pasó de cliente (16-dic) tiene la compra original en la cuenta del de antes.
+ */
 async function compraACuenta(db, v) {
   if (!await hay(db, 'cuenta_movimiento')) return null
-  const [compra] = await q(db, `select cliente_id::text, marca, empresa_id, prueba from cuenta_movimiento where empresa_id = $1 and ref = $2 and tipo = 'compra'`,
+  const [compra] = await q(db, `select v.cliente_id::text, m.marca, m.empresa_id, m.prueba from cuenta_movimiento m join venta v on v.id = m.venta_id where m.empresa_id = $1 and m.ref = $2 and m.tipo = 'compra'`,
     [v.empresa_id, `venta:${v.id}`])
   return compra ?? null
 }
@@ -510,7 +519,7 @@ export async function corregirPedidoDentro(db, e) {
     }
   }
   if (delta) {
-    const [compra] = await q(db, `select cliente_id::text, marca, empresa_id, prueba from cuenta_movimiento where empresa_id = $1 and ref = $2 and tipo = 'compra'`, [v.empresa_id, `venta:${v.id}`])
+    const [compra] = await q(db, `select v.cliente_id::text, m.marca, m.empresa_id, m.prueba from cuenta_movimiento m join venta v on v.id = m.venta_id where m.empresa_id = $1 and m.ref = $2 and m.tipo = 'compra'`, [v.empresa_id, `venta:${v.id}`])
     if (!compra) throw new Error(`La venta ${v.numero} no tiene su compra en la cuenta corriente: no se puede corregir el total`)
     await q(db, `insert into cuenta_movimiento (empresa_id, marca, cliente_id, tipo, ref, monto, venta_id, detalle, prueba, usuario, ocurrida_en)
       values ($1, $2, $3, 'correccion', $4, $5, $6, $7::jsonb, $8, $9, now())`,

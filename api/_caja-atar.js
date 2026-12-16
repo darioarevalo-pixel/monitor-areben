@@ -4,9 +4,14 @@
 //
 //   GET ?recurso=caja-atar&tarea=atar   → { ok, marcas: { zattia: { pendientes, atadas, avisadas }, bdi: … } }   (el cron, cada 5 min)
 //
+// También conecta la DIFERENCIA de un «Cambiar producto» de Areben Gestión (Bruno 14-dic, `conectarDiferencias`).
+//
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js`. Sin sesión: lo llama el cron de Vercel y se defiende con `CRON_SECRET`.
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
+import { pagosDeDiferencias } from './_pagos-diferencias.js'
+import { conectarDiferencias } from './_erp-diferencia.js'
+import { configPg } from '../lib/pg.core.js'
 import { cuentasDe, pagosDelDia, usosDe } from './_pagos-recibidos.js'
 import { PENDIENTE_HASTA_MS, atarPendientes, diasDelCruce } from '../lib/caja/cruce.core.js'
 import { mailComprobanteSinPago } from '../lib/caja/otra-cuenta.core.js'
@@ -28,8 +33,9 @@ export async function atarDeMarca(sb, store, { ahora, mailer, para }) {
   const dias = [...new Set(ventas.flatMap((v) => diasDelCruce(Date.parse(v.creada_en), ahora)))]
   const masVieja = Math.min(...ventas.map((v) => Date.parse(v.creada_en)))
   const tomadosDesde = new Date(masVieja - 2 * 86400000).toISOString()
-  const [porDia, unoSolo, sumados] = await Promise.all([
+  const [porDia, deDiferencias, unoSolo, sumados] = await Promise.all([
     Promise.all(dias.map((dia) => pagosDelDia(sb, usos, dia))),
+    pagosDeDiferencias({ sb, store, desde: tomadosDesde }),
     sb.from('caja_venta').select('mp_pago_id').eq('store', store).not('mp_pago_id', 'is', null).gte('creada_en', tomadosDesde),
     sb.from('caja_venta_mp').select('mp_pago_id').eq('store', store).gte('creado_en', tomadosDesde),
   ])
@@ -37,7 +43,7 @@ export async function atarDeMarca(sb, store, { ahora, mailer, para }) {
   if (sumados.error && sumados.error.code !== '42P01') throw new Error(sumados.error.message)
   const vistos = new Set()
   const pagos = porDia.flatMap((x) => x.pagos).filter((x) => !vistos.has(x.id) && vistos.add(x.id))
-  const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id)
+  const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id).concat(deDiferencias)
   const { atar, avisar } = atarPendientes({ ventas, pagos, reclamados, ahora })
 
   let atadas = 0
@@ -68,6 +74,18 @@ export async function atarDeMarca(sb, store, { ahora, mailer, para }) {
   return { pendientes: ventas.length, atadas, avisadas }
 }
 
+const PG_DE_MARCA = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
+/** La conexión del motor de la marca para el cron (la misma forma que `conMotor` de `api/_erp.js`). */
+async function conMotor(marca, que, fn) {
+  const url = process.env[PG_DE_MARCA[marca]]
+  if (!url) return { status: 409, error: `Falta ${PG_DE_MARCA[marca]}` }
+  const { default: pg } = await import('pg')
+  const db = new pg.Client({ ...configPg(url), connectionTimeoutMillis: 8000, query_timeout: 20000, statement_timeout: 20000 })
+  db.on('error', (e) => console.warn(`[caja-atar] ${que}: la conexión se cortó:`, e?.message ?? e))
+  await db.connect()
+  try { return await fn(db) } finally { await db.end().catch(() => {}) }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET' || String((req.query || {}).tarea || '') !== 'atar') {
     return res.status(400).json({ error: 'Sólo GET con tarea=atar (lo llama el cron).' })
@@ -88,6 +106,15 @@ export default async function handler(req, res) {
     } catch (e) {
       console.warn('[caja-atar]', store, e && e.message)
       marcas[store] = { error: String((e && e.message) || e) }
+      falla = true
+    }
+    // La diferencia de un «Cambiar producto» (Bruno 14-dic): su pago se conecta solo hasta 15 minutos después del cambio. Aparte: que
+    // falle ⛔ frena lo de la Caja.
+    try {
+      marcas[store] = { ...marcas[store], diferencias: await conectarDiferencias({ marca: store }, { conMotor }) }
+    } catch (e) {
+      console.warn('[caja-atar] diferencias', store, e && e.message)
+      marcas[store] = { ...marcas[store], diferencias: { error: String((e && e.message) || e) } }
       falla = true
     }
   }
