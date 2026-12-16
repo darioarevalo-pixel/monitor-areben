@@ -13,7 +13,9 @@
 import { useEffect, useState } from 'react'
 import { Button, ConfirmDetalle, Field, Input, MoneyText, Select, space, useConfirmar } from '@/components/ui'
 import { cargarPrecioCosto, guardarProveedor, leerProveedores, type MarcaErp, type PrecioDeProducto, type ProveedorErp } from '@/lib/erp/cliente'
+import { diaArgentino } from '@/lib/envios/portal.core.js'
 import { parsearMonto } from '@/lib/compromisos/plata.core.js'
+import { ofertaAlCambiarOnline } from '@/lib/erp/precio.core.js'
 import { useTiendaErp } from '@/lib/erp/linea-erp'
 
 /** En el selector de proveedor: escribir uno que ⛔ está en la lista (texto, como antes de la tabla). */
@@ -76,12 +78,19 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
     const conFicha = esCosto && proveedorId !== '' && proveedorId !== OTRO
     const nombreProveedor = !esCosto ? null : conFicha ? proveedores?.find((p) => p.id === proveedorId)?.nombre ?? null : proveedorId === OTRO ? proveedor.trim() || null : null
     const antes = esCosto ? ficha.costo?.costo : ficha.listas.find((l) => l.lista === lista)?.precio
+    // La misma regla que aplica el servidor al guardar (#c79b8036): qué pasa con la Oferta, dicho ANTES.
+    const filaOferta = ficha.listas.find((l) => l.lista === 'oferta')
+    const oferta = lista === 'online'
+      ? ofertaAlCambiarOnline({ online: antes, oferta: filaOferta?.precio, fuente: filaOferta?.fuente, nuevo: n, futuro: !!desde && desde > diaArgentino(Date.now()) })
+      : { mover: false, aviso: null }
     // Darío 21-nov: una pregunta y el dato que cambia; sin explicar cómo sigue.
     const ok = await confirmar({
       titulo: `¿Guardar el ${esCosto ? 'costo' : `precio ${ficha.listas.find((l) => l.lista === lista)?.nombre ?? lista}`} de ${ficha.nombre ?? `producto ${ficha.producto}`}?`,
       mensaje: (
         <div>
           <div style={{ fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>{antes != null ? <><MoneyText value={antes} /> → </> : null}<MoneyText value={n} /></div>
+          {oferta.mover && <ConfirmDetalle label="Oferta" valor={<><MoneyText value={filaOferta!.precio!} /> → <MoneyText value={n} /></>} />}
+          {oferta.aviso && <ConfirmDetalle label="Oferta" valor={oferta.aviso} />}
           {desde && <ConfirmDetalle label="Desde" valor={diaMes(desde)} />}
           {esCosto && <ConfirmDetalle label="Proveedor" valor={nombreProveedor ?? 'Sin proveedor'} />}
         </div>
@@ -93,7 +102,7 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
     await correr(async () => {
       const r = await cargarPrecioCosto(marca, { que: esCosto ? 'costo' : 'precio', producto: ficha.producto, monto: n, lista, desde, motivo, ...(esCosto ? (conFicha ? { proveedorId } : { proveedor: proveedorId === OTRO ? proveedor : '' }) : {}) })
       setMonto(''); setDesde(''); setMotivo(''); setProveedor('')
-      onListo(r.futuro ? `${nombre} guardado desde el ${diaMes(desde)}.` : `${nombre} guardado.`, r.aviso)
+      onListo(r.futuro ? `${nombre} guardado desde el ${diaMes(desde)}.` : `${nombre} guardado${r.ofertaMovida ? ', también la Oferta' : ''}.`, r.aviso)
     }, 'No se pudo cargar.')
   }
 
