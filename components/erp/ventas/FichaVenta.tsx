@@ -25,6 +25,8 @@ import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { CancelarVenta } from './CancelarVenta'
 import { CorregirProductos } from './CorregirProductos'
+import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, noEsEste, usePagosPosibles, type QueVentana } from './DiferenciaVenta'
+import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
@@ -49,10 +51,10 @@ type Hecho = HechoHistorial & { sale?: string[]; entra?: string[] }
 /** El ícono y el color de cada hecho del historial, como la maqueta v6.6. */
 function iconoDe(h: Hecho): [string, string] {
   if (h.titulo.startsWith('A cobrar')) return ['sube', 'wa']
-  if (h.titulo.startsWith('A devolver')) return ['baja', 'in']
+  if (h.titulo.startsWith('A devolver') || h.titulo.startsWith('Diferencia devuelta')) return ['baja', 'in']
   const k: Record<string, [string, string]> = {
     ventas: ['check', 'br'], 'tienda-nube': ['bolsa', 'in'], efectivo: ['tarjeta', TONO[h.tono] ?? 'ok'], factura: ['factura', 'ne'], envios: ['caja', TONO[h.tono] ?? 'ne'],
-    cambios: ['cambio', 'br'], lapiz: ['lapiz', 'br'], nota: ['lapiz', 'wa'], anular: ['x', 'ro'], deposito: ['ajuste', 'am'], pesos: ['regalo', 'pk'], alertas: ['campana', 'ro'], reloj: ['reloj', 'wa'],
+    cambios: ['cambio', 'br'], lapiz: ['lapiz', 'br'], nota: ['lapiz', 'wa'], anular: ['x', 'ro'], sacar: ['x', 'ne'], deposito: ['ajuste', 'am'], pesos: ['regalo', 'pk'], alertas: ['campana', 'ro'], reloj: ['reloj', 'wa'],
   }
   return k[h.icono] ?? ['check', TONO[h.tono] ?? 'ne']
 }
@@ -97,7 +99,7 @@ function ListaHechos({ hechos }: { hechos: Hecho[] }) {
 export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
-  accionInicial?: 'anular' | 'cambiar'
+  accionInicial?: 'anular' | 'cambiar' | 'cobrar'
   puede: QueSabeElMotor
   onCerrar: () => void
   onCambio: (aviso: string) => void
@@ -145,6 +147,18 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const [autoCambio, setAutoCambio] = useState(accionInicial === 'cambiar')
   const cerradoTN = !pedidoTN ? null : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
   const ventanaTN = cambiandoTN || (autoCambio && !!pedidoTN && !cerradoTN && !fila.anulada)
+  // La DIFERENCIA de un «Cambiar producto» (Bruno 14/16-dic, maqueta v11): se cobra o se devuelve acá, en la forma de la ficha.
+  const dif = !fila.anulada ? extra?.diferencia ?? null : null
+  const faltaDif = dif ? dif.pendiente : fila.diferencia?.pendiente ?? 0
+  const cobraDif = puedeErp('cobrar')
+  const posibles = usePagosPosibles(marca, fila.id, dif, cobraDif, version)
+  const [ventanaDif, setVentanaDif] = useState<QueVentana | null>(null)
+  // Desde el $ de la lista: «Registrar cobro» se abre solo apenas llega la diferencia (una vez).
+  const [autoCobro, setAutoCobro] = useState(accionInicial === 'cobrar')
+  const queDif: QueVentana | null = ventanaDif ?? (autoCobro && dif?.estado === 'a_cobrar' && cobraDif ? 'cobrar' : null)
+  const abrirDif = (q: QueVentana) => setVentanaDif(q)
+  const cerrarDif = () => { setVentanaDif(null); setAutoCobro(false) }
+  const noEs = (p: Parameters<typeof noEsEste>[2]) => correr(async () => { await noEsEste(marca, fila.id, p); onCambio('Pago descartado.') }, 'No se pudo guardar.')
 
   useEffect(() => {
     if (!esPedido) return
@@ -263,7 +277,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     }, 'No se pudo hacer la nota de crédito.')
   }
 
-  const debe = fila.saldo > 0 && !esPedido
+  const debe = fila.saldo > 0 && !esPedido && !faltaDif
   const v = ficha?.venta
   const menu: AccionMenu[] = esPedido ? [] : [
     ...(puedeErp('facturar-venta') && ficha?.facturada && v?.estado === 'anulada' && !ficha.acreditadaEntera ? [{ key: 'nc', label: 'Hacer nota de crédito', icono: 'factura' as const, tone: 'danger' as const, onClick: () => void hacerNC() }] : []),
@@ -284,9 +298,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const pie: PieFicha = esPedido
     ? { principal: puedeErp('cobrar') ? { label: 'Cobrar', onClick: () => abrirVentana('cobro') } : undefined, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : [])] }
     : {
-        principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') } : undefined,
+        principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') }
+          : dif?.estado === 'a_cobrar' && cobraDif ? { label: 'Registrar cobro', onClick: () => abrirDif('cobrar') }
+          : dif?.estado === 'a_devolver' && cobraDif ? { label: 'Devolver la plata', onClick: () => abrirDif('plata') }
+          : dif?.estado === 'pendiente_devolucion' && puedeErp('registrar-devolucion') ? { label: 'Registrar devolución', onClick: () => abrirDif('devuelta') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
+        mas: [...verEnTn, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
@@ -303,16 +320,22 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const envio = ficha?.envio ?? 0
   const sumaProductos = (ficha?.lineas ?? []).filter((l) => !l.devuelta).reduce((a, l) => a + l.importe, 0)
   const resto = v && v.tipo === 'venta' ? Math.round((sumaProductos - descPagos.reduce((a, d) => a + d.monto, 0) + envio - v.total) * 100) / 100 : 0
-  const otroDesc = Math.abs(resto) >= 1 ? resto : 0
+  // La bonificación y el descuento de la forma de pago de la DIFERENCIA van con su nombre; lo que queda es el «Descuento» de siempre.
+  const difDesc = dif ? descuentosDeDiferencias(extra?.correcciones?.correcciones ?? [], dif.eventos) : null
+  const otroResto = resto - (difDesc ? difDesc.bonificacion + difDesc.descuento : 0)
+  const otroDesc = Math.abs(otroResto) >= 1 ? otroResto : 0
 
   // ── La forma de la maqueta v6.6 (Bruno 13-dic): cabecera de color, tarjetas con íconos, productos dibujados, historial con íconos. ──
   const tnNumero = esPedido ? fila.ref.replace(/^#/, '') : extra?.tn?.numero ?? null
   const retira = esPedido ? null : extra?.tn ? extra.tn.envioTipo === 'pickup' : extra?.entrega ? extra.entrega.tipo === 'retira' : null
-  const estadoChip = ESTADO[fila.estadoKey as keyof typeof ESTADO]
+  const estadoChip = ESTADO[(fila.estadoVisto ?? fila.estadoKey) as keyof typeof ESTADO]
   const cobroChip = COBRO[fila.cobroKey as keyof typeof COBRO]
-  const descTotal = Math.round((descuentos + Math.max(otroDesc, 0)) * 100) / 100
-  // El último «Cambiar producto» de Tienda Nube: su forma de pago va en el aviso «A cobrar».
-  const ultimoCambioTN = [...(corr?.correcciones ?? [])].reverse().find((k) => k.detalle?.cambio_tn)
+  const descTotal = Math.round((descuentos + Math.max(otroDesc, 0) + (difDesc ? difDesc.bonificacion + difDesc.descuento : 0)) * 100) / 100
+  // Lo que va grande arriba a la derecha: lo que falta cobrar, lo que sobró (con el Total chico abajo) o el Total.
+  const grande: [string, number, string | undefined] = debe || esPedido ? ['Pendiente', fila.saldo, 'var(--mo-warning-ink)']
+    : faltaDif > 0.01 ? ['Pendiente', fila.saldo > 0 ? fila.saldo : faltaDif, 'var(--mo-warning-ink)']
+      : faltaDif < -0.01 ? [(dif ? dif.estado === 'pendiente_devolucion' : fila.diferencia?.pidePlata) ? 'Pendiente de devolución' : 'A devolver', -faltaDif, 'var(--mo-info)']
+        : ['Total', fila.total, undefined]
   const conBorde = angosta ? 'var(--ctn-pad, 16px)' : '24px'
   const esFunda = fila.linea === 'bdi'
   const Producto = ({ nombre, sku, valores, cantidad, precio, marcas }: { nombre: string; sku?: string | null; valores: string[]; cantidad: number; precio?: number; marcas?: React.ReactNode }) => (
@@ -345,26 +368,29 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
               {retira === true && <span className="pill t-br"><I k="tienda" />Retira</span>}
               {retira === false && <span className="pill t-ne"><I k="camion" />{extra?.entrega?.tipo === 'cadete' ? 'Cadete' : 'Envío'}</span>}
               {estadoChip && <span className={`pill t-${TONO[estadoChip[0]] ?? 'ne'}`}><I k="caja" />{estadoChip[1]}</span>}
-              {cobroChip && <span className={`pill t-${TONO[cobroChip[0]] ?? 'ne'}`}><I k={fila.cobroKey === 'a_devolver' ? 'reloj' : 'check'} />{cobroChip[1]}</span>}
+              {cobroChip && <span className={`pill t-${TONO[cobroChip[0]] ?? 'ne'}`}><I k={fila.cobroKey === 'a_devolver' ? 'reloj' : fila.cobroKey === 'a_favor' ? 'baja' : fila.diferencia ? 'sube' : 'check'} />{cobroChip[1]}</span>}
               {fila.prueba && <span className="pill t-wa">Prueba</span>}
             </div>
           </div>
         </div>
         <div className="tot">
-          <div className="k">{debe || esPedido ? 'Pendiente' : 'Total'}</div>
-          <div className="n num" style={debe || esPedido ? { color: 'var(--mo-warning-ink)' } : undefined}><small>$</small>{Math.round(debe || esPedido ? fila.saldo : fila.total).toLocaleString('es-AR')}</div>
+          <div className="k">{grande[0]}</div>
+          <div className="n num" style={grande[2] ? { color: grande[2] } : undefined}><small>$</small>{Math.round(grande[1]).toLocaleString('es-AR')}</div>
+          {!!faltaDif && <div className="sub num">Total {plata(fila.total)}</div>}
           {!esPedido && descTotal >= 1 && <span className="pill t-ok"><I k="etiqueta" />− {plata(descTotal)}</span>}
         </div>
       </div>
 
-      {!esPedido && corr?.correcciones.length && !corr.aCuenta && corr.diferencia > 0.01 ? (
-        <div className="aviso" style={angosta ? { margin: '16px 16px 0' } : undefined}><Cu k="sube" tono="wa" tam="s" /><span>A cobrar{ultimoCambioTN?.detalle?.forma ? ` · ${ultimoCambioTN.detalle.forma}` : ''}</span><span className="num">{plata(corr.diferencia)}</span></div>
+      {/* Con un «Cambiar producto» la diferencia va arriba, en los botones y debajo del Total (Bruno 15-dic: «pierde la forma la ficha»). */}
+      {dif || faltaDif ? null : !esPedido && corr?.correcciones.length && !corr.aCuenta && corr.diferencia > 0.01 ? (
+        <div className="aviso" style={angosta ? { margin: '16px 16px 0' } : undefined}><Cu k="sube" tono="wa" tam="s" /><span>A cobrar</span><span className="num">{plata(corr.diferencia)}</span></div>
       ) : !esPedido && corr?.correcciones.length && !corr.aCuenta && corr.diferencia < -0.01 ? (
         <div className="aviso" style={{ background: 'var(--mo-info-bg)', borderColor: '#b9e6fe', color: 'var(--mo-info)', ...(angosta ? { margin: '16px 16px 0' } : {}) }}><Cu k="baja" tono="in" tam="s" /><span>A devolver</span><span className="num">{plata(-corr.diferencia)}</span></div>
       ) : null}
 
       {!angosta && <div className="acc">
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
+        {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
         {puedeErp('cambiar') && (!esPedido || pedidoTN) && (cerradoTN ? <>
           <button type="button" className="b" disabled title={cerradoTN}><I k="candado" c="ic16" />Cambiar producto</button>
@@ -444,18 +470,26 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
               ))}
               {/* Darío 19-nov: el pago ⛔ se resta acá (va en «Forma de pago»); lo que se detalla es el DESCUENTO, si hubo. */}
               <div className="cuentas">
-                {(descuentos > 0 || envio > 0 || otroDesc !== 0) && <>
-                  <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Subtotal</span><span className="num">{plata(v!.total + descuentos + otroDesc - envio)}</span></div>
+                {(descuentos > 0 || envio > 0 || otroDesc !== 0 || (!!difDesc && difDesc.bonificacion + difDesc.descuento > 0)) && <>
+                  <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Subtotal</span><span className="num">{plata(v!.total + descuentos + otroDesc + (difDesc ? difDesc.bonificacion + difDesc.descuento : 0) - envio)}</span></div>
                   {descProductos > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento en productos</span><span className="num">− {plata(descProductos)}</span></div>}
                   {descPagos.map((d, i) => <div key={i} className="r" style={{ color: 'var(--mo-success-ink)' }}><span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{d.texto}</span><span className="num">− {plata(d.monto)}</span></div>)}
                   {otroDesc > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento</span><span className="num">− {plata(otroDesc)}</span></div>}
+                  {!!difDesc && difDesc.bonificacion > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>Bonificación</span><span className="num">− {plata(difDesc.bonificacion)}</span></div>}
+                  {!!difDesc && difDesc.descuento > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>{difDesc.formas.join(' + ')} sobre la diferencia</span><span className="num">− {plata(difDesc.descuento)}</span></div>}
                   {otroDesc < 0 && <div className="r" style={{ color: 'var(--mo-mut)' }}><span>Ajuste</span><span className="num">+ {plata(-otroDesc)}</span></div>}
                   {envio > 0 && <div className="r" style={{ color: 'var(--mo-mut)' }}><span>Envío</span><span className="num">+ {plata(envio)}</span></div>}
                 </>}
                 <div className="r t"><span>Total</span><span className="num">{plata(v!.total)}</span></div>
                 {debe && <div className="r" style={{ fontWeight: 700, color: 'var(--mo-warning-ink)' }}><span>Pendiente</span><span className="num">{plata(fila.saldo)}</span></div>}
+                {dif && <PagosDiferencia d={dif} ficha={ficha} posibles={posibles} cobra={cobraDif} abrir={abrirDif} noEs={(p) => void noEs(p)} trabajando={trabajando} />}
               </div>
             </div>
+            {dif && (
+              <TarjetaCambio d={dif} ficha={ficha} correcciones={extra?.correcciones?.correcciones ?? []} puedeCambiar={puedeErp('cambiar') && !!pedidoTN} cobra={cobraDif}
+                trabaProducto={EMPAQUETADO.includes(fila.estadoKey) ? 'Ya está preparado.' : SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null}
+                trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
+            )}
             {nota ? (
               <div style={{ display: 'flex', gap: space[3], alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: 'var(--mo-warning-bg)', border: '1px solid var(--mo-warning-border)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -465,7 +499,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
                 {!fila.anulada && <Button size="sm" variant="ghost" onClick={() => abrirVentana('editar')}>Editar</Button>}
               </div>
             ) : null /* Darío 19-nov: «Agregar nota» no se entendía; la nota se carga en Editar. */}
-            {!!corr?.correcciones.length && (corr.aCuenta || Math.abs(corr.diferencia) <= 0.01) && (
+            {!dif && !!corr?.correcciones.length && (corr.aCuenta || Math.abs(corr.diferencia) <= 0.01) && (
               <Notice tone="neutral">
                 <b>Venta corregida</b>: total {plata(corr.total ?? v!.total)}{v?.totalOriginal != null && v.totalOriginal !== (corr.total ?? v.total) ? ` (era ${plata(v.totalOriginal)})` : ''}{corr.aCuenta ? ' · cargado en la cuenta.' : <> · cobrado {plata(corr.cobrado ?? 0)}. Lo cobrado coincide.</>}
               </Notice>
@@ -496,6 +530,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
       )}
       </div>
 
+      {queDif && dif && ficha && (
+        <VentanaDiferencia que={queDif} marca={marca} ventaId={fila.id} ventaRef={fila.ref} cliente={fila.cliente} d={dif} deposito={v!.deposito} autoriza={puedeErp('autorizar-pin')}
+          correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />
+      )}
       {anulando && ficha && dev && !fila.anulada && (
         <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} onCerrar={() => setAnulando(false)} onListo={cancelada}
           renglon={(l, extra) => <Producto nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe} marcas={extra} />}

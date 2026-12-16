@@ -78,7 +78,16 @@ export function pagosDePlata(pagos) {
     if (n) n.monto = pesos(n.monto + Number(p.monto))
     else netos.set(k, { ...p, monto: Number(p.monto) })
   }
-  return [...netos.values()].filter((p) => p.monto > 0)
+  const entraron = [...netos.values()].filter((p) => p.monto > 0)
+  // Lo que YA se devolvió por OTRA cuenta que la del pago (la diferencia de un cambio: pagó con tarjeta y se le transfirió, sql/105) ⛔ vuelve
+  // a salir: se descuenta de lo que más pagó.
+  let salio = pesos([...netos.values()].reduce((s, p) => s - Math.min(p.monto, 0), 0))
+  for (const p of [...entraron].sort((a, b) => b.monto - a.monto)) {
+    const baja = Math.min(salio, p.monto)
+    p.monto = pesos(p.monto - baja)
+    salio = pesos(salio - baja)
+  }
+  return entraron.filter((p) => p.monto > 0)
 }
 
 /** Repartir `monto` entre los pagos, en proporción a lo que pagó cada uno; el último se lleva el redondeo. */
