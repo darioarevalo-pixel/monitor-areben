@@ -25,6 +25,9 @@ local** → Credenciales de producción. 🔴 En Zattia, al nacer, era la cuenta
 
 ## Reglas que el código no dice
 
+- 🔑 **Un pago también puede ser de la diferencia de un «Cambiar producto»** (`venta_diferencia.mp_pago_id`, motor sql/105): lo que ya tomó
+  una venta de cualquiera de las dos marcas lo dice `api/_pagos-diferencias.js`. El que cruce pagos con ventas por su cuenta, que lo mire.
+
 - 🔑 **Cada día se busca en la cuenta que estaba en uso ese día** (`cuentasDelDia`), y el día del
   cambio en las dos. Antes de la primera carga, en la primera: así el cierre de caja de los días
   previos se puede comparar igual. `mp_cuenta_uso` ⛔ se edita: es el historial que lo decide.

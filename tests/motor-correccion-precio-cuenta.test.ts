@@ -27,6 +27,7 @@ function base({ aCuenta, previas = [], pedido = null }: { aCuenta: boolean; prev
       if (s.includes('venta_original_id')) return rows([{ hay: false }])
       if (s.includes('from venta_linea l')) return rows([{ id: L, n: 1, cantidad: 10, sku: 'X', precio: 100, importe: 1000 }])
       if (s.startsWith('select total_despues::float as t')) return rows(correcciones.length ? [{ t: correcciones.at(-1)!.total_despues }] : [])
+      if (s.includes('from venta_diferencia')) return rows([{ saldo: 0 }])
       if (s.includes('from venta_pago')) return rows([{ cobrado: aCuenta ? 1000 : 1000 }])
       if (s.includes("tipo = 'compra'")) return rows(cuenta.filter((c) => c.tipo === 'compra').map(() => ({ cliente_id: 'c', marca: 'bdi', empresa_id: 'areben', prueba: false })))
       if (s.startsWith('insert into venta_correccion (')) {
