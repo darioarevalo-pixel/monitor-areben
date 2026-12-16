@@ -209,7 +209,7 @@ export function SolicitudPos({
         return
       }
       if (r.tipo === 'ya-completo') {
-        sonar('mira')
+        sonar('no')
         setUltimo({ vid: r.item.vid, sobra: true })
         return
       }
@@ -225,7 +225,7 @@ export function SolicitudPos({
       return
     }
     if (r.tipo === 'ya-completo') {
-      sonar('mira')
+      sonar('no')
       setUltimo({ vid: r.item.vid, sobra: true })
       return
     }
@@ -532,15 +532,19 @@ export function SolicitudPos({
                 foco={foco}
               />
               {ul ? (
-                <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: 14, borderRadius: 12, border: `2px solid ${ultimo?.sobra ? color.warningInk : color.brandSolid}`, background: ultimo?.sobra ? color.warningBg : '#f8f9ff' }}>
+                <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: 14, borderRadius: 12, border: `2px solid ${ultimo?.sobra ? color.dangerInk : color.brandSolid}`, background: ultimo?.sobra ? color.dangerBg : '#f8f9ff' }}>
                   <FotoProducto src={fotoDe({ sku: ul.sku, nombre: ul.nombre })} nombre={ul.nombre} size={64} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 11.5, fontWeight: 800, color: ultimo?.sobra ? color.warningInk : color.brand, letterSpacing: '.04em' }}>ÚLTIMO ESCANEADO</div>
+                    <div style={{ fontSize: ultimo?.sobra ? 20 : 11.5, fontWeight: 800, color: ultimo?.sobra ? color.dangerInk : color.brand, letterSpacing: '.04em' }}>{ultimo?.sobra ? 'PRODUCTO EXCEDENTE' : 'ÚLTIMO ESCANEADO'}</div>
                     <div style={{ fontSize: 17, fontWeight: 700 }}>
                       {ul.nombre} · {ul.variante}
                     </div>
+                    {ultimo?.sobra && (
+                      <div style={{ fontSize: 14, fontWeight: 700, color: color.dangerInk }}>
+                        {tope(ul) === 1 ? 'Ya estaba completo: 1 de 1.' : `Ya estaban los ${tope(ul)} de ${tope(ul)}.`} Este no se sumó.
+                      </div>
+                    )}
                     <div className="sfp-k">
-                      {ultimo?.sobra ? 'Ya estaba completo · ' : ''}
                       {dev ? `Entra a ${LADO[destino]}` : LADO[ul.origen]} · {ul.sku || 'sin código'}
                     </div>
                   </div>
