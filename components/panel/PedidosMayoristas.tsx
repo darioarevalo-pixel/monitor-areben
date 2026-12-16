@@ -25,6 +25,7 @@ import { mensajeTotal } from './CalculadoraEnvio'
 import { escribirMonto, parsearMonto } from '@/lib/compromisos/core'
 import { FacturarParte, FacturarPedido, LETRA, descargarFactura, numeroComprobante } from './FacturasCliente'
 import { codigoPedido } from '@/lib/erp/codigos.core.js'
+import { numeroWhatsapp } from '@/lib/erp/resumen-cuenta.core.js'
 import { redondear as redondearTotal } from '@/motor/venta/redondeo.mjs'
 import { cuentaDelPedido } from '@/lib/erp/precio-tienda.core.js'
 import { bajasDelCambio, depositoArmando } from '@/lib/erp/bajas-pedido.core.js'
@@ -833,6 +834,8 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
  * «¿Es de un cliente que ya tenés?» (Darío §1): un pedido llegó con un número que el ERP ⛔ conoce. Se pregunta UNA vez:
  * elegir la ficha anota el número en ella y desde ahí sus pedidos entran solos a ese cliente. «Es nuevo» crea la ficha con
  * el nombre; el CUIT/DNI es opcional y se completa al facturar (Darío/Bruno 15-nov) — detrás de la llave de escribir.
+ * 🔑 Número mal escrito en el catálogo (16-dic: un dígito de más): se puede corregir acá, y si no se corrige el pedido
+ * pasa igual a la ficha elegida SIN anotar el número (⛔ se adivina). Un cliente nuevo sí necesita un número que cierre.
  */
 export function ElegirCliente({ tel, persona, escribir, decir, onCambio, onElegido }: {
   tel: string; persona: string | null; escribir: boolean; decir: (txt: string, mal?: boolean) => void; onCambio: () => void
@@ -840,6 +843,8 @@ export function ElegirCliente({ tel, persona, escribir, decir, onCambio, onElegi
   onElegido?: (c: ClienteDelPanel) => Promise<string>
 }) {
   const [quien, setQuien] = useState(persona ?? '')
+  const telMal = !numeroWhatsapp(tel)
+  const [wa, setWa] = useState(tel)
   const [q, setQ] = useState('')
   const [lista, setLista] = useState<ClienteDelPanel[] | null>(null)
   const [nuevo, setNuevo] = useState(false)
@@ -865,11 +870,11 @@ export function ElegirCliente({ tel, persona, escribir, decir, onCambio, onElegi
     try { decir(await fn()); onCambio() } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo.') } finally { setOcupado(false) }
   }
   const elegir = (c: ClienteDelPanel) => void hacer(async () => {
-    await anotarWhatsappPanel({ clienteId: c.id, whatsapp: tel, nombre: quien.trim() || undefined })
+    if (numeroWhatsapp(wa) || !onElegido) await anotarWhatsappPanel({ clienteId: c.id, whatsapp: wa, nombre: quien.trim() || undefined })
     return onElegido ? onElegido(c) : `Listo: este número entra solo a ${c.nombre}.`
   })
   const crear = () => void hacer(async () => {
-    const r = await clienteNuevoPanel({ nombre: nombre.trim(), doc: doc.trim(), whatsapp: tel, persona: quien.trim() || undefined })
+    const r = await clienteNuevoPanel({ nombre: nombre.trim(), doc: doc.trim(), whatsapp: wa, persona: quien.trim() || undefined })
     return onElegido ? onElegido(r.cliente) : `Listo: ${r.cliente.nombre} está creado y este número entra solo ahí.`
   })
   return (
@@ -891,9 +896,10 @@ export function ElegirCliente({ tel, persona, escribir, decir, onCambio, onElegi
         <Field label="CUIT o DNI (opcional)" hint="Si no lo tenés ahora, se completa al facturar."><Input value={doc} onChange={(e) => setDoc(e.target.value)} inputMode="numeric" placeholder="30-71850818-1" /></Field>
         <div style={{ display: 'flex', gap: 6 }}>
           <Button size="sm" variant="outline" onClick={() => setNuevo(false)}>Cancelar</Button>
-          <Button size="sm" variant="solid" tone="brand" disabled={!nombre.trim() || ocupado} onClick={crear}>Crear cliente</Button>
+          <Button size="sm" variant="solid" tone="brand" disabled={!nombre.trim() || !numeroWhatsapp(wa) || ocupado} onClick={crear}>Crear cliente</Button>
         </div>
       </>)}
+      {telMal && <Field label="WhatsApp" hint={numeroWhatsapp(wa) ? undefined : 'Número mal escrito en el pedido.'}><Input value={wa} onChange={(e) => setWa(e.target.value)} inputMode="tel" aria-label="WhatsApp" /></Field>}
       <Field label="Quién escribe (opcional)"><Input value={quien} onChange={(e) => setQuien(e.target.value)} placeholder="Ej. Rodrigo, el encargado" /></Field>
     </div>
   )
