@@ -109,4 +109,10 @@ describe('nav — secciones ocultas para todos (Bruno, 29-oct)', () => {
     expect(grupos(perfil({ admin: true }))).not.toContain('integraciones')
     expect(grupos(perfil({ acceso: { bdi: {}, zattia: { integraciones: true } } as Perfil['acceso'] }))).not.toContain('integraciones')
   })
+  it('Solicitudes internas (Bruno, 16-dic): la URL rebota y «Nueva solicitud» ⛔ ofrece ningún motivo que lleve ahí', async () => {
+    const { KEYS_OCULTAS } = await import('@/lib/nav')
+    const { motivosDe, presetPorMotivo, PRESET_FOTOS } = await import('@/components/solicitudes/preset')
+    expect(KEYS_OCULTAS.has('solicitudes-internas')).toBe(true)
+    expect(motivosDe(PRESET_FOTOS).every((m) => presetPorMotivo(m).kind === 'sesionfotos')).toBe(true)
+  })
 })

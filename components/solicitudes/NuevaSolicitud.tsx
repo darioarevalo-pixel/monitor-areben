@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { InfoPopover } from '@/components/ui/InfoPopover'
-import { AYUDA_DESTINO, DESTINO_DEFAULT, MOTIVO_DEFAULT, MOTIVOS, presetPorMotivo, PRESET_FOTOS } from './preset'
+import { AYUDA_DESTINO, DESTINO_DEFAULT, MOTIVO_DEFAULT, motivosDe, presetPorMotivo, PRESET_FOTOS } from './preset'
 import { DISPARADOR_AYUDA, DISPARADOR_LABEL, DISPARADORES, type Disparador } from '@/lib/solicitudes/disparador'
 import type { TipoSol } from '@/lib/sesionfotos/tipos'
 import { color } from '@/components/ui'
@@ -47,7 +47,7 @@ export function NuevaSolicitud({ onCancelar, onOk }: { onCancelar: () => void; o
             onChange={(e) => setMotivo(e.target.value)}
             style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 5, padding: '8px 10px', border: `1px solid ${color.line2}`, borderRadius: 8, fontSize: 13, cursor: 'pointer' }}
           >
-            {MOTIVOS.map((m) => (
+            {motivosDe(PRESET_FOTOS).map((m) => (
               <option key={m} value={m}>{m}</option>
             ))}
           </select>

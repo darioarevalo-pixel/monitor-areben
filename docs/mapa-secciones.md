@@ -49,7 +49,7 @@ en Envíos, que pregunta antes de dejar avanzar el paquete de esa orden) ·
 `ubicaciones-local → components/ubicaciones-local + lib/ubicaciones-local` (en qué estante de atrás del local está cada producto, por `?recurso=ubicaciones-local`; tablas `ubicacion_local` y `ubicacion_local_lectura`) ·
 `caja → components/caja + lib/caja` (el POS propio del local de Zattia: cobra y manda la venta a GN por `?recurso=caja`; tablas `caja_venta` y `caja_config`) ·
 `pagos-recibidos → components/pagos-recibidos + lib/pagos-recibidos` (lo que entró a Mercado Pago, leído de MP en vivo por `?recurso=pagos-recibidos`; las cuentas de cobro en `mp_cuentas`) ·
-`ubicaciones` · `solicitudes` · `solicitudes-internas` · `postventa-local → components/postventa` ·
+`ubicaciones` · `solicitudes` · `solicitudes-internas` (OCULTA desde el 16-dic, `KEYS_OCULTAS`) · `postventa-local → components/postventa` ·
 `reclamos-local` y `cambios-local → components/reclamos + lib/reclamos`
 
 **Depósito** — `conteo-deposito` · `postventa-deposito → components/postventa` ·

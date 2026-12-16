@@ -774,7 +774,7 @@ export const PERM_CAT: PermCat[] = [
     "key": "solicitudes",
     "area": "local",
     "label": "Solicitudes",
-    "info": "Vista unificada del ESTADO de todas las solicitudes (sesión de fotos + internas) de las marcas que ves, filtrada según tu función: Local ve lo que tiene retiro en local, Depósito lo de depósito, el resto ve todo. Solo lectura (para gestionar se entra a cada solicitud).",
+    "info": "Vista unificada del ESTADO de todas las solicitudes de Sesión de fotos de las marcas que ves, filtrada según tu función: Local ve lo que tiene retiro en local, Depósito lo de depósito, el resto ve todo. Solo lectura (para gestionar se entra a cada solicitud).",
     "brands": [
       "bdi",
       "zattia"

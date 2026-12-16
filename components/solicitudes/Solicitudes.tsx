@@ -99,7 +99,7 @@ export function Solicitudes() {
       <HeaderAcciones>
         <InfoPopover titulo="Solicitudes">
           Todas las solicitudes de productos: cada una tiene un <b>motivo</b> (para qué sale — sesión de fotos,
-          video, muestra…) y un <b>destino</b> (si vuelve a la venta o se consume).{' '}
+          video…) y un <b>destino</b> (si vuelve a la venta o se consume).{' '}
           {sector
             ? 'Ves lo que tiene productos de tu sector, en la marca en la que estás parado, para prepararlo y entregarlo.'
             : 'Ves las de todas tus marcas.'}{' '}
