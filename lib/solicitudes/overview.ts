@@ -6,7 +6,7 @@
  *
  * Es la Fase 1 del módulo "Solicitudes" unificado: el detalle/gestión sigue en cada
  * sección (Sesión de fotos / Solicitudes internas); acá se ve el panorama con el
- * estado real (incluida la señal GN: sin venta / con venta / falta anular).
+ * estado real (y, si hace falta, lo que le falta: sin separar / sin retirar).
  */
 
 import { esAdmin, tieneFuncion, type Perfil } from '@/lib/permisos'
@@ -36,7 +36,7 @@ export type ResumenSolicitud = {
   titulo: string
   subtitulo: string // motivo/tipo (internas) o descripción corta
   estadoLabel: string
-  estadoTag?: string // señal secundaria (ej. "falta anular venta GN")
+  estadoTag?: string // señal secundaria (ej. "sin retirar")
   color: string
   bg: string
   grupo: GrupoEstado
@@ -61,27 +61,26 @@ const unidades = (items: { qty: number }[]) => items.reduce((a, i) => a + (Numbe
 const unidadesOrigen = (items: { qty: number; origen: Origen }[], o: Origen) =>
   items.reduce((a, i) => a + (i.origen === o ? Number(i.qty) || 0 : 0), 0)
 
-/** Estado de una solicitud de FOTOS → etiqueta + color + grupo, con la señal GN. */
+/** Estado de una solicitud de FOTOS → etiqueta + color + grupo, con lo que le falta. */
 function estadoFoto(s: Solicitud): { label: string; tag?: string; grupo: GrupoEstado } & typeof AMBAR {
-  const tieneVenta = !!s.ventas && Object.keys(s.ventas).length > 0
   switch (s.estado) {
     case 'pendiente':
     // 🔴 **`aprobada` en una solicitud de FOTOS se lee «pendiente de preparar», ⛔ no «aprobada»**:
     // fotos ⛔ no necesita aprobación (la pide el DESTINO, y el de fotos es retornable), pero desde
     // la convergencia el borrador siempre trae `tipo` ⇒ **todas nacen `aprobada`**. Sin este `case`
     // caían al `default`, que imprime el estado crudo: la lista y el Inicio venían mostrando la
-    // palabra «aprobada» en minúscula, sin rótulo ni señal de GN.
+    // palabra «aprobada» en minúscula, sin rótulo.
     case 'aprobada':
-      return { label: 'Pendiente', tag: 'sin venta GN', grupo: 'pendiente', ...AMBAR }
+      return { label: 'Pendiente', grupo: 'pendiente', ...AMBAR }
     case 'preparada':
-      return { label: 'Preparada', tag: 'sin venta GN', grupo: 'enproceso', ...AZUL }
+      return { label: 'Preparada', grupo: 'enproceso', ...AZUL }
     case 'cargada':
-      // Venta GN creada = SEPARADO; el retiro físico se marca aparte por origen.
+      // Stock descontado = SEPARADO; el retiro físico se marca aparte por origen.
       return retiradoCompleto(s)
         ? { label: 'Retirado', grupo: 'conventagn', ...TEAL }
         : { label: 'Separado', tag: 'sin retirar', grupo: 'conventagn', ...INDIGO }
     case 'devuelta':
-      return { label: 'Devuelta', tag: tieneVenta ? 'falta anular venta GN' : undefined, grupo: 'devuelta', ...VERDE }
+      return { label: 'Devuelta', grupo: 'devuelta', ...VERDE }
     case 'cerrada':
       return { label: 'Cerrada', grupo: 'cerrada', ...GRIS }
     default:
@@ -91,16 +90,15 @@ function estadoFoto(s: Solicitud): { label: string; tag?: string; grupo: GrupoEs
 
 /** Estado de una solicitud INTERNA → etiqueta + color + grupo. */
 function estadoInterna(s: SolicitudInterna): { label: string; tag?: string; grupo: GrupoEstado } & typeof AMBAR {
-  const tieneVenta = !!s.ventas && Object.keys(s.ventas).length > 0
   switch (s.estado) {
     case 'pendiente':
       return { label: 'Pendiente de aprobar', grupo: 'pendiente', ...AMBAR }
     case 'aprobada':
-      return { label: 'Aprobada', tag: 'sin venta GN', grupo: 'enproceso', ...AZUL }
+      return { label: 'Aprobada', tag: 'sin separar', grupo: 'enproceso', ...AZUL }
     case 'retirada':
-      return { label: 'Con venta GN', grupo: 'conventagn', ...INDIGO }
+      return { label: 'Separado', grupo: 'conventagn', ...INDIGO }
     case 'devuelta':
-      return { label: 'Devuelta', tag: tieneVenta ? 'falta anular venta GN' : undefined, grupo: 'devuelta', ...VERDE }
+      return { label: 'Devuelta', grupo: 'devuelta', ...VERDE }
     case 'cerrada':
       return { label: 'Cerrada', grupo: 'cerrada', ...GRIS }
     case 'rechazada':

@@ -92,7 +92,7 @@ export function NuevaSolicitud({ onCancelar, onOk }: { onCancelar: () => void; o
           ))}
         </div>
         <div style={{ fontSize: 12, color: tipo === 'consumo' ? color.warningInk : color.mut, minHeight: 34 }}>
-          {tipo === 'consumo' ? '⚠ Baja definitiva de stock: la va a tener que aprobar un gerente.' : 'Al devolverla hay que anular la venta en Gestión Nube para reponer el stock.'}
+          {tipo === 'consumo' ? '⚠ Baja definitiva de stock: la va a tener que aprobar un gerente.' : 'El stock vuelve al escanear la devolución.'}
         </div>
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
