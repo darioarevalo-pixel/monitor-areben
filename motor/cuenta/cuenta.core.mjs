@@ -80,7 +80,9 @@ export function aplicar(movs) {
  * El SALDO DE APERTURA (`apertura`, sql/081) entra por su signo: + es una compra (la más vieja), − un pago (a favor).
  * Las filas de `cuenta_movimiento` (sql/025) → los movimientos de la cuenta. La anulación (`<ref>:anulacion`) se
  * NETEA con lo que da vuelta: una compra o un pago anulado del todo ⛔ aparece; la fecha es la del movimiento original.
- * @param {Array<{ tipo: string, ref: string, monto: any, fecha: string, detalle?: string, pedido?: string|null }>} filas  `fecha` = el día AR · `pedido`: el pedido mayorista de la compra
+ * La venta que CAMBIÓ DE CLIENTE (`cambiarClienteDeCompra`, 16-dic) tiene su `compra` en la cuenta del de antes: ahí la corrección la
+ * deja en 0, y en la del nuevo la fila con `entra` hace de compra (con su fecha).
+ * @param {Array<{ tipo: string, ref: string, monto: any, fecha: string, detalle?: string, pedido?: string|null, entra?: boolean|null }>} filas  `fecha` = el día AR · `pedido`: el pedido mayorista de la compra
  */
 export function movimientosDeLibro(filas) {
   const por = new Map()
@@ -88,13 +90,14 @@ export function movimientosDeLibro(filas) {
   // de antes SIGUE al pedido (a su compra viva), ⛔ se va a la más vieja: si no, «Pagó una parte» pasaba a «Sin pagar».
   const pedidoDe = new Map()
   for (const f of filas) {
-    if (f.tipo === 'compra' && f.pedido) pedidoDe.set(f.ref, String(f.pedido))
     // La CORRECCIÓN de un pedido mayorista (sql/090: `venta:<id>:correccion:<k>`) suma o resta a la compra de su venta, como la
     // anulación: ⛔ es un movimiento aparte (la fecha y el detalle siguen siendo los de la compra).
     const base = f.tipo === 'anulacion' ? String(f.ref).replace(/:anulacion$/, '') : f.tipo === 'correccion' ? String(f.ref).replace(/:correccion:.*$/, '') : f.ref
+    const esCompra = f.tipo === 'compra' || (f.tipo === 'correccion' && f.entra === true)
+    if (esCompra && f.pedido) pedidoDe.set(base, String(f.pedido))
     const m = por.get(base) ?? { ref: base, neto: 0, fecha: null, detalle: '' }
     m.neto = pesos(m.neto + Number(f.monto))
-    if (f.tipo !== 'anulacion' && f.tipo !== 'correccion') { m.fecha = f.fecha; m.detalle = f.detalle ?? ''; m.imputar = f.imputar ?? null }
+    if (esCompra || (f.tipo !== 'anulacion' && f.tipo !== 'correccion')) { m.fecha = f.fecha; m.detalle = f.detalle ?? ''; m.imputar = f.imputar ?? null }
     por.set(base, m)
   }
   const movs = []
