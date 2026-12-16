@@ -58,10 +58,23 @@ describe('preparación › etiqueta del pedido', () => {
     expect(pdf.buildPedidoPdf.mock.calls.map((c) => (c[0] as { numero: number }).numero)).toEqual([7758, 7758])
   })
 
+  it('sin la casilla no imprime sola, se puede imprimir a mano, y la compu lo recuerda (Bruno 16-dic)', async () => {
+    const casilla = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    expect(casilla.checked).toBe(true)
+    await act(async () => casilla.click())
+    await escanear()
+    expect(cartel()).toContain('Pedido #7758: a la bolsa')
+    expect(pdf.buildPedidoPdf).not.toHaveBeenCalled()
+    expect(localStorage.getItem('repo-etiqueta-pedido')).toBe('no')
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Imprimir etiqueta')!.click())
+    expect(pdf.buildPedidoPdf).toHaveBeenCalledTimes(1)
+  })
+
   it('una preparación de antes, sin números, sigue como siempre', async () => {
     await montar(cira)
     await escanear()
     expect(cartel()).toContain('Pedido: a la bolsa')
     expect(pdf.buildPedidoPdf).not.toHaveBeenCalled()
+    expect(host.querySelector('input[type="checkbox"]')).toBeNull()
   })
 })

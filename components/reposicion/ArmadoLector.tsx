@@ -18,7 +18,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, textoPedidos } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, guardarEtiquetaPedido, leerEtiquetaPedido, textoPedidos } from '@/lib/reposicion/paraPedido'
 import { modeloDe, ordenarModelo } from '@/lib/reposicion/grupos'
 import { buildEtiquetasPdf, buildPedidoPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import {
@@ -183,6 +183,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   const imprimirPedido = (l: LineaPedido, numero: number) => {
     buildPedidoPdf({ numero, name: l.name, size: talle(l.size) }).then((pdf) => imprimirPdf(pdf)).catch((e) => toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message))
   }
+  const [etiquetaPedido, setEtiquetaPedido] = useState(leerEtiquetaPedido)
   const conEtiquetaPedido = pedido.some((l) => l.nros?.length)
   // Al cerrar la ventana de impresión, el lector vuelve a escuchar solo.
   useEffect(() => {
@@ -291,7 +292,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     if (faltantes[l.linea.vid]) setFaltantes(({ [l.linea.vid]: _, ...resto }) => resto)
     avisar(l.pedido || l.exhibir || l.soloAlarma ? 'mira' : l.faltan > 0 ? 'ok' : 'suma', frase(l))
     if (fundas) imprimirFunda(l.linea)
-    if (l.nro) imprimirPedido(l.linea, l.nro)
+    if (l.nro && etiquetaPedido) imprimirPedido(l.linea, l.nro)
   }
 
   // ── De más con el PIN de la encargada (Bruno 30-nov) ──────────────────────────────────────
@@ -527,6 +528,23 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                 </button>
               )}
 
+              {conEtiquetaPedido && (
+                <label style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: font.sm, color: color.ink2, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={etiquetaPedido}
+                    onChange={(e) => {
+                      setEtiquetaPedido(e.target.checked)
+                      guardarEtiquetaPedido(e.target.checked)
+                      // ⛔ Sacarle el foco al lector: el próximo código tiene que entrar igual.
+                      setTimeout(() => inputRef.current?.focus(), 0)
+                    }}
+                    style={{ accentColor: 'var(--mo-brand-solid)', width: 16, height: 16 }}
+                  />
+                  Imprimir la etiqueta de pedido al escanear
+                </label>
+              )}
+
               {rapida && !devolucion && et && (
                 <ImpresionRapida
                   vars={varsInv}
@@ -538,7 +556,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                 />
               )}
 
-              <UltimaLectura l={ultima} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} />
+              <UltimaLectura l={ultima} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} sola={etiquetaPedido} />
 
               <section style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden' }}>
                 <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
@@ -701,7 +719,7 @@ function numeroTransferencia(t: { tandas?: { erp?: number | string | null; trans
   return String(ultima?.transfer_id ?? t.transfer_id ?? '')
 }
 
-function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: number) => void }) {
+function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: number) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
   if (!l)
     return <div style={{ padding: space[4], border: `1px solid ${color.line}`, borderRadius: 'var(--mo-r-xl)', textAlign: 'center', color: color.mut, fontSize: font.md, background: color.surface }}>Escaneá el primer producto.</div>
   const ok = l.faltan === 0
@@ -727,7 +745,7 @@ function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido }: { l: Extract<Le
               <div style={{ fontSize: 13, lineHeight: 1 }}>{talle(l.linea.size)}</div>
             </div>
             <Button variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => onEtiquetaPedido(l.linea, l.nro!)}>
-              Imprimir de nuevo
+              {sola ? 'Imprimir de nuevo' : 'Imprimir etiqueta'}
             </Button>
           </div>
         )}

@@ -388,7 +388,8 @@ dice cuáles van a la **bolsa de pedidos**.
 - 🔑 **Cada una dice de qué pedido es** (Darío 15-dic-2026, reporte d8f3ba45: «se confunden de bolsas»; maqueta con OK de Bruno
   16-dic): ícono y `#7761` en la lista, la preparación y los papeles; al escanear, «Pedido #7761: a la bolsa» y **sale sola la
   etiqueta de 50 × 25** (`buildPedidoPdf`) con número, producto y talle. Los números quedan congelados en la preparación
-  (`nros`, uno por unidad de `paraPedido`; si falta alguno, ninguno: mejor sin número que con el de otro).
+  (casilla «Imprimir la etiqueta de pedido al escanear» en la preparación: viene prendida y la recuerda cada compu, Bruno 16-dic;
+  `nros`, uno por unidad de `paraPedido`; si falta alguno, ninguno: mejor sin número que con el de otro).
 - 🔑 **Dos pedidos del mismo producto: el más viejo primero** (Bruno 16-dic). Lo que el Local YA tiene cuenta como del más viejo
   (`pedidosDeLoQueSeLleva`): si a la mañana se llevó la de #7758, la de la tarde es de #7764.
 

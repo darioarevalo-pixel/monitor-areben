@@ -94,6 +94,23 @@ export function pedidosDeLoQueSeLleva(numeros: number[], local: number, cant: nu
 /** Los números para mostrar, sin repetir: «#7758 · #7764». */
 export const textoPedidos = (nros: number[] | undefined) => [...new Set(nros ?? [])].map((n) => `#${n}`).join(' · ')
 
+const CLAVE_ETIQUETA = 'repo-etiqueta-pedido'
+/** ¿Sale sola la etiqueta del pedido al escanear? Se elige en la preparación y la recuerda esta compu (Bruno 16-dic-2026). */
+export function leerEtiquetaPedido(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_ETIQUETA) !== 'no'
+  } catch {
+    return true
+  }
+}
+export function guardarEtiquetaPedido(si: boolean) {
+  try {
+    localStorage.setItem(CLAVE_ETIQUETA, si ? 'si' : 'no')
+  } catch {
+    /* sin lugar o bloqueado: vale para esta vez */
+  }
+}
+
 /** Adónde va lo del pedido, en el cartel del escaneo y en los papeles. */
 export const avisoBolsa = (nros: number[] | undefined) => (nros?.length ? `Pedido ${textoPedidos(nros)}: a la bolsa` : 'Pedido: a la bolsa')
 
