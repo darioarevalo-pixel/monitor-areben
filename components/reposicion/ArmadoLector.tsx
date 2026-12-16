@@ -18,9 +18,9 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { GRUPOS_REPOSICION, grupoDe } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, textoPedidos } from '@/lib/reposicion/paraPedido'
 import { modeloDe, ordenarModelo } from '@/lib/reposicion/grupos'
-import { buildEtiquetasPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
+import { buildEtiquetasPdf, buildPedidoPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import {
   cancelarArmado,
   destino,
@@ -179,13 +179,18 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     if (!l.barcode) return toast.aviso(`${l.name} ${talle(l.size)}: no tiene código de barras en Areben Gestión. No se imprime.`)
     imprimirEtiquetaFunda(varDeLinea(l)).catch((e) => toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message))
   }
+  // Lo de un pedido sale con su etiqueta al escanear, para pegarla ahí mismo (Darío, 15-dic-2026: «se confunden de bolsas»).
+  const imprimirPedido = (l: LineaPedido, numero: number) => {
+    buildPedidoPdf({ numero, name: l.name, size: talle(l.size) }).then((pdf) => imprimirPdf(pdf)).catch((e) => toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message))
+  }
+  const conEtiquetaPedido = pedido.some((l) => l.nros?.length)
   // Al cerrar la ventana de impresión, el lector vuelve a escuchar solo.
   useEffect(() => {
-    if (!fundas) return
+    if (!fundas && !conEtiquetaPedido) return
     const volver = () => setTimeout(() => inputRef.current?.focus(), 0)
     window.addEventListener('focus', volver)
     return () => window.removeEventListener('focus', volver)
-  }, [fundas])
+  }, [fundas, conEtiquetaPedido])
   const varsInv = useMemo(() => inv.map(aVarianteEti), [inv])
 
   // ── Guardar: en el aparato al instante, en la base cada 1,5 s ──────────────────────────────
@@ -286,6 +291,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     if (faltantes[l.linea.vid]) setFaltantes(({ [l.linea.vid]: _, ...resto }) => resto)
     avisar(l.pedido || l.exhibir || l.soloAlarma ? 'mira' : l.faltan > 0 ? 'ok' : 'suma', frase(l))
     if (fundas) imprimirFunda(l.linea)
+    if (l.nro) imprimirPedido(l.linea, l.nro)
   }
 
   // ── De más con el PIN de la encargada (Bruno 30-nov) ──────────────────────────────────────
@@ -532,7 +538,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                 />
               )}
 
-              <UltimaLectura l={ultima} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} />
+              <UltimaLectura l={ultima} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} />
 
               <section style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden' }}>
                 <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
@@ -695,7 +701,7 @@ function numeroTransferencia(t: { tandas?: { erp?: number | string | null; trans
   return String(ultima?.transfer_id ?? t.transfer_id ?? '')
 }
 
-function UltimaLectura({ l, et, bolsa, foto }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null }) {
+function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: number) => void }) {
   if (!l)
     return <div style={{ padding: space[4], border: `1px solid ${color.line}`, borderRadius: 'var(--mo-r-xl)', textAlign: 'center', color: color.mut, fontSize: font.md, background: color.surface }}>Escaneá el primer producto.</div>
   const ok = l.faltan === 0
@@ -712,7 +718,19 @@ function UltimaLectura({ l, et, bolsa, foto }: { l: Extract<Lectura, { tipo: 'su
           // Devolución (Darío, 15-oct-2026): lo que va en bolsa, a la bolsa de SU producto; el resto, libre al carro.
           <div style={{ fontSize: 28, fontWeight: 800, color: bolsa.va ? color.brand : color.ink2 }}>{bolsa.va ? `${bolsa.va.nueva ? 'Bolsa nueva' : 'A la bolsa'} ${bolsa.va.bolsa}` : 'Libre al carro'}</div>
         )}
-        {l.pedido && <div style={{ fontSize: 28, fontWeight: 800, color: color.successInk }}>Pedido: a la bolsa</div>}
+        {l.pedido && <div style={{ fontSize: 28, fontWeight: 800, color: color.successInk }}>{avisoBolsa(l.nro ? [l.nro] : undefined)}</div>}
+        {l.nro && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap', margin: `${space[2]}px 0` }}>
+            <div role="img" aria-label={`Etiqueta de 50 × 25 del pedido #${l.nro}`} style={{ width: 200, height: 100, boxSizing: 'border-box', background: '#fff', color: '#000', border: `1px solid ${color.line2}`, borderRadius: 4, padding: '8px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', overflow: 'hidden', flex: 'none' }}>
+              <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>PEDIDO {l.nro}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.15 }}>{l.linea.name}</div>
+              <div style={{ fontSize: 13, lineHeight: 1 }}>{talle(l.linea.size)}</div>
+            </div>
+            <Button variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => onEtiquetaPedido(l.linea, l.nro!)}>
+              Imprimir de nuevo
+            </Button>
+          </div>
+        )}
         {l.soloAlarma && <div style={{ fontSize: font.lg, fontWeight: 800, color: color.brand }}>Con alarma · sin etiqueta de precio</div>}
         {l.exhibir && <div style={{ fontSize: font.lg, fontWeight: 800, color: color.warningInk }}>Para exhibir: alarma y etiquetas</div>}
         <div style={{ fontSize: 22, fontWeight: 700, color: color.ink }}>
@@ -769,7 +787,7 @@ function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, 
                 <b>{l.name}</b> <span style={{ color: color.mut }}>· {talle(l.size) || 'Única'}</span>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
                   <span style={{ fontSize: font.xs, color: color.mut2, marginRight: 4 }}>{l.sku || 'sin SKU'}</span>
-                  {(l.paraPedido || 0) > 0 && <ChipMarca m="pedido" texto={`${l.paraPedido} para pedido`} title="Las primeras que se escanean van a la bolsa de pedidos" />}
+                  {(l.paraPedido || 0) > 0 && <ChipMarca m="pedido" texto={textoPedidos(l.nros) || `${l.paraPedido} para pedido`} title="Las primeras que se escanean van a la bolsa de pedidos" />}
                   {l.exhibir && reponer && <ChipMarca m="exhibir" />}
                   {l.soloAlarma && reponer && <ChipMarca m="alarma" title="Todas con alarma, ninguna con etiqueta de precio" />}
                   {l.bolsa && <Pastilla tono="br" title="Va en la bolsa de su producto">En bolsa</Pastilla>}

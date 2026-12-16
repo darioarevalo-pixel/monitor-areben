@@ -16,7 +16,7 @@ import type { FilaVentas } from './porVentas'
 import type { RepoItem } from './tipos'
 
 /** Una prenda de un pedido sin armar, como la manda `action=pedidos-web` de `repo-armado`. */
-export type PrendaPedido = { sku: string; nombre: string; cantidad: number; reserva?: boolean }
+export type PrendaPedido = { numero?: number; sku: string; nombre: string; cantidad: number; reserva?: boolean }
 
 type Variante = Pick<RepoItem, 'vid' | 'sku' | 'name' | 'size' | 'local'>
 
@@ -41,14 +41,14 @@ function esLaMismaPrenda(v: Pick<Variante, 'name' | 'size'>, nombre: string): bo
     .every((palabra) => variante.split(/[^A-Z0-9]+/).includes(palabra))
 }
 
-/** `{ vid: unidades de esa variante en pedidos sin armar }`. `todas` es el inventario de la línea, para ver qué SKU se repiten. */
-export function unidadesEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, number> {
+/** Qué variante es cada prenda pedida (una línea de bikini son dos). En el orden de `prendas`. */
+function cruzar(todas: Variante[], prendas: PrendaPedido[]): { vid: string; p: PrendaPedido }[] {
   const porSku = new Map<string, Variante[]>()
   for (const v of todas) {
     const k = clave(v.sku)
     if (k) porSku.set(k, [...(porSku.get(k) ?? []), v])
   }
-  const out: Record<string, number> = {}
+  const out: { vid: string; p: PrendaPedido }[] = []
   for (const p of prendas) {
     // 🔴 La bikini 2027 se vende en TN como CONJUNTO y la línea trae el SKU de sus partes unido con «+»
     // (`BKC-0008-S+BKB-0008-M`: corpiño S + bombacha M; medido 26-nov en #7583 y #7586). En el inventario están
@@ -59,11 +59,43 @@ export function unidadesEnPedidos(todas: Variante[], prendas: PrendaPedido[]): R
       const candidatas = porSku.get(parte)
       if (!candidatas) continue
       const v = candidatas.length === 1 ? candidatas[0] : partes.length === 1 ? candidatas.find((c) => esLaMismaPrenda(c, p.nombre)) : undefined
-      if (v) out[v.vid] = (out[v.vid] || 0) + p.cantidad
+      if (v) out.push({ vid: v.vid, p })
     }
   }
   return out
 }
+
+/** `{ vid: unidades de esa variante en pedidos sin armar }`. `todas` es el inventario de la línea, para ver qué SKU se repiten. */
+export function unidadesEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const { vid, p } of cruzar(todas, prendas)) out[vid] = (out[vid] || 0) + p.cantidad
+  return out
+}
+
+/** `{ vid: el número de pedido de cada unidad }`, del pedido más viejo al más nuevo (así los manda el servidor). */
+export function numerosEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, number[]> {
+  const out: Record<string, number[]> = {}
+  for (const { vid, p } of cruzar(todas, prendas)) (out[vid] ||= []).push(...Array<number>(p.cantidad).fill(p.numero ?? 0))
+  return out
+}
+
+/**
+ * De qué pedido es cada unidad que se lleva (Darío 15-dic-2026: «se confunden de bolsas»): el más viejo primero.
+ * 🔑 Lo que el Local YA tiene es de los más viejos: si a la mañana se llevó la de #7758 y después entró #7764, la que se lleva
+ * ahora es de #7764, ⛔ otra vez de #7758. Sin el número de alguna ⇒ lista vacía: mejor sin número que con el de otro. Puro.
+ */
+export function pedidosDeLoQueSeLleva(numeros: number[], local: number, cant: number): number[] {
+  const n = paraPedidoDe(local, numeros.length, cant)
+  const yaEnLocal = numeros.length - Math.min(Math.max(0, -local), numeros.length)
+  const out = numeros.slice(yaEnLocal, yaEnLocal + n)
+  return out.every((x) => x > 0) ? out : []
+}
+
+/** Los números para mostrar, sin repetir: «#7758 · #7764». */
+export const textoPedidos = (nros: number[] | undefined) => [...new Set(nros ?? [])].map((n) => `#${n}`).join(' · ')
+
+/** Adónde va lo del pedido, en el cartel del escaneo y en los papeles. */
+export const avisoBolsa = (nros: number[] | undefined) => (nros?.length ? `Pedido ${textoPedidos(nros)}: a la bolsa` : 'Pedido: a la bolsa')
 
 /**
  * 🔴 **Después del corte el pedido RESERVA y el libro baja recién al ARMAR** (Bruno 16-nov, `esReservaTN` del motor). La

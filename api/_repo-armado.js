@@ -128,13 +128,13 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, armados: data || [] })
       }
       if (accion === 'pedidos-web') {
-        // Lo que necesita la alerta «Pedido» del armado: sólo la prenda, ni clienta ni plata. Va por acá porque
+        // Lo que necesita la alerta «Pedido» del armado: la prenda y el número de pedido (la etiqueta de la bolsa), ni clienta ni plata. Va por acá porque
         // quien arma puede no tener la Caja. La lectura y su caché son las de la Caja.
         // 🔑 De la Tienda Nube DE LA LÍNEA (12-nov-2026): Stunned tiene la suya (`docs/lineas.md`), con la base de Zattia.
         const tienda = store === 'zattia' && req.query.linea === 'stunned' ? 'stunned' : store
         try {
           const d = await leerPedidosWeb(req.headers && req.headers['x-monitor-auth'], Date.now(), tienda)
-          const prendas = d.pedidos.flatMap((p) => p.prendas.map((x) => ({ sku: x.sku, nombre: x.nombre, cantidad: x.cantidad, reserva: !!p.reserva })))
+          const prendas = d.pedidos.flatMap((p) => p.prendas.map((x) => ({ numero: p.numero, sku: x.sku, nombre: x.nombre, cantidad: x.cantidad, reserva: !!p.reserva })))
           return res.status(200).json({ ok: true, prendas, noLeidas: d.noLeidas })
         } catch {
           return res.status(502).json({ error: 'No se pudieron leer los pedidos de Tienda Nube.' })
