@@ -36,6 +36,16 @@ describe('Conteo de Depósito · por estante', () => {
     expect(visiblesDeGrupo(st, rto).map((p) => p.name)).toEqual(['REMERA A', 'REMERA B', 'REMERA C'])
   })
 
+  it('«Todos»: también los que están en 0; en blanco no frenan y quedan en 0', () => {
+    const rto = ordenDeposito(prods)[0].productos
+    const vis = visiblesDeGrupo({}, rto, true)
+    expect(vis.map((p) => p.name)).toEqual(['REMERA A', 'REMERA B', 'REMERA C'])
+    expect(pendientesDeGrupo({}, vis).map((x) => x.producto)).not.toContain('REMERA A')
+    const a = vis[0]
+    const fin = terminarVarios({}, [a], 1000)
+    expect(Object.values(fin[a.pid].dif)).toEqual([0])
+  })
+
   it('terminar categoría es estricto: bloquea los talles en blanco con stock, no los que están en 0', () => {
     const rto = ordenDeposito(prods)[0].productos
     const b = rto.find((p) => p.name === 'REMERA B')!

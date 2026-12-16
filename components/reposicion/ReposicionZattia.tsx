@@ -124,20 +124,23 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     setOrden(o)
     guardarOrden(o)
   }
-  // Los pedidos web sin preparar (Zattia 1-nov-2026, Stunned 12-nov): dicen qué negativos del Local son de un pedido. Se leen
-  // al abrir y con cada stock nuevo. `undefined` = leyendo · `null` = no se pudieron leer.
-  const [lectura, setLectura] = useState<{ clave: string; datos: { prendas: PrendaPedido[]; noLeidas: number } | null } | null>(null)
-  const claveLectura = `${linea}|${rep.lastUpdate?.getTime() ?? ''}`
-  const pedidosLeidos = lectura && lectura.clave === claveLectura ? lectura.datos : undefined
+  // Los pedidos web sin preparar (Zattia 1-nov-2026, Stunned 12-nov): dicen qué negativos del Local son de un pedido. Se piden
+  // A LA PAR del stock (15-dic-2026: antes salían después y la lista se reacomodaba). `undefined` = leyendo · `null` = no se
+  // pudieron leer. Al actualizar valen los de la lectura anterior de la línea hasta que llegan los nuevos.
+  const [lectura, setLectura] = useState<{ linea: LineaZ; clave: string; datos: { prendas: PrendaPedido[]; noLeidas: number } | null } | null>(null)
+  const claveLectura = `${linea}|${rep.vuelta}`
+  const pedidosLeidos = lectura && lectura.linea === linea ? lectura.datos : undefined
+  const leyendoPedidos = lectura?.clave !== claveLectura
   useEffect(() => {
+    if (!rep.vuelta) return
     let vivo = true
     leerPedidosSinArmar(linea)
-      .then((d) => vivo && setLectura({ clave: claveLectura, datos: d }))
-      .catch(() => vivo && setLectura({ clave: claveLectura, datos: null }))
+      .then((d) => vivo && setLectura({ linea, clave: claveLectura, datos: d }))
+      .catch(() => vivo && setLectura({ linea, clave: claveLectura, datos: null }))
     return () => {
       vivo = false
     }
-  }, [linea, claveLectura])
+  }, [linea, claveLectura, rep.vuelta])
   // Lo del Local (Pedido, negativos) es de Zattia y Stunned: en BDI el pedido sale del depósito.
   const pedidosWeb = bdi ? SIN_PEDIDOS : pedidosLeidos
   const enPedidos = useMemo(() => unidadesEnPedidos(inv, pedidosWeb?.prendas ?? []), [inv, pedidosWeb])
@@ -402,7 +405,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     let enPedidosAhora: Record<string, number> = {}
     if (s === 'llevar') {
       // La lista sale de los pedidos: hasta leerlos no se sabe qué negativo se lleva.
-      if (pedidosLeidos === undefined) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')
+      if (leyendoPedidos) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')
       // «Pedido» (Zattia 1-nov-2026, Stunned 12-nov): al mandar se vuelven a leer, para congelar lo último.
       if (!bdi) {
         let aviso = ''
@@ -771,6 +774,9 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         />
       ) : tab === 'historial' ? (
         <HistorialArmados linea={linea} fotoDe={fotoDe} />
+      ) : pedidosLeidos === undefined ? (
+        // Sin los pedidos la lista ⛔ se dibuja: saldría sin el grupo Pedidos y con otras cantidades (Bruno, 14-dic-2026).
+        <Esqueleto forma="tabla" filas={8} />
       ) : (
         <>
           <EstadoPreparacion armado={armados[sentido]} onResolver={(x) => void onResolver(x)} />

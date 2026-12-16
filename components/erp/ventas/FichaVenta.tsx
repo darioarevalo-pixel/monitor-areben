@@ -282,7 +282,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   const angosta = usePantallaAngosta()
   const verEnTn: AccionMenu[] = fila.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir', onClick: () => window.open(fila.link!, '_blank', 'noopener') }] : []
   const pie: PieFicha = esPedido
-    ? { principal: { label: 'Cobrar ↗', onClick: () => window.open('/cobranzas', '_blank', 'noopener') }, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : [])] }
+    ? { principal: puedeErp('cobrar') ? { label: 'Cobrar', onClick: () => abrirVentana('cobro') } : undefined, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : [])] }
     : {
         principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
@@ -365,7 +365,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
 
       {!angosta && <div className="acc">
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
-        {esPedido && <button type="button" className="b p" onClick={() => window.open('/cobranzas', '_blank', 'noopener')}><I k="plata" c="ic16" />Cobrar ↗</button>}
+        {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
         {puedeErp('cambiar') && (!esPedido || pedidoTN) && (cerradoTN ? <>
           <button type="button" className="b" disabled title={cerradoTN}><I k="candado" c="ic16" />Cambiar producto</button>
           {EMPAQUETADO.includes(fila.estadoKey) && <span className="pill t-ne" title={cerradoTN}><I k="caja" />Empaquetado</span>}

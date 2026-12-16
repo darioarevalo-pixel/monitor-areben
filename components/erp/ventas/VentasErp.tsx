@@ -436,7 +436,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         />
       )}
       {ventana?.tipo === 'cobro' && (ventana.fila.kind === 'pedido'
-        ? <VentanaCobroPedido marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />
+        ? // Cobrado, el pedido pasa a ser una VENTA (otro id): la ficha del pedido se cierra, si no quedaba «sin pagar» y con «Cobrar».
+          <VentanaCobroPedido marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} onHecho={(t) => { setFicha(null); despuesDeGuardar(t) }} />
         : <VentanaCobro marca={marca} fila={ventana.fila} puede={puede} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />)}
       {ventana?.tipo === 'imprimir' && <ModalImprimir marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} />}
       {ventana?.tipo === 'editar' && <VentanaEditar marca={marca} fila={ventana.fila} puede={puede} vendedores={vendedores} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} irACaja={(que, id) => (que === 'cambio' ? cambiarProducto(ventana.fila) : irACaja(que, id))} abrirCobro={() => setVentana({ ...ventana, tipo: 'cobro' })} anular={() => abrirFicha(ventana.fila, 'anular')} />}

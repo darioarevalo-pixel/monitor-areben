@@ -97,6 +97,8 @@ export function ConteoDeposito() {
   // del estante. BDI sigue con la lista por nombre.
   const esZattia = marca === 'zattia'
   const [modoLista, setModoLista] = useState<ModoLista>('estante')
+  // «Por estante» › Con stock | Todos: vive acá para que siga al volver de un producto.
+  const [verTodos, setVerTodos] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [aplicando, setAplicando] = useState(false)
   // El Excel de ESTE preview ya se bajó: no se vuelve a generar (reintentar sólo guarda).
@@ -552,6 +554,8 @@ export function ConteoDeposito() {
           onAplicar={onAplicar}
           modoLista={esZattia && !pedido ? modoLista : 'nombre'}
           setModoLista={esZattia && !pedido ? setModoLista : null}
+          verTodos={verTodos}
+          setVerTodos={setVerTodos}
           onSetEstante={onSetEstante}
           onTerminarGrupo={onTerminarGrupo}
           posiciones={posiciones}
@@ -579,6 +583,8 @@ function Lista({
   onAplicar,
   modoLista,
   setModoLista,
+  verTodos,
+  setVerTodos,
   onSetEstante,
   onTerminarGrupo,
   posiciones,
@@ -598,6 +604,8 @@ function Lista({
   modoLista: ModoLista
   /** null = sin selector (BDI: solo la lista por nombre). */
   setModoLista: ((m: ModoLista) => void) | null
+  verTodos: boolean
+  setVerTodos: (v: boolean) => void
   onSetEstante: (prod: CdepProducto, vid: string, val: string) => void
   onTerminarGrupo: (productos: CdepProducto[], grupo: string) => Promise<string | null>
   /** pid → posiciones en este depósito (del ERP); null = ⛔ se pudieron leer (sin columna). */
@@ -673,7 +681,7 @@ function Lista({
       )}
 
       {modoLista === 'estante' ? (
-        <Estante products={products} state={state} onSet={onSetEstante} onTerminarGrupo={onTerminarGrupo} onAbrir={onOpen} />
+        <Estante products={products} state={state} todos={verTodos} onTodos={setVerTodos} onSet={onSetEstante} onTerminarGrupo={onTerminarGrupo} onAbrir={onOpen} />
       ) : (
         <>
       <FilterBar>
