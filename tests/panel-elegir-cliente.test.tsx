@@ -158,6 +158,49 @@ describe('«Sin cliente» sin chat (Bruno 15-nov: el número del pedido puede �
     expect(cliente.entrarPedidoPanel).toHaveBeenCalledWith({ pedidoId: 'p1', clienteId: 'n1' })
   })
 
+  describe('número mal escrito en el catálogo (16-dic: un dígito de más)', () => {
+    const MAL = '34112345678'
+    beforeEach(() => {
+      cliente.leerPedidosSinCliente.mockReset()
+      cliente.leerPedidosSinCliente.mockResolvedValueOnce({ prendido: true, pedidos: [{ ...PEDIDO, telefono: MAL }] }).mockResolvedValue({ prendido: true, pedidos: [] })
+    })
+    const campo = () => document.querySelector<HTMLInputElement>('input[aria-label="WhatsApp"]')!
+    const elegir = async () => {
+      await escribir(document.querySelector<HTMLInputElement>('input[aria-label="Buscar el cliente"]')!, 'celu')
+      await esperar(350)
+      await act(async () => { boton(/Celulares Rosario · 20123456786/).click() })
+      await esperar()
+    }
+
+    it('sin corregirlo, el pedido pasa igual y ⛔ se anota el número', async () => {
+      await montarLista()
+      await act(async () => { boton('Elegir cliente').click() })
+      expect(campo().value).toBe(MAL)
+      await elegir()
+      expect(cliente.anotarWhatsappPanel).not.toHaveBeenCalled()
+      expect(cliente.entrarPedidoPanel).toHaveBeenCalledWith({ pedidoId: 'p1', clienteId: 'u1' })
+    })
+
+    it('corregido, se anota el bueno', async () => {
+      await montarLista()
+      await act(async () => { boton('Elegir cliente').click() })
+      await escribir(campo(), '3411234567')
+      await elegir()
+      expect(cliente.anotarWhatsappPanel).toHaveBeenCalledWith({ clienteId: 'u1', whatsapp: '3411234567', nombre: 'Roberto' })
+      expect(cliente.entrarPedidoPanel).toHaveBeenCalledWith({ pedidoId: 'p1', clienteId: 'u1' })
+    })
+
+    it('cliente nuevo: recién con un número que cierre', async () => {
+      await montarLista()
+      await act(async () => { boton('Elegir cliente').click() })
+      await act(async () => { boton('Es nuevo').click() })
+      await escribir(inputs()[0], 'Fundas Norte')
+      expect(boton('Crear cliente').disabled).toBe(true)
+      await escribir(campo(), '3411234567')
+      expect(boton('Crear cliente').disabled).toBe(false)
+    })
+  })
+
   it('si pasar el pedido falla, se ve el error y el pedido sigue en la lista', async () => {
     cliente.entrarPedidoPanel.mockRejectedValue(new Error('El pedido ya tiene pagos'))
     await montarLista()
