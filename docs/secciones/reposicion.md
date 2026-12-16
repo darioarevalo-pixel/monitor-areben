@@ -383,7 +383,15 @@ La Zebra está en la **misma compu** donde Lorena escanea (Darío). Sólo en la 
 
 Desde el Cyber, el Depósito de Zattia suma en Tienda Nube. La venta online sigue descontando del Local: si la prenda estaba
 en el depósito, el Local queda en negativo. La lista sigue siendo **una sola, con la suma de todo**, y al escanear la pantalla
-dice cuáles van a la **bolsa de pedidos** (una sola, sin separar por pedido; el local las reparte).
+dice cuáles van a la **bolsa de pedidos**.
+
+- 🔑 **Cada una dice de qué pedido es** (Darío 15-dic-2026, reporte d8f3ba45: «se confunden de bolsas»; maqueta con OK de Bruno
+  16-dic): ícono y `#7761` en la lista, la preparación y los papeles; al escanear, «Pedido #7761: a la bolsa» y **sale sola la
+  etiqueta de 50 × 25** (`buildPedidoPdf`) con número, producto y talle. Los números quedan congelados en la preparación
+  (casilla «Imprimir la etiqueta de pedido al escanear» en la preparación: viene prendida y la recuerda cada compu, Bruno 16-dic;
+  `nros`, uno por unidad de `paraPedido`; si falta alguno, ninguno: mejor sin número que con el de otro).
+- 🔑 **Dos pedidos del mismo producto: el más viejo primero** (Bruno 16-dic). Lo que el Local YA tiene cuenta como del más viejo
+  (`pedidosDeLoQueSeLleva`): si a la mañana se llevó la de #7758, la de la tarde es de #7764.
 
 - 🔴 **Después del corte el pedido RESERVA y el libro baja recién al ARMAR** (Bruno 16-nov, `esReservaTN`): el Local de una
   prenda pedida que está sólo en el depósito queda en 0, ⛔ en negativo, y la alerta ⛔ salía (25-nov: 0 renglones de pedido
@@ -403,7 +411,7 @@ dice cuáles van a la **bolsa de pedidos** (una sola, sin separar por pedido; el
 - 🔴 **Hay SKU repetidos** (17 el 1-nov; el corpiño y la bombacha Tayra comparten el suyo): ahí desempatan nombre y talle, y si
   no coinciden no hay alerta.
 - Los pedidos se leen al **Iniciar armado**, por `action=pedidos-web` de `repo-armado` (permiso de Reposición: quien arma puede no
-  tener la Caja; sólo la prenda, ni clienta ni plata). Si no se pueden leer, la pantalla lo dice y pregunta. Quedan congelados en
+  tener la Caja; sólo la prenda y el número, ni clienta ni plata). Si no se pueden leer, la pantalla lo dice y pregunta. Quedan congelados en
   el armado: ⛔ **un pedido cancelado con el armado empezado sigue diciendo «Pedido»**.
 - 🔴 **El negativo sale del último sync**: un pedido posterior no avisa. Por eso se actualiza el stock antes de iniciar.
 - **Apagado** frena el «llevar», salvo lo vendido: con el Local en negativo se lleva sólo eso (⛔ en BDI). **Todo exhibido** no

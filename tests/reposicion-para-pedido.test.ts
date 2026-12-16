@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agruparLista, cantidadFija, descontarReservas, grupoDe, paraPedidoDe, paraPedidoFila, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos } from '@/lib/reposicion/paraPedido'
+import { agruparLista, avisoBolsa, numerosEnPedidos, pedidosDeLoQueSeLleva, textoPedidos, cantidadFija, descontarReservas, grupoDe, paraPedidoDe, paraPedidoFila, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos } from '@/lib/reposicion/paraPedido'
 import { decidir, cfgVentas } from '@/lib/reposicion/porVentas'
 import { repoCfgDefault, type RepoItem } from '@/lib/reposicion/tipos'
 import type { FilaVentas } from '@/lib/reposicion/porVentas'
@@ -156,5 +156,27 @@ describe('después del corte el pedido RESERVA y el Local ⛔ queda en negativo 
     expect(decidir(it0, cfg, cv, '2026-11-25').llevar).toBe(0)
     const conReserva = separarNegativos(descontarReservas([it0], { n: 1 }), { n: 1 }).inv[0]
     expect(decidir(conReserva, cfg, cv, '2026-11-25').llevar).toBe(1)
+  })
+})
+
+describe('de qué pedido es cada unidad (Darío, 15-dic-2026: «se confunden de bolsas»)', () => {
+  const inv = [{ vid: 'c', sku: 'BKC-1-S', name: 'CORPIÑO', size: 'S', local: 0 }, { vid: 'b', sku: 'BKB-1-M', name: 'BOMBACHA', size: 'M', local: 0 }]
+  it('un número por unidad, en el orden de los pedidos; la bikini le da el suyo a las dos partes', () => {
+    const p = [{ numero: 7758, sku: 'BKC-1-S', nombre: '', cantidad: 2 }, { numero: 7764, sku: 'BKC-1-S+BKB-1-M', nombre: '', cantidad: 1 }]
+    expect(numerosEnPedidos(inv, p)).toEqual({ c: [7758, 7758, 7764], b: [7764] })
+  })
+  it('el más viejo primero, también si el depósito no alcanza', () => {
+    expect(pedidosDeLoQueSeLleva([7758, 7764], -2, 2)).toEqual([7758, 7764])
+    expect(pedidosDeLoQueSeLleva([7758, 7764], -2, 1)).toEqual([7758])
+  })
+  it('🔑 lo que el local ya tiene es del más viejo: lo que se lleva ahora es del siguiente', () => {
+    expect(pedidosDeLoQueSeLleva([7758, 7764], -1, 1)).toEqual([7764])
+    expect(pedidosDeLoQueSeLleva([7758], 0, 1)).toEqual([])
+  })
+  it('si falta un número, no se muestra ninguno', () => expect(pedidosDeLoQueSeLleva([7758, 0], -2, 2)).toEqual([]))
+  it('los textos', () => {
+    expect(textoPedidos([7758, 7758, 7764])).toBe('#7758 · #7764')
+    expect(avisoBolsa([7761])).toBe('Pedido #7761: a la bolsa')
+    expect(avisoBolsa(undefined)).toBe('Pedido: a la bolsa')
   })
 })

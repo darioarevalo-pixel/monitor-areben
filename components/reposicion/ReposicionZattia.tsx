@@ -52,7 +52,7 @@ import { ModalImprimirRepo } from './ModalImprimirRepo'
 import { BuscadorManual, ListaRepo, type GrupoLista, type ProdLista, type VarLista } from './ListaRepo'
 import { BarraRepo, ChipMarca, IconoInfo, IconoMarca, PALABRA_MARCA, Pastilla, type Marca } from './partes'
 import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion'
-import { descontarReservas, grupoDe, GRUPOS_REPOSICION, paraPedidoFila, reservadasEnPedidos, separarNegativos, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, textoPedidos, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
 import { cambiarCantidadesArmado, enviarAPreparar, leerHoy, leerPedidosSinArmar, pedidoDesde, prepararPedido, resolverArmado, resumenArmado, storeDeLinea, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
@@ -147,6 +147,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // Lo del Local (Pedido, negativos) es de Zattia y Stunned: en BDI el pedido sale del depósito.
   const pedidosWeb = bdi ? SIN_PEDIDOS : pedidosLeidos
   const enPedidos = useMemo(() => unidadesEnPedidos(inv, pedidosWeb?.prendas ?? []), [inv, pedidosWeb])
+  const numeros = useMemo(() => numerosEnPedidos(inv, pedidosWeb?.prendas ?? []), [inv, pedidosWeb])
   // 🔑 Negativo sin pedido = error de stock, ⛔ se repone (Darío, 12-nov-2026): va a «A revisar».
   const reservadas = useMemo(() => reservadasEnPedidos(inv, pedidosWeb?.prendas ?? []), [inv, pedidosWeb])
   const { inv: invCalculo, revisar } = useMemo(
@@ -233,8 +234,9 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     const soloAlarma = l ? !!l.soloAlarma : (fm ?? f).d.soloAlarma
     const n = cantLlevar(f, manual)
     const pp = manual ? 0 : paraPedido(f)
-    const out: { m: Marca; title: string }[] = []
-    if (pp > 0) out.push({ m: 'pedido', title: `${pp} para pedido: las primeras que se escanean van a la bolsa de pedidos` })
+    const out: { m: Marca; title: string; texto?: string }[] = []
+    const nros = textoPedidos(armLlevar ? l?.nros : pedidosDeLoQueSeLleva(numeros[f.it.vid] ?? [], f.it.local, n))
+    if (pp > 0) out.push({ m: 'pedido', ...(nros ? { texto: nros } : {}), title: `${pp} para pedido: las primeras que se escanean van a la bolsa de pedidos` })
     if (exhibir && n > pp) out.push({ m: 'exhibir', title: 'Local en 0: la primera va con alarma, etiqueta de precio y etiqueta de formas de pago' })
     if (soloAlarma && n > pp + (exhibir ? 1 : 0)) out.push({ m: 'alarma', title: 'Todas con alarma, ninguna con etiqueta de precio' })
     const ne = noEncontrados[f.it.vid]
@@ -272,8 +274,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         manualDev.map((f) => ({ f, cant: agregados.devolver[f.it.vid] || 0 })),
       ),
     )
-  const pedidoLlevar = (enPedidosAhora: Record<string, number>) => pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado)
-  const pedidoActual = (s: Sentido): LineaPedido[] => abierto(s)?.pedido ?? (s === 'llevar' ? pedidoLlevar(enPedidos) : pedidoDev())
+  const pedidoLlevar = (enPedidosAhora: Record<string, number>, numerosAhora: Record<string, number[]>) => pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado, numerosAhora)
+  const pedidoActual = (s: Sentido): LineaPedido[] => abierto(s)?.pedido ?? (s === 'llevar' ? pedidoLlevar(enPedidos, numeros) : pedidoDev())
 
   // La info de Tienda Nube de la devolución: alta y precio promocional (Darío, 19-oct-2026).
   const infoTn = (g: { pid: string; name: string; sku?: string }) => {
@@ -417,6 +419,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const onEnviar = async (s: Sentido) => {
     if (abierto(s)) return
     let enPedidosAhora: Record<string, number> = {}
+    let numerosAhora: Record<string, number[]> = {}
     if (s === 'llevar') {
       // La lista sale de los pedidos: hasta leerlos no se sabe qué negativo se lleva.
       if (leyendoPedidos) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')
@@ -426,6 +429,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         try {
           const d = await leerPedidosSinArmar(linea)
           enPedidosAhora = unidadesEnPedidos(inv, d.prendas)
+          numerosAhora = numerosEnPedidos(inv, d.prendas)
           if (d.noLeidas > 0) aviso = `No se pudieron leer ${d.noLeidas === 1 ? '1 pedido' : `${d.noLeidas} pedidos`}: esos productos no van a avisar «Pedido».`
         } catch {
           aviso = 'No se pudieron leer los pedidos web: ningún producto va a avisar «Pedido». Conviene reintentar.'
@@ -433,7 +437,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         if (aviso && !(await confirmar({ titulo: 'Pedidos web sin leer', tono: 'warning', ok: 'Enviar igual', mensaje: aviso }))) return
       }
     }
-    const pedido = s === 'llevar' ? pedidoLlevar(enPedidosAhora) : pedidoDev()
+    const pedido = s === 'llevar' ? pedidoLlevar(enPedidosAhora, numerosAhora) : pedidoDev()
     if (!pedido.length) return toast.aviso(s === 'llevar' ? 'No hay productos para reponer.' : 'No hay productos para devolver.')
     // Una lista con stock viejo pide lo que ya se movió ayer.
     if (edadMin != null && edadMin >= 360 && !(await confirmar({ titulo: `Stock desactualizado (${antiguedad})`, tono: 'warning', ok: 'Enviar igual', mensaje: 'Conviene actualizar el stock antes de enviar.' }))) return
@@ -515,7 +519,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     const filasP = enRecorrido(s, lin, pedido).map((l) => {
       const marcas: string[] = []
       if (s === 'llevar') {
-        if (l.paraPedido) marcas.push('Pedido: a la bolsa')
+        if (l.paraPedido) marcas.push(avisoBolsa(l.nros))
         const ne = lin === linea ? noEncontrados[l.vid] : undefined
         if (ne) marcas.push(`No encontrado ${veces(ne.veces)}`)
         if (l.caja) marcas.push(`Caja cerrada de ${l.caja}`)
@@ -539,8 +543,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const imprimirA4 = (s: Sentido, pedido: LineaPedido[], lin: LineaZ = linea) =>
     reposicionPDFFilas(
       // Al papel va sólo lo que se hace (Darío, 11-oct): ni stock ni ventas, ni «para exhibir» (lo avisa el escaneo).
-      // Por posición ⛔ hay títulos (saldrían repetidos): el pedido lo dice el renglón.
-      enRecorrido(s, lin, pedido).map((l) => ({ nota: s === 'llevar' && orden === 'posicion' && l.paraPedido && tieneDosGrupos(pedido) ? 'Pedido: a la bolsa' : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (orden === 'posicion' ? undefined : l.paraPedido ? 'Pedidos' : 'Reposición') : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
+      // Por posición ⛔ hay títulos (saldrían repetidos): el pedido lo dice el renglón. Con el número, siempre.
+      enRecorrido(s, lin, pedido).map((l) => ({ nota: s === 'llevar' && l.paraPedido && (l.nros?.length || (orden === 'posicion' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (orden === 'posicion' ? undefined : l.paraPedido ? 'Pedidos' : 'Reposición') : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
       lin,
       lin === linea ? rep.lastUpdate : null,
       s === 'llevar' ? 'Reposición del local' : 'Devolución al depósito',

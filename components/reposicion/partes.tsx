@@ -88,8 +88,9 @@ function TrazoMarca({ m, size }: { m: Marca; size: number }) {
 }
 
 /** La marca sólo con el ícono (la lista: «así no ensancha la vista»); la palabra, al pasar el mouse. */
-export function IconoMarca({ m, title }: { m: Marca; title?: string }) {
+export function IconoMarca({ m, title, texto }: { m: Marca; title?: string; /** Al lado del ícono: el número del pedido. */ texto?: string }) {
   const t = TONO[m]
+  if (texto) return <ChipMarca m={m} texto={texto} title={title} />
   return (
     <span role="img" aria-label={PALABRA_MARCA[m]} title={title ?? PALABRA_MARCA[m]} style={{ width: 22, height: 22, borderRadius: 999, border: `1px solid ${t.borde}`, background: t.bg, color: t.fg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
       <TrazoMarca m={m} size={12} />
