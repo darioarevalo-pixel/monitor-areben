@@ -20,12 +20,12 @@
  * Las funciones con `db` reciben un cliente pg CONECTADO y sin transacción (como `registrarVenta`, que abre la suya).
  * Devuelven `{ ok: true, … }` o `{ ok: false, error }`.
  */
-import { anularVenta, reemplazarVenta, registrarVenta } from '../venta/registrar.mjs'
+import { anularVenta, registrarVenta } from '../venta/registrar.mjs'
 import { corregirPedidoDentro } from '../venta/correccion.mjs'
 import { redondear } from '../venta/redondeo.mjs'
 import { redondeoDe } from '../venta/redondeo-db.mjs'
 import { pendienteDeVentas } from '../cuenta/cuenta.mjs'
-import { creditoDe } from '../cuenta/libro.mjs'
+import { cambiarClienteDeCompra, creditoDe, cuentaBloqueada } from '../cuenta/libro.mjs'
 import { leerCortes, ventaMayoristaReal } from '../llave-corte.mjs'
 import { reservadoOnlineDe } from '../tn/armado.mjs'
 import { faltaBajar } from './apartado.mjs'
@@ -123,7 +123,7 @@ export const mismasLineas = (a, b) => {
 export const envioDe = (p) => (p?.envio != null && Number(p.envio) > 0 ? pesos(p.envio) : 0)
 
 /**
- * La venta del pedido para `registrarVenta` / `reemplazarVenta`. Puro.
+ * La venta del pedido para `registrarVenta`. Puro.
  * @param {{ pedido: object, lineas: any[], total: number, cliente_id: string, cuenta: string, usuario: string, real: boolean, n?: number }} p
  */
 export function ventaDePedido({ pedido, lineas, total, cliente_id, cuenta, usuario, real, n = 1 }) {
@@ -190,7 +190,7 @@ export async function entrarPedidoMayorista(db, e, { env = process.env, sinClien
   if (!p) return falla('NO_ENCONTRADO', 'No está ese pedido', 'pedido_id')
   // 15-nov (Darío): el que entró a «Pedido mayorista» se PASA a su cliente con el mismo verbo («Entrar» desde el chat).
   if (p.venta_id && esFichaSinCliente(p.cliente_id) && !p.anulado_en && UUID.test(String(e.cliente_id ?? '')) && !esFichaSinCliente(e.cliente_id)) {
-    return pasarACliente(db, p, e, usuario, env)
+    return pasarACliente(db, p, e, usuario)
   }
   if (p.venta_id) return { ok: true, ya: true, pedido: { id: p.id, numero: p.numero }, venta_id: p.venta_id }
   if (p.anulado_en) return falla('ANULADO', `El pedido ${p.numero} está anulado`)
@@ -220,37 +220,44 @@ export async function entrarPedidoMayorista(db, e, { env = process.env, sinClien
 }
 
 /**
- * Pasar a su cliente un pedido que entró a la ficha general «Pedido mayorista» (Darío 15-nov). La venta se REEMPLAZA por la
- * misma con el cliente nuevo (`reemplazarVenta`: la reserva vuelve y se vuelve a tomar en la misma transacción ⇒ el stock
- * queda igual). ⛔ si el depósito ya empezó, ni si ya tiene pagos cargados a la ficha general (le quedarían a favor a ella).
+ * Pasar a su cliente un pedido que entró a la ficha general «Pedido mayorista» (Darío 15-nov). 🔑 Bruno, 16-dic: «se tiene que poder
+ * cambiar el cliente sin poder anular venta» (pedido 190) ⇒ es la MISMA venta con el mismo número (era `reemplazarVenta`: anulaba y
+ * creaba otra): cambia su cliente, queda en `venta_edicion` y la deuda pasa de una cuenta a la otra. El stock ⛔ se toca.
+ * ⛔ si el depósito ya empezó, ni si ya tiene pagos cargados a la ficha general (le quedarían a favor a ella).
  */
-async function pasarACliente(db, p, e, usuario, env) {
-  if (p.preparacion_en) return falla('EN_PREPARACION', `El depósito ya empezó a armar el pedido ${p.numero}: no se cambia`)
-  const [cli] = await q(db, 'select id::text, nombre from cliente where id = $1 and empresa_id = $2', [e.cliente_id, p.empresa_id])
+async function pasarACliente(db, p0, e, usuario) {
+  const [cli] = await q(db, 'select id::text, nombre from cliente where id = $1 and empresa_id = $2', [e.cliente_id, p0.empresa_id])
   if (!cli) return falla('FALTA_CLIENTE', 'No está ese cliente', 'cliente_id')
   if (e.persona_id != null) {
     const [w] = UUID.test(String(e.persona_id)) ? await q(db, 'select cliente_id::text from cliente_whatsapp where id = $1', [e.persona_id]) : []
     if (!w || w.cliente_id !== cli.id) return falla('ENTRADA_INVALIDA', 'Esa persona no es de ese cliente', 'persona_id')
   }
-  const { pendientes } = await pendienteDeVentas(db, { venta_ids: [p.venta_id] })
-  if (Math.abs(Number(pendientes?.[p.venta_id] ?? 0) - p.total) > 0.01) {
-    return falla('TIENE_PAGOS', `El pedido ${p.numero} ya tiene pagos cargados en «${NOMBRE_FICHA_SIN_CLIENTE}»: no se pasa de cliente`)
-  }
-  const [vieja] = await q(db, 'select prueba from venta where id = $1', [p.venta_id])
-  const real = ventaMayoristaReal(p.marca, await leerCortes(db), env)
-  if (real === vieja.prueba) return falla('CAMBIO_DE_LLAVE', `El pedido ${p.numero} entró ${vieja.prueba ? 'de prueba' : 'real'} y la llave cambió: se anula y se vuelve a entrar`)
-  const cuenta = await cuentaCorrienteDe(db, p.marca)
-  if (!cuenta) return falla('SIN_CUENTA_CORRIENTE', `${p.marca} no tiene la cuenta «Cuenta corriente» (sql/025)`)
-  const [{ n }] = await q(db, `select count(*)::int as n from venta where origen = 'mayorista' and (origen_ref = $1 or origen_ref like $2)`, [origenRefPedido(p), `${origenRefPedido(p)}:%`])
-  const nueva = ventaDePedido({ pedido: p, lineas: p.lineas, total: p.total, cliente_id: cli.id, cuenta, usuario, real, n: n + 1 })
-  const r = await reemplazarVenta(db, { venta_id: p.venta_id, motivo: `Pedido ${p.numero}: pasa de «${NOMBRE_FICHA_SIN_CLIENTE}» a ${cli.nombre} (${usuario})`, usuario, nueva })
-  if (!r.ok) return r
-  await enTransaccion(db, async () => {
-    await q(db, 'update pedido_mayorista set venta_id = $2, cliente_id = $3, persona_id = $4, editado_en = now() where id = $1', [p.id, r.venta.id, cli.id, e.persona_id ?? null])
+  return enTransaccion(db, async () => {
+    const p = await leerPedido(db, p0.id, { bloquear: true })
+    if (p.anulado_en) return falla('ANULADO', `El pedido ${p.numero} está anulado`)
+    if (!esFichaSinCliente(p.cliente_id)) return { ok: true, ya: true, pedido: { id: p.id, numero: p.numero }, venta_id: p.venta_id }
+    if (p.preparacion_en) return falla('EN_PREPARACION', `El depósito ya empezó a armar el pedido ${p.numero}: no se cambia`)
+    const [v] = await q(db, 'select id::text, empresa_id, numero, marca, prueba, estado, cliente_id::text from venta where id = $1 for update', [p.venta_id])
+    if (v.estado === 'anulada') return falla('ANULADA', `La venta ${Number(v.numero)} está anulada`)
+    const [fac] = await q(db, 'select 1 from venta_factura where venta_id = $1 limit 1', [v.id])
+    if (fac) return falla('FACTURADA', `La venta ${Number(v.numero)} ya tiene factura: se corrige con una nota de crédito`)
+    // Las dos cuentas bloqueadas (siempre en el mismo orden) ANTES de mirar si tiene pagos: un pago a la vez ⛔ se cuela.
+    for (const cliente_id of [v.cliente_id, cli.id].sort()) await cuentaBloqueada(db, { cliente_id, marca: v.marca, prueba: v.prueba })
+    const { pendientes } = await pendienteDeVentas(db, { venta_ids: [v.id] })
+    if (Math.abs(Number(pendientes?.[v.id] ?? 0) - p.total) > 0.01) {
+      return falla('TIENE_PAGOS', `El pedido ${p.numero} ya tiene pagos cargados en «${NOMBRE_FICHA_SIN_CLIENTE}»: no se pasa de cliente`)
+    }
+    const motivo = `Pedido ${p.numero}: pasa de «${NOMBRE_FICHA_SIN_CLIENTE}» a ${cli.nombre}`
+    await cambiarClienteDeCompra(db, { venta_id: v.id, de: v.cliente_id, a: cli.id, pedido_id: p.id, motivo, usuario })
+    await q(db, 'update venta set cliente_id = $2 where id = $1', [v.id, cli.id])
+    await q(db, `insert into venta_edicion (empresa_id, venta_id, campo, antes, despues, usuario) values ($1, $2, 'cliente', $3, $4, $5)`,
+      [v.empresa_id, v.id, JSON.stringify({ id: v.cliente_id, nombre: NOMBRE_FICHA_SIN_CLIENTE }), JSON.stringify(cli), usuario])
+    await q(db, 'update pedido_mayorista set cliente_id = $2, persona_id = $3, editado_en = now() where id = $1', [p.id, cli.id, e.persona_id ?? null])
     // El motivo `cambio` (la check de la 064): lo que cambió es el CLIENTE, el resto queda igual.
     await cambio(db, p, 'cambio', usuario, { ...foto(p), cliente: NOMBRE_FICHA_SIN_CLIENTE }, { ...foto(p), cliente: cli.nombre, cliente_id: cli.id })
+    const [venta] = await q(db, 'select * from venta where id = $1', [v.id])
+    return { ok: true, ya: false, paso_de_cliente: true, pedido: { id: p.id, numero: p.numero }, venta_id: v.id, venta: { ...venta, numero: Number(venta.numero) }, avisos: [] }
   })
-  return { ok: true, ya: false, paso_de_cliente: true, pedido: { id: p.id, numero: p.numero }, venta_id: r.venta.id, venta: r.venta, avisos: r.avisos ?? [] }
 }
 
 /**
