@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Marca } from '@/lib/nav.datos'
-import { leerRepoConfig } from '@/lib/reposicion/cfg'
+import { leerRepoConfig, leerRepoConfigOTirar } from '@/lib/reposicion/cfg'
 import { guardarRepoConfig, leerReposicionErp } from '@/lib/reposicion/cliente'
+import type { IngresoZattia } from '@/lib/reposicion/enPreparacion'
 import { cfgVentas } from '@/lib/reposicion/porVentas'
 import { repoCfgDefault, type RepoCfg } from '@/lib/reposicion/tipos'
 import type { FilaInvRepo } from '@/lib/reposicion/inventario'
@@ -26,6 +27,8 @@ export type EstadoReposicion = {
    * pueden mirar ventanas distintas; cada una divide por la suya). Vacío en BDI.
    */
   vvPorDias: Record<number, Record<string, number>>
+  /** Zattia: lo que entró de compras (queda «En preparación» solo). Vacío en BDI. */
+  ingresos: IngresoZattia[]
   lastUpdate: Date | null
   /** Sube cada vez que EMPIEZA una lectura (0 = todavía ninguna): los pedidos web se piden a la par del stock. */
   vuelta: number
@@ -33,6 +36,11 @@ export type EstadoReposicion = {
   error: string | null
   shareStatus: ShareStatus
   guardarCfg: (cfg: RepoCfg) => void
+  /**
+   * Cambia la config sobre la ÚLTIMA guardada (la vuelve a leer antes de guardar): varias personas tocan «Listo para local»
+   * y la config se guarda entera; con la de esta pantalla se pisaría lo que tocó otro. `false` si no se pudo guardar.
+   */
+  cambiarCfg: (fn: (cfg: RepoCfg) => RepoCfg) => Promise<boolean>
   /** Vuelve a leer de Areben Gestión (unos segundos). */
   traer: () => Promise<void>
 }
@@ -42,12 +50,14 @@ export function useReposicion(marca: Marca): EstadoReposicion {
   const [rawInv, setRawInv] = useState<FilaInvRepo[]>([])
   const [s7, setS7] = useState<Record<string, number>>({})
   const [vvPorDias, setVvPorDias] = useState<Record<number, Record<string, number>>>({})
+  const [ingresos, setIngresos] = useState<IngresoZattia[]>([])
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
   const [vuelta, setVuelta] = useState(0)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [shareStatus, setShareStatus] = useState<ShareStatus>({ txt: '', color: '#6B7280' })
   const saveT = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cola = useRef<Promise<unknown>>(Promise.resolve())
   const marcaRef = useRef(marca)
   useEffect(() => {
     marcaRef.current = marca
@@ -67,6 +77,7 @@ export function useReposicion(marca: Marca): EstadoReposicion {
       // ⛔ se movía: mostraba el stock de la mañana con una hora vieja.
       const d = await leerReposicionErp(marca, [7, ...ventanas])
       setRawInv(d.inventario)
+      setIngresos(d.ingresos ?? [])
       setS7(d.ventas[7] || {})
       setVvPorDias(Object.fromEntries(ventanas.map((n) => [n, d.ventas[n] || {}])))
       // La hora en que el servidor leyó el libro: ES la del stock que se ve (⛔ la del navegador).
@@ -98,5 +109,27 @@ export function useReposicion(marca: Marca): EstadoReposicion {
     [marca],
   )
 
-  return { cfg, rawInv, s7, vvPorDias, lastUpdate, vuelta, cargando, error, shareStatus, guardarCfg, traer }
+  const cambiarCfg = useCallback(
+    (fn: (cfg: RepoCfg) => RepoCfg) => {
+      setCfg(fn)
+      // De a uno: dos toques seguidos ⛔ leen la misma config.
+      const paso = cola.current.then(async () => {
+        try {
+          const r = await guardarRepoConfig(marca, fn(await leerRepoConfigOTirar(marca)))
+          if (!r.ok) throw new Error(r.error)
+          return true
+        } catch {
+          // Lo que se ve tiene que ser lo guardado.
+          const real = await leerRepoConfigOTirar(marca).catch(() => null)
+          if (real && marcaRef.current === marca) setCfg(real)
+          return false
+        }
+      })
+      cola.current = paso
+      return paso
+    },
+    [marca],
+  )
+
+  return { cfg, rawInv, s7, vvPorDias, lastUpdate, vuelta, cargando, error, shareStatus, guardarCfg, cambiarCfg, ingresos, traer }
 }

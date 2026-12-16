@@ -198,6 +198,20 @@ Los diseños nuevos que llegan y todavía se están etiquetando ⛔ van al local
 - El parte de la mañana avisa en «Sin terminar» lo que lleva 3 días o más (`lib/parte/preparacion.core.js`). Lo lee de
   bdi-catalogo con la llave del reloj (`STOCK_CRON_KEY`), que ahí abre sólo ese GET.
 
+### Zattia: queda solo (Darío, 16-dic-2026)
+
+«Ayer hubo ingreso que todavía falta etiquetar … la vista es larguísima»: 145 de las 166 unidades eran del viaje del 15-dic.
+
+- Lo que entra de una compra (`tipo='ingreso'` en el libro, línea `zattia`, desde `INGRESOS_DESDE`) está en preparación **solo**:
+  `api/_reposicion-erp.js` devuelve `ingresos` (último ingreso y proveedor por producto) y `conIngresos` lo suma a la config
+  **de cálculo** (`cfgCalc`). 🔴 `cfgCalc` ⛔ se guarda nunca.
+- Se guarda sólo lo liberado: `cfg.listos` (pid → hora del STOCK que se veía al tocar). Un ingreso posterior lo vuelve a poner.
+- Frena el producto entero, ⛔ sólo lo que entró. Lo vendido en un pedido (Local en negativo) se pide igual.
+- Cartel por proveedor; se abre y se libera por producto. El botón: Darío, Bruno y **Lorena** (por nombre, `puedeListo`).
+- 🔑 «Listo para local» guarda con `cambiarCfg` (lee la última config y guarda encima), ⛔ con la de la pantalla: son varios
+  tocando a la vez y la config se guarda entera. Si no la puede leer, ⛔ guarda.
+- Stunned ⛔ entra: hoy no tiene ingresos de compra en el libro. El parte de la mañana avisa sólo lo de BDI.
+
 ## El correo de los lunes (BDI, 12-oct-2026)
 
 Lo que la reposición descubre y no puede resolver, porque son decisiones de Darío: «la reposición se

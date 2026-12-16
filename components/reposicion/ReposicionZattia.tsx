@@ -29,11 +29,12 @@ import { useRecargarDatos } from '@/components/productos/BotonRecargar'
 import { puedeEliminarTn } from '@/components/caducados/eliminarTn'
 import { imagenDe, indexarTn, matchTn } from '@/lib/tn'
 import { construirInv } from '@/lib/reposicion/inventario'
+import { normNombre } from '@/lib/caducados'
 import { aplicarCats } from '@/lib/reposicion/core'
 import { CAMPO_LINEA, cfgVentas, decidirTodo, hoyAR, listaLlevar, type FilaVentas, type LineaZ } from '@/lib/reposicion/porVentas'
 import { esStunned, ETIQUETA_LINEA } from '@/lib/lineas'
 import { apagarProductos, localPorProducto, quedanEnCero } from '@/lib/reposicion/sinReponer'
-import { DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, type FilaPreparacion } from '@/lib/reposicion/enPreparacion'
+import { conIngresos, DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, porProveedor, type FilaPreparacion } from '@/lib/reposicion/enPreparacion'
 import { filasDevolucionBdi, grupoBdi } from '@/lib/reposicion/devolucionBdi'
 import { reposicionPDFFilas } from '@/lib/reposicion/pdf'
 import { escaneoDe, escaneoPorDefecto } from '@/lib/reposicion/escaneo'
@@ -73,6 +74,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const puedeMarcar = puedeEliminarTn(perfil)
 
   const bdi = marca === 'bdi'
+  // «Listo para local» en Zattia también lo toca Lorena, que sabe cuándo terminan de etiquetar (Darío, 16-dic-2026).
+  const puedeListo = puedeMarcar || (!bdi && normNombre(perfil?.name) === 'LORENA REYES')
   // Depósito y Local: sólo «Para preparar» (Bruno 12-dic-2026: «no necesitan ver que tiene que reponer»).
   const solo = soloParaPreparar(perfil, bdi ? 'bdi' : 'zattia')
   // Stunned desde BDI cambia la marca y la pantalla se vuelve a montar: la línea elegida se pasa por la pestaña del navegador.
@@ -156,13 +159,24 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     const res = reservadasEnPedidos(invCalculo, pedidosLeidos.prendas)
     return invCalculo.map((it) => ({ ...it, reservadoPedidos: res[it.vid] || 0 }))
   }, [bdi, pedidosLeidos, invCalculo])
-  const filas = useMemo(() => decidirTodo(invBdi, cfg, hoy, linea), [invBdi, cfg, hoy, linea])
+  // Zattia: lo que entró de una compra está en preparación hasta «Listo para local». ⛔ Se guarda `cfgCalc`, siempre `cfg`.
+  const cfgCalc = useMemo(() => (linea === 'zattia' ? conIngresos(cfg, rep.ingresos) : cfg), [linea, cfg, rep.ingresos])
+  const filas = useMemo(() => decidirTodo(invBdi, cfgCalc, hoy, linea), [invBdi, cfgCalc, hoy, linea])
   const filaDe = useMemo(() => new Map(filas.map((f) => [f.it.vid, f])), [filas])
   const fotoDe = useCallback((it: { sku?: string; name: string }) => (tnIdx ? imagenDe({ sku: it.sku ?? null, name: it.name }, tnIdx) : null), [tnIdx])
   const ubicDe = useMemo(() => Object.fromEntries(inv.map((it) => [it.vid, it.ubic || ''])) as Record<string, string>, [inv])
   const llevar = useMemo(() => listaLlevar(filas), [filas])
-  // BDI: los diseños nuevos que se están etiquetando (Darío, 6-dic-2026).
-  const enPrep = useMemo(() => (bdi ? listaPreparacion(cfg, hoy, (pid) => prodById[pid]?.name) : []), [bdi, cfg, hoy, prodById])
+  // Lo que se está etiquetando (BDI 6-dic-2026, Zattia 16-dic): en Zattia, sólo lo de la línea que todavía está en el depósito.
+  const enPrep = useMemo(() => {
+    if (bdi) return listaPreparacion(cfgCalc, hoy, (pid) => prodById[pid]?.name)
+    const enDep = new Map(inv.filter((it) => it.deposito > 0).map((it) => [String(it.pid), it.name]))
+    return listaPreparacion(cfgCalc, hoy, (pid) => enDep.get(pid)).filter((f) => enDep.has(f.pid))
+  }, [bdi, cfgCalc, hoy, prodById, inv])
+  const onListo = async (pids: string[], proveedor?: string) => {
+    if (proveedor && !(await confirmar({ titulo: `${proveedor}: ¿listo para local?`, tono: 'brand', ok: 'Listo para local', mensaje: `${pids.length} ${pids.length === 1 ? 'producto pasa' : 'productos pasan'} a Reposición.` }))) return
+    const hasta = bdi ? undefined : (rep.lastUpdate ?? undefined)
+    if (!(await rep.cambiarCfg((c) => listoParaLocal(c, pids, hasta)))) toast.error('No se pudo guardar «Listo para local». Probá de nuevo.')
+  }
   // BDI: la devolución sale de la lista que decidió Darío (4-nov-2026).
   const filasDevolver = useMemo(() => (bdi ? filasDevolucionBdi(filas) : filas), [bdi, filas])
   const vendidasProd = useMemo(() => (vv ? vendidasPorProducto(vv) : undefined), [vv])
@@ -487,7 +501,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     if (fin.sentido !== 'devolver') return
     const pids = quedanEnCero(fin.pedido, transferidoDe(fin.transfer), localPorProducto(inv)).filter((pid) => !cfg.apagados.includes(pid))
     if (!pids.length) return
-    rep.guardarCfg(apagarProductos(cfg, pids))
+    void rep.cambiarCfg((c) => apagarProductos(c, pids))
     toast.ok(pids.length === 1 ? 'El local quedó en 0: el producto pasó a «Sin reponer».' : `El local quedó en 0: ${pids.length} productos pasaron a «Sin reponer».`)
   }
 
@@ -788,7 +802,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
               </Notice>
             </div>
           )}
-          {sentido === 'llevar' && enPrep.length > 0 && <EnPreparacionCartel filas={enPrep} puede={puedeMarcar} listo={(pid) => rep.guardarCfg(listoParaLocal(cfg, [pid]))} />}
+          {sentido === 'llevar' && enPrep.length > 0 && <EnPreparacionCartel filas={enPrep} porCompra={!bdi} puede={puedeListo} listo={(pids, proveedor) => void onListo(pids, proveedor)} />}
           {sentido === 'llevar' && pedidosLeidos === null && (
             <div style={{ marginBottom: space[3] }}>
               <Notice tone="warning" icon="⚠">
@@ -918,6 +932,9 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
                 <b>Reposición</b>: lo que falta para llegar al stock ideal. Si el local está en 0, la primera va <b>para exhibir</b> (alarma y etiquetas).
               </p>
               <p style={{ margin: 0 }}>
+                <b>En preparación</b>: lo que entra de una compra no se repone hasta «Listo para local». Lo vendido en un pedido se repone igual.
+              </p>
+              <p style={{ margin: 0 }}>
                 <b>Devolución</b>: sale sola: lo que supera el stock ideal en el local, primero lo que no se vende.
               </p>
             </>
@@ -935,28 +952,59 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
 }
 
 /**
- * «En preparación» (BDI, Darío 6-dic-2026): diseños nuevos que se están etiquetando y ⛔ van al local todavía. Lorena lo
- * ve sin botones; Darío y Bruno tocan «Listo para local» y la reposición lo pide en el momento.
+ * «En preparación»: lo que se está etiquetando y ⛔ va al local todavía. BDI (Darío 6-dic-2026): a mano, un renglón por
+ * diseño. Zattia (Darío 16-dic-2026): lo que entra de una compra, solo, por proveedor; se libera entero o, abriéndolo, por
+ * producto. «Listo para local» lo tocan Darío y Bruno, y en Zattia también Lorena: la reposición lo pide en el momento.
  */
-function EnPreparacionCartel({ filas, puede, listo }: { filas: FilaPreparacion[]; puede: boolean; listo: (pid: string) => void }) {
+export function EnPreparacionCartel({ filas, porCompra, puede, listo }: { filas: FilaPreparacion[]; porCompra: boolean; puede: boolean; listo: (pids: string[], proveedor?: string) => void }) {
+  const [abierto, setAbierto] = useState<string | null>(null)
   const n = filas.length
+  const renglon: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, fontSize: font.sm, padding: '4px 0', borderTop: `1px solid ${color.warningBorder}` }
+  const desde = (f: { desde: string; dias: number }) => <span style={{ color: f.dias >= DIAS_AVISO ? color.dangerInk : color.mut2, whiteSpace: 'nowrap' }}>desde {fechaCorta(f.desde)}</span>
+  const boton = (pids: string[], de: string, proveedor?: string) =>
+    puede && (
+      <Button size="sm" variant="outline" aria-label={`Listo para local: ${de}`} onClick={() => listo(pids, proveedor)}>
+        Listo para local
+      </Button>
+    )
+  const producto = (f: FilaPreparacion, sangria = 0) => (
+    <div key={f.pid} style={{ ...renglon, paddingLeft: sangria }}>
+      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nombre}</span>
+      {!sangria && desde(f)}
+      {boton([f.pid], f.nombre)}
+    </div>
+  )
   return (
     <div style={{ marginBottom: space[3], border: `1px solid ${color.warningBorder}`, background: color.warningBg, borderRadius: 8, padding: '10px 12px' }}>
       <div style={{ fontSize: font.md, color: color.warningInk, fontWeight: 600 }}>
-        🏷️ {n} {n === 1 ? 'producto nuevo' : 'productos nuevos'} en preparación
+        🏷️ {n} {porCompra ? (n === 1 ? 'producto' : 'productos') : n === 1 ? 'producto nuevo' : 'productos nuevos'} en preparación
       </div>
-      <div style={{ fontSize: font.sm, color: color.ink2, margin: '2px 0 8px' }}>Todavía no van al local.{puede ? '' : ' Si alguno ya está listo, avisale a Darío.'}</div>
-      {filas.map((f) => (
-        <div key={f.pid} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: font.sm, padding: '4px 0', borderTop: `1px solid ${color.warningBorder}` }}>
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nombre}</span>
-          <span style={{ color: f.dias >= DIAS_AVISO ? color.dangerInk : color.mut2, whiteSpace: 'nowrap' }}>desde {fechaCorta(f.desde)}</span>
-          {puede && (
-            <Button size="sm" variant="outline" onClick={() => listo(f.pid)}>
-              Listo para local
-            </Button>
-          )}
-        </div>
-      ))}
+      <div style={{ fontSize: font.sm, color: color.ink2, margin: '2px 0 8px' }}>Todavía no van al local.{puede ? '' : ` Si alguno ya está listo, avisale a ${porCompra ? 'Lorena' : 'Darío'}.`}</div>
+      {!porCompra
+        ? filas.map((f) => producto(f))
+        : porProveedor(filas).map((g) => (
+            <div key={g.proveedor}>
+              <div style={renglon}>
+                <button
+                  type="button"
+                  aria-expanded={abierto === g.proveedor}
+                  onClick={() => setAbierto(abierto === g.proveedor ? null : g.proveedor)}
+                  style={{ flex: 1, minWidth: 0, minHeight: 32, height: 'auto', display: 'flex', alignItems: 'center', gap: 6, padding: 0, border: 0, background: 'none', color: color.ink, font: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+                >
+                  <span aria-hidden>{abierto === g.proveedor ? '▾' : '▸'}</span>
+                  <span>
+                    <b>{g.proveedor}</b>{' '}
+                    <span style={{ color: color.mut, whiteSpace: 'nowrap' }}>
+                      {g.filas.length} {g.filas.length === 1 ? 'producto' : 'productos'}
+                    </span>
+                  </span>
+                </button>
+                {desde(g)}
+                {boton(g.filas.map((f) => f.pid), g.proveedor, g.proveedor)}
+              </div>
+              {abierto === g.proveedor && g.filas.map((f) => producto(f, 18))}
+            </div>
+          ))}
     </div>
   )
 }
