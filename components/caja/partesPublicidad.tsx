@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Badge, Button, Field, Input, Notice, Plegable, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, weight } from '@/components/ui'
+import { Badge, Button, Input, Notice, Plegable, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, weight } from '@/components/ui'
 import { leerCanjesPos, leerPublicidadConSaldo, type CanjePos, type VentaConPublicidad } from '@/lib/caja/cliente'
 import { plata } from '@/lib/caja/ticket'
 
@@ -61,32 +61,32 @@ export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva }
       </div>
     )
   }
+  // En UN renglón (Bruno, 16-dic: «achicaria lo mas que se pueda el de publicidad»): así se ven más productos del pedido.
+  const rotulo = { display: 'flex', alignItems: 'center', gap: space[2], fontSize: font.sm, color: color.ink2, whiteSpace: 'nowrap' } as const
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: `${space[2]}px ${space[4]}px`, padding: `${space[2]}px ${space[4]}px`, background: color.brandBg, borderBottom: `1px solid ${color.brandBorder}`, color: color.brand }}>
-      <b style={{ fontSize: font.md, fontWeight: weight.bold, alignSelf: 'center' }}>Publicidad</b>
-      <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-        <Field label="Persona" hint="Una sesión de fotos, lo acordado con una creadora, un descuento a un influencer: lo que tiene a favor se descuenta del total.">
-          <Input value={p.persona} placeholder="Nombre, DNI o @instagram" maxLength={80} disabled={trabajando} onChange={(e) => onCambio({ ...p, persona: e.target.value })} style={{ height: 40 }} />
-        </Field>
-        {errorCanjes && <span style={{ fontSize: font.sm, color: color.mut }}>{`No se pudo leer lo acordado de Canjes: ${errorCanjes}`}</span>}
-        {sugeridos.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: space[1], marginTop: space[1] }}>
-            {sugeridos.map((c) => (
-              <Button key={c.id} size="sm" variant="outline" disabled={trabajando} onClick={() => onCambio({ persona: c.persona, aFavor: '', canje: c })}>
-                {`${c.persona} · ${c.bikinis} ${c.bikinis === 1 ? 'bikini' : 'bikinis'}`}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div style={{ width: 160 }}>
-        <Field label="Tiene a favor">
-          <Input value={p.aFavor} inputMode="decimal" placeholder="$ 0" disabled={trabajando} onChange={(e) => onCambio({ ...p, aFavor: e.target.value })} style={{ height: 40, textAlign: 'right' }} />
-        </Field>
-      </div>
-      <Button variant="outline" onClick={onSalir} disabled={trabajando} style={{ height: 40 }}>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: `${space[1]}px ${space[3]}px`, padding: `${space[1]}px ${space[4]}px`, background: color.brandBg, borderBottom: `1px solid ${color.brandBorder}`, color: color.brand }}>
+      <b style={{ fontSize: font.md, fontWeight: weight.bold }}>Publicidad</b>
+      <label style={{ ...rotulo, flex: '1 1 260px', minWidth: 0 }}>
+        Persona
+        <Input value={p.persona} placeholder="Nombre, DNI o @instagram" maxLength={80} disabled={trabajando} onChange={(e) => onCambio({ ...p, persona: e.target.value })} style={{ height: 32, flex: 1, minWidth: 0 }} />
+      </label>
+      <label style={rotulo}>
+        Tiene a favor
+        <Input value={p.aFavor} inputMode="decimal" placeholder="$ 0" disabled={trabajando} onChange={(e) => onCambio({ ...p, aFavor: e.target.value })} style={{ height: 32, width: 110, textAlign: 'right' }} />
+      </label>
+      <Button size="sm" variant="outline" onClick={onSalir} disabled={trabajando} style={{ height: 32 }}>
         Salir de publicidad
       </Button>
+      {errorCanjes && <span style={{ flexBasis: '100%', fontSize: font.sm, color: color.mut }}>{`No se pudo leer lo acordado de Canjes: ${errorCanjes}`}</span>}
+      {sugeridos.length > 0 && (
+        <div style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: space[1] }}>
+          {sugeridos.map((c) => (
+            <Button key={c.id} size="sm" variant="outline" disabled={trabajando} onClick={() => onCambio({ persona: c.persona, aFavor: '', canje: c })}>
+              {`${c.persona} · ${c.bikinis} ${c.bikinis === 1 ? 'bikini' : 'bikinis'}`}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
