@@ -261,8 +261,8 @@ export function ConteoDeposito() {
     const hayContado = Object.values(state).some((s) => Object.keys(s.contado).length)
     if (hayContado) {
       const ok = await confirmar({
-        titulo: 'Cargar el stock más nuevo de GN',
-        ok: 'Cargar',
+        titulo: 'Actualizar stock',
+        ok: 'Actualizar',
         mensaje: 'Lo que ya contaste se mantiene: la diferencia de cada producto queda congelada con el stock de ahora.',
       })
       if (!ok) return
@@ -287,7 +287,7 @@ export function ConteoDeposito() {
       setErrorGuardado(null)
       setVista('preview')
     } catch (e) {
-      toast.error('No pude leer el stock vivo de GN: ' + (e as Error).message)
+      toast.error('No se pudo leer el stock de Areben Gestión: ' + (e as Error).message)
     } finally {
       setAplicando(false)
     }
@@ -347,7 +347,7 @@ export function ConteoDeposito() {
         titulo: `Ajustar ${lineasDeParteErp(preview.erp)} en Areben Gestión`,
         tono: 'warning',
         ok: 'Ajustar y guardar',
-        mensaje: `Se ajustan ${n} ${n === 1 ? 'variante' : 'variantes'} de ${lineasDeParteErp(preview.erp)} en Areben Gestión, en el acto: el stock pasa a lo contado. No se genera Excel.`,
+        mensaje: `Se ajustan ${n} ${n === 1 ? 'variante' : 'variantes'} de ${lineasDeParteErp(preview.erp)} en Areben Gestión, en el acto: el stock pasa a lo contado.`,
       })
       if (okErp) await guardarRegistro(preview)
       return
@@ -400,8 +400,8 @@ export function ConteoDeposito() {
       titulo: 'Guardar el conteo sin ajuste',
       ok: `Guardar ${productos.length}`,
       mensaje: ya
-        ? `Se registra el conteo de ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'} de ${marcaU}. Gestión Nube ya tiene lo contado, así que no se genera Excel.`
-        : `Se registra el conteo de ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'} de ${marcaU}. Coincidieron con el sistema, así que no se genera Excel.`,
+        ? `Se registra el conteo de ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'} de ${marcaU}. El stock ya es lo contado: no hay nada para ajustar.`
+        : `Se registra el conteo de ${productos.length} ${productos.length === 1 ? 'producto' : 'productos'} de ${marcaU}. Coincidieron con el sistema: no hay nada para ajustar.`,
     })
     if (!ok) return
     await guardarRegistro(preview)
@@ -449,7 +449,7 @@ export function ConteoDeposito() {
           Conteo físico del depósito <b>producto por producto</b>: buscás el producto, cargás a mano cuánto
           hay de cada variante y lo terminás. No es por escaneo.
           <br /><br />
-          Al aplicar, el ajuste se calcula con el stock <b>vivo</b> de Gestión Nube más la diferencia que
+          Al aplicar, el ajuste se calcula con el stock <b>actual</b> de Areben Gestión más la diferencia que
           contaste, así que las ventas que pasaron durante el conteo no lo ensucian. Queda el historial de
           cada conteo aplicado.
           <br /><br />
@@ -470,7 +470,7 @@ export function ConteoDeposito() {
               </Button>
             )}
             <Button variant="outline" onClick={() => void onActualizarGN()} loading={cd.cargando}>
-              Cargar stock de GN
+              Actualizar stock
             </Button>
           </>
         )}
@@ -517,7 +517,7 @@ export function ConteoDeposito() {
       {cd.cargando && !products.length ? (
         <>
           <Notice tone="neutral" icon="⏳" style={{ marginBottom: space[3] }}>
-            Cargando el depósito en vivo desde Gestión Nube…
+            Cargando el stock del Depósito desde Areben Gestión…
           </Notice>
           <Esqueleto forma="tabla" filas={8} />
         </>
@@ -634,7 +634,7 @@ function Lista({
   }, [products, q, filtro, state, lastCount, ordenarStock]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!products.length) {
-    return <EmptyState icon="📦" title="Sin productos en el depósito" hint='Tocá "Cargar stock de GN" para bajar el stock.' dashed />
+    return <EmptyState icon="📦" title="Sin productos en el depósito" hint='Tocá "Actualizar stock" para traerlo.' dashed />
   }
 
   return (
@@ -645,12 +645,12 @@ function Lista({
             Abrí cada producto y cargá <b>lo contado</b> por variante.
           </>
         }
-        queAplica="relee el stock vivo de GN y arma el Excel"
+        queAplica="vuelve a leer el stock y muestra qué se va a ajustar"
       />
 
       {stockTime && (
         <Notice tone="warning" icon="📸" style={{ marginBottom: space[3] }}>
-          <b>Stock de GN traído: {stockLabel(stockTime)}</b> — <b>desde esa hora no despaches nada</b> hasta terminar el conteo. Si volvés a &quot;Cargar stock de GN&quot;, esta hora se actualiza.
+          <b>Stock actualizado: {stockLabel(stockTime)}</b> — <b>desde esa hora no despaches nada</b> hasta terminar el conteo. Si tocás &quot;Actualizar stock&quot;, esta hora cambia.
         </Notice>
       )}
 
@@ -660,9 +660,9 @@ function Lista({
         <Notice tone="success" icon="✔" style={{ marginBottom: space[3] }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap' }}>
             <span>
-              Tenés <b>{term}</b> {term === 1 ? 'producto terminado' : 'productos terminados'}. Generar el ajuste relee el stock vivo de GN y arma el Excel.
+              Tenés <b>{term}</b> {term === 1 ? 'producto terminado' : 'productos terminados'}. Al generar el ajuste se vuelve a leer el stock; cuando lo guardás, se corrige en Areben Gestión.
             </span>
-            <Button size="sm" variant="solid" tone="success" onClick={onAplicar} loading={aplicando}>{aplicando ? 'Leyendo stock vivo…' : 'Generar el ajuste'}</Button>
+            <Button size="sm" variant="solid" tone="success" onClick={onAplicar} loading={aplicando}>{aplicando ? 'Leyendo el stock…' : 'Generar el ajuste'}</Button>
           </div>
         </Notice>
       )}
@@ -852,12 +852,21 @@ function PreviewView({ preview, errorGuardado, excelHecho }: { preview: Preview;
   const { rows, resumen, missing } = preview
   const ya = preview.yaAjustados || []
   const marcaU = (preview.store || '').toUpperCase()
+  // Sólo si quedara una línea sin pasar a Areben Gestión: hoy ⛔ hay ninguna (BDI, Zattia y Stunned ya pasaron).
+  const hayExcel = filasExcel(preview).length > 0
   return (
     <div>
       <h2 style={{ fontSize: font.lg, fontWeight: 700, color: color.ink, marginBottom: space[3] }}>Revisión del ajuste</h2>
 
       <Notice tone="brand" icon="🏷️" style={{ marginBottom: space[3] }}>
-        Ajuste de <b>{marcaU}</b> · ubicación <b>{preview.ubicacion || '—'}</b>. El Excel se sube <b>solo</b> al GN de {marcaU}: no mezclar marcas.
+        Ajuste de <b>{marcaU}</b> · <b>Depósito</b>.{' '}
+        {hayExcel ? (
+          <>
+            El Excel se sube <b>solo</b> al GN de {marcaU}: no mezclar marcas.
+          </>
+        ) : rows.length ? (
+          'Al guardar, el stock se corrige en Areben Gestión.'
+        ) : null}
       </Notice>
 
       <p style={{ fontSize: font.base, color: color.ink2, marginBottom: space[3] }}>
@@ -877,11 +886,11 @@ function PreviewView({ preview, errorGuardado, excelHecho }: { preview: Preview;
 
       {ya.length > 0 && (
         <Notice tone="warning" icon="✋" style={{ marginBottom: space[3] }}>
-          {ya.length === 1 ? 'Esta variante ya tiene' : `Estas ${ya.length} variantes ya tienen`} en Gestión Nube <b>lo que se contó</b>: el ajuste ya se subió. <b>No van al Excel</b> (se ajustarían dos veces).
+          {ya.length === 1 ? 'Esta variante ya tiene' : `Estas ${ya.length} variantes ya tienen`} <b>lo que se contó</b>: el ajuste ya está hecho. <b>No se ajustan de nuevo</b>.
           <ul style={{ marginTop: space[1], paddingLeft: 18, fontSize: font.sm }}>
             {ya.slice(0, 15).map((r) => (
               <li key={String(r.inventory_id)}>
-                {r.producto} · <b>{r.variante}</b> — contado {r.contado}, GN tiene {r.vivo}
+                {r.producto} · <b>{r.variante}</b> — contado {r.contado}, stock actual {r.vivo}
               </li>
             ))}
             {ya.length > 15 && <li>y {ya.length - 15} más</li>}
@@ -900,7 +909,7 @@ function PreviewView({ preview, errorGuardado, excelHecho }: { preview: Preview;
       {!rows.length ? (
         <Notice tone="success" icon="🎉">
           {ya.length
-            ? 'No queda nada para ajustar: Gestión Nube ya tiene lo contado. Guardalo en el historial, así queda registrado qué se contó y cuándo.'
+            ? 'No queda nada para ajustar: el stock ya es lo contado. Guardalo en el historial, así queda registrado qué se contó y cuándo.'
             : 'No hay diferencias para ajustar: lo contado coincide con el sistema. Guardalo igual, así queda registrada la fecha del conteo.'}
         </Notice>
       ) : (
@@ -912,7 +921,7 @@ function PreviewView({ preview, errorGuardado, excelHecho }: { preview: Preview;
                 <Th align="center">Sistema</Th>
                 <Th align="center">Contado</Th>
                 <Th align="center">Dif</Th>
-                <Th align="center">Vivo GN</Th>
+                <Th align="center">Stock actual</Th>
                 <Th align="center">→ Nuevo</Th>
               </Tr>
             </THead>
@@ -940,7 +949,7 @@ function PreviewView({ preview, errorGuardado, excelHecho }: { preview: Preview;
               ))}
             </TBody>
           </TableWrap>
-          <p style={{ fontSize: font.sm, color: color.mut, marginTop: space[2] }}>Después subí el Excel a GN → &quot;Importar y Ajustar&quot;.</p>
+          {hayExcel && <p style={{ fontSize: font.sm, color: color.mut, marginTop: space[2] }}>Después subí el Excel a GN → &quot;Importar y Ajustar&quot;.</p>}
         </>
       )}
     </div>

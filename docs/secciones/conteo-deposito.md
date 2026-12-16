@@ -71,6 +71,10 @@ nombre, ⛔ por estante). Tabla `conteo_pedidos` en la **base de BDI** con `stor
   ajuste. Sin esto, lo terminado que quedó en el teléfono sumaba la diferencia dos veces.
   ⚠️ Una venta que deja el vivo justo en lo contado se confunde con «ya ajustado»: por eso se lista.
 
+> 📌 **16-dic-2026 · los textos de pantalla ya no nombran GN ni el Excel** (reporte de Lorena): BDI, Zattia y Stunned ya
+> están en Areben Gestión, así que el ajuste va ahí. «Cargar stock de GN» ahora es **«Actualizar stock»** y «Vivo GN»,
+> **«Stock actual»**. Lo del Excel de arriba queda como respaldo y sólo se muestra si `filasExcel(preview)` trae filas.
+
 ## 🔑 Una línea que ya está en el ERP va al ERP, ⛔ al Excel (erp-stunned §8.4, Bruno 30-oct)
 
 «Está en el ERP» = la línea tiene fila en **`erp_corte`** (motor sql/063) y el instante ya pasó (`lib/erp/corte.core.js`, la
