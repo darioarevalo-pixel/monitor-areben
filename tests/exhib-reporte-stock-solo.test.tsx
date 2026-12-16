@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // El reporte del chequeo trae el stock SOLO al abrirse si la foto es vieja (Darío, 12-oct-2026), y
 // ⛔ lo vuelve a traer si es de hace menos de media hora.
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -20,12 +20,21 @@ const { ToastProvider } = await import('@/components/ui/Toast')
 
 const recorrido = { id: 'r1', estado: 'cerrado', escaneos: 300, creado_en: '2026-10-10T12:04:00Z', persona: 'Camila' } as never
 
+// 🔴 Desmontar SIEMPRE: la lectura de Reposición (`soloOnline.ts`) contestaba con el test ya terminado y el CI salía rojo con
+// todos los tests en verde («window is not defined», 16-dic-2026).
+let raiz: ReturnType<typeof createRoot> | null = null
+afterEach(async () => {
+  await act(async () => raiz?.unmount())
+  raiz = null
+})
+
 async function abrir(trayendo = false, soloImprimir = false) {
   const traer = vi.fn(async () => {})
   const host = document.createElement('div')
   document.body.appendChild(host)
   await act(async () => {
-    createRoot(host).render(
+    raiz = createRoot(host)
+    raiz.render(
       <ToastProvider>
         <ReporteChequeo marca="zattia" previos={[recorrido]} items={[]} mapa={null} onTraerStock={traer} trayendo={trayendo} onCobertura={() => {}} soloImprimir={soloImprimir} />
       </ToastProvider>,
