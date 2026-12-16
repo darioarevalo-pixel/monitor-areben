@@ -6,7 +6,7 @@ import { nombreGrupo, ordenDeposito, skuDeProducto } from '@/lib/conteo-estandar
 import type { CdepProducto, CdepState } from '@/lib/conteo-deposito/tipos'
 import { ChipEstado } from '@/components/conteos/comunes'
 import { BarraTeclado, mover } from '@/components/conteo-estandar/DepositoLocal'
-import { BuscarInput, Button, EmptyState, Notice, color, font, space } from '@/components/ui'
+import { BuscarInput, Button, Chips, EmptyState, Notice, color, font, space } from '@/components/ui'
 
 /**
  * Conteo de Depósito «Por estante» (solo Zattia, 30-sep-2026).
@@ -15,16 +15,22 @@ import { BuscarInput, Button, EmptyState, Notice, color, font, space } from '@/c
  * SKU) por vez, los productos de menor a mayor SKU —caminar el estante—, y una casilla por talle
  * con «Siguiente ↓». Solo se ven los que el sistema dice que tienen stock (o ya cargados); el
  * buscador llega a los que están en 0, para lo que aparece en el estante y el sistema no tiene.
+ * «Con stock | Todos» (Bruno 15-dic-2026): «Todos» suma los que están en 0; ahí adentro nada cambia al terminar (en blanco, 0).
  * Acá hay UNA casilla: lo contado (en el local son dos: exhibido + depósito).
  */
 export function Estante({
   products,
   state,
+  todos,
+  onTodos,
   onSet,
   onTerminarGrupo,
   onAbrir,
 }: {
   products: CdepProducto[]
+  /** «Todos»: también los que el sistema tiene en 0. Vive afuera para que no se pierda al abrir un producto. */
+  todos: boolean
+  onTodos: (v: boolean) => void
   state: CdepState
   onSet: (prod: CdepProducto, vid: string, val: string) => void
   /** Devuelve el primer talle en blanco si no se pudo terminar (la casilla recibe el foco). */
@@ -37,7 +43,7 @@ export function Estante({
   const contRef = useRef<HTMLDivElement>(null)
   const [escribiendo, setEscribiendo] = useState(false)
 
-  const conStock = grupos.map((g) => ({ ...g, vis: visiblesDeGrupo(state, g.productos) })).filter((g) => g.vis.length)
+  const conStock = grupos.map((g) => ({ ...g, vis: visiblesDeGrupo(state, g.productos, todos) })).filter((g) => g.vis.length)
   const idx = Math.max(0, conStock.findIndex((g) => g.grupo === grupo))
   const actual = conStock[idx]
 
@@ -79,9 +85,20 @@ export function Estante({
   return (
     <div>
       <p style={{ fontSize: font.sm, color: color.mut, marginBottom: space[3] }}>
-        Mismo orden que el estante: una categoría por vez, por SKU de menor a mayor. Se ven los productos que el sistema dice que tienen stock; si aparece otro en el estante, buscalo y cargalo.
+        Mismo orden que el estante: una categoría por vez, por SKU de menor a mayor. {todos ? 'Se ven todos los productos, también los que el sistema tiene en 0.' : 'Se ven los productos que el sistema dice que tienen stock; si aparece otro en el estante, buscalo y cargalo.'}{' '}
         Todo talle que el sistema dice que tiene stock lleva un número: si no está, anotá <b>0</b>. La categoría no se termina mientras quede alguno en blanco.
       </p>
+
+      <div style={{ marginBottom: space[2] }}>
+        <Chips<'stock' | 'todos'>
+          value={todos ? 'todos' : 'stock'}
+          onChange={(v) => onTodos(v === 'todos')}
+          opciones={[
+            { key: 'stock', label: 'Con stock', title: 'Sólo lo que el sistema dice que hay' },
+            { key: 'todos', label: 'Todos', title: 'También lo que el sistema tiene en 0' },
+          ]}
+        />
+      </div>
 
       {actual && (
         <div style={{ display: 'flex', gap: space[2], alignItems: 'center', marginBottom: space[2] }}>

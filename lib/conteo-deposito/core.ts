@@ -141,8 +141,10 @@ export function tieneStock(prod: CdepProducto): boolean {
 /**
  * Lo que se ve de una categoría: lo que el sistema dice que hay, más lo ya cargado o
  * terminado (un producto en 0 que apareció en el estante entra en cuanto se le carga algo).
+ * `todos` (15-dic-2026, pedido de Lorena): también los que el sistema tiene en 0, para encontrar lo que está y no figura.
  */
-export function visiblesDeGrupo(state: CdepState, productos: CdepProducto[]): CdepProducto[] {
+export function visiblesDeGrupo(state: CdepState, productos: CdepProducto[], todos = false): CdepProducto[] {
+  if (todos) return productos
   return productos.filter((p) => tieneStock(p) || productoTocado(state, p) || estadoDe(state, p.pid) === 'terminado')
 }
 

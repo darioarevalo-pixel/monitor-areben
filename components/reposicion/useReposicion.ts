@@ -27,6 +27,8 @@ export type EstadoReposicion = {
    */
   vvPorDias: Record<number, Record<string, number>>
   lastUpdate: Date | null
+  /** Sube cada vez que EMPIEZA una lectura (0 = todavía ninguna): los pedidos web se piden a la par del stock. */
+  vuelta: number
   cargando: boolean
   error: string | null
   shareStatus: ShareStatus
@@ -41,6 +43,7 @@ export function useReposicion(marca: Marca): EstadoReposicion {
   const [s7, setS7] = useState<Record<string, number>>({})
   const [vvPorDias, setVvPorDias] = useState<Record<number, Record<string, number>>>({})
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+  const [vuelta, setVuelta] = useState(0)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [shareStatus, setShareStatus] = useState<ShareStatus>({ txt: '', color: '#6B7280' })
@@ -53,6 +56,7 @@ export function useReposicion(marca: Marca): EstadoReposicion {
   const traer = useCallback(async () => {
     setError(null)
     setCargando(true)
+    setVuelta((n) => n + 1)
     try {
       // La config primero: dice qué ventanas de días mirar (Zattia y Stunned pueden tener distintas).
       const config = await leerRepoConfig(marca)
@@ -94,5 +98,5 @@ export function useReposicion(marca: Marca): EstadoReposicion {
     [marca],
   )
 
-  return { cfg, rawInv, s7, vvPorDias, lastUpdate, cargando, error, shareStatus, guardarCfg, traer }
+  return { cfg, rawInv, s7, vvPorDias, lastUpdate, vuelta, cargando, error, shareStatus, guardarCfg, traer }
 }
