@@ -72,7 +72,7 @@ async function montar() {
   await act(async () => {
     createRoot(host).render(
       <ToastProvider>
-        <ArmadoLector armado={armado} inv={inv} allProductos={[]} campaniaEtiqueta="l1" escaneo="origen" fotoDe={() => null} onSalir={() => {}} onTerminado={() => {}} />
+        <ArmadoLector armado={armado} inv={inv} allProductos={[]} campaniaEtiqueta="l1" escaneo="origen" orden="grupo" onOrden={() => {}} fotoDe={() => null} onSalir={() => {}} onTerminado={() => {}} />
       </ToastProvider>,
     )
   })

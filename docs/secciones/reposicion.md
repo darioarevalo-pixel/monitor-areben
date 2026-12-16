@@ -70,6 +70,11 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
 - **El papel de 80 mm** (Bruno 12-dic): nombre y «SKU · posición» en negrita a la izquierda, la cantidad a la derecha; ⛔
   casilla ni «Listo» («no salen con birome»). 🔴 Las PARTES de 250 mm (`lib/rollo80.ts`) quedan hasta que alguien suba el
   largo de hoja en el driver de la Epson y se pruebe: sacarlas antes vuelve a perder el final de la lista.
+- 🔑 **«Ordenar por: Grupo | Posición»** (Bruno 15-dic-2026, por un reporte de Lorena: los títulos «Pedidos» y «Reposición»
+  salían repetidos, porque se ordenaba sólo por posición). `ordenarLista` (`orden.ts`) para la preparación, el A4 y el de 80 mm:
+  **Grupo** (como viene) = primero Pedidos y después Reposición, cada uno por posición y con su título; **Posición** = una sola
+  pasada, ⛔ sin títulos (el pedido lo dice la marca; en el A4, la nota «Pedido: a la bolsa»). Se elige en la preparación y en
+  Imprimir, se recuerda por compu (`monitor_repo_orden`) y sólo aparece si la lista tiene de los dos grupos.
 - **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
   🔑 **Pedido es SÓLO del Exclusivo online** (`paraPedidoFila`): lo que no lo es va al local y el pedido se arma allá.
   En Pedidos la cantidad es **fija** (`cantidadFija`).
@@ -132,7 +137,8 @@ columna.
   A4 de Lorena: producto · talle · cuánto · una casilla (tilde / cruz / número, **en palabras**:
   Helvetica no tiene ✓ ni ✗). El rollo de 80 mm: «PRODUCTO · variante» y «SKU · posición» a la izquierda, la cantidad a la derecha (⛔ «Listo» desde el 12-dic-2026).
 - 🔑 **Orden:** la Devolución **por SKU**, que es como está ordenado el depósito del local. La Reposición
-  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas (`orden.ts`); sin posición, al final.
+  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas (`orden.ts`); sin posición, al final. Con pedidos,
+  por grupo o por posición, a elección («Ordenar por», arriba).
 - 🔑 **OUTLET («SIN CAMBIO») y ACCESORIO** son «todo exhibido» por el nombre: no tienen categoría en
   GN. Una marca por producto les gana. «Por categoría» se sacó de la pantalla (TN mezcla «BEST
   SELLERS» y «(sin categoría)»); el cálculo la entiende igual (`modosCat`).

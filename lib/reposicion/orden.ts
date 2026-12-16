@@ -15,6 +15,7 @@
  */
 
 import { ubicCmp } from './core'
+import { grupoDe, GRUPOS_REPOSICION } from './paraPedido'
 
 const PIEZA = /^(BOMBACHA|CORPIÑO|CORPINO)\s+(.+)$/
 
@@ -62,4 +63,40 @@ export function cmpDentroDePosicion(a: Recorrible, b: Recorrible): number {
 /** El orden del recorrido: posición y, dentro, `cmpDentroDePosicion`. */
 export function cmpRecorrido(a: Recorrible, b: Recorrible): number {
   return ubicCmp(a.ubic || '', b.ubic || '') || cmpDentroDePosicion(a, b)
+}
+
+/**
+ * «Ordenar por» de la preparación y de los papeles (Bruno 15-dic-2026, por un reporte de Lorena: los títulos «Pedidos» y
+ * «Reposición» salían repetidos, porque se ordenaba sólo por posición):
+ * - **grupo**: primero Pedidos y después Reposición, cada uno por posición, con su título. Es como viene.
+ * - **posicion**: una sola pasada por el depósito, ⛔ sin títulos; el pedido lo dice la marca del renglón.
+ */
+export type OrdenLista = 'grupo' | 'posicion'
+
+/** La lista en el orden elegido. `posicionDe` = la posición de hoy de cada renglón. ⛔ No cambia la lista que recibe. */
+export function ordenarLista<T extends Recorrible & { paraPedido?: number }>(lineas: T[], orden: OrdenLista, posicionDe: (l: T) => string): T[] {
+  const peso = (l: T) => (orden === 'grupo' ? GRUPOS_REPOSICION.findIndex((g) => g.clave === grupoDe(l.paraPedido || 0)) : 0)
+  return [...lineas].sort((a, b) => peso(a) - peso(b) || cmpRecorrido({ ...a, ubic: posicionDe(a) }, { ...b, ubic: posicionDe(b) }))
+}
+
+/** Sólo se elige si la lista tiene de los dos grupos: con uno solo, las dos formas dan lo mismo. */
+export const tieneDosGrupos = (lineas: { paraPedido?: number }[]) => new Set(lineas.map((l) => grupoDe(l.paraPedido || 0))).size > 1
+
+const CLAVE_ORDEN = 'monitor_repo_orden'
+
+/** Lo último que se eligió en esta compu; si no hay nada (o no se puede leer), por grupo. */
+export function leerOrden(): OrdenLista {
+  try {
+    return localStorage.getItem(CLAVE_ORDEN) === 'posicion' ? 'posicion' : 'grupo'
+  } catch {
+    return 'grupo'
+  }
+}
+
+export function guardarOrden(orden: OrdenLista) {
+  try {
+    localStorage.setItem(CLAVE_ORDEN, orden)
+  } catch {
+    /* sin lugar o bloqueado: vale para esta vez */
+  }
 }
