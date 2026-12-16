@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cmpRecorrido, conjuntoDe } from '../lib/reposicion/orden'
+import { cmpRecorrido, conjuntoDe, ordenarLista, tieneDosGrupos } from '../lib/reposicion/orden'
 
 // Bruno 12-dic-2026: «en posicion, estan las bikinis y los corpinos en la misma bolsa, entonces tienen que estar al lado en
 // la lista». Los nombres y SKU son los de Zattia, medidos ese día.
@@ -32,5 +32,39 @@ describe('el orden del recorrido: por posición y las bikinis juntas', () => {
   it('primero la posición; lo demás por SKU; lo sin posición, al final', () => {
     const lista = [p('TOP AMOK', 'TOP-0002-U', 'U', ''), p('CORPIÑO MADDIE SKY', 'BKC-0031-S', 'S', '5-4'), p('MINI ZENIT', 'PSY-0005-38', '38', '5-2'), p('BOMBACHA MADDIE SKY', 'BKB-0031-S', 'S', '5-4'), p('BERMUDA SEOUL', 'PSY-0001-40', '40', '5-2')]
     expect([...lista].sort(cmpRecorrido).map((x) => x.name)).toEqual(['BERMUDA SEOUL', 'MINI ZENIT', 'BOMBACHA MADDIE SKY', 'CORPIÑO MADDIE SKY', 'TOP AMOK'])
+  })
+})
+
+// Lorena, 15-dic-2026: los títulos salían Reposición · Pedidos · Reposición. Los renglones son los de su captura.
+describe('«Ordenar por»: grupo o posición', () => {
+  const l = (name: string, sku: string, ubic: string, paraPedido = 0) => ({ name, sku, size: '', ubic, paraPedido })
+  const lista = [
+    l('CORPIÑO JULIET CANDY', 'BKC-0010-S', '5-2'),
+    l('BODY NIZA', 'RBY-0029', '4-4', 1),
+    l('REMERA BELL', 'RRE-0060-BL', '3-4'),
+    l('TOP EMBER', 'RTO-0013-BL', '4-3', 1),
+    l('TOP FUSION', 'RTO-0353', '3-1'),
+    l('TOP HADES', 'RTO-0049-MA', '4-3', 2),
+  ]
+  const nombres = (o: 'grupo' | 'posicion') => ordenarLista(lista, o, (x) => x.ubic).map((x) => x.name)
+
+  it('🔑 por grupo: todos los pedidos primero y después la reposición, cada uno por posición', () => {
+    expect(nombres('grupo')).toEqual(['TOP EMBER', 'TOP HADES', 'BODY NIZA', 'TOP FUSION', 'REMERA BELL', 'CORPIÑO JULIET CANDY'])
+  })
+
+  it('por posición: una sola pasada, con los pedidos en su lugar', () => {
+    expect(nombres('posicion')).toEqual(['TOP FUSION', 'REMERA BELL', 'TOP EMBER', 'TOP HADES', 'BODY NIZA', 'CORPIÑO JULIET CANDY'])
+  })
+
+  it('usa la posición de hoy, ⛔ la congelada, y ⛔ cambia la lista que recibe', () => {
+    const antes = lista.map((x) => x.name)
+    expect(ordenarLista(lista, 'posicion', (x) => (x.name === 'BODY NIZA' ? '1-1' : x.ubic))[0].name).toBe('BODY NIZA')
+    expect(lista.map((x) => x.name)).toEqual(antes)
+  })
+
+  it('se elige sólo con los dos grupos', () => {
+    expect(tieneDosGrupos(lista)).toBe(true)
+    expect(tieneDosGrupos(lista.filter((x) => x.paraPedido))).toBe(false)
+    expect(tieneDosGrupos(lista.filter((x) => !x.paraPedido))).toBe(false)
   })
 })

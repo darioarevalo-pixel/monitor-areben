@@ -43,7 +43,7 @@ import {
   type Prenda,
   type Rechazado,
 } from '@/lib/reposicion/armado'
-import { cmpRecorrido } from '@/lib/reposicion/orden'
+import { ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
 import { leerEncargadas } from '@/lib/erp/cliente'
 import { avisar, prepararSonido } from '@/lib/sonido'
 import { bolsaDeLectura } from '@/lib/reposicion/solicitud'
@@ -53,7 +53,7 @@ import type { VarianteEti } from '@/lib/etiquetas/tipos'
 import type { Producto } from '@/lib/etl/tipos'
 import type { Escaneo } from '@/lib/reposicion/escaneo'
 import { BotonEtiquetasExhibir, ImpresionRapida, useEtiquetasArmado, type EtiquetasArmado } from './EtiquetasArmado'
-import { BarraRepo, ChipMarca, FotoProducto, IconoInfo, Pasos, Pastilla } from './partes'
+import { BarraRepo, ChipMarca, FotoProducto, IconoInfo, OrdenarPor, Pasos, Pastilla } from './partes'
 import { Button, Field, Input, Modal, Notice, Select, color, font, space, useConfirmar, useToast } from '@/components/ui'
 
 type Guardado = 'ok' | 'guardando' | 'error'
@@ -87,7 +87,7 @@ function leerLocal(id: string): { escaneos: Record<string, number>; faltantes: R
   }
 }
 
-export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, escaneo, fotoDe, onSalir, onTerminado }: {
+export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, escaneo, orden, onOrden, fotoDe, onSalir, onTerminado }: {
   armado: Armado
   /** Todo el inventario de la línea: para nombrar una prenda que no está en la lista. */
   inv: RepoItem[]
@@ -97,6 +97,9 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   campaniaEtiqueta: string | null
   /** Configurar › Escaneo: Origen (se prepara) o Destino (se recibe). Cambia cómo se llama, ⛔ cómo funciona. */
   escaneo: Escaneo
+  /** «Ordenar por»: cómo se muestra la lista. Lo tiene la pantalla de arriba, que también imprime. */
+  orden: OrdenLista
+  onOrden: (o: OrdenLista) => void
   /** La foto de Tienda Nube del producto. */
   fotoDe: (it: { sku?: string; name: string }) => string | null
   /** Volver a la lista sin cerrar la preparación (sigue abierta). */
@@ -371,13 +374,14 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
 
   const titulo = devolucion ? 'Devolución' : escaneo === 'destino' ? 'Recibir' : 'Preparación'
   const camino = devolucion ? 'Local → Depósito' : 'Depósito → Local'
-  // Como se recorre el depósito: por posición y, dentro, las dos piezas de cada bikini seguidas (`orden.ts`, Bruno 12-dic-2026).
-  const ordenar = (ls: LineaPedido[]) => (devolucion ? ls : [...ls].sort((a, b) => cmpRecorrido({ ...a, ubic: ubicDe[a.vid] || a.ubic }, { ...b, ubic: ubicDe[b.vid] || b.ubic })))
+  // Por grupo o por posición, lo que se elija; siempre con las dos piezas de cada bikini seguidas (`orden.ts`).
+  const ordenar = (ls: LineaPedido[]) => (devolucion ? ls : ordenarLista(ls, orden, (l) => ubicDe[l.vid] || l.ubic || ''))
+  const eligeOrden = !devolucion && tieneDosGrupos(pedido)
   const grupos = devolucion ? [] : GRUPOS_REPOSICION.map((g) => ({ titulo: g.titulo, lineas: pedido.filter((l) => tituloGrupo(l) === g.titulo) })).filter((g) => g.lineas.length)
   const cuenta = (ls: LineaPedido[]) => ({ e: ls.reduce((s, l) => s + Math.min(l.cant, escaneos[l.vid] || 0), 0), p: ls.reduce((s, l) => s + l.cant, 0) })
   const [verCompletas, setVerCompletas] = useState(false)
   const [info, setInfo] = useState(false)
-  const props = { escaneos, faltantes, transferido, onSacar: sacarUna, onCaja: sumarCaja, et: devolucion ? null : et, ubicDe, fotoDe }
+  const props = { escaneos, faltantes, transferido, onSacar: sacarUna, onCaja: sumarCaja, et: devolucion ? null : et, ubicDe, fotoDe, titulos: !devolucion && orden === 'grupo' }
 
   return (
     <div>
@@ -531,11 +535,22 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
               <UltimaLectura l={ultima} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} />
 
               <section style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden' }}>
-                <header style={{ display: 'flex', alignItems: 'baseline', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
+                <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
                   <b style={{ fontSize: font.lg }}>Productos</b>
                   <span style={{ fontSize: font.sm, color: color.mut }}>
                     {fundas && rModelo ? `${modelo}: ${rModelo.escaneadas} de ${rModelo.pedidas} escaneados` : `${r.escaneadas} de ${r.pedidas} escaneados`}
                   </span>
+                  {eligeOrden && (
+                    <span style={{ marginLeft: 'auto' }}>
+                      <OrdenarPor
+                        orden={orden}
+                        onOrden={(o) => {
+                          onOrden(o)
+                          setTimeout(() => inputRef.current?.focus(), 0)
+                        }}
+                      />
+                    </span>
+                  )}
                 </header>
                 {abiertas.length > 0 ? (
                   <>
@@ -721,7 +736,7 @@ function tituloGrupo(l: LineaPedido): string {
 }
 
 /** Los renglones de la preparación: posición, foto, producto con sus marcas, lo escaneado y lo que se puede hacer a mano. */
-function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, onSumar, et, ubicDe, fotoDe }: {
+function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, onSumar, et, ubicDe, fotoDe, titulos }: {
   lineas: LineaPedido[]
   escaneos: Record<string, number>
   faltantes: Record<string, MotivoFaltante>
@@ -732,8 +747,10 @@ function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, 
   et: EtiquetasArmado | null
   ubicDe: Record<string, string>
   fotoDe: (it: { sku?: string; name: string }) => string | null
+  /** Ordenado por grupo: cada uno con su título. Por posición ⛔: saldrían repetidos. */
+  titulos: boolean
 }) {
-  const hayGrupos = new Set(lineas.map(tituloGrupo)).size > 1
+  const hayGrupos = titulos && tieneDosGrupos(lineas)
   return (
     <div>
       {lineas.map((l, i) => {
