@@ -64,6 +64,8 @@ const SIMBOLOS = new Set([
   // API del DOM, ⛔ no una palabra nuestra: `lib/portapapeles.ts` saca el `<textarea>` invisible del
   // plan B de copiado. ⛔ No se puede renombrar — la pone el navegador.
   'removeChild',
+  // Ídem: `components/caja/useAltoDeArriba.ts` saca una variable de CSS del elemento.
+  'removeProperty',
   'borr',
   'borra',
   'borrado',
