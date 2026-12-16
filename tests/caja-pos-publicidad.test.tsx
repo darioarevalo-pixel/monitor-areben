@@ -113,4 +113,19 @@ describe('POS · Publicidad: el botón de cobrar a la vista', () => {
     await escribir(aFavor(), '75000')
     expect(texto()).not.toMatch(/Falta (la persona|cuánto)/)
   })
+
+  it('cuando lo a favor cubre todo, dice que la diferencia se cobra; si ya hay diferencia o es una venta común, lo de siempre', async () => {
+    const remera = { variante: { product_id: 7, size_id: 3, product_name: 'Remera', size_name: 'M', sku: 'REM-M', barcode: null }, stock: { local: 3, deposito: 0, fuente: 'vivo' }, cantidad: 1, precio: 20000, precioLista: 20000, fueraDeTn: false, foto: null, rebaja: null }
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: 'x2', renglones: [remera], email: '', publicidad: { persona: 'Modelo', aFavor: '75000' } }))
+    await montar()
+    expect(boton('Registrar publicidad')).toBeTruthy()
+    expect(texto()).toContain('Si se lleva más, se cobra la diferencia.')
+    expect(texto()).not.toContain('El descuento de la forma de pago se ve al cobrar.')
+    await escribir(aFavor(), '5000')
+    expect(boton('Continuar al cobro')).toBeTruthy()
+    expect(texto()).not.toContain('Si se lleva más')
+    expect(texto()).toContain('El descuento de la forma de pago se ve al cobrar.')
+    await act(async () => boton('Salir de publicidad')!.click())
+    expect(texto()).not.toContain('Si se lleva más')
+  })
 })
