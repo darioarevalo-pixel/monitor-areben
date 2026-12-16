@@ -9,6 +9,7 @@ import type { ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { apiFetch } from '@/lib/api-fetch'
 import type { LogoTicket } from '@/lib/caja/ticket'
 import { storeCaja } from '@/lib/caja/marca'
+import { anotarError } from '@/lib/errores/anotar'
 import type { FormasDePago } from '@/lib/caja/formas-pago.core.js'
 
 export type ReglaCuenta = { nombre: string; descuento: number; efectivo?: boolean; esperaPago?: boolean }
@@ -122,9 +123,27 @@ export type Venta = {
   } | null
 }
 
-async function leer<T>(r: Response, fallo: string): Promise<T> {
+/**
+ * Lo que pasa trabajando bien y vuelve como error: falta de stock (pide el PIN) y un código que ⛔ existe. Se guarda igual, pero
+ * ⛔ cuenta como falla.
+ */
+const esNormal = (accion: string, status: number, j: { sinStock?: boolean } | null) => !!j?.sinStock || (accion === 'producto' && status === 404)
+
+/** Cada rechazo o caída de la Caja queda guardado solo (Bruno, 16-dic): `lib/errores/anotar.ts`. ⛔ Lleva el pedido. */
+const anotar = (accion: string, e: { tipo: 'rechazo' | 'caida'; estado?: number; texto: string; normal?: boolean }) =>
+  anotarError({ pantalla: 'Caja', marca: storeCaja(), accion, ...e })
+
+/** El pedido, anotando si ⛔ hubo respuesta (sin conexión). */
+const pedir = (accion: string, url: string, opts?: RequestInit) =>
+  apiFetch(url, opts).catch((e) => {
+    anotar(accion, { tipo: 'caida', texto: `Sin respuesta: ${(e as Error)?.message || 'sin conexión'}` })
+    throw e
+  })
+
+async function leer<T>(r: Response, fallo: string, accion: string): Promise<T> {
   const j = await r.json().catch(() => null)
   if (!r.ok) {
+    anotar(accion, { tipo: r.status >= 500 ? 'caida' : 'rechazo', estado: r.status, texto: (j && j.error) || fallo, normal: esNormal(accion, r.status, j) })
     const e = new Error((j && j.error) || fallo) as Error & { status?: number; datos?: unknown }
     e.status = r.status
     e.datos = j
@@ -148,14 +167,14 @@ export function elegirPuesto(p: Puesto) {
 }
 
 // V4: el `store` es el de la marca activa de la pestaña (`usarMarcaCaja`, lib/caja/marca.ts).
-const get = <T>(q: string, fallo: string) => apiFetch(`/api/datos?recurso=caja&store=${storeCaja()}&deposito=${puestoCaja()}&${q}&nc=${Date.now()}`).then((r) => leer<T>(r, fallo))
+const get = <T>(q: string, fallo: string) => pedir(new URLSearchParams(q).get('action') || '', `/api/datos?recurso=caja&store=${storeCaja()}&deposito=${puestoCaja()}&${q}&nc=${Date.now()}`).then((r) => leer<T>(r, fallo, new URLSearchParams(q).get('action') || ''))
 
 const post = <T>(body: Record<string, unknown>, fallo: string) =>
-  apiFetch('/api/datos', {
+  pedir(String(body.action || ''), '/api/datos', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ recurso: 'caja', store: storeCaja(), deposito: puestoCaja(), ...body }),
-  }).then((r) => leer<T>(r, fallo))
+  }).then((r) => leer<T>(r, fallo, String(body.action || '')))
 
 /** Lo que `confirmar` rebota con `sinStock`: las prendas que el ERP da sin stock. La venta ⛔ se guardó. */
 export type PrendaSinStock = { product_id: number; size_id: number; nombre: string | null; talle: string | null; hay: number; pide: number }

@@ -10,7 +10,7 @@
 // Los archivos con `_` no son rutas (Vercel los ignora), por eso el handler real vive en
 // `_tn-ignorados.js` y acá solo se despacha. La auth la valida cada handler.
 //
-//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|mp-aviso|repo-armado|reportes|tn-erp|prospectos|sesion&...
+//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|mp-aviso|repo-armado|reportes|errores|tn-erp|prospectos|sesion&...
 import ignorados from './_tn-ignorados.js';
 import disenos from './_disenos.js';
 import disenosRondas from './_disenos-rondas.js';
@@ -25,6 +25,7 @@ import atencion from './_atencion.js';
 import sistema from './_sistema.js';
 import organizacion from './_organizacion.js';
 import reportes from './_reportes.js';
+import errores from './_errores.js';
 import alertas from './_alertas.js';
 import agenda from './_agenda.js';
 import vigiaErp from './_vigia-erp.js';
@@ -126,6 +127,7 @@ const RECURSOS = {
   organizacion,
   // «Ayuda / problemas» (Bruno, 12-oct): el botón de abajo a la derecha. Sin marca, como `organizacion`.
   reportes,
+  errores,
   // La bandeja de ADMINISTRACIÓN (Bruno 30-nov): la 1ª alerta es «No encontrado» del armado de la reposición.
   alertas,
   agenda,

@@ -64,6 +64,7 @@ import { imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta,
 import { claveMail, claveVista, leerMail, vistaParaCliente } from '@/lib/caja/pantalla-cliente'
 import { mailOk } from '@/lib/caja/mail'
 import { useEsMovil } from '@/lib/caja/movil'
+import { anotarError, escucharErrores } from '@/lib/errores/anotar'
 import { MARCA_CAJA, marcaParaPOS, storeCaja, useMarcaDeLaUrl, usarMarcaCaja } from '@/lib/caja/marca'
 import {
   buscarNombre,
@@ -202,7 +203,15 @@ const clavePedidos = () => `caja:pedidos-web:${storeCaja()}`
 /** «Con sonido / Sin sonido» de esta computadora (Bruno, 4-oct): el pitido y la voz de cada escaneo. */
 const CLAVE_SONIDO = 'caja:sonido'
 
+/** Un cartel rojo que se mostró queda guardado solo (Bruno, 16-dic). El que repite lo que contestó el servidor cuenta una vez. */
+function useAnotarCartel(texto: string | null | undefined) {
+  useEffect(() => {
+    if (texto) anotarError({ tipo: 'cartel', pantalla: 'Caja', marca: storeCaja(), texto })
+  }, [texto])
+}
+
 function POS() {
+  useEffect(() => escucharErrores(() => (window.location.pathname.startsWith('/pos') ? { pantalla: 'Caja', marca: storeCaja() } : null)), [])
   const { perfil } = useSesion()
   // 🔑 Vista de celular (`lib/caja/movil.ts`): el MISMO cobro, otra presentación. ⛔ Imprime ticket: va por mail.
   const movil = useEsMovil()
@@ -523,6 +532,9 @@ function POS() {
   const puedeFalla = puedeVerAlguna(perfil, storeCaja(), SECCIONES_POSTVENTA)
   const [registrandoFalla, setRegistrandoFalla] = useState(false)
   const [errorFalla, setErrorFalla] = useState<string | null>(null)
+  useAnotarCartel(aviso?.tono === 'danger' ? aviso.texto : null)
+  useAnotarCartel(errorFalla)
+  useAnotarCartel(cambio.error)
   const cambioListoParaCobrar = !soloMirar && enCambio && pasoCambio === 2 && cambio.unidadesNuevas > 0 && !cambio.sinPrecio && cambio.devueltas.length > 0 && !cambio.problemaBikini
   /** «Siguiente →»: sin venta pide el PIN de la encargada; con venta pasa directo a lo que se lleva. */
   const siguienteDelCambio = () => {
