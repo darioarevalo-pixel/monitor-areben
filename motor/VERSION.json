@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "4a3fd8f5e775050e6e24eaf7f42df870465b3a45",
-  "traido_en": "2026-12-16T14:53:04.903Z",
+  "commit": "2d44b7ae7dbc2705359d5867d9fa5fffb0f3c55d",
+  "traido_en": "2026-12-16T21:11:46.589Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
