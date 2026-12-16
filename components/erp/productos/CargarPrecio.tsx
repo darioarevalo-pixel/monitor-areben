@@ -13,9 +13,8 @@
 import { useEffect, useState } from 'react'
 import { Button, ConfirmDetalle, Field, Input, MoneyText, Select, space, useConfirmar } from '@/components/ui'
 import { cargarPrecioCosto, guardarProveedor, leerProveedores, type MarcaErp, type PrecioDeProducto, type ProveedorErp } from '@/lib/erp/cliente'
-import { diaArgentino } from '@/lib/envios/portal.core.js'
 import { parsearMonto } from '@/lib/compromisos/plata.core.js'
-import { ofertaAlCambiarOnline } from '@/lib/erp/precio.core.js'
+import { hayOferta, planDePrecio } from '@/lib/erp/precio.core.js'
 import { useTiendaErp } from '@/lib/erp/linea-erp'
 
 /** En el selector de proveedor: escribir uno que ⛔ está en la lista (texto, como antes de la tabla). */
@@ -46,7 +45,18 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
   const [sinLista, setSinLista] = useState<string | null>(null)
   const [nuevo, setNuevo] = useState<{ nombre: string; cuit: string } | null>(null)
   const [trabajando, setTrabajando] = useState(false)
+  // Cambiando el Online de un producto EN OFERTA (Bruno, 16-dic): '' = todavía ⛔ eligió; sin elegir ⛔ se guarda.
+  const [decision, setDecision] = useState<'' | 'dejar' | 'cambiar' | 'sacar'>('')
+  const [nuevaOferta, setNuevaOferta] = useState('')
   const { confirmar } = useConfirmar()
+  const online = ficha.listas.find((l) => l.lista === 'online')
+  const oferta = ficha.listas.find((l) => l.lista === 'oferta')
+  const enOferta = hayOferta(online?.precio, oferta?.precio)
+  /** Lo que aplica el servidor al guardar, con la misma regla: la Oferta y a cuánto se vende. */
+  const planDe = (n: number) => que !== 'precio:online' && que !== 'precio:oferta' ? null : planDePrecio({
+    lista: que === 'precio:online' ? 'online' : 'oferta', online: online?.precio, oferta: oferta?.precio, fuente: oferta?.fuente, nuevo: n,
+    decision: decision === 'cambiar' ? parsearMonto(nuevaOferta) || -1 : decision || null,
+  })
 
   // La lista se lee al abrir el formulario; si la base todavía ⛔ tiene la tabla, queda el texto.
   const [vuelta, setVuelta] = useState(0)
@@ -77,20 +87,18 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
     const nombre = esCosto ? 'Costo' : `Precio ${ficha.listas.find((l) => l.lista === lista)?.nombre ?? lista}`
     const conFicha = esCosto && proveedorId !== '' && proveedorId !== OTRO
     const nombreProveedor = !esCosto ? null : conFicha ? proveedores?.find((p) => p.id === proveedorId)?.nombre ?? null : proveedorId === OTRO ? proveedor.trim() || null : null
-    const antes = esCosto ? ficha.costo?.costo : ficha.listas.find((l) => l.lista === lista)?.precio
-    // La misma regla que aplica el servidor al guardar (#c79b8036): qué pasa con la Oferta, dicho ANTES.
-    const filaOferta = ficha.listas.find((l) => l.lista === 'oferta')
-    const oferta = lista === 'online'
-      ? ofertaAlCambiarOnline({ online: antes, oferta: filaOferta?.precio, fuente: filaOferta?.fuente, nuevo: n, futuro: !!desde && desde > diaArgentino(Date.now()) })
-      : { mover: false, aviso: null }
+    const antes = esCosto ? ficha.costo?.costo : lista === 'oferta' && !enOferta ? null : ficha.listas.find((l) => l.lista === lista)?.precio
+    const plan = planDe(n)
+    if (plan?.error) { onError(plan.error); return }
+    if (plan?.falta) { onError('Elegí qué hacer con la oferta.'); return }
     // Darío 21-nov: una pregunta y el dato que cambia; sin explicar cómo sigue.
     const ok = await confirmar({
       titulo: `¿Guardar el ${esCosto ? 'costo' : `precio ${ficha.listas.find((l) => l.lista === lista)?.nombre ?? lista}`} de ${ficha.nombre ?? `producto ${ficha.producto}`}?`,
       mensaje: (
         <div>
           <div style={{ fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>{antes != null ? <><MoneyText value={antes} /> → </> : null}<MoneyText value={n} /></div>
-          {oferta.mover && <ConfirmDetalle label="Oferta" valor={<><MoneyText value={filaOferta!.precio!} /> → <MoneyText value={n} /></>} />}
-          {oferta.aviso && <ConfirmDetalle label="Oferta" valor={oferta.aviso} />}
+          {plan && enOferta && <ConfirmDetalle label="Oferta" valor={plan.termina ? 'Sin oferta' : <MoneyText value={plan.cargaOferta ?? (lista === 'oferta' ? n : oferta!.precio!)} />} />}
+          {plan?.vende != null && <ConfirmDetalle label="Se vende a" valor={<MoneyText value={plan.vende} />} />}
           {desde && <ConfirmDetalle label="Desde" valor={diaMes(desde)} />}
           {esCosto && <ConfirmDetalle label="Proveedor" valor={nombreProveedor ?? 'Sin proveedor'} />}
         </div>
@@ -100,9 +108,9 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
     })
     if (!ok) return
     await correr(async () => {
-      const r = await cargarPrecioCosto(marca, { que: esCosto ? 'costo' : 'precio', producto: ficha.producto, monto: n, lista, desde, motivo, ...(esCosto ? (conFicha ? { proveedorId } : { proveedor: proveedorId === OTRO ? proveedor : '' }) : {}) })
+      const r = await cargarPrecioCosto(marca, { que: esCosto ? 'costo' : 'precio', producto: ficha.producto, monto: n, lista, desde, motivo, ...(lista === 'online' && enOferta && decision ? { oferta: decision === 'cambiar' ? parsearMonto(nuevaOferta) : decision } : {}), ...(esCosto ? (conFicha ? { proveedorId } : { proveedor: proveedorId === OTRO ? proveedor : '' }) : {}) })
       setMonto(''); setDesde(''); setMotivo(''); setProveedor('')
-      onListo(r.futuro ? `${nombre} guardado desde el ${diaMes(desde)}.` : `${nombre} guardado${r.ofertaMovida ? ', también la Oferta' : ''}.`, r.aviso)
+      onListo(r.futuro ? `${nombre} guardado desde el ${diaMes(desde)}.` : `${nombre} guardado.${r.vende != null && !r.futuro ? ` Se vende a $ ${r.vende.toLocaleString('es-AR')}.` : ''}`, r.aviso)
     }, 'No se pudo cargar.')
   }
 
@@ -122,7 +130,11 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
     setProveedorId(r.proveedor.id)
   }, 'No se pudo guardar el proveedor.')
 
-  const ahora = que === 'costo' ? ficha.costo?.costo : ficha.listas.find((l) => `precio:${l.lista}` === que)?.precio
+  const ahora = que === 'costo' ? ficha.costo?.costo : que === 'precio:oferta' && !enOferta ? null : ficha.listas.find((l) => `precio:${l.lista}` === que)?.precio
+  const escrito = parsearMonto(monto)
+  // La pregunta sale sólo cuando hace falta: el producto está en oferta y el Online nuevo queda más alto que ella.
+  const pregunta = que === 'precio:online' && enOferta && Number.isFinite(escrito) && escrito > oferta!.precio!
+  const faltaElegir = pregunta && (!decision || (decision === 'cambiar' && !nuevaOferta.trim()))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
       <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -139,6 +151,23 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
           <Input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} />
         </Field>
       </div>
+      {pregunta && (
+        <fieldset style={{ margin: 0, padding: 0, border: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <legend style={{ padding: 0, marginBottom: 6, fontWeight: 600 }}>En oferta a <MoneyText value={oferta!.precio!} /></legend>
+          {([['dejar', 'Dejar la oferta', oferta!.precio!], ['cambiar', 'Cambiar la oferta', null], ['sacar', 'Sacar la oferta', escrito]] as const).map(([k, texto, vende]) => (
+            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
+              <input type="radio" name="oferta-al-cambiar" checked={decision === k} onChange={() => setDecision(k)} />
+              <span>{texto}</span>
+              {vende != null && <span style={{ opacity: 0.75 }}>· se vende a <MoneyText value={vende} /></span>}
+            </label>
+          ))}
+          {decision === 'cambiar' && (
+            <Field label="Oferta" style={{ maxWidth: 180 }}>
+              <Input value={nuevaOferta} onChange={(e) => setNuevaOferta(e.target.value)} inputMode="decimal" placeholder={`$ ${oferta!.precio!.toLocaleString('es-AR')}`} autoFocus />
+            </Field>
+          )}
+        </fieldset>
+      )}
       {que === 'costo' && (sinLista ? (
         <Field label="Proveedor">
           <Input value={proveedor} onChange={(e) => { setProveedorId(OTRO); setProveedor(e.target.value) }} placeholder="Opcional" />
@@ -178,7 +207,7 @@ export function CargarPrecio({ marca, ficha, onListo, onError, fijo, onCancelar 
           <Input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Opcional" />
         </Field>
         {onCancelar && <Button variant="outline" disabled={trabajando} onClick={onCancelar}>Cancelar</Button>}
-        <Button variant="solid" tone="brand" disabled={trabajando || !monto.trim()} onClick={() => void cargar()}>Guardar</Button>
+        <Button variant="solid" tone="brand" disabled={trabajando || !monto.trim() || faltaElegir} onClick={() => void cargar()}>Guardar</Button>
       </div>
     </div>
   )

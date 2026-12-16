@@ -13,6 +13,7 @@
  *    por forma de pago ya viven en Configuración › Reglas. La «Mayorista especial» del v8 ⛔ existe en el motor ⇒ ⛔ columna (lo dice el pie).
  */
 
+import { hayOferta } from '@/lib/erp/precio.core.js'
 import { useAvisoPrecio } from '@/lib/erp/precio-manda'
 import { usePantallaAngosta } from '@/lib/movil'
 import { useEffect, useMemo, useState } from 'react'
@@ -57,7 +58,7 @@ function bajarCsv(filas: FilaProducto[], marca: MarcaErp, conCosto: boolean) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
   const renglones = [['Producto', ...(conCosto ? ['Costo'] : []), 'Local', 'Online', 'Mayorista', 'Tienda Nube con oferta', 'Oferta', 'Último cambio', 'Responsable', 'Categoría', 'Marca'].map(c).join(';')]
   for (const f of filas) {
-    renglones.push([f.nombre, ...(conCosto ? [f.costo ?? ''] : []), ...LISTAS_PRECIO.map((l) => f.precios[l] ?? ''), f.precios.oferta ?? '', textoOferta(f),
+    renglones.push([f.nombre, ...(conCosto ? [f.costo ?? ''] : []), ...LISTAS_PRECIO.map((l) => f.precios[l] ?? ''), hayOferta(f.precios.online, f.precios.oferta) ? f.precios.oferta : '', textoOferta(f),
       f.ultimoCambio ? diaArgentino(Date.parse(f.ultimoCambio.cuando)) : '', f.ultimoCambio?.quien ?? '', f.categoria, LINEA[f.linea] ?? f.linea].map(c).join(';'))
   }
   const url = URL.createObjectURL(new Blob(['﻿' + renglones.join('\r\n')], { type: 'text/csv;charset=utf-8' }))

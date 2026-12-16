@@ -1,41 +1,57 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ofertaAlCambiarOnline } from '@/lib/erp/precio.core.js'
+import { hayOferta, leerCarga, planDePrecio } from '@/lib/erp/precio.core.js'
 import { cargarPrecioCosto } from '@/api/_erp.js'
 
 /**
  * Reporte de Darío #c79b8036 (16-dic): (1) un precio Online u Oferta se avisa a Tienda Nube AL GUARDARLO, ⛔ espera la corrida
- * de GitHub; (2) cargando sólo el Online, la Oferta vieja que quedó igual al precio anterior se va con él.
- * El oráculo del (2) es el caso real del reporte: TOP PENELOPE, Online y Oferta en $15.490, se sube el Online a $20.490.
+ * de GitHub; (2) qué pasa con la Oferta según se cambie el Online o la Oferta (Bruno: «si no hay promo, solo tiene que estar el de
+ * lista»). El caso real: TOP PENELOPE, Online y Oferta en $15.490, se sube el Online a $20.490.
  */
-describe('ofertaAlCambiarOnline', () => {
-  const p = { online: 15490, oferta: 15490, fuente: 'carga', nuevo: 20490 }
-  it('TOP PENELOPE: la oferta cargada igual al Online se mueve con él', () => {
-    expect(ofertaAlCambiarOnline(p)).toEqual({ mover: true, aviso: null })
+describe('planDePrecio · cambia el Online', () => {
+  const p = { lista: 'online' as const, online: 15490, oferta: 15490, fuente: 'carga', nuevo: 20490 }
+  const promo = { ...p, online: 20000, oferta: 15000, nuevo: 24000 }
+  it('TOP PENELOPE, sin oferta: la carga vieja se va con él y se vende al nuevo', () => {
+    expect(planDePrecio(p)).toMatchObject({ error: null, falta: false, cargaOferta: 20490, vende: 20490 })
+    expect(planDePrecio({ ...p, oferta: 16000 }).cargaOferta).toBe(20490)
   })
-  it('una oferta más alta que el Online tampoco es una oferta', () => {
-    expect(ofertaAlCambiarOnline({ ...p, oferta: 16000 }).mover).toBe(true)
+  it('sin oferta y copiada de Tienda Nube, o sin dato: sólo el Online', () => {
+    for (const x of [{ fuente: 'tn' }, { oferta: null }, { online: null }]) expect(planDePrecio({ ...p, ...x })).toMatchObject({ falta: false, cargaOferta: null, vende: 20490 })
   })
-  it('una oferta de verdad ⛔ se toca y se avisa', () => {
-    const r = ofertaAlCambiarOnline({ ...p, oferta: 9990 })
-    expect(r.mover).toBe(false)
-    expect(r.aviso).toContain('$ 9.990')
+  it('EN oferta: sin elegir falta, y ⛔ dice a cuánto se vende', () => {
+    expect(planDePrecio(promo)).toMatchObject({ falta: true, vende: null, cargaOferta: null })
   })
-  it('una oferta de verdad copiada de Tienda Nube también avisa', () => {
-    expect(ofertaAlCambiarOnline({ ...p, oferta: 9990, fuente: 'tn' }).aviso).toContain('$ 9.990')
+  it('EN oferta: dejar, sacar o cambiar', () => {
+    expect(planDePrecio({ ...promo, decision: 'dejar' })).toMatchObject({ falta: false, cargaOferta: null, vende: 15000 })
+    expect(planDePrecio({ ...promo, decision: 'sacar' })).toMatchObject({ cargaOferta: 24000, vende: 24000, termina: true })
+    expect(planDePrecio({ ...promo, decision: 18000 })).toMatchObject({ error: null, cargaOferta: 18000, vende: 18000 })
   })
-  it('si el Online baja hasta la oferta o más, la oferta deja de ser oferta y se mueve', () => {
-    expect(ofertaAlCambiarOnline({ ...p, oferta: 9990, fuente: 'tn', nuevo: 8990 })).toEqual({ mover: true, aviso: null })
+  it('una oferta nueva que ⛔ es más baja que el Online ⛔ se guarda', () => {
+    for (const d of [24000, 30000, -1]) expect(planDePrecio({ ...promo, decision: d }).error).toContain('$ 24.000')
   })
-  it('la copia de Tienda Nube sin oferta ⛔ se carga', () => {
-    expect(ofertaAlCambiarOnline({ ...p, fuente: 'tn' })).toEqual({ mover: false, aviso: null })
+  it('bajar el Online hasta la oferta o más la termina, sin preguntar', () => {
+    for (const n of [15000, 12000]) expect(planDePrecio({ ...promo, fuente: 'tn', nuevo: n })).toMatchObject({ falta: false, cargaOferta: n, vende: n, termina: true })
   })
-  it('con fecha futura ⛔ mueve: avisa sólo si la oferta queda más baja', () => {
-    expect(ofertaAlCambiarOnline({ ...p, futuro: true })).toEqual({ mover: false, aviso: expect.stringContaining('$ 15.490') })
-    expect(ofertaAlCambiarOnline({ ...p, nuevo: 12000, futuro: true })).toEqual({ mover: false, aviso: null })
+})
+
+describe('planDePrecio · cambia la Oferta', () => {
+  const p = { lista: 'oferta' as const, online: 20000, oferta: 15000, fuente: 'carga', nuevo: 17000 }
+  it('más baja que el Online: se vende a ella', () => {
+    expect(planDePrecio(p)).toMatchObject({ error: null, vende: 17000, termina: false })
   })
-  it('sin Oferta, sin Online o con un 0: nada', () => {
-    for (const x of [{ oferta: null }, { online: null }, { nuevo: 0 }]) expect(ofertaAlCambiarOnline({ ...p, ...x })).toEqual({ mover: false, aviso: null })
+  it('igual al Online: termina', () => expect(planDePrecio({ ...p, nuevo: 20000 })).toMatchObject({ vende: 20000, termina: true }))
+  it('más alta que el Online: error (la tienda seguiría vendiendo al Online)', () => {
+    expect(planDePrecio({ ...p, nuevo: 25000 }).error).toContain('$ 20.000')
   })
+})
+
+it('hayOferta: sólo si es más baja', () => {
+  expect([hayOferta(100, 90), hayOferta(100, 100), hayOferta(100, 110), hayOferta(100, null), hayOferta(null, 90)]).toEqual([true, false, false, false, false])
+})
+
+it('leerCarga lee qué hacer con la oferta', () => {
+  const con = (oferta: unknown) => leerCarga({ que: 'precio', producto: '1', lista: 'online', monto: 10, oferta }) as { decision?: unknown; error?: string }
+  expect([con('dejar').decision, con('sacar').decision, con(undefined).decision, con(1500.5).decision]).toEqual(['dejar', 'sacar', null, 1500.5])
+  expect(con('cualquiera').error).toBeTruthy()
 })
 
 type Fila = { lista: string; precio: number; fuente: string }
@@ -64,7 +80,7 @@ function base(vigentes: Fila[], { falla }: { falla?: string } = {}) {
 }
 const cargar = (x: ReturnType<typeof base>, body: object, avisarTienda = vi.fn(async (_linea: string) => true)) =>
   cargarPrecioCosto({ marca: 'zattia', usuario: 'dario', body: { que: 'precio', producto: '1', ...body } }, { db: x.db, b: x.b, avisarTienda } as never)
-    .then((r: unknown) => ({ r: r as { ok?: boolean; status?: number; aviso?: string | null; ofertaMovida?: boolean }, avisarTienda }))
+    .then((r: unknown) => ({ r: r as { ok?: boolean; status?: number; aviso?: string | null; error?: string; vende?: number | null }, avisarTienda }))
 
 describe('cargarPrecioCosto', () => {
   const PENELOPE = [{ lista: 'online', precio: 15490, fuente: 'tn' }, { lista: 'oferta', precio: 15490, fuente: 'carga' }]
@@ -74,7 +90,7 @@ describe('cargarPrecioCosto', () => {
     const { r, avisarTienda } = await cargar(x, { lista: 'online', monto: 20490 })
     expect(x.escrito.map((f) => [f.lista, f.precio])).toEqual([['online', 20490], ['oferta', 20490]])
     expect(x.pasos).toEqual(['begin', 'commit'])
-    expect(r).toMatchObject({ ok: true, ofertaMovida: true, aviso: null })
+    expect(r).toMatchObject({ ok: true, vende: 20490, aviso: null })
     expect(avisarTienda).toHaveBeenCalledWith('zattia', 'dario')
   })
   it('si la Oferta no se puede guardar, el Online tampoco queda y ⛔ se avisa', async () => {
@@ -84,11 +100,23 @@ describe('cargarPrecioCosto', () => {
     expect(r.status).toBe(409)
     expect(avisarTienda).not.toHaveBeenCalled()
   })
-  it('con una oferta de verdad guarda sólo el Online y lo dice', async () => {
-    const x = base([PENELOPE[0], { lista: 'oferta', precio: 9990, fuente: 'carga' }])
-    const { r } = await cargar(x, { lista: 'online', monto: 20490 })
-    expect(x.escrito.map((f) => f.lista)).toEqual(['online'])
-    expect(r.aviso).toContain('$ 9.990')
+  it('EN oferta: sin elegir ⛔ guarda nada; eligiendo, guarda lo elegido', async () => {
+    const promo = [{ lista: 'online', precio: 20000, fuente: 'tn' }, { lista: 'oferta', precio: 15000, fuente: 'carga' }]
+    const x = base(promo)
+    const { r, avisarTienda } = await cargar(x, { lista: 'online', monto: 24000 })
+    expect([r.status, x.escrito, x.pasos]).toEqual([409, [], ['begin', 'rollback']])
+    expect(avisarTienda).not.toHaveBeenCalled()
+    for (const [oferta, filas, vende] of [['dejar', [24000], 15000], ['sacar', [24000, 24000], 24000], [18000, [24000, 18000], 18000]] as const) {
+      const y = base(promo)
+      const { r: hecho } = await cargar(y, { lista: 'online', monto: 24000, oferta })
+      expect(y.escrito.map((f) => f.precio)).toEqual(filas)
+      expect(hecho.vende).toBe(vende)
+    }
+  })
+  it('una Oferta más alta que el Online ⛔ se guarda', async () => {
+    const x = base(PENELOPE)
+    const { r } = await cargar(x, { lista: 'oferta', monto: 20490 })
+    expect([r.status, x.escrito]).toEqual([409, []])
   })
   it('la Oferta cargada a mano también se avisa; el mayorista y el costo ⛔', async () => {
     expect((await cargar(base(PENELOPE), { lista: 'oferta', monto: 12990 })).avisarTienda).toHaveBeenCalledTimes(1)

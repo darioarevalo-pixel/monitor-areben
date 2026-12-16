@@ -307,9 +307,10 @@ Núcleo `lib/erp/facturacion-lista.core.js`; el Nº, la clienta y las facturas d
   de la puerta `api/_erp-catalogo.js`; motor `catalogo-edicion.mjs`, sql/037). ⛔ «Desactivar»/«Archivar»: sin vuelta desde la pantalla y el v8 no lo dibuja; ⛔ alta (nace en
   Ingresos). Pantalla `components/erp/productos/EditarProducto.tsx`, test `tests/erp-productos-pantalla.test.tsx`.
 - 🔑 **Cargar un precio y Tienda Nube** (16-dic, reporte de Darío #c79b8036): guardar **Online** u **Oferta** avisa `precio-tn` a la cola del
-  motor (corre cada minuto), ⛔ espera a `tn.yml`. Cargando sólo el Online, la Oferta que ⛔ era oferta (la que dejó una campaña sacada)
-  se carga igual, en la misma transacción; una oferta de verdad ⛔ se toca y se avisa. Regla: `ofertaAlCambiarOnline`
-  (`lib/erp/precio.core.js`), la misma en la confirmación y en `cargarPrecioCosto`. Con fecha futura ⛔ mueve ni avisa al motor.
+  motor (corre cada minuto), ⛔ espera a `tn.yml`. 🔑 Bruno: «si no hay promo, solo tiene que estar el de lista». Sin oferta, cambiar el
+  Online se lleva la Oferta vieja (la que dejó una campaña sacada) y la ficha la muestra «Sin oferta». EN oferta, subir el Online
+  pregunta: dejarla, cambiarla o sacarla; sin elegir ⛔ guarda. Una Oferta más alta que el Online ⛔ se guarda. La confirmación dice
+  «Se vende a». Regla: `planDePrecio` (`lib/erp/precio.core.js`), la misma en la ventana y en `cargarPrecioCosto`.
   ⚠️ La Caja lee el catálogo de Tienda Nube con caché (hasta 1 h) y una sola vez al abrir: eso ⛔ lo cambia esta regla.
 - 🔑 **`erp › Productos y precios › Precios`** (🎨 20-oct, Diseño 9: pestaña «Precios» del tablero 5 del v8): la grilla se LEE, pero (🎨 26-oct, Resto, pedido de Bruno «Listas de precios (d)») el **$ de cada fila abre la ficha con «Cargar en el ERP» a la vista** (precio de cualquier lista, también la «Tienda Nube con oferta», o el costo; el mismo formulario de Productos; «Volver a seguir» en la ficha), ⛔ se edita en la celda. Las reglas por forma de pago están en Configuración › Reglas. Las
   mismas filas de Productos (`vista=productos-lista`) en una grilla de listas —Local · Online · Mayorista— + «Oferta o liquidación»
