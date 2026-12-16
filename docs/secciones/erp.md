@@ -526,6 +526,7 @@ Tests: `tests/arca-*.test.ts`. Prueba contra ARCA: `scripts/arca-probar.mjs` (ce
   mes, ⛔ el total); del navegador sólo viajan ids. Hoy sólo Factura B a consumidor final; la A
   (mayoristas, CUIT del cliente) falta.
 
+- **Dos diseños del PDF** (Darío 16-dic): BDI, con banda negra y logo (`dibujoBdi`, `lib/arca/logo-bdi.ts`); Zattia y Stunned, el de siempre (`dibujoClasico`).
 - 🔑 **El PDF** (`lib/arca/factura-pdf.ts`, botón en «Facturas del monitor») se arma en el navegador con la
   fila de `facturas` tal como se le mandó a ARCA, ⛔ con la venta; el QR es el de la RG 4892
   (`motor/arca/qr.core.js`). 🔴 ⛔ Sale sin los datos fiscales del emisor (`motor/arca/emisor.core.js`: razón

@@ -97,6 +97,21 @@ describe('el PDF', () => {
   it('Zattia imprime el domicilio de su punto de venta', async () => {
     expect(await armar(F, EMISOR)).toContain('Santa Fe 1435, Rosario, Santa Fe')
   })
+  it('el diseño nuevo es sólo de BDI (Darío 16-dic): logo en la banda; Zattia sigue con el nombre escrito', async () => {
+    const imagenes = (out: string) => out.split('/Subtype /Image').length
+    const zattia = await armar({ ...F, ambiente: 'produccion' })
+    const bdi = await armar({ ...F, ambiente: 'produccion', marca: 'bdi' })
+    expect(imagenes(bdi)).toBeGreaterThan(imagenes(zattia))
+    expect(zattia).toContain('Importe total:')
+    for (const x of ['00002-00000012', '86417453677227', '23/10/2026', '30-71850818-1', 'Ley 27.743', 'TOTAL']) expect(bdi).toContain(x)
+  })
+  it('BDI: un pedido largo numera las hojas y el total sale una sola vez, en la última', async () => {
+    const renglones = Array.from({ length: 45 }, (_, i) => ({ descripcion: `FUNDA ${i}`, cantidad: 1, unitario: 100, importe: 100 }))
+    const out = await armar({ ...F, ambiente: 'produccion', marca: 'bdi', total: 4500, renglones })
+    expect(out).toContain('Hoja 2 de 2')
+    for (let i = 0; i < 45; i++) expect(out).toContain(`(FUNDA ${i})`)
+    expect(out.split('(TOTAL)').length).toBe(2)
+  })
   it('nombra el archivo por letra, número y marca', () => {
     expect(numeroComprobante(F)).toBe('00002-00000012')
     expect(nombreArchivo(F)).toBe('factura-B-00002-00000012-zattia.pdf')
