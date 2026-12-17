@@ -33,7 +33,7 @@ export async function generarReporteSale(
   pdf.setFontSize(9)
   pdf.setTextColor(120)
   y += 5
-  pdf.text(`${fecha} · ${filas.length} productos · precio = el más bajo entre GN y promo TN`, M, y)
+  pdf.text(`${fecha} · ${filas.length} productos · precio = el más bajo entre el de lista y la promo de Tienda Nube`, M, y)
   pdf.setTextColor(0)
   y += 8
 

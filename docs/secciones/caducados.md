@@ -43,7 +43,8 @@ Tienda Nube y Gestión Nube por familia («top», «jean»…).
 
 ## Lo que falta
 
-- **GN**: confirmar si la API deja desactivar (hoy el aviso dice que no). Si no, sigue a mano.
+- 🏁 17-dic-2026 (Bruno): la sección SE QUEDA. La 2ª pestaña es «Areben Gestión» y la baja se hace ahí (Productos ›
+  «Eliminar», que desactiva y se recupera en «Inactivos»). «GN» en el código y en esta ficha = esa pestaña.
 - Recuperar un producto desde su respaldo (la pestaña Eliminados hoy sólo muestra).
 - ⛔ Desde una sesión de Claude Code en modo automático **no se puede eliminar en serie** en la
   tienda (ni por Chrome, ni por Lumi, ni con reglas `allow`): por eso el botón.

@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useDatosMonitor } from '@/components/fundas/useDatosMonitor'
 import { useSesion } from '@/components/SesionProvider'
-import { dispararSyncStock } from '@/lib/sync-gn'
+import { actualizarInventario } from '@/lib/actualizar-inventario'
 import { generarReporteExhib } from '@/lib/exhib/pdf'
 import { contarSinMarcar, exhibId, faltantes, filtrarPorCat, precioDeGondola, sospechososNoExhibidos, tnAdminUrl, agruparPDF } from '@/lib/exhib/core'
 import { useColaReetiquetado } from '@/components/etiquetas/useColaReetiquetado'
@@ -201,15 +201,14 @@ export function Exhib() {
     setFase('config')
   }
 
-  async function traerGN() {
+  async function traerStock() {
     if (syncLabel) return
-    setSyncLabel('Pidiendo a GN…')
+    setSyncLabel('Actualizando…')
     try {
-      const done = await dispararSyncStock(marca, setSyncLabel)
-      setSyncLabel('Recargando…')
-      await ex.recargar()
-      if (!done) toast.aviso('La sincronización con GN está tardando más de lo normal. Te muestro lo último disponible.')
-      else toast.ok('Inventario actualizado')
+      await actualizarInventario(marca)
+      // `recargar` ⛔ tira: devuelve si se pudo leer. Sin mirarlo, el cartel verde saldría con el stock viejo.
+      if (await ex.recargar()) toast.ok('Inventario actualizado')
+      else toast.error('No se pudo volver a leer el stock. Lo que ves es lo de antes.')
     } catch (e) {
       toast.error('No se pudo actualizar: ' + (e as Error).message)
     } finally {
@@ -237,8 +236,8 @@ export function Exhib() {
   // El modo libre es una pantalla entera aparte —otro recorrido, otro almacenamiento— y ⛔ no un
   // `if` adentro de ésta. Los ítems se le pasan ya cruzados: la bajada es la misma para los dos.
   if (modo === 'libre') {
-    // 🔑 `traerGN` es del contenedor y ⛔ no se duplica adentro del libre: es el MISMO botón
-    // «Cargar de GN» que ya existía —dispara el sync y recarga el inventario—, ahora también al
+    // 🔑 `traerStock` es del contenedor y ⛔ no se duplica adentro del libre: es el MISMO botón
+    // «Actualizar inventario» que ya existía —trae lo último y recarga el inventario—, ahora también al
     // alcance del balance, que es donde de verdad importa que el stock sea de ahora.
     return (
       <ExhibLibre
@@ -249,7 +248,8 @@ export function Exhib() {
         cargando={ex.cargando}
         errorMsg={ex.errorMsg}
         selector={selector}
-        onTraerStock={traerGN}
+        stockLeidoEn={ex.leidoEn}
+        onTraerStock={traerStock}
         trayendo={!!syncLabel}
       />
     )
@@ -260,8 +260,8 @@ export function Exhib() {
       <HeaderAcciones>
         {fase === 'config' && (
           <>
-            <Button variant="outline" onClick={() => void traerGN()} loading={!!syncLabel} title="Trae lo más nuevo de GN (stock y productos recién llegados) y recarga la lista (~2-4 min)">
-              {syncLabel || 'Cargar de GN'}
+            <Button variant="outline" onClick={() => void traerStock()} loading={!!syncLabel} title="Trae de Areben Gestión el stock y los productos recién cargados, y recarga la lista">
+              {syncLabel || 'Actualizar inventario'}
             </Button>
             {ex.recorridoId && (
               <Button variant="outline" onClick={iniciar}>Retomar</Button>

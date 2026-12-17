@@ -13,7 +13,7 @@ import type { ExhibItem } from '@/lib/exhib/tipos'
 import type { MapaLocal } from '@/lib/mapa-local/tipos'
 import type { Marca } from '@/lib/nav'
 import { FotoTicket } from './FotoTicket'
-import { useEdadStock } from './useEdadStock'
+import { useEdadStock, type StockLeidoEn } from './useEdadStock'
 
 /**
  * **El reporte del chequeo** (Darío, 11-oct-2026): lo pendiente de exhibición y las variantes
@@ -44,7 +44,7 @@ const diaCorto = (dia: string) => new Date(`${dia}T12:00:00-03:00`).toLocaleDate
  * sólo el botón de imprimir del último chequeo, sin los números ni las listas. ⛔ Trae el stock sola
  * al abrirse —la pantalla de la empleada se abre para escanear—: si está viejo, lo dice con su botón.
  */
-export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, trayendo, onCobertura, soloImprimir = false }: { marca: Marca; previos: RecorridoLibre[]; items: ExhibItem[]; mapa: MapaLocal | null; onTraerStock: () => Promise<void>; trayendo: boolean; onCobertura: (id: string, c: Cobertura) => void; soloImprimir?: boolean }) {
+export function ReporteChequeo({ marca, previos, items, mapa, stockLeidoEn, onTraerStock, trayendo, onCobertura, soloImprimir = false }: { marca: Marca; previos: RecorridoLibre[]; items: ExhibItem[]; mapa: MapaLocal | null; stockLeidoEn: StockLeidoEn; onTraerStock: () => Promise<void>; trayendo: boolean; onCobertura: (id: string, c: Cobertura) => void; soloImprimir?: boolean }) {
   const toast = useToast()
   const cerrados = useMemo(() => previos.filter((r) => r.estado === 'cerrado' && (r.escaneos ?? 0) > 0), [previos])
   const dias = useMemo(() => [...new Set(cerrados.map((r) => diaDe(r.creado_en)))].sort().reverse(), [cerrados])
@@ -95,21 +95,20 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
   const soloOnline = useSoloOnline(marca)
   const listo = elegidos.length > 0 && elegidos.every((r) => escaneos[r.id]) && nuevosAlDia !== null
   const reporte = useMemo(() => (listo && nuevosAlDia ? reporteDelChequeo(elegidos.flatMap((r) => escaneos[r.id]), items, mapa, nuevosAlDia, soloOnline) : null), [listo, elegidos, escaneos, items, mapa, nuevosAlDia, soloOnline])
-  const { stockDe, stockViejo, texto: textoStock } = useEdadStock(marca, items)
+  const { stockDe, stockViejo, texto: textoStock } = useEdadStock(stockLeidoEn)
   const [imprimiendo, setImprimiendo] = useState(false)
 
   /**
-   * 🔑 **El stock se trae SOLO al abrir el reporte** (Darío, 12-oct-2026): el espejo es una foto de la
-   * mañana, y una venta o una reposición posterior hacen que la lista pida lo que ya se vendió o
-   * se olvide de lo que llegó. El botón quedaba librado a la memoria de quien imprime.
-   * Es el MISMO sync del botón (2-4 min); ⛔ se dispara si la foto tiene menos de `FRESCO_MIN`, y
-   * una sola vez por apertura (si falla, queda el botón y el aviso de la hora).
+   * 🔑 **El stock se trae SOLO al abrir el reporte** (Darío, 12-oct-2026) si lo que hay en pantalla se
+   * leyó hace más de `FRESCO_MIN`: una venta posterior hace que la lista pida lo que ya se vendió.
+   * Es lo MISMO que el botón, y se decide **una sola vez, al abrir**: ⛔ recargar en la mitad del uso.
+   * (Hasta el 17-dic-2026 la hora salía de `sync_state`, parado el 23-nov ⇒ se disparaba SIEMPRE.)
    */
   const disparado = useRef(false)
   useEffect(() => {
     if (soloImprimir || disparado.current || stockDe === undefined || trayendo || !dias.length) return
-    if (stockDe && stockDe.horas * 60 < FRESCO_MIN) return
     disparado.current = true
+    if (stockDe && stockDe.horas * 60 < FRESCO_MIN) return
     void onTraerStock()
   }, [soloImprimir, stockDe, trayendo, dias.length, onTraerStock])
 
@@ -173,7 +172,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
         </Button>
         {error && <span style={{ color: color.danger }}>No se pudo armar: {error}</span>}
         {trayendo ? (
-          <span>Actualizando el stock (2 a 4 minutos)…</span>
+          <span>Actualizando el stock…</span>
         ) : (
           stockViejo && (
             <>
@@ -255,7 +254,7 @@ export function ReporteChequeo({ marca, previos, items, mapa, onTraerStock, tray
           {/* 🔑 El stock sólo se nombra si se está trayendo o si algo anda mal: al día, ⛔ ocupa lugar. */}
           {trayendo ? (
             <Notice tone="brand" icon="↻" style={{ marginBottom: space[3] }}>
-              Actualizando el stock con Gestión Nube (2 a 4 minutos). Cuando termine, la lista se vuelve a armar sola y se puede imprimir.
+              Actualizando el stock. Cuando termine, la lista se vuelve a armar sola y se puede imprimir.
             </Notice>
           ) : (
             stockViejo && (
@@ -324,7 +323,7 @@ function ListaPendientes({ lista, porUnaVariante, desde }: { lista: Pendiente[];
         Pendiente de exhibición ({lista.length})
         <span style={{ fontWeight: 400, fontSize: font.sm, color: color.mut }}>
           {cuantosNuevos > 0 && desde && (
-            <span title="Productos dados de alta en Gestión Nube desde el chequeo anterior. La reposición de un producto que ya existía no se marca.">
+            <span title="Productos dados de alta desde el chequeo anterior. La reposición de un producto que ya existía no se marca.">
               {' '}
               · {cuantosNuevos} nuevos {desde.hayAnterior ? `desde el chequeo del ${diaCorto(desde.desde)}` : `desde el ${diaCorto(desde.desde)}`}
             </span>
@@ -349,7 +348,7 @@ function ListaPendientes({ lista, porUnaVariante, desde }: { lista: Pendiente[];
                 <Td style={{ fontWeight: 600 }}>{p.sku || '—'}</Td>
                 <Td wrap>
                   {p.nombre}
-                  {p.nuevo && <Etiqueta tono="nuevo" titulo="Dado de alta en Gestión Nube desde el chequeo anterior">Nuevo {diaCorto(p.nuevo)}</Etiqueta>}
+                  {p.nuevo && <Etiqueta tono="nuevo" titulo="Dado de alta desde el chequeo anterior">Nuevo {diaCorto(p.nuevo)}</Etiqueta>}
                   {p.enLocal === 1 && <Etiqueta tono="una" titulo="Una sola unidad: si no aparece, revisar el stock">1 sola</Etiqueta>}
                 </Td>
                 <Td wrap>{p.unaCualquiera ? 'una cualquiera' : variante(p.variante)}</Td>

@@ -1,7 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { revisarParams } from '@/api/_espejo.js'
+
+const apiFetch = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api-fetch', () => ({ apiFetch }))
+const { actualizarInventario } = await import('@/lib/actualizar-inventario')
 
 /**
  * 🔴 **La pantalla decía «actualizado» cuando el sync no había terminado, y sellaba la hora en la
@@ -33,11 +37,49 @@ const leer = (p: string) => readFileSync(join(raiz, p), 'utf8')
  */
 const LLAMADORES = [
   // Reposición salió de acá el 25-nov-2026: lee DIRECTO de Areben Gestión y ⛔ dispara ningún sync.
-  'components/exhib/Exhib.tsx',
+  // Exhibición y el botón de Etiquetas y Productos salieron el 17-dic-2026 (ver `DIRECTOS`, abajo).
   'components/ubicaciones/Ubicaciones.tsx',
   'components/caducados/Caducados.tsx',
-  'components/productos/BotonActualizarInventario.tsx',
 ]
+
+/**
+ * Las que copian DIRECTO de Areben Gestión (`lib/actualizar-inventario.ts`): ahí una falla TIRA, ⛔ hay `false` que
+ * descartar. El mismo invariante con otra forma: si algo falló, ⛔ se llega al cartel verde.
+ */
+const DIRECTOS = ['components/exhib/Exhib.tsx', 'components/productos/BotonActualizarInventario.tsx']
+
+describe('las que actualizan directo de Areben Gestión tampoco ignoran una falla', () => {
+  it('esperan el resultado antes del cartel verde y muestran la falla en rojo', () => {
+    for (const archivo of DIRECTOS) {
+      const src = leer(archivo)
+      expect(src, `${archivo} volvió al workflow`).not.toContain('dispararSyncStock')
+      const espera = src.indexOf('await actualizarInventario(marca)')
+      expect(espera, `${archivo} no espera la actualización`).toBeGreaterThan(-1)
+      expect(src.indexOf('toast.ok(', espera), `${archivo} sin cartel verde después`).toBeGreaterThan(espera)
+      expect(src.slice(espera), `${archivo} no avisa la falla`).toMatch(/catch \(e\) \{\s*toast\.error\(/)
+    }
+  })
+  it('y miran si la RECARGA salió bien: ninguna de las dos tira', () => {
+    expect(leer('components/exhib/Exhib.tsx')).toMatch(/if \(await ex\.recargar\(\)\) toast\.ok/)
+    expect(leer('components/productos/BotonActualizarInventario.tsx')).toMatch(/if \(estado === 'error'\) throw/)
+  })
+})
+
+describe('actualizarInventario', () => {
+  const contesta = (status: number, cuerpo: string) => apiFetch.mockResolvedValue(new Response(cuerpo, { status }))
+  it('devuelve lo copiado cuando el servidor dice ok', async () => {
+    contesta(200, JSON.stringify({ ok: true, productos: 3, stock: 0, leidoEn: 'x' }))
+    expect(await actualizarInventario('zattia')).toMatchObject({ productos: 3, stock: 0 })
+  })
+  it('🔴 TIRA con el motivo, con una página que ⛔ es JSON y con un 200 sin ok', async () => {
+    contesta(503, JSON.stringify({ error: 'la base no contestó' }))
+    await expect(actualizarInventario('bdi')).rejects.toThrow('la base no contestó')
+    contesta(504, '<html>')
+    await expect(actualizarInventario('bdi')).rejects.toThrow('504')
+    contesta(200, '{}')
+    await expect(actualizarInventario('bdi')).rejects.toThrow()
+  })
+})
 
 describe('el resultado de dispararSyncStock no se puede descartar', () => {
   it('las pantallas guardan lo que devuelve', () => {
@@ -93,8 +135,7 @@ describe('el reloj de Reposición', () => {
   it('la puerta acepta la consulta del reloj tal cual la manda la pantalla', () => {
     // 🔴 **El modo de falla silencioso.** `revisarParams` rechaza los paréntesis en `select` y
     // cualquier clave que no sea columna de la tabla; `clave=in.(inventario,diario)` lleva
-    // paréntesis. Si la puerta lo rechazara, `ultimaSincronizacion` se comería el error en su
-    // `catch` y la pantalla volvería a «sin datos de cuándo se sincronizó» sin que nadie se entere.
+    // paréntesis.
     // Por eso el test manda los params EXACTOS, con el `limit`/`offset` que les agrega `fetchAll`.
     const params = 'select=clave,updated_at&clave=in.(inventario,diario)&order=clave&limit=1000&offset=0'
     expect(revisarParams('sync_state', params), 'la puerta rechaza la consulta del reloj').toBeNull()
@@ -109,67 +150,7 @@ describe('el reloj de Reposición', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-// 3. ultimaSincronizacion: qué hora devuelve, y qué hace cuando no hay
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-
-const fetchAll = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase/rest', () => ({ fetchAll }))
-
-describe('ultimaSincronizacion', () => {
-  // ⚠️ Con llaves y sin devolver nada: `beforeEach(() => fetchAll.mockReset())` devuelve el mock,
-  // y vitest toma lo que devuelve un hook como función de LIMPIEZA — o sea que al terminar el test
-  // llamaba al propio mock, que en el caso de abajo lanza. El test fallaba con el error que el
-  // código sí estaba atrapando.
-  beforeEach(() => {
-    fetchAll.mockReset()
-  })
-
-  it('toma la más reciente de los dos syncs que escriben inventario', async () => {
-    // El nocturno («diario») y el del botón («inventario») escriben la misma tabla con cadencias
-    // distintas: la que vale es la última, sea de quien sea.
-    fetchAll.mockResolvedValue([
-      { clave: 'diario', updated_at: '2026-09-04T06:12:00.000Z' },
-      { clave: 'inventario', updated_at: '2026-09-04T10:30:31.000Z' },
-    ])
-    const { ultimaSincronizacion } = await import('@/lib/reposicion/cliente')
-    const r = await ultimaSincronizacion('bdi')
-    expect(r?.toISOString()).toBe('2026-09-04T10:30:31.000Z')
-  })
-
-  it('no se deja ganar por el orden en que vuelven las filas', async () => {
-    fetchAll.mockResolvedValue([
-      { clave: 'inventario', updated_at: '2026-09-01T10:00:00.000Z' },
-      { clave: 'diario', updated_at: '2026-09-04T06:12:00.000Z' },
-    ])
-    const { ultimaSincronizacion } = await import('@/lib/reposicion/cliente')
-    expect((await ultimaSincronizacion('bdi'))?.toISOString()).toBe('2026-09-04T06:12:00.000Z')
-  })
-
-  it('devuelve null cuando todavía no hay ninguna hora, en vez de inventar una', async () => {
-    // Ésta es la diferencia con el bug: «—» es honesto, `new Date()` no.
-    fetchAll.mockResolvedValue([])
-    const { ultimaSincronizacion } = await import('@/lib/reposicion/cliente')
-    expect(await ultimaSincronizacion('bdi')).toBeNull()
-  })
-
-  it('ignora las filas sin fecha', async () => {
-    fetchAll.mockResolvedValue([{ clave: 'inventario', updated_at: null }])
-    const { ultimaSincronizacion } = await import('@/lib/reposicion/cliente')
-    expect(await ultimaSincronizacion('bdi')).toBeNull()
-  })
-
-  it('si la lectura del reloj falla, no voltea la pantalla', async () => {
-    // El stock ya vino; perder la hora no puede costar la sección entera.
-    fetchAll.mockImplementation(async () => {
-      throw new Error('timeout')
-    })
-    const { ultimaSincronizacion } = await import('@/lib/reposicion/cliente')
-    expect(await ultimaSincronizacion('bdi')).toBeNull()
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════════════════════════
-// 4. Los workflows: el caché que evita que un sync de 40 s tarde 8 minutos
+// 3. Los workflows: el caché que evita que un sync de 40 s tarde 8 minutos
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 
 describe('workflows de GitHub Actions', () => {

@@ -2,13 +2,12 @@
 
 import { useMemo, useState } from 'react'
 import { Button, Notice, color, font, space, useConfirmar, useToast, weight } from '@/components/ui'
-import type { Marca } from '@/lib/nav'
 import type { EscaneoLibre } from '@/lib/exhib/libre'
 import type { ExhibItem } from '@/lib/exhib/tipos'
 import { guardarMapa, leerMapa, type MapaGuardado } from '@/lib/mapa-local/cliente'
 import { TIPOS_INICIALES } from '@/lib/mapa-local/inicial'
 import { armarRelevamiento, cierreDelRelevamiento, conUnaVariante, mapaDesdeRelevamiento, PALABRA_DE, type FaltaExhibir } from '@/lib/mapa-local/relevamiento'
-import { useEdadStock } from './useEdadStock'
+import { useEdadStock, type StockLeidoEn } from './useEdadStock'
 
 /**
  * **El relevamiento de «Chequeo + mapa», al finalizar** (y al abrir uno guardado): cómo está armado
@@ -31,18 +30,18 @@ import { useEdadStock } from './useEdadStock'
 export function RelevamientoPanel({
   escaneos,
   items,
-  marca,
   guardado,
   onGuardado,
+  stockLeidoEn,
   onTraerStock,
   trayendo,
 }: {
   escaneos: EscaneoLibre[]
   items: ExhibItem[]
-  marca: Marca
   /** El mapa guardado con su permiso. `null` = ⛔ se pudo leer. */
   guardado: MapaGuardado | null
   onGuardado: (g: MapaGuardado) => void
+  stockLeidoEn: StockLeidoEn
   onTraerStock: () => Promise<void>
   trayendo: boolean
 }) {
@@ -51,7 +50,7 @@ export function RelevamientoPanel({
   const [guardando, setGuardando] = useState(false)
   const [marcando, setMarcando] = useState<string | null>(null)
   const [abierto, setAbierto] = useState<string | null>(null)
-  const { stockViejo, texto: textoStock } = useEdadStock(marca, items)
+  const { stockViejo, texto: textoStock } = useEdadStock(stockLeidoEn)
 
   const r = useMemo(() => armarRelevamiento(escaneos), [escaneos])
   const cierre = useMemo(() => cierreDelRelevamiento(escaneos, items, guardado?.mapa ?? null), [escaneos, items, guardado])

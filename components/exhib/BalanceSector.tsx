@@ -29,7 +29,7 @@ import { exhibId, tipoDePrenda } from '@/lib/exhib/core'
 import type { Cobertura, EscaneoLibre } from '@/lib/exhib/libre'
 import type { ExhibItem } from '@/lib/exhib/tipos'
 import type { Marca } from '@/lib/nav'
-import { useEdadStock } from './useEdadStock'
+import { useEdadStock, type StockLeidoEn } from './useEdadStock'
 
 /**
  * **El balance del sector**, la pantalla de quien decide.
@@ -55,6 +55,7 @@ export function BalanceSector({
   recorridoId,
   cobertura,
   onGuardada,
+  stockLeidoEn,
   onTraerStock,
   trayendo,
 }: {
@@ -65,7 +66,8 @@ export function BalanceSector({
   recorridoId: string
   cobertura: Cobertura | null | undefined
   onGuardada: (c: Cobertura) => void
-  /** Carga el stock de ahora desde Gestión Nube y recarga `items`. Tarda 2-4 minutos. */
+  stockLeidoEn: StockLeidoEn
+  /** Trae el stock de ahora de Areben Gestión y recarga `items`. */
   onTraerStock: () => Promise<void>
   trayendo: boolean
 }) {
@@ -74,7 +76,7 @@ export function BalanceSector({
   const [guardando, setGuardando] = useState(false)
 
   // 🔴 De cuándo es el stock contra el que se compara: ver `useEdadStock`.
-  const { stockViejo, texto: textoStock } = useEdadStock(marca, items)
+  const { stockViejo, texto: textoStock } = useEdadStock(stockLeidoEn)
 
   const tipos = useMemo(() => coberturaPorTipo(escaneos, items), [escaneos, items])
   const lista = useMemo(() => buscarPorTipo(escaneos, items, elegidas), [escaneos, items, elegidas])

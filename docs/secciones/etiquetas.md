@@ -453,3 +453,11 @@ npx vitest run tests/etiquetas-pdf.test.ts --reporter=dot   # y los otros cuatro
 - **La cola tiene su handler ejercido aparte** (`etiquetas-cola-handler`): lo que se fija ahí es qué
   se le pide a la base y cómo se desduplica la bitácora, que ningún test de la función pura caza.
 - ⚠️ **Imprimir de verdad no se ensaya desde acá** (ver Pendiente).
+
+## «Actualizar inventario» (17-dic-2026, Tablero 1014)
+
+- Copia DIRECTO de Areben Gestión: `lib/actualizar-inventario.ts` → `api/_actualizar-inventario.js` (regla en
+  `lib/erp/actualizar-inventario.core.js`). Lo usan Etiquetas, Productos y Exhibición. 🔑 El stock ya está al día solo (motor
+  sql/094): lo que trae de verdad son **productos, precios, costos y códigos cargados hoy**, que si no llegan a la noche.
+- 🔴 Escribe **sólo lo distinto**: reescribir el stock entero con lo leído segundos antes pisaría una venta.
+- Ubicaciones y Caducados siguen con `lib/sync-gn.ts` (el workflow, 1 a 2 min), que tampoco lee Gestión Nube.
