@@ -312,7 +312,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     ...(puede.corregirProductos && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && !['tn', 'ml', 'mayorista'].includes(fila.origen) ? [{ key: 'productos', label: 'Corregir productos…', icono: 'lapiz' as const, onClick: () => setCorrigiendoProductos(true) }] : []),
     ...(puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'medio', label: 'Corregir forma de pago…', icono: 'pesos' as const, disabled: !extra, onClick: () => { setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } }] : []),
     // Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150).
-    ...(puedeErp('corregir-medio') && !fila.anulada && fila.facturada && fila.tipo === 'venta' && extra?.cobros?.length && cuentasReales.length ? [{ key: 'cuenta', label: 'Corregir cuenta del cobro…', icono: 'pesos' as const, onClick: () => setCuentaAbierta(true) }] : []),
+    ...(puedeErp('corregir-medio') && !fila.anulada && fila.facturada && fila.tipo === 'venta' && extra?.cobros?.length && cuentasReales.length ? [{ key: 'cuenta', label: 'Cambiar cuenta…', icono: 'pesos' as const, onClick: () => setCuentaAbierta(true) }] : []),
     ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'monto', label: 'Corregir monto del cobro…', icono: 'pesos' as const, disabled: !ficha, onClick: () => { setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } }] : []),
   ]
   // «Cancelar» (Bruno 14-dic): rojo de borde y separado; se apaga si el pedido ya salió (es una devolución) o si ⛔ se puede anular.

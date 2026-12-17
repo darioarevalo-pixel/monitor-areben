@@ -446,7 +446,7 @@ Tests: `tests/arca-*.test.ts`. Prueba contra ARCA: `scripts/arca-probar.mjs` (ce
 ## Reglas que el código no dice
 
 - 🔑 **Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150: «por un lado es la venta y por otro
-  lado es cobro»).** En la ficha, «Corregir cuenta del cobro…» (`CorregirCuenta.tsx`) manda el cobro como está y cambia la cuenta
+  lado es cobro»).** En la ficha, «Cambiar cuenta…» (`CorregirCuenta.tsx`) manda el cobro como está y cambia la cuenta
   real (`corregir-medio`). Otra forma de pago, otra cuenta de cobro, el monto, el precio o los productos ⇒ `FACTURADA`.
 - 🔴 **Corregir una venta ⛔ la edita (motor sql/036 precio, sql/088 productos; Bruno 16/18-nov: «mismo número»).** La venta
   y sus líneas son inmutables: corregir PRODUCTOS agrega líneas (negativa = lo que se sacó, con `linea_origen_id` a la original;

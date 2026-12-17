@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * «Corregir cuenta del cobro» de una venta YA FACTURADA (Bruno 17-dic, Stunned #150: «por un lado es la venta y por otro lado
+ * «Cambiar cuenta» de una venta YA FACTURADA (Bruno 17-dic, Stunned #150: «por un lado es la venta y por otro lado
  * es cobro»). Cambia SÓLO la cuenta donde entró la plata: la forma de pago, la cuenta de cobro y el monto viajan como están
  * (con otra cosa el motor contesta `FACTURADA`) y la factura ⛔ se toca. Sin factura se usa «Corregir forma de pago».
  */
@@ -38,16 +38,16 @@ export function CorregirCuenta({ marca, ventaId, ventaRef, cobros, cuentas, nomb
       await corregirMedioDeVenta(marca, ventaId, { pagoId: cobro.id, medio: cobro.medio, cuenta: cobro.cuenta, cuentaReal: cuenta, motivo })
       onListo(`Venta ${ventaRef}: el cobro de ${plata(cobro.monto)} pasó a ${nombreDe(cuenta)}.`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo corregir la cuenta.')
+      setError(e instanceof Error ? e.message : 'No se pudo cambiar la cuenta.')
       setTrabajando(false)
     }
   }
 
   return (
-    <Modal abierto onCerrar={onCerrar} titulo={`Corregir la cuenta del cobro de la venta ${ventaRef}`}
+    <Modal abierto onCerrar={onCerrar} titulo={`Cambiar cuenta de la venta ${ventaRef}`}
       pie={<>
         <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-        <Button disabled={trabajando || !cobro || !cuenta || motivo.trim().length < MOTIVO_MINIMO} onClick={() => void guardar()}>Corregir cuenta</Button>
+        <Button disabled={trabajando || !cobro || !cuenta || motivo.trim().length < MOTIVO_MINIMO} onClick={() => void guardar()}>Cambiar cuenta</Button>
       </>}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>

@@ -786,7 +786,7 @@ async function delMotorParaLaFicha(marca, id, deps) {
     const c = await (deps.correccion !== undefined ? deps.correccion : await moduloDelMotor('correccion'))?.correccionesDe?.(db, { venta_id: id }).catch(() => null)
     // La diferencia de un «Cambiar producto» (sql/105): si ⛔ se puede leer, la ficha se abre igual.
     const d = await (deps.diferenciaDe ?? diferenciaParaLaFicha)(db, id).catch((e) => { console.error('[erp] venta-extra: diferencia', e?.message ?? e); return null })
-    // Los cobros en plata como valen hoy (sql/042): «Corregir cuenta del cobro» los manda como están y cambia sólo la cuenta real.
+    // Los cobros en plata como valen hoy (sql/042): «Cambiar cuenta» los manda como están y cambia sólo la cuenta real.
     const cobros = await cobrosEnPlata(db, id, deps).catch((e) => { console.error('[erp] venta-extra: cobros', e?.message ?? e); return [] })
     return { h, n, c, d, cobros }
   })

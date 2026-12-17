@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cobrosEnPlata } from '../api/_erp-ventas.js'
 
-/** Lo que «Corregir cuenta del cobro» manda de vuelta: los pagos vigentes que son plata, con el medio que acepta el motor REAL. */
+/** Lo que «Cambiar cuenta» manda de vuelta: los pagos vigentes que son plata, con el medio que acepta el motor REAL. */
 describe('cobrosEnPlata', () => {
   it('deja sólo la plata que entró, con su medio aunque el pago viejo no lo diga', async () => {
     const pago = (o: object) => ({ id: 'p', monto: 100, medio: null, cuenta_real_id: 'r', cuenta_cobro_id: 'c', cuenta: 'X', cuenta_medio: 'otro', ...o })
