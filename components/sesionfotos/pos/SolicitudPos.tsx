@@ -14,9 +14,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   agregarProducto, bloqueoRenglon, cambiarCantidadPos, cerrarRecepcion, destinoPara, enSalida, escanearPrep, escanearRec, estadoLado,
-  baseConfirmada, estadoPara, estadoPos, hayRecepcion, ajustarPrep, ladoDe, ladosConItems, mezclarConteos, PALABRAS, paraFaltantes, porRecibir,
+  estadoPara, estadoPos, hayRecepcion, ajustarPrep, ladoDe, ladosConItems, PALABRAS, paraFaltantes, porRecibir,
   puedeEliminar, recibirUno, reiniciarRecepcion, resumenCierre, sacarPos, sacarRecibido, sinDevolver, topePrep,
-  type GuardadoEnVuelo, type QuienPos, type SolicitudPos,
+  type QuienPos, type SolicitudPos,
 } from '@/lib/sesionfotos/pos'
 import { destinoDe } from '@/lib/sesionfotos/pos.core.js'
 import { buscarProductos } from '@/lib/sesionfotos/draft'
@@ -30,15 +30,11 @@ import { BarraRepo } from '@/components/reposicion/partes'
 import { Modal, color, useConfirmar, useToast } from '@/components/ui'
 import { AvisoGuardado, unaSola, useAutosave } from '../autosave'
 import type { AccionesPos } from './useAccionesPos'
+import { abrirBases, accionSobre, anotarBase, guardarConteos } from './guardado'
 import { FotoProducto } from '@/components/reposicion/partes'
 import { ahora, BotonGrande, CampoEscaneo, CartelRojo, COLOR_ESTADO, cuando, Etiqueta, IconoImpresora, IconoInfo, LADO, PastillaLado, Segmento, sonar, type FotoDe, type Tono } from './partes'
 
 type Modo = 'preparar' | 'recibir'
-/** Lo último guardado de cada solicitud abierta: la base de `mezclarConteos`. Se vacía al abrir la vista. */
-const BASES = new Map<string, SolicitudPos>()
-/** Los guardados mandados sin respuesta todavía (ver `baseConfirmada`): si llegaron, ⛔ se vuelven a sumar. */
-const EN_VUELO = new Map<string, GuardadoEnVuelo[]>()
-const nuevaMarca = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 const ORDEN = [
   ['pendiente', PALABRAS.pendiente],
   ['preparada', PALABRAS.preparada],
@@ -94,44 +90,18 @@ export function SolicitudPos({
 
   // ── la copia de trabajo y su guardado ──
   const [work, setWork] = useState<SolicitudPos>(s0)
-  // Lo último guardado, contra lo que se mezcla lo escaneado: vive en `BASES` (se lee y se escribe sólo en handlers).
-  const sid = s0.id
-  // Al abrir se arranca de lo que se abrió. ⛔ Se vacía al salir: el guardado de salida (`useAutosave`) la usa después.
-  useEffect(() => {
-    BASES.delete(sid)
-    EN_VUELO.delete(sid)
-  }, [sid])
-  const persistUno = useCallback(
-    async (w: SolicitudPos, opts?: { silencioso?: boolean }) => {
-      const b = BASES.get(w.id) ?? s0
-      const marca = nuevaMarca()
-      EN_VUELO.set(w.id, [...(EN_VUELO.get(w.id) ?? []), { marca, mia: w }])
-      // Los guardados en vuelo se leen AL MEZCLAR (⛔ antes): otro guardado pudo salir y llegar mientras se esperaba.
-      const enVuelo = () => (EN_VUELO.get(w.id) ?? []).filter((v) => v.marca !== marca)
-      const ok = await persistir((l) => l.map((x) => (x.id === w.id ? mezclarConteos(x, baseConfirmada(x, b, enVuelo()), w, marca) : x)), opts)
-      if (ok) {
-        BASES.set(w.id, w)
-        EN_VUELO.delete(w.id)
-      }
-      return ok
-    },
-    [persistir, s0],
-  )
+  // Cómo estaba al abrirla (`s0` cambia con cada relectura de la lista).
+  const [inicial] = useState(s0)
+  useEffect(() => abrirBases([inicial]), [inicial])
+  const persistUno = useCallback((w: SolicitudPos, opts?: { silencioso?: boolean }) => guardarConteos([w], [inicial], persistir, opts), [persistir, inicial])
   const [alAbrir] = useState(() => clasificarRespaldos([s0]))
-  const auto = useAutosave(work, s0, persistUno as (w: SolicitudPos, o?: { silencioso?: boolean }) => Promise<boolean>, unaSola, alAbrir.iguales)
+  const auto = useAutosave(work, inicial, persistUno as (w: SolicitudPos, o?: { silencioso?: boolean }) => Promise<boolean>, unaSola, alAbrir.iguales)
   const [pendientes, setPendientes] = useState<Respaldo[]>(alAbrir.distintos)
   const bloqueado = auto.sinGuardar || pendientes.length > 0
   /** Una acción sobre la fresca, con lo escaneado de acá adentro. Deja la copia de trabajo igual a lo guardado. */
   const accion = async (fn: (x: SolicitudPos) => SolicitudPos): Promise<SolicitudPos | null> => {
-    const w = work
-    const b = BASES.get(w.id) ?? s0
-    // Los guardados en vuelo se leen AL MEZCLAR: escanear y «Cerrar» enseguida manda el escaneo mientras se confirma el cierre.
-    const r = await acciones.aplicar(w.id, (x) => fn(mezclarConteos(x, baseConfirmada(x, b, EN_VUELO.get(w.id) ?? []), w)))
-    if (r) {
-      BASES.set(r.id, r)
-      EN_VUELO.delete(r.id)
-      setWork(r)
-    }
+    const r = await accionSobre(acciones, work, inicial, fn)
+    if (r) setWork(r)
     return r
   }
 
@@ -262,7 +232,7 @@ export function SolicitudPos({
         toast.error(r.error)
         return
       }
-      BASES.set(r.sol.id, r.sol)
+      anotarBase(r.sol)
       setWork(r.sol)
       setIniPrep(false)
       setUltimo(null)
@@ -477,6 +447,7 @@ export function SolicitudPos({
             }}
             onEliminar={() => {
               pendientes.forEach((r) => eliminarRespaldo(r.sol.id))
+              anotarBase(work)
               setPendientes([])
             }}
           />

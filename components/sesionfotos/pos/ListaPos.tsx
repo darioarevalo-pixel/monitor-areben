@@ -11,7 +11,7 @@ import Link from 'next/link'
 import { leerAgenda } from '@/lib/agenda/cliente'
 import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
 import {
-  botonFila, destinoPara, escanearRec, estadoPara, estadoPos, ladoDe, ladosConItems, PALABRAS, pestanaDe, puedeEliminar,
+  botonFila, destinoPara, escanearRec, estadoPara, estadoPos, ladoDe, ladosConItems, PALABRAS, pestanaDe, porRecibir, puedeEliminar,
   recibirUno, sinDevolver, visibles, type Pestana, type QuienPos, type SolicitudPos,
 } from '@/lib/sesionfotos/pos'
 import { faltaRecibir } from '@/lib/sesionfotos/pos.core.js'
@@ -24,6 +24,7 @@ const ESTADO: Record<string, [string, Tono]> = { pendiente: [PALABRAS.pendiente,
 const fechaCorta = (f: string) => (/^\d{4}-\d{2}-\d{2}/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : f)
 
 export function ListaPos({
+  tabInicial,
   fotoDe,
   data,
   quien,
@@ -32,7 +33,10 @@ export function ListaPos({
   mapaBc,
   persistir,
   onAbrir,
+  onRecibirVarias,
 }: {
+  /** Al volver de recibir varias se queda en Preparadas, donde estaban. */
+  tabInicial?: Pestana
   fotoDe: FotoDe
   data: SolicitudPos[]
   quien: QuienPos
@@ -41,11 +45,14 @@ export function ListaPos({
   mapaBc: Record<string, string>
   persistir: (mutar: (l: SolicitudPos[]) => SolicitudPos[]) => Promise<boolean>
   onAbrir: (id: string, modo?: 'preparar' | 'recibir') => void
+  onRecibirVarias: (ids: string[]) => void
 }) {
   const { confirmar } = useConfirmar()
   const toast = useToast()
-  const [tab, setTab] = useState<Pestana>('abiertas')
+  const [tab, setTab] = useState<Pestana>(tabInicial ?? 'abiertas')
   const [destino, setDestino] = useState<Origen>('deposito')
+  // «Seleccionar varias» en Preparadas: `null` = cerrado (sin cuadraditos).
+  const [elegidas, setElegidas] = useState<string[] | null>(null)
   const [cartel, setCartel] = useState<{ titulo: string; texto: string } | null>(null)
 
   const mias = useMemo(() => visibles(data, quien.vis).slice().sort((a, b) => (b.creado || 0) - (a.creado || 0)), [data, quien.vis])
@@ -65,6 +72,10 @@ export function ListaPos({
   ]
   const actual = tab === 'sindev' && !quien.administracion ? 'abiertas' : tab
   const filas = actual === 'sindev' ? [] : deTab[actual]
+  const recibibles = actual === 'preparadas' ? filas.filter((s) => botonFila(s, quien)?.accion === 'recibir') : []
+  const seleccionando = recibibles.length > 1 && elegidas != null
+  const van = seleccionando ? recibibles.filter((s) => elegidas.includes(s.id)) : []
+  const alternar = (id: string) => setElegidas((l) => (!l ? l : l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))
   const vacio = { abiertas: 'Sin solicitudes abiertas.', preparadas: 'Sin solicitudes preparadas.', cerradas: 'Sin solicitudes cerradas.', sindev: 'Ningún producto sin devolver.' }[actual]
 
   // «Sin devolver»: lo escaneado entra al stock del Destino (Administración elige, Depósito marcado).
@@ -109,7 +120,10 @@ export function ListaPos({
               type="button"
               role="tab"
               aria-selected={actual === p.v}
-              onClick={() => setTab(p.v)}
+              onClick={() => {
+                setTab(p.v)
+                setElegidas(null)
+              }}
               style={{ height: 46, padding: '0 12px', border: 0, background: 'transparent', cursor: 'pointer', fontWeight: 700, fontSize: 13.5, color: actual === p.v ? color.ink : color.ink2, boxShadow: `inset 0 -3px 0 ${actual === p.v ? color.brandSolid : 'transparent'}`, display: 'inline-flex', gap: 6, alignItems: 'center' }}
             >
               {p.txt} <Etiqueta tono={p.tono}>{p.n}</Etiqueta>
@@ -124,6 +138,37 @@ export function ListaPos({
               <Segmento ancho={260} valor={destino} onChange={setDestino} opciones={[{ v: 'deposito', txt: 'Depósito' }, { v: 'local', txt: 'Local' }]} />
             </div>
             <CampoEscaneo placeholder="Escanear lo que apareció…" onLeer={leerSinDevolver} disabled={!!cartel || !sd.length} />
+          </div>
+        )}
+
+        {recibibles.length > 1 && (
+          <div style={{ padding: '10px 16px', borderBottom: `1px solid ${color.bg2}`, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: seleccionando ? color.brandBg : '#f8fafc' }}>
+            <span style={{ flex: '1 1 200px', fontSize: 13.5 }}>
+              {van.length > 0 && (
+                <>
+                  <b>
+                    {van.length} {van.length === 1 ? 'solicitud' : 'solicitudes'}
+                  </b>{' '}
+                  · {van.reduce((a, s) => a + porRecibir(s, quien.vis.length === 2 ? undefined : quien.vis), 0)} productos por recibir
+                </>
+              )}
+            </span>
+            {!seleccionando ? (
+              <button type="button" className="sfp-b" onClick={() => setElegidas([])}>
+                {PALABRAS.seleccionarVarias}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="sfp-b" onClick={() => setElegidas(null)}>
+                  Cancelar
+                </button>
+                {van.length > 0 && (
+                  <button type="button" className="sfp-bp" onClick={() => (van.length === 1 ? onAbrir(van[0].id, 'recibir') : onRecibirVarias(van.map((s) => s.id)))}>
+                    {PALABRAS.recibir}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         )}
 
@@ -168,10 +213,12 @@ export function ListaPos({
             if (e === 'preparada' && total === 'pendiente' && faltan.length) partes.push(`falta ${faltan.map((o) => LADO[o]).join(' y ')}`)
             const nSinDev = sinDevolver(s).reduce((a, x) => a + x.falta, 0)
             const boton = botonFila(s, { vis: quien.vis, prepara: quien.prepara, recibe: quien.recibe })
+            const seElige = seleccionando && recibibles.includes(s)
             return (
               <div key={s.id} className="sfp-fila">
+                {seElige && <input type="checkbox" aria-label={`Seleccionar «${s.descripcion || s.id}»`} checked={van.includes(s)} onChange={() => alternar(s.id)} style={{ width: 20, height: 20, flex: 'none', accentColor: color.brandSolid, cursor: 'pointer' }} />}
                 <Almanaque fecha={s.fecha} estado={e} />
-                <button type="button" onClick={() => onAbrir(s.id)} style={{ flex: '1 1 280px', minWidth: 0, height: 'auto', textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: 'inherit' }}>
+                <button type="button" onClick={() => (seElige ? alternar(s.id) : onAbrir(s.id))} style={{ flex: '1 1 280px', minWidth: 0, height: 'auto', textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: 'inherit' }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     <b style={{ fontSize: 14 }}>{s.descripcion || 'Sin motivo'}</b>
                     {nSinDev > 0 && <Etiqueta tono="da">{nSinDev} sin devolver</Etiqueta>}
@@ -187,7 +234,7 @@ export function ListaPos({
                     <IconoPapelera />
                   </button>
                 )}
-                {boton ? (
+                {seleccionando ? null : boton ? (
                   <button type="button" className="sfp-bp" onClick={() => onAbrir(s.id, boton.accion === 'preparar' ? 'preparar' : 'recibir')}>
                     {boton.texto}
                   </button>

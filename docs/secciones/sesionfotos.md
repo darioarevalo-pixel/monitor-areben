@@ -43,6 +43,16 @@ Bruno 12-dic, probado en el prototipo (https://claude.ai/artifact/FGRbnZ8rGw4Uxq
 - Las de antes se leen igual: `ladoDe` arma el lado desde `ventas[o]` (una tanda con todo lo preparado); `devuelta` = Cerrada.
 - Las palabras nuevas esperan a Darío: están todas en `PALABRAS` (`pos.ts`), para cambiarlas en un solo lugar.
 
+**Recibir varias a la vez (17-dic, Tablero 1090; pedido de Lorena, diseño de Bruno)**: en Preparadas, «Seleccionar varias» abre
+los cuadraditos y con una tildada aparece «Recibir» (`VariasPos.tsx`). Regla: `escanearVarias` (`pos.ts`), sobre `recibirUno`. Cada
+solicitud conserva su cuenta: lo que está en dos va a la que **salió primero** y el siguiente a la otra; lo de una que ⛔ se tildó,
+cartel rojo. A la mitad, cada una queda en «Seguir recibiendo». ⛔ Usar `escanearCombi` (es del ciclo viejo: ⛔ anota el Destino).
+
+**El guardado** de las dos recepciones es uno: `components/sesionfotos/pos/guardado.ts`. 🔴 La base contra la que se compara es la
+solicitud AL ABRIR (`abrirBases`), ⛔ la de la lista: la lista ya muestra lo escaneado aunque el guardado haya fallado, y hasta el
+17-dic el reintento del primer guardado ⛔ mandaba nada y lo daba por guardado. 🔴 `CampoEscaneo` frena el Enter: si ⛔, le llega a
+«Continuar» y cierra el cartel rojo solo. Tests: `tests/sesionfotos-varias.test.tsx`.
+
 **La pantalla (PR 2, 13-dic)**: `components/sesionfotos/pos/` — `SesionFotosPos.tsx` (entrada, pantalla completa como Reposición:
 `app/[[...seccion]]/page.tsx` la saca del shell), `ListaPos.tsx`, `SolicitudPos.tsx`, `NuevaPos.tsx`, `useAccionesPos.ts`.
 ⛔ `SesionFotos.tsx` sigue vivo: es `SolicitudesInner`, el de Solicitudes internas. Sesiones, la modelo y los outfits quedan
