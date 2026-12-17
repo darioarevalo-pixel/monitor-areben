@@ -68,3 +68,35 @@ export function sumarApartado(a, b) {
   for (const [k, n] of b) out.set(k, (out.get(k) ?? 0) + n)
   return out
 }
+
+// ── El CAMBIO CON ENVÍO en curso (sql/106, `lib/venta/cambio-envio.mjs`) ──
+// Vive acá, ⛔ allá: la Caja (`registrarCambio`) y la pantalla de Stock lo leen sin cargar el motor de Tienda Nube.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** ¿La base tiene la sql/106? Sin ella ⛔ hay cambios con envío y todo lo demás sigue igual. */
+export const hayCambioEnvio = async (db) => (await q(db, `select to_regclass('cambio_envio') is not null as hay`))[0].hay
+
+/** Cuántas unidades de cada línea de venta están en un cambio con envío EN CURSO: `venta_linea.id` → unidades. */
+export async function enCambioConEnvio(db, lineaIds) {
+  const ids = [...new Set((lineaIds || []).map(String).filter((x) => UUID.test(x)))]
+  if (!ids.length || !(await hayCambioEnvio(db))) return new Map()
+  const filas = await q(db, `select l.venta_linea_id::text as id, sum(l.cantidad)::int as n from cambio_envio_linea l join cambio_envio c on c.id = l.cambio_id
+    where l.lado = 'sale' and c.estado = 'en_curso' and l.venta_linea_id = any($1::uuid[]) group by 1`, [ids])
+  return new Map(filas.map((f) => [f.id, f.n]))
+}
+
+/**
+ * Lo que apartan los cambios con envío en curso que salen de ESE depósito (`null`: de todos), por 'pid:sid'. La unidad nueva sigue en el
+ * estante: el Físico baja recién cuando sale. Una venta anulada ⛔ aparta.
+ */
+export async function apartadoPorCambiosDe(db, marca, deposito) {
+  if (!marca || deposito === undefined || !(await hayCambioEnvio(db))) return new Map()
+  const filas = await q(db, `select l.product_id, l.size_id, sum(l.cantidad)::int as n from cambio_envio_linea l join cambio_envio c on c.id = l.cambio_id join venta v on v.id = c.venta_id
+    where c.marca = $1 and ($2::text is null or c.deposito = $2) and c.estado = 'en_curso' and l.lado = 'entra' and v.estado = 'confirmada' and not c.prueba group by 1, 2`, [marca, deposito])
+  return new Map(filas.map((f) => [`${Number(f.product_id)}:${Number(f.size_id)}`, f.n]))
+}
+
+/** Lo apartado que ⛔ es de un pedido de Tienda Nube: los mayoristas sin preparar y los cambios con envío. UN camino para todos los que restan. */
+export async function apartadoFueraDeTN(db, marca, deposito) {
+  return sumarApartado(await apartadoMayoristaDe(db, marca, deposito), await apartadoPorCambiosDe(db, marca, deposito))
+}

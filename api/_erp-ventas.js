@@ -5,6 +5,7 @@
  * Lo arma `lib/erp/ventas-lista.core.js`; lo llama `api/_erp.js` (`vista=ventas-lista` y `vista=venta-extra`).
  */
 
+import { cambiosEnvioEnCurso } from './_erp-cambio-envio.js'
 import { devolucionesPendientes } from './_erp-cancelar.js'
 import { diferenciaParaLaFicha } from './_erp-diferencia.js'
 import { createClient } from '@supabase/supabase-js'
@@ -224,8 +225,10 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   const aDevolver = deps.sb ? new Map() : await devolucionesPendientes(sb)
   // La DIFERENCIA de un «Cambiar producto» sin cerrar (Bruno 14-dic, motor sql/105): tampoco mira el mes («Pendientes»).
   const diferencias = deps.sb && !deps.diferencias ? new Map() : await (deps.diferencias ?? diferenciasPendientes)(sb)
+  // Los cambios con envío en curso (sql/106): sólo para quien los ve (`deps.conCambiosEnvio`), tampoco miran el mes.
+  const cambiosEnvio = deps.conCambiosEnvio ? await cambiosEnvioEnCurso(sb) : new Map()
   const delPeriodo = new Set(ventas.map((v) => v.id))
-  const fuera = [...new Set([...vueltas.keys(), ...(ids ? [] : aDevolver.keys()), ...(ids ? [] : diferencias.keys())])].filter((id) => !ventas.some((v) => v.id === id))
+  const fuera = [...new Set([...vueltas.keys(), ...(ids ? [] : aDevolver.keys()), ...(ids ? [] : diferencias.keys()), ...(ids ? [] : cambiosEnvio.keys())])].filter((id) => !ventas.some((v) => v.id === id))
   if (fuera.length) ventas.push(...await enTandas(fuera, (t) => leerTodo(sb, 'venta_ficha', (q) => deLinea(q.select(COLUMNAS_LISTA).in('id', t)).order('id'))))
   const numeros = new Map(ventas.map((v) => [v.id, v.numero]))
   const faltan = ventas.map((v) => v.venta_original_id).filter((id) => id && !numeros.has(id))
@@ -245,7 +248,7 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // Una venta de TN sin nombre ni del ERP ni de GN (Stunned no tiene GN detrás) ⛔ queda «sin nombre» para siempre: se lee de TN EN VIVO,
   // como el pedido sin pagar (Bruno, 26-oct). Desde la sql/059 del motor la venta `tn` nace con la ficha del comprador ⇒ esto
   // queda para las que todavía ⛔ la tienen.
-  const crudas = ventas.map((v) => ({ ...filaCruda(v, a, numeros), origen_ref: v.origen_ref, aDevolver: aDevolver.get(v.id) ?? 0, diferencia: diferencias.get(v.id) ?? null, fueraDelPeriodo: !delPeriodo.has(v.id) }))
+  const crudas = ventas.map((v) => ({ ...filaCruda(v, a, numeros), origen_ref: v.origen_ref, aDevolver: aDevolver.get(v.id) ?? 0, diferencia: diferencias.get(v.id) ?? null, cambioEnvio: cambiosEnvio.get(v.id) ?? null, fueraDelPeriodo: !delPeriodo.has(v.id) }))
   const sinNombre = deps.compradores ? ventasDeTnSinNombre(crudas) : []
   if (sinNombre.length) {
     const nombres = await deps.compradores(sinNombre.map(({ tienda, tnId }) => ({ tienda, tnId })))

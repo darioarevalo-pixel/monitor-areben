@@ -16,7 +16,7 @@ import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  type CancelacionHecha, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  cancelarCambioEnvio, type CancelacionHecha, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
@@ -28,6 +28,8 @@ import { CorregirProductos } from './CorregirProductos'
 import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, noEsEste, usePagosPosibles, type QueVentana } from './DiferenciaVenta'
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
+import { DondeCambia, TarjetaEnvio, VentanaEnvio } from './CambioEnvio'
+import { hechosDeCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
@@ -96,11 +98,13 @@ function ListaHechos({ hechos }: { hechos: Hecho[] }) {
   )
 }
 
-export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCambio, abrirVentana, irACaja, version }: {
+export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
   accionInicial?: 'anular' | 'cambiar' | 'cobrar'
   puede: QueSabeElMotor
+  /** 🔒 ¿Ve el cambio con envío? (Bruno 17-dic: sólo él, hasta que se pueda terminar). */
+  conEnvio?: boolean
   onCerrar: () => void
   onCambio: (aviso: string) => void
   abrirVentana: (tipo: 'cobro' | 'editar') => void
@@ -143,12 +147,19 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
   })()
   // Entregada o retirada (Bruno 17-dic): la clienta ya lo tiene ⇒ el cambio es en la Caja con esta venta, ⛔ en el pedido.
   const enElLocal = cambiaEnElLocal(fila)
-  const cambiar = () => (pedidoTN && !enElLocal ? setCambiandoTN(true) : irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined))
+  // Entregada: «En el local» (la Caja) o «Con envío» (Bruno 17-dic, Tablero 2557). A quien ⛔ lo ve le abre la Caja, como siempre.
+  const eligeDonde = conEnvio && enElLocal && !!pedidoTN && !fila.prueba
+  const [donde, setDonde] = useState<'pregunta' | 'envio' | null>(null)
+  const enCambio = extra?.cambiosEnvio?.find((c) => c.estado === 'en_curso') ?? null
+  const aLaCaja = () => irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined)
+  const cambiar = () => (eligeDonde ? setDonde('pregunta') : pedidoTN && !enElLocal ? setCambiandoTN(true) : aLaCaja())
   // Empaquetado (Bruno 13-dic: «Candado, como la maqueta»): Tienda Nube ⛔ deja editar el pedido; ya salido, tampoco.
   // Desde «Cambiar producto» de la lista: la ventana de Tienda Nube se abre sola apenas se sabe el pedido (una vez).
   const [autoCambio, setAutoCambio] = useState(accionInicial === 'cambiar')
   // Una venta de prueba es la copia de una del sistema anterior: la Caja ⛔ la ofrece y el servidor la frena con estas palabras.
   const cerradoTN = !pedidoTN ? null : enElLocal ? (fila.prueba ? 'Venta de prueba: buscala con su número del sistema anterior.' : null) : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
+  const queDonde = donde ?? (autoCambio && eligeDonde && !!extra && !enCambio && !fila.anulada ? 'pregunta' : null)
+  const cerrarDonde = () => { setDonde(null); setAutoCambio(false) }
   const ventanaTN = cambiandoTN || (autoCambio && !!pedidoTN && !enElLocal && !cerradoTN && !fila.anulada)
   // La DIFERENCIA de un «Cambiar producto» (Bruno 14/16-dic, maqueta v11): se cobra o se devuelve acá, en la forma de la ficha.
   const dif = !fila.anulada ? extra?.diferencia ?? null : null
@@ -209,6 +220,15 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     if (r.vuelta === 'a_desarmar') partes.push('Queda «A desarmar».')
     if (r.ncPendiente) partes.push('Tenía factura: falta la nota de crédito.')
     onCambio(partes.join(' '))
+  }
+  async function cancelarEnvio() {
+    if (!enCambio) return
+    const ok = await confirmar({ titulo: `¿Cancelar el cambio de la venta ${fila.ref}?`, mensaje: `${enCambio.entra.map((x) => x.nombre).join('\n')}\nReservado → Disponible`, ok: 'Cancelar cambio', cancelar: 'Volver', tono: 'danger' })
+    if (!ok) return
+    await correr(async () => {
+      await cancelarCambioEnvio(marca, enCambio.id)
+      onCambio(`Cambio de la venta ${fila.ref} cancelado.`)
+    }, 'No se pudo cancelar el cambio.')
   }
   const pendienteDev = dev?.pendiente && !dev.pendiente.registradaEn ? dev.pendiente : null
   async function registrarDev() {
@@ -310,7 +330,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
-  const hechos: Hecho[] = ficha ? (historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }) as Hecho[]) : []
+  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(extra?.cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
   const nota = extra?.nota ?? fila.nota
   // El importe de cada producto YA tiene restado su descuento (`nueva-venta.core.js`); el del pago (efectivo, transferencia…)
   // es aparte: base − monto de cada pago. Se detallan los dos.
@@ -395,7 +415,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
-        {puedeErp('cambiar') && (!esPedido || pedidoTN) && (cerradoTN ? <>
+        {puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
           <button type="button" className="b" disabled title={cerradoTN}><I k="candado" c="ic16" />Cambiar producto</button>
           {EMPAQUETADO.includes(fila.estadoKey) && <span className="pill t-ne" title={cerradoTN}><I k="caja" />Empaquetado</span>}
         </> : <button type="button" className="b suave" disabled={fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
@@ -493,6 +513,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
                 trabaProducto={EMPAQUETADO.includes(fila.estadoKey) ? 'Ya está preparado.' : SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null}
                 trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
             )}
+            {enCambio && <TarjetaEnvio c={enCambio} trabajando={trabajando} onCancelar={puedeErp('cambiar') ? () => void cancelarEnvio() : null} />}
             {nota ? (
               <div style={{ display: 'flex', gap: space[3], alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: 'var(--mo-warning-bg)', border: '1px solid var(--mo-warning-border)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -533,6 +554,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
       )}
       </div>
 
+      {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onCerrar={cerrarDonde} />}
+      {queDonde === 'envio' && <VentanaEnvio marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso) => { cerrarDonde(); onCambio(aviso) }} />}
       {queDif && dif && ficha && (
         <VentanaDiferencia que={queDif} marca={marca} ventaId={fila.id} ventaRef={fila.ref} cliente={fila.cliente} d={dif} deposito={v!.deposito} autoriza={puedeErp('autorizar-pin')}
           correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />
