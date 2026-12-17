@@ -16,7 +16,7 @@ import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  cancelarCambioEnvio, type CancelacionHecha, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
@@ -29,7 +29,8 @@ import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, n
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import { DondeCambia, TarjetaEnvio, VentanaEnvio } from './CambioEnvio'
-import { hechosDeCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
+import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type QuePlata } from './CambioEnvioPlata'
+import { botonCambioEnvio, hechosDeCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
@@ -151,6 +152,17 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const eligeDonde = conEnvio && enElLocal && !!pedidoTN && !fila.prueba
   const [donde, setDonde] = useState<'pregunta' | 'envio' | null>(null)
   const enCambio = extra?.cambiosEnvio?.find((c) => c.estado === 'en_curso') ?? null
+  // Cancelados con plata adentro (Bruno 17-dic): siguen a la vista hasta que Administración la devuelve.
+  const conPlata = extra?.cambiosEnvio?.filter((c) => c.estado === 'cancelado' && (c.plata?.a_devolver ?? 0) > 0) ?? []
+  const posiblesEnvio = usePagosPosiblesEnvio(marca, enCambio, puedeErp('cobrar'), version)
+  const [ventanaEnvio, setVentanaEnvio] = useState<{ que: QuePlata; id: string } | null>(null)
+  const cambioAbierto = ventanaEnvio ? extra?.cambiosEnvio?.find((c) => c.id === ventanaEnvio.id) ?? null : null
+  // ⚡ La ficha queda con lo que devolvió el guardado: releerla entera tarda (la venta, Tienda Nube y las cuentas).
+  const conCambio = (aviso: string, c: CambioEnvio) => {
+    setExtra((x) => (x ? { ...x, cambiosEnvio: [...(x.cambiosEnvio ?? []).filter((k) => k.id !== c.id), c] } : x))
+    setVentanaEnvio(null)
+    onCambio(aviso)
+  }
   const aLaCaja = () => irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined)
   const cambiar = () => (eligeDonde ? setDonde('pregunta') : pedidoTN && !enElLocal ? setCambiandoTN(true) : aLaCaja())
   // Empaquetado (Bruno 13-dic: «Candado, como la maqueta»): Tienda Nube ⛔ deja editar el pedido; ya salido, tampoco.
@@ -223,11 +235,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   }
   async function cancelarEnvio() {
     if (!enCambio) return
-    const ok = await confirmar({ titulo: `¿Cancelar el cambio de la venta ${fila.ref}?`, mensaje: `${enCambio.entra.map((x) => x.nombre).join('\n')}\nReservado → Disponible`, ok: 'Cancelar cambio', cancelar: 'Volver', tono: 'danger' })
+    const ok = await confirmar({ titulo: `¿Cancelar el cambio de la venta ${fila.ref}?`, mensaje: `${enCambio.entra.map((x) => x.nombre).join('\n')}\nReservado → Disponible${enCambio.plata?.pagado.total ? `\nPagado ${plata(enCambio.plata.pagado.total)} → Pendiente de devolución` : ''}`, ok: 'Cancelar cambio', cancelar: 'Volver', tono: 'danger' })
     if (!ok) return
     await correr(async () => {
-      await cancelarCambioEnvio(marca, enCambio.id)
-      onCambio(`Cambio de la venta ${fila.ref} cancelado.`)
+      const r = await cancelarCambioEnvio(marca, enCambio.id), debe = r.cambio.plata?.a_devolver ?? 0
+      conCambio(`Cambio de la venta ${fila.ref} cancelado.${debe > 0 ? ` Pendiente de devolución: ${plata(debe)}.` : ''}`, r.cambio)
     }, 'No se pudo cancelar el cambio.')
   }
   const pendienteDev = dev?.pendiente && !dev.pendiente.registradaEn ? dev.pendiente : null
@@ -318,19 +330,29 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   // 📱 En el celular los botones de arriba bajan al pie: la principal es cobrar; lo demás, al «⋯».
   const angosta = usePantallaAngosta()
   const verEnTn: AccionMenu[] = fila.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir', onClick: () => window.open(fila.link!, '_blank', 'noopener') }] : []
+  const pasoEnvio = enCambio ? (botonCambioEnvio(enCambio) as { abre: 'envio' | 'forma' | 'cobro' | 'cobromp'; t: string; pide: 'cambiar' | 'cobrar' } | null) : null
+  const favorEnvio = enCambio?.plata?.favor ?? null
+  const masEnvio: AccionMenu[] = [
+    ...(favorEnvio?.estado === 'a_decidir' && puedeErp('cobrar') ? [
+      { key: 'envio-plata', label: `Devolver la plata · ${plata(favorEnvio.plata)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'plata', id: enCambio!.id }) },
+      { key: 'envio-saldo', label: `Dejar saldo a favor · ${plata(favorEnvio.lista)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'saldo', id: enCambio!.id }) }] : []),
+    ...[...(enCambio ? [enCambio] : []), ...conPlata].filter((c) => (c.plata?.pendiente_devolucion ?? 0) > 0 && puedeErp('registrar-devolucion'))
+      .map((c) => ({ key: `envio-devuelta-${c.id}`, label: `Registrar devolución · ${plata(c.plata!.pendiente_devolucion)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'devuelta', id: c.id }) })),
+  ]
   const pie: PieFicha = esPedido
     ? { principal: puedeErp('cobrar') ? { label: 'Cobrar', onClick: () => abrirVentana('cobro') } : undefined, mas: [...verEnTn, ...(puedeErp('cambiar') && pedidoTN ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : [])] }
     : {
         principal: debe && puedeErp('cobrar') ? { label: 'Registrar cobro', onClick: () => abrirVentana('cobro') }
+          : pasoEnvio && puedeErp(pasoEnvio.pide) ? { label: pasoEnvio.t, onClick: () => setVentanaEnvio({ que: pasoEnvio.abre, id: enCambio!.id }) }
           : dif?.estado === 'a_cobrar' && cobraDif ? { label: 'Registrar cobro', onClick: () => abrirDif('cobrar') }
           : dif?.estado === 'a_devolver' && cobraDif ? { label: 'Devolver la plata', onClick: () => abrirDif('plata') }
           : dif?.estado === 'pendiente_devolucion' && puedeErp('registrar-devolucion') ? { label: 'Registrar devolución', onClick: () => abrirDif('devuelta') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
+        mas: [...verEnTn, ...masEnvio, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
-  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(extra?.cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
+  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(extra?.cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d, cuando: cuandoCorto })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
   const nota = extra?.nota ?? fila.nota
   // El importe de cada producto YA tiene restado su descuento (`nueva-venta.core.js`); el del pago (efectivo, transferencia…)
   // es aparte: base − monto de cada pago. Se detallan los dos.
@@ -413,6 +435,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
 
       {!angosta && <div className="acc">
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
+        {[...(enCambio ? [enCambio] : []), ...conPlata].map((c) => <BotonesEnvio key={c.id} c={c} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} />)}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
         {puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
@@ -513,7 +536,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
                 trabaProducto={EMPAQUETADO.includes(fila.estadoKey) ? 'Ya está preparado.' : SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null}
                 trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
             )}
-            {enCambio && <TarjetaEnvio c={enCambio} trabajando={trabajando} onCancelar={puedeErp('cambiar') ? () => void cancelarEnvio() : null} />}
+            {[...(enCambio ? [enCambio] : []), ...conPlata].map((c) => (
+              <TarjetaEnvio key={c.id} c={c} trabajando={trabajando} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} onCancelar={c === enCambio && puedeErp('cambiar') ? () => void cancelarEnvio() : null}>
+                <CuentaEnvio c={c} posibles={c === enCambio ? posiblesEnvio : []} cobra={puedeErp('cobrar')} trabajando={trabajando} conectar={(p) => setVentanaEnvio({ que: { conectar: p }, id: c.id })}
+                  noEs={(p) => void correr(async () => { const r = await noEsEsteEnvio(marca, c, p); conCambio('Pago descartado.', r.cambio) }, 'No se pudo guardar.')} />
+              </TarjetaEnvio>
+            ))}
             {nota ? (
               <div style={{ display: 'flex', gap: space[3], alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: 'var(--mo-warning-bg)', border: '1px solid var(--mo-warning-border)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -555,7 +583,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       </div>
 
       {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onCerrar={cerrarDonde} />}
-      {queDonde === 'envio' && <VentanaEnvio marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso) => { cerrarDonde(); onCambio(aviso) }} />}
+      {queDonde === 'envio' && <VentanaEnvio marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
+      {ventanaEnvio && cambioAbierto && <VentanaPlataEnvio que={ventanaEnvio.que} marca={marca} c={cambioAbierto} ventaRef={fila.ref} cliente={fila.cliente} autoriza={puedeErp('autorizar-pin')} onCerrar={() => setVentanaEnvio(null)} onHecho={conCambio} />}
       {queDif && dif && ficha && (
         <VentanaDiferencia que={queDif} marca={marca} ventaId={fila.id} ventaRef={fila.ref} cliente={fila.cliente} d={dif} deposito={v!.deposito} autoriza={puedeErp('autorizar-pin')}
           correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />

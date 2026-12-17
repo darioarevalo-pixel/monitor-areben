@@ -132,7 +132,7 @@ async function corregir(db, l, { usuario, ref }, { bonificacion, forma, motivo, 
   return c
 }
 
-function leerPago(p) {
+export function leerPago(p) {
   const id = texto(String(p?.id ?? ''), 40)
   const monto = pesos(p?.monto)
   const t = Date.parse(p?.cuando)
@@ -156,7 +156,7 @@ async function insertarPagos(db, l, usuario, partes) {
 }
 
 /** La plata entró cuando dice el pago, pero ⛔ antes que la venta (el mes de una venta ⛔ arranca antes que ella). */
-const cuandoEntro = (v, cuando) => new Date(Math.max(Date.parse(cuando), new Date(v.ocurrida_en).getTime())).toISOString()
+export const cuandoEntro = (v, cuando) => new Date(Math.max(Date.parse(cuando), new Date(v.ocurrida_en).getTime())).toISOString()
 
 /**
  * COBRAR la diferencia. Si la forma ⛔ es la del cambio, primero se recalcula (queda su corrección) y después se cobra.
@@ -330,5 +330,7 @@ export const dejarSaldo = (db, e) => sobre(db, e, async (l, x) => {
 /** Los pagos de Mercado Pago que ya tomó una diferencia (de ventas sin anular): la Caja y los demás cruces ⛔ los ofrecen. */
 export async function pagosTomadosPorDiferencias(db) {
   if (!await hayDiferencias(db)) return []
-  return (await q(db, `select d.mp_pago_id from venta_diferencia d where d.mp_pago_id is not null and d.que in ('cobro', 'pago_conectado')`)).map((r) => r.mp_pago_id)
+  const [{ hay }] = await q(db, `select to_regclass('cambio_envio_pago') is not null as hay`) // los del cambio con envío (sql/107)
+  const cambios = hay ? (await q(db, `select mp_pago_id from cambio_envio_pago where mp_pago_id is not null and que in ('cobro', 'pago_conectado')`)).map((r) => r.mp_pago_id) : []
+  return cambios.concat(await q(db, `select d.mp_pago_id from venta_diferencia d where d.mp_pago_id is not null and d.que in ('cobro', 'pago_conectado')`).then((l) => l.map((r) => r.mp_pago_id)))
 }

@@ -1,8 +1,8 @@
 /**
  * EL CAMBIO CON ENVÍO (Bruno 14/17-dic, Tablero 2557; sql/106): la clienta ya tiene el producto y se le manda otro.
  *
- * Esta es la PRECARGA (parte 2 de 8): separa la unidad nueva y deja dicho qué se cambia. ⛔ Cobra, ⛔ manda a Logística, ⛔ mueve el libro
- * y ⛔ escribe el gasto de post-venta de lo que no vuelve: eso es de las partes 3 y 4 (hasta que sale se puede cancelar).
+ * Esta es la PRECARGA (parte 2 de 8): separa la unidad nueva y deja dicho qué se cambia. La plata la lleva `cambio-envio-plata.mjs` (parte 3,
+ * sql/107). ⛔ Manda a Logística, ⛔ mueve el libro y ⛔ escribe el gasto de post-venta de lo que no vuelve: eso es de la parte 4.
  *
  * 🔑 La unidad se APARTA como la del pedido mayorista: `apartadoPorCambiosDe` la resta del Disponible, de lo que se publica en Tienda Nube
  * y de lo que ve el catálogo mayorista. Cancelar la suelta sin escribir nada en el libro.
@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto'
 import { hayCambioEnvio } from '../pedido/apartado.mjs'
 import { cargarEnBolsas, reservadoOnlineDe } from '../tn/armado.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
+import { soltarPlata } from './cambio-envio-plata.mjs'
+import { plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
 
 /** Por marca, los caminos habilitados. BDI: ⛔ vuelve (Bruno 14-dic). Zattia entra en la parte 5. */
 export const CAMINOS_DE = { bdi: ['novuelve'] }
@@ -133,37 +135,61 @@ export async function crearCambioEnvio(db, e) {
   })
 }
 
-/** Cancela el que está en curso: la unidad vuelve a Disponible y el producto se puede cambiar de nuevo. Cancelar dos veces da lo mismo. */
+/**
+ * Cancela el que está en curso: la unidad vuelve a Disponible y el producto se puede cambiar de nuevo. Cancelar dos veces da lo mismo.
+ * 🔑 Con plata adentro (Bruno 17-dic) queda «Pendiente de devolución» por TODO (`cambio.plata.a_devolver`); si la diferencia a favor ya se
+ * devolvió o ya se usó el saldo ⛔ se cancela.
+ */
 export async function cancelarCambioEnvio(db, { id, marca, usuario }) {
   const quien = texto(usuario)
   if (!UUID.test(texto(id))) return falla('ENTRADA_INVALIDA', 'Falta el cambio', 'id')
   if (!quien) return falla('ENTRADA_INVALIDA', 'Falta quién lo cancela', 'usuario')
   if (!(await hayCambioEnvio(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
   return enTransaccion(db, async () => {
+    // Primero la VENTA y después el cambio: el mismo orden que crear, cobrar y anular (⛔ se traban entre sí).
+    await q(db, 'select 1 from venta where id = (select venta_id from cambio_envio where id = $1) for update', [id])
     const [c] = await q(db, 'select id::text, estado from cambio_envio where id = $1 and marca = $2 for update', [id, marca])
     if (!c) return falla('NO_ENCONTRADA', 'Ese cambio no existe')
     if (c.estado === 'cerrado') return falla('CERRADO', 'El cambio ya se cerró')
     if (c.estado === 'cancelado') return { ok: true, ya_existia: true, cambio: await unCambio(db, c.id) }
+    const plata = await soltarPlata(db, { cambio_id: c.id, usuario: quien })
+    if (!plata.ok) return plata
     await q(db, `update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where id = $1`, [c.id, quien])
     return { ok: true, cambio: await unCambio(db, c.id) }
   })
 }
 
+// `forma` sale por `to_jsonb`: en una base sin la 107 la columna ⛔ está y da null (el código llega antes que la migración).
 const SQL_CAMBIOS = `select c.id::text, c.venta_id::text, c.marca, c.estado, c.motivo, c.camino, c.transporte, c.envio::float, c.direccion, c.deposito, c.detalle, c.usuario,
-    c.creado_en, c.cancelado_por, c.cancelado_en,
+    c.creado_en, c.cancelado_por, c.cancelado_en, to_jsonb(c)->>'forma' as forma,
     (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'linea_id', l.venta_linea_id, 'product_id', l.product_id::text, 'size_id', l.size_id::text, 'sku', l.sku,
       'nombre', l.nombre, 'cantidad', l.cantidad, 'precio', l.precio::float) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
   from cambio_envio c`
+const SQL_EVENTOS = `select id::text, cambio_id::text, que, monto::float, monto_envio::float, monto_diferencia::float, monto_lista::float, cobro_id::text, mp_pago_id, pago, encargada, nota, detalle, usuario, en
+  from cambio_envio_pago where cambio_id = any($1::uuid[]) order by en, id`
 /** La diferencia a precio de lista: > 0 la clienta debe, < 0 le queda a favor. ⛔ lleva el envío (van separados, Bruno 14-dic). */
-const conDiferencia = ({ lineas, ...c }) => {
-  const suma = (lado) => lineas.filter((l) => l.lado === lado).reduce((s, l) => s + l.precio * l.cantidad, 0)
-  const sinLado = (lado) => lineas.filter((l) => l.lado === lado).map(({ lado: _, ...l }) => l)
-  return { ...c, sale: sinLado('sale'), entra: sinLado('entra'), diferencia: pesos(suma('entra') - suma('sale')) }
+export function diferenciaDeLineas(lineas) {
+  const suma = (lado) => lineas.filter((l) => l.lado === lado).reduce((s, l) => s + Number(l.precio) * Number(l.cantidad), 0)
+  return pesos(suma('entra') - suma('sale'))
 }
-const unCambio = async (db, id) => conDiferencia((await q(db, `${SQL_CAMBIOS} where c.id = $1`, [id]))[0])
+/** Cada cambio con sus productos, su diferencia y cómo está su plata (`plataDelCambio`). */
+async function completos(db, filas) {
+  if (!filas.length) return []
+  const [{ hay, hay_tn }] = await q(db, `select to_regclass('cambio_envio_pago') is not null as hay, to_regclass('tn_orden') is not null as hay_tn`)
+  const eventos = hay ? await q(db, SQL_EVENTOS, [filas.map((c) => c.id)]) : []
+  const medios = hay_tn ? await q(db, `select v.id::text, o.medio from venta v join tn_orden o on v.origen_ref = o.tienda || ':' || o.tn_id where v.id = any($1::uuid[])`, [filas.map((c) => c.venta_id)]) : []
+  return filas.map(({ lineas, ...c }) => {
+    const sinLado = (lado) => lineas.filter((l) => l.lado === lado).map(({ lado: _, ...l }) => l)
+    const diferencia = diferenciaDeLineas(lineas), suyos = eventos.filter((x) => x.cambio_id === c.id)
+    const medio_pct = pctDeLaCompra(medios.find((m) => m.id === c.venta_id)?.medio)
+    return { ...c, sale: sinLado('sale'), entra: sinLado('entra'), diferencia, plata: plataDelCambio({ ...c, diferencia, medio_pct, eventos: suyos }), eventos: suyos }
+  })
+}
+/** Uno, completo (dentro de la transacción del que llama, si hay). */
+export const unCambio = async (db, id) => (await completos(db, await q(db, `${SQL_CAMBIOS} where c.id = $1`, [id])))[0]
 
 /** Todos los de una venta, el más viejo primero (para la ficha y su historial). */
 export async function cambiosEnvioDeVenta(db, ventaId) {
   if (!UUID.test(texto(ventaId)) || !(await hayCambioEnvio(db))) return []
-  return (await q(db, `${SQL_CAMBIOS} where c.venta_id = $1 order by c.creado_en`, [ventaId])).map(conDiferencia)
+  return completos(db, await q(db, `${SQL_CAMBIOS} where c.venta_id = $1 order by c.creado_en`, [ventaId]))
 }

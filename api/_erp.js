@@ -154,6 +154,7 @@ import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
+import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
@@ -263,14 +264,14 @@ export async function leerMes(mes) {
   const delErp = await Promise.all(MARCAS.map(async (marca) => {
     const leido = await conMotor(marca, 'La facturación de las ventas de Areben Gestión', async (db) => {
       const { cobrosPropios } = await import('../motor/venta/facturar.mjs')
-      const { cobros: propios } = await cobrosPropios(db, mes)
+      const { cobros: propios, cambios } = await cobrosPropios(db, mes)
       const ids = [...new Set(propios.map((c) => c.venta_id))]
       const [fichas, pagos, sinPlata] = await Promise.all([
         ids.length ? db.query(SQL_FICHAS_ERP, [ids]) : { rows: [] },
         db.query(SQL_PAGOS_A_CUENTA_ERP, [mes]),
         db.query(SQL_CUENTAS_SIN_PLATA),
       ])
-      return { propios, fichas: fichas.rows, pagos: pagos.rows, sinPlata: sinPlata.rows.map((r) => r.nombre) }
+      return { propios, cambios, fichas: fichas.rows, pagos: pagos.rows, sinPlata: sinPlata.rows.map((r) => r.nombre) }
     })
     if (leido.error) throw new Error(leido.error)
     const e = cobrosDeVentasErp(marca, leido)
@@ -2415,6 +2416,16 @@ export default async function handler(req, res) {
       return res.status(r.status === 200 ? 200 : r.status || 200).json(r.status && r.status !== 200 ? { error: r.error, codigo: r.codigo, parcial: r.parcial } : r)
     }
     // El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557): `api/_erp-cambio-envio.js`. 🔒 Está por la mitad: sólo `veCambioEnvio`.
+    const pidePlataCambio = req.method === 'GET' ? req.query.vista === 'cambio-envio-pagos' : ACCIONES_CAMBIO_PLATA.includes(body.accion)
+    if (pidePlataCambio) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const r = req.method === 'GET' ? await pagosDelCambio({ marca, ventaId: String(req.query.ventaId || ''), id: String(req.query.id || ''), monto: req.query.monto }, { conMotor })
+        : await accionDelCambio({ accion: body.accion, body, usuario: perfil.name }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
     const pideCambioEnvio = req.method === 'GET' ? req.query.vista === 'cambio-envio' : body.accion === 'cambio-envio-crear' || body.accion === 'cambio-envio-cancelar'
     if (pideCambioEnvio) {
       const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')

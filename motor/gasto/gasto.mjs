@@ -8,7 +8,7 @@
  *   lectura lo dice en `cobrosSinComision` (⛔ inventar un porcentaje). Se cuentan las ventas confirmadas; lo anulado ⛔ suma.
  * Devuelven `{ ok: true, … }` o `{ ok: false, error }`. Sólo lanzan si la BASE falla.
  */
-import { fuentePagos } from '../venta/pagos-fuente.mjs'
+import { fuentePagos, hayPlataDeCambios } from '../venta/pagos-fuente.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -70,6 +70,12 @@ export async function gastosComerciales(db, { empresa_id, marca, desde, hasta, p
     from venta v join ${fuente} p on p.venta_id = v.id 
    where v.empresa_id = $1 and v.marca = $2 and v.prueba = $3 and v.estado = 'confirmada' and ${dia} between $4::date and $5::date
    group by 1`, p)
+  // sql/107: la comisión de lo cobrado en un cambio con envío que todavía ⛔ es una venta.
+  if (await hayPlataDeCambios(db)) {
+    auto.push(...await q(db, `select to_char((k.cobrado_en ${AR})::date, 'YYYY-MM') as mes, coalesce(sum(k.comision), 0)::float as monto, 0::float as plataforma,
+        count(*) filter (where k.comision is null and k.monto > 0 and k.medio in ('debito', 'credito', 'mp', 'pagonube'))::int as sin
+      from cambio_envio_plata k where k.empresa_id = $1 and k.marca = $2 and k.prueba = $3 and (k.cobrado_en ${AR})::date between $4::date and $5::date group by 1`, p))
+  }
   // sql/067: lo que le cuesta el envío a la tienda, de cada pedido de TN con venta confirmada, en su renglón (`envio`). Lo que paga el
   // cliente ya es ingreso (está en el total). Sale de la orden, ⛔ se copia: si TN lo corrige, el gasto lo sigue.
   const [{ hay_envio }] = await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema()

@@ -17,6 +17,7 @@
  */
 import { frenoDeCancelar, leerCancelar, quedaPendienteDeDevolucion, renglonesSinStock } from '../lib/erp/cancelar.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
+import { tareasDeCambios } from './_erp-cambio-envio-plata.js'
 import { abrirTareaDevolucion, cerrarTareaDevolucion, cerrarTareaDiferencia } from './_erp-tarea-devolucion.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -68,6 +69,9 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
   const que = `cancelar venta ${venta.numero}`
   // Una diferencia de «Cambiar producto» que esperaba devolución ya ⛔ va sola: la plata entera la lleva la cancelación.
   if (venta.origen === 'tn') await cerrarTareaDiferencia({ ventaId: venta.id }, deps)
+
+  // Un cambio con envío cobrado se canceló con la venta: su plata la devuelve Administración.
+  if (venta.origen === 'tn') await tareasDeCambios({ marca, venta: { ...venta, pedido }, usuario }, deps)
 
   // 3. El ajuste «Sin stock»: sólo si lo vendido volvió al stock (con «A desarmar» lo frenó el paso 1).
   let ajuste = null, falto = false

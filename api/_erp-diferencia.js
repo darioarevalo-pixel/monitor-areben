@@ -22,6 +22,7 @@ import { pagosTomados } from './_pagos-diferencias.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
 import { abrirTareaDiferencia, cerrarTareaDiferencia } from './_erp-tarea-devolucion.js'
 import { autorizarConPin } from './_erp-pin.js'
+import { cambiosEsperandoPago, conectarCambioSolo } from './_erp-cambio-envio-plata.js'
 import { MOTIVOS } from '../lib/erp/cambio-tn.core.js'
 import { USUARIO_SOLO, conectarSolos, diasDeLaDiferencia, posiblesDe, pagosParaElegir } from '../lib/erp/diferencia.core.js'
 import { diaArgentino } from '../lib/envios/portal.core.js'
@@ -39,7 +40,7 @@ const base = (marca, deps) => { const c = cfgDeMarca(marca); return (deps?.supab
 const deMotor = (r) => ({ status: r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'FALTA_PIN' ? 403 : 409, error: `${r.error.mensaje}.`.replace(/\.\.$/, '.'), codigo: r.error.codigo })
 
 /** Los pagos que entraron a la cuenta de la marca desde el día antes del cambio. null = sin cuenta de Mercado Pago. */
-async function pagosDesde(marca, cambioEn, ahora, deps) {
+export async function pagosDesde(marca, cambioEn, ahora, deps) {
   if (deps?.leerPagos) return deps.leerPagos({ marca, cambioEn, ahora })
   const sb = base(marca, deps)
   const usos = await usosDe(sb, marca)
@@ -49,27 +50,30 @@ async function pagosDesde(marca, cambioEn, ahora, deps) {
   return dias.flatMap((x) => x.pagos).filter((p) => !vistos.has(String(p.id)) && vistos.add(String(p.id)))
 }
 /** Lo tomado por otras ventas: desde dos días antes que el pago más viejo que se ofrece. */
-const tomadosDesde = (marca, cambioEn, deps) => (deps?.leerTomados ?? pagosTomados)({ desde: new Date(Date.parse(cambioEn) - 3 * DIA_MS).toISOString(), marca, supabase: deps?.supabase })
+export const tomadosDesde = (marca, cambioEn, deps) => (deps?.leerTomados ?? pagosTomados)({ desde: new Date(Date.parse(cambioEn) - 3 * DIA_MS).toISOString(), marca, supabase: deps?.supabase })
 
 /**
  * La diferencia para la ficha (`venta-extra`): la cuenta del motor + por dónde se puede devolver. null si ⛔ tuvo un cambio.
  * Por dónde (Bruno 15-dic): pagó con tarjeta ⇒ por donde pagó; pagó por transferencia (Pago Nube, con su descuento) ⇒ Transferencia o Pago Nube.
  */
 export async function diferenciaParaLaFicha(db, ventaId) {
-  const { diferenciaDe, cuentaDeForma } = await motorDif()
+  const { diferenciaDe } = await motorDif()
   const d = await diferenciaDe(db, { venta_id: ventaId })
   if (!d) return null
   const q = async (sql, p) => (await db.query(sql, p)).rows
   const nombres = new Map((await q(`select p.id::text as id, c.nombre from venta_pago_vigente p join cuenta_cobro c on c.id = p.cuenta_cobro_id where p.venta_id = $1`, [ventaId])).map((r) => [r.id, r.nombre]))
-  let devolverPor = []
-  if (d.pendiente < -0.01) {
-    const pagadas = await q(`select c.id::text as id, c.nombre, c.medio, v.marca from venta_pago_vigente p join cuenta_cobro c on c.id = p.cuenta_cobro_id join venta v on v.id = p.venta_id
-      where p.venta_id = $1 and c.medio not in ('saldo', 'cuenta', 'entrega') group by 1, 2, 3, 4 having sum(p.monto) > 0 order by sum(p.monto) desc, 2`, [ventaId])
-    const transf = d.favor?.medio_pct > 0 && pagadas.length
-      ? cuentaDeForma(pagadas[0].marca, 'Transferencia', await q(`select id::text as id, nombre, medio, marca, activa from cuenta_cobro where marca = $1`, [pagadas[0].marca])) : null
-    devolverPor = [...(transf ? [{ id: String(transf.id), nombre: 'Transferencia' }] : []), ...pagadas.filter((p) => p.id !== String(transf?.id)).map((p) => ({ id: p.id, nombre: p.nombre }))]
-  }
+  const devolverPor = d.pendiente < -0.01 ? await porDondeDevolver(db, ventaId, d.favor?.medio_pct > 0) : []
   return { ...d, eventos: d.eventos.map((e) => ({ ...e, cuenta: e.venta_pago_id ? nombres.get(e.venta_pago_id) ?? null : null })), devolverPor }
+}
+/** Las cuentas por donde puede volver la plata de una venta, la primera es la elegida. `conTransferencia`: la compra tuvo su descuento. */
+export async function porDondeDevolver(db, ventaId, conTransferencia) {
+  const { cuentaDeForma } = await motorDif()
+  const q = async (sql, p) => (await db.query(sql, p)).rows
+  const pagadas = await q(`select c.id::text as id, c.nombre, c.medio, v.marca from venta_pago_vigente p join cuenta_cobro c on c.id = p.cuenta_cobro_id join venta v on v.id = p.venta_id
+      where p.venta_id = $1 and c.medio not in ('saldo', 'cuenta', 'entrega') group by 1, 2, 3, 4 having sum(p.monto) > 0 order by sum(p.monto) desc, 2`, [ventaId])
+  const transf = conTransferencia && pagadas.length
+    ? cuentaDeForma(pagadas[0].marca, 'Transferencia', await q(`select id::text as id, nombre, medio, marca, activa from cuenta_cobro where marca = $1`, [pagadas[0].marca])) : null
+  return [...(transf ? [{ id: String(transf.id), nombre: 'Transferencia' }] : []), ...pagadas.filter((p) => p.id !== String(transf?.id)).map((p) => ({ id: p.id, nombre: p.nombre }))]
 }
 
 const leerDif = (marca, ventaId, deps) => deps.conMotor(marca, 'Diferencia', async (db) => {
@@ -142,7 +146,7 @@ export async function ventasConPagoPosible({ marca }, deps) {
 }
 
 /** El mail en el momento de un «Comprobante verificado», el mismo de la Caja y del cambio. El que ⛔ sale ⛔ frena nada. */
-async function mailComprobante({ marca, venta, monto, encargada, usuario, nota }, deps) {
+export async function mailComprobante({ marca, venta, monto, encargada, usuario, nota }, deps) {
   if (deps.mail) return deps.mail({ marca, venta, monto, encargada, usuario, nota })
   try {
     let configurada = null
@@ -158,7 +162,7 @@ async function mailComprobante({ marca, venta, monto, encargada, usuario, nota }
 }
 
 /** El pago que eligió la persona, releído de Mercado Pago y libre. `{ pago }` o `{ status, error }`. */
-async function pagoLibre({ marca, cambioEn, pagoId, monto }, deps) {
+export async function pagoLibre({ marca, cambioEn, pagoId, monto }, deps) {
   let pagos, tomados
   try {
     ;[pagos, tomados] = await Promise.all([pagosDesde(marca, cambioEn, Date.now(), deps), tomadosDesde(marca, cambioEn, deps)])
@@ -279,8 +283,9 @@ export async function accionDeDiferencia({ accion, body, usuario }, deps) {
  * cobro con comprobante. Con cualquier duda ⛔: queda como «Pago posible» en la ficha.
  */
 export async function conectarDiferencias({ marca, ahora = Date.now() }, deps) {
-  const p = await pendientesDe(marca, deps)
-  if (!Array.isArray(p)) return { pendientes: 0, conectadas: 0 }
+  // Los cambios con envío compiten por los mismos pagos: van JUNTOS, o dos del mismo monto se llevarían cada uno el suyo sin duda.
+  const [dif, cambios] = [await pendientesDe(marca, deps), await (deps.cambiosPendientes ?? cambiosEsperandoPago)({ marca }, deps)]
+  const p = [...(Array.isArray(dif) ? dif : []), ...cambios]
   // El pago tiene que haber entrado en la ventana: pasados dos días ⛔ va a aparecer uno nuevo ahí adentro.
   const pendientes = p.map(iso).filter((d) => d.que === 'comprobante' || Date.parse(d.cambio_en) > ahora - 2 * DIA_MS)
   if (!pendientes.length) return { pendientes: 0, conectadas: 0 }
@@ -295,7 +300,7 @@ export async function conectarDiferencias({ marca, ahora = Date.now() }, deps) {
   for (const x of conectarSolos({ pendientes, pagos, tomados, esperando })) {
     const pago = pagosParaElegir({ pagos: [x.pago], tomados, monto: x.monto, cambioEn: x.cambio_en })[0]
     const e = { venta_id: x.venta_id, pago: { id: pago.id, monto: pago.monto, cuando: pago.cuando, origen: pago.origen }, usuario: USUARIO_SOLO, ref: `solo:${pago.id}` }
-    const r = await deps.conMotor(marca, 'Conectar la diferencia', (db) => (x.que === 'cobrar' ? cobrarDiferencia(db, { ...e, forma: 'Transferencia', monto: x.monto }) : conectarPago(db, { ...e, venta_pago_id: x.venta_pago_id })))
+    const r = x.cambio_id ? await conectarCambioSolo(x, e.pago, deps) : await deps.conMotor(marca, 'Conectar la diferencia', (db) => (x.que === 'cobrar' ? cobrarDiferencia(db, { ...e, forma: 'Transferencia', monto: x.monto }) : conectarPago(db, { ...e, venta_pago_id: x.venta_pago_id })))
     if (r.ok) conectadas++
     else console.warn(`[caja-atar] diferencia de la venta ${x.numero}: ${r.error?.codigo ?? r.error}`)
   }

@@ -6,11 +6,13 @@
  *   POST { accion: 'cambio-envio-crear', marca, ventaId, motivo, camino, transporte, envio, direccion, ref, cambios: [{ lineaId, variantId }] }
  *   POST { accion: 'cambio-envio-cancelar', marca, id }
  *
- * Guarda y separa la unidad el MOTOR (`motor/venta/cambio-envio.mjs`, sql/106). ⛔ Cobra, ⛔ etiqueta y ⛔ manda a preparar (partes 3 y 4).
+ * Guarda y separa la unidad el MOTOR (`motor/venta/cambio-envio.mjs`, sql/106). La plata: `api/_erp-cambio-envio-plata.js` (parte 3).
+ * ⛔ Etiqueta y ⛔ manda a preparar (parte 4).
  * Del navegador llegan IDs: el nombre, el precio y el plazo los vuelve a leer el servidor.
  */
 import { listaPublicada, indiceDe } from './_erp-catalogo-tn.js'
-import { plazoDeCambio, retiroEnElLocal } from '../lib/erp/cambio-envio.core.js'
+import { cambiosParaLaFicha, tareaDelCambio } from './_erp-cambio-envio-plata.js'
+import { plataDe, plazoDeCambio, retiroEnElLocal } from '../lib/erp/cambio-envio.core.js'
 import { leerHistoriaCorreo, situacionDe } from '../lib/seguimiento-envios/core.core.js'
 
 const AUDIT = process.env.CATALOGO_AUDIT_URL || 'https://bdi-catalogo.vercel.app/api/tiendanube-audit'
@@ -160,20 +162,24 @@ export async function cancelarCambioEnvioErp({ body, usuario }, deps) {
   if (!UUID.test(String(b.id || ''))) return mal('Falta el cambio.')
   const r = await deps.conMotor(b.marca, 'Cambio con envío · cancelar', async (pg) => {
     const { cancelarCambioEnvio } = await import('../motor/venta/cambio-envio.mjs')
-    return cancelarCambioEnvio(pg, { id: b.id, marca: b.marca, usuario })
+    const x = await cancelarCambioEnvio(pg, { id: b.id, marca: b.marca, usuario })
+    if (!x.ok) return x
+    const venta = (await pg.query(`select v.numero::text as numero, v.marca, o.numero::text as pedido from venta v left join tn_orden o on v.origen_ref = o.tienda || ':' || o.tn_id where v.id = $1`, [x.cambio.venta_id])).rows[0]
+    return { ...x, venta }
   })
   if (r.status) return r
   if (!r.ok) return delMotor(r)
   await avisarStock(b.marca, deps)
-  return { cambio: r.cambio }
+  // Con plata adentro queda «Pendiente de devolución» por todo (Bruno 17-dic): la tarea de Administración; sin plata, se apaga la que hubiera.
+  const t = r.ya_existia ? { ok: true } : await tareaDelCambio({ marca: b.marca, venta: r.venta, ventaId: r.cambio.venta_id, cambio: r.cambio, usuario }, deps)
+  return { cambio: r.cambio, ...('error' in t ? { tarea: t } : {}) }
 }
 
 /** Para la ficha: los cambios con envío de la venta. Si ⛔ se pueden leer, ninguno (la ficha ⛔ se rompe). */
 export async function cambiosEnvioDe({ marca, id }, deps) {
   try {
     const r = await deps.conMotor(marca, 'Cambio con envío · ficha', async (pg) => {
-      const { cambiosEnvioDeVenta } = await import('../motor/venta/cambio-envio.mjs')
-      return { cambios: await cambiosEnvioDeVenta(pg, id) }
+      return { cambios: await cambiosParaLaFicha(pg, id) }
     })
     return r.cambios ?? []
   } catch (e) {
@@ -182,13 +188,28 @@ export async function cambiosEnvioDe({ marca, id }, deps) {
   }
 }
 
-/** Para la lista: los que están en curso, por venta (sin mirar el mes). Sin la sql/106, ninguno. */
+/**
+ * Para la lista, por venta y sin mirar el mes: el que está en curso, y lo que falta devolver de uno cancelado (`aDevolver`). Sin la sql/106,
+ * ninguno; sin la 107, en curso y sin plata.
+ */
 export async function cambiosEnvioEnCurso(sb) {
-  const r = await sb.from('cambio_envio').select('venta_id, envio, cambio_envio_linea(lado, cantidad, precio)').eq('estado', 'en_curso').eq('prueba', false).limit(1000)
-  if (r.error) {
-    if (r.error.code !== '42P01' && r.error.code !== 'PGRST205') console.error('[erp] ventas: cambios con envío', r.error.message)
+  const LINEAS = 'cambio_envio_linea(lado, cantidad, precio)', PLATA = 'cambio_envio_pago(que, monto, monto_envio, monto_diferencia, en)'
+  const leerEstado = (estado, cols) => sb.from('cambio_envio').select(`venta_id, estado, envio, ${cols}`).eq('estado', estado).eq('prueba', false).order('creado_en', { ascending: false }).limit(1000)
+  let [curso, cancelados] = await Promise.all([leerEstado('en_curso', `forma, ${LINEAS}, ${PLATA}`), leerEstado('cancelado', PLATA.replace('(', '!inner('))])
+  if (curso.error) { curso = await leerEstado('en_curso', LINEAS); cancelados = { data: [] } }
+  if (curso.error) {
+    if (curso.error.code !== '42P01' && curso.error.code !== 'PGRST205') console.error('[erp] ventas: cambios con envío', curso.error.message)
     return new Map()
   }
-  return new Map(r.data.map((c) => [c.venta_id, { envio: c.envio == null ? null : Number(c.envio),
-    diferencia: (c.cambio_envio_linea || []).reduce((s, l) => s + (l.lado === 'entra' ? 1 : -1) * Number(l.precio) * l.cantidad, 0) }]))
+  const eventos = (c) => [...(c.cambio_envio_pago ?? [])].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))
+  const out = new Map(curso.data.map((c) => {
+    const x = { estado: 'en_curso', envio: c.envio == null ? null : Number(c.envio), forma: c.forma ?? null,
+      diferencia: (c.cambio_envio_linea || []).reduce((s, l) => s + (l.lado === 'entra' ? 1 : -1) * Number(l.precio) * l.cantidad, 0) }
+    return [c.venta_id, { ...x, plata: plataDe({ ...x, eventos: eventos(c) }) }]
+  }))
+  for (const c of cancelados.data ?? []) {
+    const falta = plataDe({ estado: 'cancelado', diferencia: 0, eventos: eventos(c) }).a_devolver
+    if (falta > 0) out.set(c.venta_id, { ...(out.get(c.venta_id) ?? { estado: 'cancelado' }), aDevolver: (out.get(c.venta_id)?.aDevolver ?? 0) + falta })
+  }
+  return out
 }
