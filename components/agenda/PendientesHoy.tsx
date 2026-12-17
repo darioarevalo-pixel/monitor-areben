@@ -26,6 +26,7 @@ import {
 } from '@/lib/agenda'
 import { contestarPuerta } from '@/lib/agenda/cliente'
 import { deLaPersona, type PersonaEquipo } from '@/lib/agenda/equipo'
+import { ContarStock } from './ContarStock'
 import { MiniaturasFotos } from './FotosTarea'
 import { rotuloFecha } from '@/lib/fechas/semana'
 import { leerManual } from '@/lib/manuales/cliente'
@@ -443,8 +444,9 @@ function Renglon({ p, yo }: { p: PendienteHoy; yo: string }) {
           El cuadradito es el botón, y es grande a propósito: se toca de parado y muchas veces desde
           el teléfono. Es un `button` y no un `input type=checkbox` porque el tilde viaja al servidor
           y puede fallar — el estado real lo manda el store, no el navegador.
+          ⛔ En «Verificar stock»: ésa se cierra contando (`ContarStock`).
         */}
-        <button
+        {!p.item.verificarStock && <button
           type="button"
           onClick={toggle}
           aria-pressed={!!hecho}
@@ -458,7 +460,7 @@ function Renglon({ p, yo }: { p: PendienteHoy; yo: string }) {
           }}
         >
           {hecho ? '✓' : ''}
-        </button>
+        </button>}
 
         <div style={{ flex: 1, minWidth: 180 }}>
           <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
@@ -492,9 +494,10 @@ function Renglon({ p, yo }: { p: PendienteHoy; yo: string }) {
           </div>
 
           {p.item.cuerpo && (
-            <div style={{ fontSize: font.sm, color: color.mut, marginTop: 2, whiteSpace: 'pre-line' }}>{p.item.cuerpo}</div>
+            <div style={{ fontSize: font.sm, color: color.mut, marginTop: 2, whiteSpace: 'pre-line' }}>{p.item.verificarStock ? p.item.cuerpo.split('\n\n')[0] : p.item.cuerpo}</div>
           )}
           <MiniaturasFotos fotos={p.item.fotos} />
+          {p.item.verificarStock && <ContarStock item={p.item} />}
 
           {/*
             La pregunta de la puerta se contesta ACÁ y no en un modal aparte: es un click y la lista

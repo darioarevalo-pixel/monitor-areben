@@ -86,7 +86,7 @@ Todo lo anterior al 29-ago-2026 nombra la pantalla vieja. La traducción, de una
 sí viaja. O sea: para ponerle tope a lo copiado había que prender un interruptor que se ignora. En el
 formulario de actividad ese tilde ya no está y el tope se pide solo.
 
-🆕 **12-dic: «Verificar stock»** — cada «No encontrado» de Reposición deja una tarea para Administración; la crea y la apaga `api/_alertas.js` (ver `docs/secciones/alertas.md`), autor «Reposición».
+🆕 **12-dic: «Verificar stock»** — cada «No encontrado» de Reposición deja una tarea para Administración; la crea y la apaga `api/_alertas.js` (ver `docs/secciones/alertas.md`), autor «Reposición». 🆕 17-dic: ⛔ se tilda, se cierra poniendo cuántos hay (`verificarStock` en el ítem, POST `contar-stock`).
 
 🆕 **La pregunta de la puerta** vive en `lib/agenda/pregunta-ingreso.core.js` y la abre
 `api/_oc-webhook.js`; la contesta `action: 'ingreso-puerta'` y la dibuja `PendientesHoy.tsx`.
