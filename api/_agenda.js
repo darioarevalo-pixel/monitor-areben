@@ -34,7 +34,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { del, list, put } from '@vercel/blob';
 import { equipoDelPadron, exigirUsuario } from './_auth.js';
-import { marcasConAcceso } from '../lib/permisos.core.js';
+import { esAdmin, marcasConAcceso } from '../lib/permisos.core.js';
 import { aplicaEn, esFechaIso, motivoReglaInvalida } from '../lib/agenda/reglas.core.js';
 // El "¿a quién le llega?" ya estaba resuelto para las novedades y es exactamente la misma pregunta.
 // Se importa de su carpeta en vez de mudarlo a `lib/`: mover el archivo tocaría cuatro archivos de
@@ -60,6 +60,9 @@ import { promosProducto } from './_promos-producto.js';
 import { companerasDe, perfilDe } from '../lib/agenda/celular-compartido.core.js';
 import { EQUIPO } from '../lib/agenda/correo-diario.core.js';
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js';
+import { esVerificarStock, paraContar, tildesQueValen } from '../lib/alertas/verificar-stock.core.js';
+import { CAMPO_NO_ENCONTRADO } from '../lib/alertas/agenda-no-encontrado.core.js';
+import { contarStock } from './_verificar-stock.js';
 import { CAMPO as CAMPO_PREGUNTA, conRespuesta, preguntaDeItem } from '../lib/agenda/pregunta-ingreso.core.js';
 
 /**
@@ -564,7 +567,7 @@ export default async function handler(req, res) {
       // El día de Argentina empieza a las 03:00 UTC.
       const hechos = await todas(() => sb.from('agenda_hechos').select('item_id, fecha, usuario, hecho_at')
         .or(`fecha.eq.${hoy},hecho_at.gte.${hoy}T03:00:00Z`).order('hecho_at'));
-      const c = armarCorreoDiario({ hoy, items, hechos });
+      const c = armarCorreoDiario({ hoy, items, hechos: tildesQueValen(hechos, items) });
       if (String(req.query.simulacro || '') === '1') return res.status(200).json({ ok: true, simulacro: true, asunto: c.asunto, texto: c.texto });
 
       const para = String(process.env.MAIL_AGENDA_A || 'darioarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean);
@@ -768,6 +771,14 @@ export default async function handler(req, res) {
       // 🔑 El destino se resuelve ACÁ. Quien carga recibe todos los ítems porque los administra,
       // pero cada uno viaja con `paraMi`: la pestaña Hoy, el bloque de Inicio y el badge miran ese
       // campo, así que administrar un pendiente ajeno no lo mete en la lista de nadie.
+      // «Verificar stock»: la pantalla necesita dónde se cuenta, y eso lo sabe la alerta. Sólo si hay alguna activa.
+      const clavesAContar = (ite.data || []).filter((i) => i.activo && esVerificarStock(i)).map((i) => i.datos[CAMPO_NO_ENCONTRADO].clave);
+      const alertaDe = new Map();
+      if (clavesAContar.length) {
+        const { data: als, error: eAl } = await supabase.from('alertas').select('clave, tipo, store, titulo, datos').in('clave', clavesAContar);
+        if (eAl) console.error('[agenda] verificar stock', eAl.message);
+        for (const a of als || []) alertaDe.set(a.clave, a);
+      }
       const itemsTodos = (ite.data || []).map((i) => ({
         id: i.id,
         clase: i.clase,
@@ -817,6 +828,8 @@ export default async function handler(req, res) {
         // una pregunta a medio escribir viaja como `null` y la fila se dibuja como un pendiente
         // normal, ⛔ no como un botón que siembra cualquier cosa.
         [CAMPO_PREGUNTA]: (i.datos && preguntaDeItem(i.datos)) || null,
+        // ⛔ se tilda: se cierra contando (`lib/alertas/verificar-stock.core.js`). ⛔ viaja el stock del sistema.
+        verificarStock: i.activo && esVerificarStock(i) ? paraContar(alertaDe.get(i.datos[CAMPO_NO_ENCONTRADO].clave)) : null,
         autor: i.autor,
         creado: i.created_at,
         paraMi: esParaMi(i.destino, perfil),
@@ -846,7 +859,7 @@ export default async function handler(req, res) {
         // Los dos tramos, mezclados: el corto de todos y la cola vieja de los que arrastran. Quien
         // los lee no tiene por qué saber de qué consulta salió cada uno — `.lt`/`.gte` los dejaron
         // sin solapar, así que concatenar alcanza.
-        hechos: [...(hec.data || []), ...colaVieja]
+        hechos: tildesQueValen([...(hec.data || []), ...colaVieja], ite.data)
           .filter((h) => idsVisibles.has(h.item_id))
           .map((h) => ({
             itemId: h.item_id,
@@ -948,6 +961,8 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
 
+      // «Verificar stock» se cierra contando (Bruno 17-dic, Tablero 1134).
+      if (esVerificarStock(item)) return res.status(409).json({ error: 'Se cierra con el conteo: actualizá.' });
       if (!item.activo) return res.status(400).json({ error: 'Ese pendiente está apagado.' });
       if (item.clase !== 'pendiente') return res.status(400).json({ error: 'Un aviso no se tilda.' });
       // Tildar un día en que la rutina no corre ensuciaría Cumplimiento con ocurrencias que no
@@ -981,12 +996,22 @@ export default async function handler(req, res) {
           const necesitaTodo = fecha === hoy;
           const items = necesitaTodo ? await todasLasFilas(() => supabase.from('agenda_items').select('id, clase, titulo, regla, destino, marcas, activo, datos').order('id')) : [];
           const hechos = necesitaTodo ? await todasLasFilas(() => supabase.from('agenda_hechos').select('item_id, fecha, usuario, hecho_at').eq('fecha', hoy).order('item_id')) : [];
-          for (const a of avisosAlTildar({ yo: por, item, fecha, hoy, items, hechos })) {
+          for (const a of avisosAlTildar({ yo: por, item, fecha, hoy, items, hechos: tildesQueValen(hechos, items) })) {
             await avisar(a.para, { titulo: a.titulo, cuerpo: a.cuerpo, url: a.url, tag: a.tag });
           }
         } catch { /* el aviso es de yapa */ }
       }
       return res.status(200).json({ ok: true });
+    }
+
+    // «Verificar stock»: contar y, si no coincide, ajustar. Como el tilde, ⛔ pide el sub: alcanza con que la tarea sea suya.
+    if (action === 'contar-stock') {
+      const { data: item, error } = await supabase.from('agenda_items').select('id, regla, destino, activo, datos').eq('id', String(b.id || '')).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!item || !esVerificarStock(item)) return res.status(404).json({ error: 'Ese pendiente ya no existe.' });
+      if (!esParaMi(item.destino, perfil) && !esAdmin(perfil)) return res.status(403).json({ error: 'Ese pendiente no es tuyo.' });
+      const r = await contarStock({ sb: supabase, item, perfil, body: b });
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r);
     }
 
     // ─── De acá para abajo, todo pide el sub ──────────────────────────────────────────────────

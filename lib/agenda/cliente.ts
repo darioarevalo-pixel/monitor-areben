@@ -152,6 +152,18 @@ export function desmarcarHecho(itemId: string, fecha: FechaIso): Promise<void> {
   return postear({ action: 'desmarcar', id: itemId, fecha }, 'No se pudo destildar.')
 }
 
+/** Una ubicación donde lo contado ⛔ coincide con el stock del sistema. */
+export type DiferenciaDeConteo = { deposito: string; sistema: number; contado: number }
+
+/**
+ * Cierra un «Verificar stock» con lo contado. Si ⛔ coincide y no viene confirmado, ⛔ escribe nada: devuelve las diferencias
+ * para mostrarlas. Confirmado, hace el ajuste de stock; si el stock cambió en el medio, vuelve a devolver las de ahora.
+ */
+export async function contarStock(id: string, contado: Record<string, number>, confirmadas?: DiferenciaDeConteo[]): Promise<{ mensaje: string; diferencias?: DiferenciaDeConteo[] }> {
+  const d = await postearConRespuesta({ action: 'contar-stock', id, contado, ...(confirmadas ? { confirmadas } : {}) }, 'No se pudo guardar el conteo.')
+  return { mensaje: String(d.mensaje ?? 'Listo.'), ...(Array.isArray(d.diferencias) ? { diferencias: d.diferencias as DiferenciaDeConteo[] } : {}) }
+}
+
 /** 🔔 Anota la dirección de avisos de ESTE teléfono a nombre de quien entró (ver `api/_push.js`). */
 export async function anotarTelefono(suscripcion: PushSubscriptionJSON): Promise<void> {
   await postear({ action: 'push-alta', suscripcion }, 'No se pudieron activar los avisos.')

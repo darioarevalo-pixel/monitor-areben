@@ -40,8 +40,18 @@ el producto en stock, y si es asi, generar el ajuste del stock» (Tablero 2271 �
 tarea en `agenda_items` (rol `administracion`, todas las marcas, arrastra), «Verificar stock: PRODUCTO · TALLE · Línea».
 Es una **conciliación** en cada `sincronizar` (`lib/alertas/agenda-no-encontrado.core.js`, `datos.noEncontrado =
 { clave, desde }`): crea la que falta y **apaga** la de una alerta cerrada (ajuste en el Depósito o encontrada en una
-preparación posterior). Si se reabre, nace otra. Tildarla ⛔ cierra la alerta: «Si está, tildá esta tarea».
+preparación posterior). Si se reabre, nace otra. 🔴 **17-dic (Tablero 1134): ⛔ se tilda, se cierra CONTANDO** (abajo).
 ⛔ Una tarea apagada o tildada ⛔ se vuelve a crear para la misma vez.
+
+🆕 **17-dic, se cierra contando** (Bruno: «dale si perfecto»; el 17-dic había 7 tildadas en 3 segundos sin contar). El renglón
+no tiene círculo: pide cuántos hay en cada ubicación (`components/agenda/ContarStock.tsx`). **Coincide** ⇒ la alerta queda
+Resuelta con quién contó y cuánto. **No coincide** ⇒ muestra Stock / Contado / Diferencia y «Ajustar stock» hace el ajuste
+(motivo «conteo», `ref` `conteo:verificar:…`: un Admin lo puede eliminar) y cierra. `api/_verificar-stock.js` por el POST
+`contar-stock` de la Agenda; la regla, `lib/alertas/verificar-stock.core.js`.
+- ⛔ El stock del sistema viaja antes de contar (se copiaría). Si cambió entre que se mostró y se confirmó, se vuelve a mostrar.
+- 🔑 La tarea ES el permiso: Administración ⛔ tiene `ajustar`, pero ajusta ESE producto en ESA ubicación.
+- Con la aprobación de conteos prendida, el ajuste queda pendiente y la alerta sigue abierta.
+- Los tildes puestos sin contar ⛔ valen mientras la tarea sigue activa (`tildesQueValen`); ⛔ se eliminan.
 
 🆕 **13-dic: también la abre la Sesión de fotos** al cerrar la preparación de un lado con productos sin escanear
 (`alertasDeSolicitudes`, leyendo `solicitudes.datos.noEncontrado`). `datos.lado`: lo del **Depósito** comparte la clave de

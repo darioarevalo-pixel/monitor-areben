@@ -200,6 +200,11 @@ export type ItemAgenda = {
     contestadaAt: string | null
   } | null
   /**
+   * «Verificar stock» (Bruno 17-dic-2026, Tablero 1134): este pendiente ⛔ se tilda, se cierra **contando**. Trae dónde hay que
+   * contar; el stock del sistema ⛔ viaja (se dice después de contar). `null`/ausente en todos los demás.
+   */
+  verificarStock?: { producto: string; lugares: { deposito: string; nombre: string }[] } | null
+  /**
    * De qué **hecho salió este renglón**, cuando lo copió un evento. `null`/ausente = se cargó a mano.
    *
    * 🔑 **El dato ya se escribía en `datos` desde el 24-ago-2026** —la plantilla que lo sembró y la
