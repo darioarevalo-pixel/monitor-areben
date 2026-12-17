@@ -14,6 +14,7 @@ import { conectarSolos } from '@/lib/erp/diferencia.core.js'
 import { COBRO, ESTADO, armarFila, plata } from '@/lib/erp/ventas-lista.core.js'
 import { cobrosDeVentasErp } from '@/lib/erp/facturacion-erp.core.js'
 import { tareaDeCambioEnvio } from '@/lib/erp/tarea-devolucion.core.js'
+import { entradaInvalida } from '@/lib/erp/entrada.core.js'
 import { permisoErpDe } from '@/lib/permisos.core.js'
 import { plataDelCambio } from '@/motor/venta/cambio-envio.core.mjs'
 
@@ -128,6 +129,10 @@ describe('el servidor', () => {
     expect((await pagosDelCambio({ marca: 'bdi', ventaId: V, id: C, monto: undefined }, deps)).posibles.map((p: { id: string }) => p.id)).toEqual(['9'])
     vistos = [cambio({ eventos: [{ id: 'x', que: 'descarte', en: T1, mp_pago_id: '9' }] })]
     expect((await pagosDelCambio({ marca: 'bdi', ventaId: V, id: C, monto: undefined }, deps)).posibles).toEqual([])
+  })
+  it('🔴 la puerta de entrada las deja pasar (si ⛔ están nombradas, contesta 400 antes de llegar)', () => {
+    for (const a of ACCIONES_CAMBIO_PLATA) expect(entradaInvalida({ method: 'POST', body: { accion: a, marca: 'bdi', ventaId: V, id: C, ref: 'dif-12345678' } }), a).toBeNull()
+    expect(entradaInvalida({ method: 'GET', query: { recurso: 'erp', vista: 'cambio-envio-pagos', marca: 'bdi', ventaId: V, id: C, monto: '8300', nc: '1' } })).toBeNull()
   })
   it('cada acción tiene su permiso', () => {
     const de = (accion: string) => permisoErpDe({ method: 'POST', vista: undefined, accion })
