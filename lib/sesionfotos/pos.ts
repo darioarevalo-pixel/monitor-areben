@@ -40,6 +40,9 @@ export const PALABRAS = {
   cerradas: 'Cerradas',
   destino: 'Destino',
   noEstaEnLista: 'No está en esta lista',
+  // Recibir varias a la vez (Bruno 17-dic, Tablero 1090): esperan a Darío.
+  seleccionarVarias: 'Seleccionar varias',
+  tambienEsta: 'También está en',
 } as const
 
 export const NOMBRE_LADO: Record<Origen, string> = { deposito: 'Depósito', local: 'Local' }
@@ -278,6 +281,47 @@ export function recibirUno(s: SolicitudPos, it: ItemSolicitud, destino: Origen, 
   const cerro = antes !== 'cerrada' && sol.estado === 'cerrada'
   if (cerro) sol = { ...sol, recibio: { por: datos.por, ts: datos.ts } }
   return { sol, resultado: { tipo: 'ok', item: it, hecho: dev(sol, it), tope: enSalida(sol, it), cerro, todoRecibido: porRecibir(sol) === 0 } }
+}
+
+// ── Recibir varias solicitudes en un mismo escaneo (Tablero 1090) ─────────────
+
+/** Cuándo salió lo primero de la solicitud (las viejas ⛔ guardaban la hora de la salida: vale cuándo se pidió). */
+const salioEl = (s: SolicitudPos): number =>
+  Math.min(...(['deposito', 'local'] as Origen[]).flatMap((o) => ladoDe(s, o).salidas.map((t) => t.ts || s.creado || 0)), Number.MAX_SAFE_INTEGER)
+
+/** La que salió primero, primero: es el orden en que se reparte un producto que está en dos. */
+export const enOrdenDeSalida = (sols: SolicitudPos[]): SolicitudPos[] => [...sols].sort((a, b) => salioEl(a) - salioEl(b))
+
+export type EnSolicitud = { sol: SolicitudPos; item: ItemSolicitud }
+export type ResultadoVarias =
+  | { tipo: 'no-esta'; code: string }
+  | { tipo: 'ya-completo'; en: EnSolicitud }
+  | { tipo: 'ok'; en: EnSolicitud; tambien: SolicitudPos[]; cerro: boolean }
+
+/**
+ * Un escaneo contra las solicitudes que se seleccionaron. Cada una conserva su cuenta: el producto va a UNA, la que salió
+ * primero y todavía lo espera; el siguiente igual va a la otra (`tambien`). Las que se cerraron en el medio van al final.
+ * Cada unidad se recibe con `recibirUno`: mismo tope (lo que salió), mismo Destino y mismo cierre que recibiendo una sola.
+ */
+export function escanearVarias(sols: SolicitudPos[], code: string, mapa: Record<string, string>, destino: Origen, datos: { por: string; ts: number }): { sols: SolicitudPos[]; resultado: ResultadoVarias } {
+  const hits: EnSolicitud[] = enOrdenDeSalida(sols).flatMap((sol) =>
+    (sol.items || []).filter((i) => enSalida(sol, i) > 0 && i === resolverItem([i], code, mapa, true)).map((item) => ({ sol, item })),
+  )
+  if (!hits.length) return { sols, resultado: { tipo: 'no-esta', code } }
+  const cerrada = (x: EnSolicitud) => (estadoPos(x.sol) === 'cerrada' ? 1 : 0)
+  const libres = hits.filter((x) => faltaRecibir(x.sol, x.item) > 0).sort((a, b) => cerrada(a) - cerrada(b))
+  if (!libres.length) return { sols, resultado: { tipo: 'ya-completo', en: hits[0] } }
+  const { sol, item } = libres[0]
+  const r = recibirUno(sol, item, destino, datos)
+  return {
+    sols: sols.map((s) => (s.id === sol.id ? r.sol : s)),
+    resultado: {
+      tipo: 'ok',
+      en: { sol: r.sol, item },
+      tambien: [...new Set(libres.map((x) => x.sol))].filter((s) => s.id !== sol.id),
+      cerro: r.resultado.tipo === 'ok' && r.resultado.cerro,
+    },
+  }
 }
 
 /** «a mano» − en la recepción (deshacer una unidad recibida por error, mientras la solicitud ⛔ cerró). */
