@@ -678,6 +678,8 @@ export type ExtraDeVenta = {
   /** ERP › Cuentas para el canal de la venta: adónde va cada medio (la vigente es la de `desde` más nuevo ≤ hoy) y las cuentas reales. */
   rutas?: RutaDeCobroLeida[]
   cuentasReales?: CuentaRealDeCobro[]
+  /** Los cobros en plata como VALEN hoy, con la cuenta donde entró cada uno. ⛔ viene = servidor viejo. */
+  cobros?: CobroACorregir[]
   ediciones: Array<{ campo: string; antes: string; despues: string; usuario: string; cuando: string }>
   notas: Array<{ cuando: string; texto: string; de: string; reemplaza: string | null }>
   nota: { id: string; texto: string; de: string } | null
@@ -922,6 +924,7 @@ export const leerCuentasCorrientes = (marca: MarcaErp, linea: string, prueba: bo
 
 export type RenglonMayor = { fecha: string; tipo: 'compra' | 'pago'; ref: string; detalle: string; debe: number; haber: number; saldo: number }
 export type RutaDeCobroLeida = { marca: string; canal: string; medio: string; cuenta_real_id: string | null; desde: string }
+export type CobroACorregir = { id: string; monto: number; medio: string; /** La cuenta de cobro. */ cuenta: string; cuentaReal: string | null }
 export type CuentaRealDeCobro = { id: string; titular: string | null; nombre: string; banco: string | null }
 export type CuentaDeCliente = {
   hoy: string; cliente: { id: string; nombre: string; doc: string | null }; credito: CreditoCliente

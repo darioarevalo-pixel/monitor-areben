@@ -25,6 +25,7 @@ import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { CancelarVenta } from './CancelarVenta'
 import { CorregirProductos } from './CorregirProductos'
+import { CorregirCuenta } from './CorregirCuenta'
 import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, noEsEste, usePagosPosibles, type QueVentana } from './DiferenciaVenta'
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
@@ -124,6 +125,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   // Corregir el MEDIO (29-oct, Bruno: lo hace el local): eligió «Efectivo» en Tienda Nube y pagó con tarjeta ⇒ el cierre de la
   // Caja esperaría ese efectivo. ⛔ Mueve plata ni cambia el monto: cambia por dónde entró.
   const [medioAbierto, setMedioAbierto] = useState(false)
+  const [cuentaAbierta, setCuentaAbierta] = useState(false)
   const [medioNuevo, setMedioNuevo] = useState('')
   const [motivoMedio, setMotivoMedio] = useState('')
   // Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): la #32623 cobró $45.000 y entraron $42.500.
@@ -321,6 +323,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     ...(puede.corregir && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'precio', label: 'Corregir precio…', icono: 'lapiz' as const, disabled: !extra || !ficha, onClick: abrirCorregir }] : []),
     ...(puede.corregirProductos && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && !['tn', 'ml', 'mayorista'].includes(fila.origen) ? [{ key: 'productos', label: 'Corregir productos…', icono: 'lapiz' as const, onClick: () => setCorrigiendoProductos(true) }] : []),
     ...(puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'medio', label: 'Corregir forma de pago…', icono: 'pesos' as const, disabled: !extra, onClick: () => { setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } }] : []),
+    // Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150).
+    ...(puedeErp('corregir-medio') && !fila.anulada && fila.facturada && fila.tipo === 'venta' && extra?.cobros?.length && cuentasReales.length ? [{ key: 'cuenta', label: 'Cambiar cuenta…', icono: 'pesos' as const, onClick: () => setCuentaAbierta(true) }] : []),
     ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'monto', label: 'Corregir monto del cobro…', icono: 'pesos' as const, disabled: !ficha, onClick: () => { setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } }] : []),
   ]
   // «Cancelar» (Bruno 14-dic): rojo de borde y separado; se apaga si el pedido ya salió (es una devolución) o si ⛔ se puede anular.
@@ -617,6 +621,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         <CorregirProductos marca={marca} fila={fila} ficha={ficha} abierto={corrigiendoProductos} onCerrar={() => setCorrigiendoProductos(false)}
           onListo={(aviso) => { setCorrigiendoProductos(false); onCambio(aviso) }} />
       )}
+      {cuentaAbierta && extra?.cobros?.length ? (
+        <CorregirCuenta marca={marca} ventaId={fila.id} ventaRef={fila.ref} cobros={extra.cobros} cuentas={cuentasReales} nombreDe={nombreReal}
+          onCerrar={() => setCuentaAbierta(false)} onListo={(aviso) => { setCuentaAbierta(false); onCambio(aviso) }} />
+      ) : null}
       <Modal
         abierto={medioAbierto} onCerrar={() => setMedioAbierto(false)} titulo={`Corregir la forma de pago de la venta ${fila.ref}`}
         pie={<>
