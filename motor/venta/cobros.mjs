@@ -1,17 +1,19 @@
 /**
  * Los COBROS de un período, todos juntos (pedido de Diseño, 20-oct: «Ventas › Cobros» ⛔ tiene pantalla sin esto). SÓLO
- * LEE. Junta tres libros que ya existen, sin tabla nueva:
+ * LEE. Junta cuatro libros que ya existen, sin tabla nueva:
  * - `venta_pago`: lo que se cobró con cada venta (la fecha es la de la venta: el pago ⛔ tiene fecha propia). Negativo =
  *   la plata que devolvió un cambio.
  * - `cuenta_movimiento` tipo `pago`: el PAGO A CUENTA de un cliente (sql/025), con su fecha.
  * - `venta_devolucion` forma `plata`: lo que salió al anular (sql/028), con la fecha en que se devolvió.
+ * - `cambio_envio_plata` (sql/107): lo que se cobró o devolvió de un cambio con envío que todavía ⛔ es una venta (origen `cambio`, con la
+ *   venta original al lado). Cerrado, sale de ahí y entra por `venta_pago`.
  *
  * Cada renglón trae `clase`: `plata` (entró o salió plata) · `a_cuenta` (quedó debiendo: ⛔ es plata) · `saldo` (pagó con
  * saldo a favor: ⛔ es plata). Los totales cuentan sólo `plata`; la pantalla decide si muestra las otras.
  * Lo anulado ⛔ se borra: queda con `anulado: true` (la venta anulada, el pago a cuenta dado vuelta).
  */
 import { medioDeCuenta } from '../cuentas/cuentas.mjs'
-import { fuentePagos } from './pagos-fuente.mjs'
+import { fuentePagos, hayPlataDeCambios } from './pagos-fuente.mjs'
 
 const fallo = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -25,7 +27,7 @@ const claseDe = (medio) => (medio === 'cuenta' ? 'a_cuenta' : medio === 'saldo' 
 /**
  * @param {{ empresa_id: string, marca: string, desde: string, hasta: string, prueba?: boolean }} e — `desde`/`hasta`
  *   días AR inclusive, hasta `MAX_DIAS`.
- * @returns {Promise<{ ok: true, cobros: Array<{ id, origen: 'venta'|'pago_a_cuenta'|'devolucion', fecha, en, clase,
+ * @returns {Promise<{ ok: true, cobros: Array<{ id, origen: 'venta'|'pago_a_cuenta'|'devolucion'|'cambio', fecha, en, clase,
  *   monto, medio, cuenta: { id, nombre }, cuenta_real: { id, nombre }|null, venta: { id, numero, canal, origen }|null,
  *   cliente: { id, nombre }|null, usuario, comision, acredita_el, anulado, ref }>, totales: { plata, entro, salio,
  *   por_medio: Record<string, number> } } | { ok: false, error }>}
@@ -67,6 +69,13 @@ export async function cobrosDe(db, { empresa_id, marca, desde, hasta, prueba = f
     left join cuenta_real cr on cr.id = d.cuenta_real_id left join cliente cl on cl.id = v.cliente_id
     where d.forma = 'plata' and d.empresa_id = $1 and d.marca = $2 and d.prueba = $3 and ${enPeriodo('d.ocurrida_en')}`, p)
 
+  const deCambios = !(await hayPlataDeCambios(db)) ? [] : await q(db, `select k.id::text, k.monto::float, k.medio, k.comision::float, k.acredita_el::text, k.usuario, k.cobrado_en as en,
+      k.cuenta_cobro_id::text as cuenta_id, cc.nombre as cuenta, cc.medio as cuenta_medio, k.cuenta_real_id::text, cr.nombre as cuenta_real,
+      v.id::text as venta_id, v.numero::int, v.canal, v.origen, v.cliente_id::text, cl.nombre as cliente
+    from cambio_envio_plata k join venta v on v.id = k.venta_id join cuenta_cobro cc on cc.id = k.cuenta_cobro_id
+    left join cuenta_real cr on cr.id = k.cuenta_real_id left join cliente cl on cl.id = v.cliente_id
+    where k.empresa_id = $1 and k.marca = $2 and k.prueba = $3 and ${enPeriodo('k.cobrado_en')}`, p)
+
   const fecha = (en) => new Date(en).toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
   const renglon = (origen, r, extra) => {
     // Lo viejo (antes de la 019) ⛔ guardó el medio: sale de la cuenta, como en la ruta.
@@ -84,6 +93,7 @@ export async function cobrosDe(db, { empresa_id, marca, desde, hasta, prueba = f
     ...ventas.map((r) => renglon('venta', r)),
     ...aCuenta.map((r) => renglon('pago_a_cuenta', r)),
     ...devueltas.map((r) => renglon('devolucion', r)),
+    ...deCambios.map((r) => renglon('cambio', r)),
   ].sort((a, b) => b.en.localeCompare(a.en) || a.id.localeCompare(b.id))
 
   // Una venta anulada SIN devolución propia (la de TN, la del repaso de la Caja): la plata la devolvieron afuera ⇒ ⛔

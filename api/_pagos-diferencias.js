@@ -1,7 +1,7 @@
 /**
  * Los pagos de Mercado Pago que YA tomó alguien, para que ⛔ se ofrezcan dos veces (Bruno 14-dic-2026: «de cualquier marca»).
  * ⛔ Archivo `_`: NO es una ruta. Dos lecturas:
- *   - `pagosDeDiferencias`: los que tomó la diferencia de un «Cambiar producto» (motor sql/105), en las DOS bases. Los excluyen la Caja
+ *   - `pagosDeDiferencias`: los que tomó la diferencia de un «Cambiar producto» (motor sql/105) o un cambio con envío (sql/107), en las DOS bases. Los excluyen la Caja
  *     (`api/_caja.js`), el cron que ata (`api/_caja-atar.js`) y el cambio del ERP (`api/_erp.js`).
  *   - `pagosTomados`: TODOS —ventas de la Caja, «Varios pagos», cambios del ERP y diferencias—, con la venta que lo tiene.
  */
@@ -25,10 +25,13 @@ function baseDe(marca, { sb, store, supabase = createClient } = {}) {
 async function deUnaBase(sb, desde) {
   let q = sb.from('venta_diferencia').select('mp_pago_id, venta_id, marca').in('que', QUE).not('mp_pago_id', 'is', null)
   if (desde) q = q.gte('en', desde)
-  const r = await q.limit(1000)
-  if (falta(r.error)) return []
-  if (r.error) throw new Error(r.error.message)
-  return r.data || []
+  // Los del cambio con envío: su venta es la original (la que la persona reconoce por el número).
+  let c = sb.from('cambio_envio_pago').select('mp_pago_id, cambio_envio(venta_id, marca)').in('que', QUE).not('mp_pago_id', 'is', null)
+  if (desde) c = c.gte('en', desde)
+  const [r, k] = await Promise.all([q.limit(1000), c.limit(1000)])
+  if (r.error && !falta(r.error)) throw new Error(r.error.message)
+  if (k.error && !falta(k.error)) throw new Error(k.error.message)
+  return [...(r.data || []), ...(k.data || []).map((x) => ({ mp_pago_id: x.mp_pago_id, venta_id: x.cambio_envio?.venta_id, marca: x.cambio_envio?.marca }))]
 }
 
 /**

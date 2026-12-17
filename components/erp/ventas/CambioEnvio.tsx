@@ -5,13 +5,14 @@
  *   · `DondeCambia`     «En el local» (abre la Caja) / «Con envío»
  *   · `VentanaEnvio`    Productos · Motivo · Retorno · Envío · Diferencia, y la confirmación
  *   · `TarjetaEnvio`    el cambio en curso en la ficha de la venta, con «Cancelar cambio»
- * Las reglas: `lib/erp/cambio-envio.core.js`; lo que guarda y vuelve a controlar: `api/_erp-cambio-envio.js`. Por partes: hoy ⛔ cobra,
- * ⛔ etiqueta y ⛔ manda a preparar.
+ * Las reglas: `lib/erp/cambio-envio.core.js`; lo que guarda y vuelve a controlar: `api/_erp-cambio-envio.js`. La plata: `CambioEnvioPlata.tsx`.
+ * Por partes: hoy ⛔ etiqueta y ⛔ manda a preparar.
  */
 import { useEffect, useRef, useState } from 'react'
 import { crearCambioEnvio, leerCambioEnvio, type CambioEnvio, type DatosCambioEnvio, type ItemCambioEnvio, type MarcaErp } from '@/lib/erp/cliente'
 import { CAMINOS, MOTIVOS_CAMBIO_ENVIO, TRANSPORTES, cuentaCambioEnvio, frenoCamino, montoEscrito, pasosCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
+import type { QuePlata } from './CambioEnvioPlata'
 import { agrupar, Capa, ChipsVar, Cu, Dot, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 
 type Camino = keyof typeof CAMINOS
@@ -45,7 +46,7 @@ export function DondeCambia({ ventaRef, onLocal, onEnvio, onCerrar }: { ventaRef
   )
 }
 
-export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string) => void }) {
+export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, c: CambioEnvio) => void }) {
   const [d, setD] = useState<DatosCambioEnvio | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [por, setPor] = useState<Record<number, ItemCambioEnvio>>({})
@@ -93,8 +94,8 @@ export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { 
     setGuardando(true)
     setError(null)
     try {
-      await crearCambioEnvio({ marca, ventaId, motivo, camino, transporte, envio, direccion: direccion.trim(), ref: ref.current, cambios: cambian.map((r) => ({ lineaId: r.p.linea_id, variantId: r.x.variant_id })) })
-      onHecho(`Venta ${ventaRef} cambiada.`)
+      const r = await crearCambioEnvio({ marca, ventaId, motivo, camino, transporte, envio, direccion: direccion.trim(), ref: ref.current, cambios: cambian.map((r) => ({ lineaId: r.p.linea_id, variantId: r.x.variant_id })) })
+      onHecho(`Venta ${ventaRef} cambiada.`, r.cambio)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cambiar el producto.')
       // Contestó que no (un código): el próximo intento es otro cambio. Sin respuesta, se reintenta el mismo.
@@ -194,17 +195,26 @@ function Saldo({ diferencia, envio }: { diferencia: number; envio: number | null
   </>
 }
 
-export function TarjetaEnvio({ c, trabajando, onCancelar }: { c: CambioEnvio; trabajando: boolean; onCancelar: (() => void) | null }) {
-  const pasos = pasosCambioEnvio(c) as Array<{ k: string; t: string; ok: boolean; monto?: number | null }>
+type Paso = { k: string; t: string; ok: boolean; monto?: number | null; abre: Extract<QuePlata, string> | null }
+/** Los pasos se tocan: abre la ventana de cada uno, y lo hecho se corrige (Bruno 14-dic: «se pueda ir viendo cada paso y se pueda ir editando»). */
+export function TarjetaEnvio({ c, trabajando, puede, abrir, onCancelar, children }: { c: CambioEnvio; trabajando: boolean; puede: (verbo: 'cambiar' | 'cobrar') => boolean; abrir: (q: QuePlata) => void; onCancelar: (() => void) | null; children?: React.ReactNode }) {
+  const cancelado = c.estado === 'cancelado'
+  const pasos = cancelado ? [] : (pasosCambioEnvio(c) as Paso[])
   const ahora = pasos.findIndex((p) => !p.ok)
   const nombre = (x: CambioEnvio['sale'][number]) => (x.cantidad > 1 ? `${x.nombre} × ${x.cantidad}` : x.nombre)
+  const paso = (p: Paso, i: number) => {
+    const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`
+    const dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}{p.ok && p.monto != null ? ` · ${plata(p.monto)}` : ''}</>
+    if (!p.abre || !puede(p.abre === 'envio' || p.abre === 'forma' ? 'cambiar' : 'cobrar')) return <span className={clase}>{dentro}</span>
+    return <button type="button" className={`${clase} toca`} title={p.ok ? 'Editar' : undefined} disabled={trabajando} onClick={() => abrir(p.abre!)}>{dentro}{p.ok && <I k="lapiz" c="ic14" />}</button>
+  }
   return (
     <section className="seg-c" aria-label="Cambio con envío">
-      <div className="top"><Cu k="cambio" tono="br" tam="s" /><div style={{ minWidth: 0 }}><b>Cambio · {CAMINOS[c.camino]}</b><div className="w">{[c.motivo, c.transporte, c.direccion, c.envio != null ? `envío ${plata(c.envio)}` : null].filter(Boolean).join(' · ')}</div></div>
+      <div className="top"><Cu k="cambio" tono="br" tam="s" /><div style={{ minWidth: 0 }}><b>{cancelado ? 'Cambio cancelado' : `Cambio · ${CAMINOS[c.camino]}`}</b><div className="w">{[c.motivo, c.transporte, c.direccion].filter(Boolean).join(' · ')}</div></div>
         {onCancelar && <button type="button" className="b" style={{ marginLeft: 'auto' }} disabled={trabajando} onClick={onCancelar}><I k="x" c="ic16" />Cancelar cambio</button>}</div>
-      <div className="trk">{pasos.map((p, i) => <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}
-        <span className={`paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`}><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}{p.ok && p.monto != null ? ` · ${plata(p.monto)}` : ''}</span></span>)}</div>
+      {pasos.length > 0 && <div className="trk">{pasos.map((p, i) => <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}{paso(p, i)}</span>)}</div>}
       <div className="adx">{c.sale.map((x, i) => <span key={`s${i}`} className="pill t-ro" style={{ textDecoration: 'line-through' }}>{nombre(x)}</span>)}<span style={{ color: 'var(--mo-mut2)' }}><I k="flecha" c="ic14" /></span>{c.entra.map((x, i) => <span key={`e${i}`} className="pill t-ok">{nombre(x)}</span>)}</div>
+      {children}
     </section>
   )
 }

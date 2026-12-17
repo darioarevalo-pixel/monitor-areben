@@ -273,3 +273,6 @@
 .ctn .trk{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
 .ctn .trk .paso{padding:5px 10px 5px 5px;font-size:12.5px}
 .ctn .trk .paso .o{width:22px;height:22px}
+.ctn .trk button.paso{height:auto;border:0;font-family:inherit;cursor:pointer}
+.ctn .trk button.paso:hover{box-shadow:inset 0 0 0 1px currentColor}
+.ctn .trk button.paso:focus-visible{outline:none;box-shadow:0 0 0 3px var(--mo-ring)}

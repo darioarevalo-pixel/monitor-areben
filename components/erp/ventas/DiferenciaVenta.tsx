@@ -6,6 +6,7 @@
  *   · `PagosDiferencia`    los renglones debajo del Total y el «Pago posible»
  *   · `TarjetaCambio`      qué cambió y lo que se decidió, cada renglón con su lápiz (candado si ya no se puede)
  *   · `VentanaDiferencia`  las ventanas
+ * Las piezas que exporta además (el cuadro, los pagos, la encargada) las usa el cambio con envío (`CambioEnvioPlata.tsx`).
  * La cuenta es del motor (`motor/venta/diferencia.core.mjs`, la misma que escribe); lo demás, `lib/erp/diferencia.core.js`.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -24,9 +25,9 @@ import { Cu, I } from './CambiarProductoTN'
 
 export type QueVentana = 'cobrar' | 'bonificacion' | 'motivo' | 'forma' | 'plata' | 'saldo' | 'devuelta' | { conectar: PagoParaElegir }
 type Correccion = NonNullable<ExtraDeVenta['correcciones']>['correcciones'][number]
-const ICONO_FORMA: Record<string, string> = { Transferencia: 'banco', Efectivo: 'billete', 'Pago Nube': 'plata', 'Mercado Pago': 'tarjeta' }
+export const ICONO_FORMA: Record<string, string> = { Transferencia: 'banco', Efectivo: 'billete', 'Pago Nube': 'plata', 'Mercado Pago': 'tarjeta' }
 const ICONO_MOTIVO: Record<string, string> = { 'Sin stock': 'cajavacia', 'El cliente pidió otro': 'pide', Otro: 'puntos' }
-const nuevaRef = () => `dif-${crypto.randomUUID()}`
+export const nuevaRef = () => `dif-${crypto.randomUUID()}`
 const datoPago = (p: PagoParaElegir) => [p.origen, cuandoCorto(p.cuando), `N° de operación ${p.id}`, p.antes ? 'Antes del cambio' : null].filter(Boolean).join(' · ')
 
 /** Espera su pago: falta cobrarla por transferencia, o se cobró con «Comprobante verificado» y el pago todavía no apareció. */
@@ -56,9 +57,17 @@ export function BotonesDiferencia({ d, cobra, registra, abrir }: { d: Diferencia
   return null
 }
 
-const Renglon = ({ k, t, n, tono, fuerte }: { k: string; t: React.ReactNode; n: string; tono: string; fuerte?: boolean }) => (
+export const Renglon = ({ k, t, n, tono, fuerte }: { k: string; t: React.ReactNode; n: string; tono: string; fuerte?: boolean }) => (
   <div className="r pago" style={{ color: tono, fontWeight: fuerte ? 700 : undefined }}><span><I k={k} c="ic14" />{t}</span><span className="num">{n}</span></div>
 )
+
+export const PagosPosibles = ({ posibles, trabajando, noEs, conectar }: { posibles: PagoParaElegir[]; trabajando: boolean; noEs: (p: PagoParaElegir) => void; conectar: (p: PagoParaElegir) => void }) => <>{posibles.map((p) => (
+  <div key={p.id} className="posible" role="group" aria-label={`Pago posible ${plata(p.monto)}`}>
+    <div className="x"><b>Pago posible · {plata(p.monto)}</b><span>{datoPago(p)}</span></div>
+    <button type="button" className="b" disabled={trabajando} onClick={() => noEs(p)}>No es este</button>
+    <button type="button" className="b suave" disabled={trabajando} onClick={() => conectar(p)}>Conectar</button>
+  </div>
+))}</>
 
 /** Debajo del Total: cómo se pagó la compra, qué pasó con la diferencia y el pago que podría ser el suyo. */
 export function PagosDiferencia({ d, ficha, posibles, cobra, abrir, noEs, trabajando }: {
@@ -75,13 +84,7 @@ export function PagosDiferencia({ d, ficha, posibles, cobra, abrir, noEs, trabaj
           : <Renglon key={c.id} k="baja" tono="var(--mo-mut)" t={['Diferencia devuelta', ficha.pagos.find((p) => p.id === c.venta_pago_id)?.cuenta].filter(Boolean).join(' · ')} n={`− ${plata(c.monto)}`} />)}
       {d.estado === 'a_cobrar' && <Renglon k="reloj" tono="var(--mo-warning-ink)" fuerte t={['Pendiente', d.forma].filter(Boolean).join(' · ')} n={plata(d.pendiente)} />}
       {d.favor && <Renglon k="baja" tono={info} fuerte t={d.estado === 'pendiente_devolucion' ? 'Pendiente de devolución' : 'A devolver'} n={plata(d.favor.plata)} />}
-      {cobra && posibles.map((p) => (
-        <div key={p.id} className="posible" role="group" aria-label={`Pago posible ${plata(p.monto)}`}>
-          <div className="x"><b>Pago posible · {plata(p.monto)}</b><span>{datoPago(p)}</span></div>
-          <button type="button" className="b" disabled={trabajando} onClick={() => noEs(p)}>No es este</button>
-          <button type="button" className="b suave" disabled={trabajando} onClick={() => abrir({ conectar: p })}>Conectar</button>
-        </div>
-      ))}
+      {cobra && <PagosPosibles posibles={posibles} trabajando={trabajando} noEs={noEs} conectar={(p) => abrir({ conectar: p })} />}
     </>
   )
 }
@@ -125,7 +128,7 @@ export function TarjetaCambio({ d, ficha, correcciones, trabaProducto, trabaPlat
 }
 
 /** El cuadro de diálogo de la maqueta. */
-function Dialogo({ titulo, icono, ok, iconoOk, traba, trabajando, error, onCerrar, onOk, children }: {
+export function Dialogo({ titulo, icono, ok, iconoOk, traba, trabajando, error, onCerrar, onOk, children }: {
   titulo: string; icono: string; ok: string; iconoOk?: string; traba: boolean; trabajando: boolean; error: string | null; onCerrar: () => void; onOk: () => void; children: React.ReactNode
 }) {
   const id = useId()
@@ -173,7 +176,7 @@ const CuentaFavor = ({ d, saldo }: { d: DiferenciaDeVenta; saldo?: boolean }) =>
 }
 
 /** Las iniciales de las encargadas y su PIN (`Autoriza` de la Caja, en la forma de la maqueta). */
-function Encargada({ marca, persona, setPersona, pin, setPin, children }: { marca: MarcaErp; persona: string; setPersona: (p: string) => void; pin: string; setPin: (p: string) => void; children?: React.ReactNode }) {
+export function Encargada({ marca, persona, setPersona, pin, setPin, children }: { marca: MarcaErp; persona: string; setPersona: (p: string) => void; pin: string; setPin: (p: string) => void; children?: React.ReactNode }) {
   const [lista, setLista] = useState<{ usuario: string; nombre: string }[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -209,7 +212,7 @@ export function VentanaDiferencia({ que, ...p }: PropsVentana & { que: QueVentan
 }
 
 /** Guardar una vez: la `ref` es la de la ventana abierta (el reintento devuelve lo mismo). */
-function useGuardar() {
+export function useGuardar() {
   const [ref, setRef] = useState(nuevaRef)
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -224,38 +227,72 @@ function useGuardar() {
   return { guardar, trabajando, error, otraRef: useCallback(() => setRef(nuevaRef()), []) }
 }
 
+type Leidos = { pagos: PagoParaElegir[]; sinCuenta?: boolean }
+/** Los pagos recibidos para un monto, releídos mientras la ventana está abierta, y el que queda marcado. `leer` ⛔ cambia entre dibujos. */
+export function usePagosRecibidos(leer: (monto: number) => Promise<Leidos>, monto: number, busca: boolean) {
+  const [elegido, elegir] = useState<string | null>(null)
+  const [leidos, setLeidos] = useState<(Leidos & { monto: number }) | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!busca) return
+    let vivo = true
+    const una = () => leer(monto)
+      .then((r) => { if (vivo) { setLeidos({ ...r, monto }); setError(null) } })
+      .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : 'No se pudieron leer los pagos.') })
+    void una()
+    // El pago puede entrar con la ventana abierta.
+    const t = setInterval(() => void una(), 20_000)
+    return () => { vivo = false; clearInterval(t) }
+  }, [busca, leer, monto])
+  const pagos = leidos?.monto === monto ? leidos.pagos : null
+  const libres = (pagos ?? []).filter((x) => x.mismo && !x.tomado)
+  // Viene marcado el del mismo monto que entró DESPUÉS del cambio, si es uno solo.
+  const despues = libres.filter((x) => !x.antes && !x.descartado)
+  return { pagos, libres, error, elegir, sinCuenta: !!leidos?.sinCuenta, pago: libres.find((x) => x.id === elegido)?.id ?? (despues.length === 1 ? despues[0].id : null) }
+}
+export function PagosRecibidos({ p, monto }: { p: ReturnType<typeof usePagosRecibidos>; monto: number }) {
+  if (!p.pagos) return p.error ? <div className="recalc wa">{p.error}</div> : <div className="recalc ne">Leyendo…</div>
+  return <>
+    {p.pagos.length > 0 && <div className="pgs" role="radiogroup" aria-label="Pagos recibidos">{p.pagos.map((x) => {
+      const no = x.tomado || !x.mismo
+      return (
+        <label key={x.id} className={`pg-r ${no ? 'usado' : ''} ${p.pago === x.id ? 'on' : ''}`}>
+          <input type="radio" name="pago-diferencia" value={x.id} disabled={no} checked={p.pago === x.id} onChange={() => p.elegir(x.id)} />
+          <span className="x"><b className="num">{plata(x.monto)}</b> <span>{datoPago(x)}</span></span>
+          {x.tomado ? <span className="pill t-ne">{x.tomadoPor ? `Venta ${x.tomadoPor}` : 'Otra venta'}</span> : x.mismo ? <span className="pill t-ok">Mismo monto</span> : null}
+        </label>
+      )
+    })}</div>}
+    {!p.libres.length && <div className="recalc ne"><I k="reloj" c="ic16" />{p.sinCuenta ? 'Esta tienda no tiene la cuenta de Mercado Pago conectada.' : `Sin pago de ${plata(monto)}.`}</div>}
+  </>
+}
+/** «Pago recibido» o «Comprobante verificado». */
+export const TilesComprobante = ({ comp, autoriza, poner }: { comp: boolean; autoriza: boolean; poner: (comp: boolean) => void }) => (
+  <div className="tiles dos">
+    <button type="button" className={`tile bajo ${comp ? '' : 'on'}`} aria-pressed={!comp} onClick={() => poner(false)}><Cu k="lupa" tono="ne" tam="s" />Pago recibido</button>
+    <button type="button" className={`tile bajo ${comp ? 'on' : ''}`} aria-pressed={comp} disabled={!autoriza} title={autoriza ? undefined : 'Lo hace el Local, con el PIN de la encargada.'} onClick={() => poner(true)}><Cu k="check" tono="ne" tam="s" />Comprobante verificado</button>
+  </div>
+)
+export const NotaComprobante = ({ nota, setNota }: { nota: string; setNota: (x: string) => void }) => (
+  <label style={{ flex: '1 1 160px' }}><span className="lbl">Nota</span><span className="campo chico"><input placeholder="Opcional" autoComplete="off" maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></span></label>
+)
+
 function Cobrar({ marca, ventaId, ventaRef, d, autoriza, onCerrar, onHecho }: PropsVentana) {
   const suya = d.forma ?? 'Transferencia'
   const [forma, setForma] = useState(suya)
   const [modo, setModo] = useState<'pago' | 'comp'>('pago')
-  const [elegido, setElegido] = useState<string | null>(null)
   const [persona, setPersona] = useState('')
   const [pin, setPin] = useState('')
   const [nota, setNota] = useState('')
-  const [leidos, setLeidos] = useState<{ monto: number; pagos: PagoParaElegir[]; sinCuenta: boolean } | null>(null)
-  const [errorPagos, setErrorPagos] = useState<string | null>(null)
   const g = useGuardar()
   const c = cuentaDiferencia({ bruto: d.bruto, bonificacion: d.bonificacion, forma })
   const monto = c.aCobrar
   const transf = forma === 'Transferencia'
   const comp = transf && modo === 'comp'
   const busca = transf && !comp
-  useEffect(() => {
-    if (!busca) return
-    let vivo = true
-    const leer = () => leerPagosDeDiferencia(marca, ventaId, monto)
-      .then((r) => { if (vivo) { setLeidos({ monto, pagos: r.pagos, sinCuenta: !!r.sinCuenta }); setErrorPagos(null) } })
-      .catch((e) => { if (vivo) setErrorPagos(e instanceof Error ? e.message : 'No se pudieron leer los pagos.') })
-    void leer()
-    // El pago puede entrar con la ventana abierta.
-    const t = setInterval(() => void leer(), 20_000)
-    return () => { vivo = false; clearInterval(t) }
-  }, [busca, marca, ventaId, monto])
-  const pagos = leidos?.monto === monto ? leidos.pagos : null
-  const libres = (pagos ?? []).filter((x) => x.mismo && !x.tomado)
-  // Viene marcado el del mismo monto que entró DESPUÉS del cambio, si es uno solo.
-  const despues = libres.filter((x) => !x.antes && !x.descartado)
-  const pago = libres.find((x) => x.id === elegido)?.id ?? (despues.length === 1 ? despues[0].id : null)
+  const leer = useCallback((n: number) => leerPagosDeDiferencia(marca, ventaId, n), [marca, ventaId])
+  const pagos = usePagosRecibidos(leer, monto, busca)
+  const { pago } = pagos
   const traba = transf && (comp ? !persona || pin.length !== 4 : !pago)
   const hecho = () => onHecho(`Venta ${ventaRef}: cobro de ${plata(monto)} registrado.`)
   return (
@@ -267,30 +304,13 @@ function Cobrar({ marca, ventaId, ventaRef, d, autoriza, onCerrar, onHecho }: Pr
       })}>
       {d.formas.length > 1 && <div><span className="lbl">Forma de pago</span>
         <div className="tiles dos">{[...d.formas].sort().map((f) => (
-          <button key={f} type="button" className={`tile ${forma === f ? 'on' : ''}`} aria-pressed={forma === f} onClick={() => { setForma(f); setElegido(null) }}><Cu k={ICONO_FORMA[f]} tono="ok" tam="s" />{f}<span className="pc">−{cuentaDiferencia({ bruto: 1, forma: f }).porcentaje}%</span></button>))}</div></div>}
+          <button key={f} type="button" className={`tile ${forma === f ? 'on' : ''}`} aria-pressed={forma === f} onClick={() => { setForma(f); pagos.elegir(null) }}><Cu k={ICONO_FORMA[f]} tono="ok" tam="s" />{f}<span className="pc">−{cuentaDiferencia({ bruto: 1, forma: f }).porcentaje}%</span></button>))}</div></div>}
       {forma !== suya && <div className="recalc"><I k="reloj" c="ic16" /><span style={{ flex: 1 }}>Eligió {suya} ({plata(d.pendiente)}): se recalcula con {forma}.</span>
         <button type="button" className="b" style={{ height: 30, fontSize: 12 }} disabled={g.trabajando} onClick={() => void g.guardar(async (ref) => { await editarDiferencia(marca, ventaId, { ref, forma }); onHecho('Forma de pago guardada.') })}>Guardar forma de pago</button></div>}
       <CuentaCobro c={c} />
-      {transf && <div className="tiles dos">
-        <button type="button" className={`tile bajo ${comp ? '' : 'on'}`} aria-pressed={!comp} onClick={() => setModo('pago')}><Cu k="lupa" tono="ne" tam="s" />Pago recibido</button>
-        <button type="button" className={`tile bajo ${comp ? 'on' : ''}`} aria-pressed={comp} disabled={!autoriza} title={autoriza ? undefined : 'Lo hace el Local, con el PIN de la encargada.'} onClick={() => setModo('comp')}><Cu k="check" tono="ne" tam="s" />Comprobante verificado</button>
-      </div>}
-      {comp && <Encargada marca={marca} persona={persona} setPersona={setPersona} pin={pin} setPin={setPin}>
-        <label style={{ flex: '1 1 160px' }}><span className="lbl">Nota</span><span className="campo chico"><input placeholder="Opcional" autoComplete="off" maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></span></label>
-      </Encargada>}
-      {busca && (errorPagos && !pagos ? <div className="recalc wa">{errorPagos}</div> : !pagos ? <div className="recalc ne">Leyendo…</div> : <>
-        {pagos.length > 0 && <div className="pgs" role="radiogroup" aria-label="Pagos recibidos">{pagos.map((x) => {
-          const no = x.tomado || !x.mismo
-          return (
-            <label key={x.id} className={`pg-r ${no ? 'usado' : ''} ${pago === x.id ? 'on' : ''}`}>
-              <input type="radio" name="pago-diferencia" value={x.id} disabled={no} checked={pago === x.id} onChange={() => setElegido(x.id)} />
-              <span className="x"><b className="num">{plata(x.monto)}</b> <span>{datoPago(x)}</span></span>
-              {x.tomado ? <span className="pill t-ne">{x.tomadoPor ? `Venta ${x.tomadoPor}` : 'Otra venta'}</span> : x.mismo ? <span className="pill t-ok">Mismo monto</span> : null}
-            </label>
-          )
-        })}</div>}
-        {!libres.length && <div className="recalc ne"><I k="reloj" c="ic16" />{leidos?.sinCuenta ? 'Esta tienda no tiene la cuenta de Mercado Pago conectada.' : `Sin pago de ${plata(monto)}.`}</div>}
-      </>)}
+      {transf && <TilesComprobante comp={comp} autoriza={autoriza} poner={(x) => setModo(x ? 'comp' : 'pago')} />}
+      {comp && <Encargada marca={marca} persona={persona} setPersona={setPersona} pin={pin} setPin={setPin}><NotaComprobante nota={nota} setNota={setNota} /></Encargada>}
+      {busca && <PagosRecibidos p={pagos} monto={monto} />}
     </Dialogo>
   )
 }
