@@ -77,7 +77,7 @@ describe('Corregir la cuenta del cobro de una venta facturada', () => {
   it('manda el cobro como está y cambia sólo la cuenta donde entró la plata', async () => {
     await abrirMenu(true)
     await clic(boton(/Corregir cuenta del cobro…/))
-    expect(todo()).toMatch(/Figura: Mercado Pago · Cuenta Corriente \$\s?44\.100\. La factura no cambia\./)
+    expect(todo()).toMatch(/Figura: Mercado Pago · Cuenta Corriente \$\s?44\.100/)
     const sel = [...document.querySelectorAll('select')].at(-1)!
     expect([...sel.options].map((o) => o.textContent)).toEqual(['Elegí la cuenta…', 'Naranja X · Caja de Ahorro · de Bruno'])
     expect(boton(/^Corregir cuenta$/)!.disabled).toBe(true)

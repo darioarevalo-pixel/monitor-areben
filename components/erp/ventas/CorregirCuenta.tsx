@@ -52,7 +52,7 @@ export function CorregirCuenta({ marca, ventaId, ventaRef, cobros, cuentas, nomb
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
         {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
-        <Notice tone="neutral">Figura: {cobros.map(figura).join(' · ')}. La factura no cambia.</Notice>
+        <Notice tone="neutral">Figura: {cobros.map(figura).join(' · ')}</Notice>
         {cobros.length > 1 && (
           <Field label="Cobro" required>
             <Select value={cobroId} onChange={(e) => { setCobroId(e.target.value); setCuenta('') }}>
