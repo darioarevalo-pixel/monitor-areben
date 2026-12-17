@@ -18,7 +18,7 @@ import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
   type CancelacionHecha, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
-import { COBRO, ESTADO, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
+import { COBRO, ESTADO, cambiaEnElLocal, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
@@ -141,12 +141,15 @@ export function FichaVenta({ marca, fila, accionInicial, puede, onCerrar, onCamb
     const [t, id] = esPedido ? fila.id.split(':').slice(1) : fila.origen === 'tn' ? String(ficha?.venta?.origenRef ?? '').split(':') : []
     return t && /^\d+$/.test(id ?? '') ? { tienda: t, tnId: Number(id) } : null
   })()
-  const cambiar = () => (pedidoTN ? setCambiandoTN(true) : irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined))
+  // Entregada o retirada (Bruno 17-dic): la clienta ya lo tiene ⇒ el cambio es en la Caja con esta venta, ⛔ en el pedido.
+  const enElLocal = cambiaEnElLocal(fila)
+  const cambiar = () => (pedidoTN && !enElLocal ? setCambiandoTN(true) : irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined))
   // Empaquetado (Bruno 13-dic: «Candado, como la maqueta»): Tienda Nube ⛔ deja editar el pedido; ya salido, tampoco.
   // Desde «Cambiar producto» de la lista: la ventana de Tienda Nube se abre sola apenas se sabe el pedido (una vez).
   const [autoCambio, setAutoCambio] = useState(accionInicial === 'cambiar')
-  const cerradoTN = !pedidoTN ? null : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
-  const ventanaTN = cambiandoTN || (autoCambio && !!pedidoTN && !cerradoTN && !fila.anulada)
+  // Una venta de prueba es la copia de una del sistema anterior: la Caja ⛔ la ofrece y el servidor la frena con estas palabras.
+  const cerradoTN = !pedidoTN ? null : enElLocal ? (fila.prueba ? 'Venta de prueba: buscala con su número del sistema anterior.' : null) : EMPAQUETADO.includes(fila.estadoKey) ? 'Empaquetado: desempaquetar primero.' : SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null
+  const ventanaTN = cambiandoTN || (autoCambio && !!pedidoTN && !enElLocal && !cerradoTN && !fila.anulada)
   // La DIFERENCIA de un «Cambiar producto» (Bruno 14/16-dic, maqueta v11): se cobra o se devuelve acá, en la forma de la ficha.
   const dif = !fila.anulada ? extra?.diferencia ?? null : null
   const faltaDif = dif ? dif.pendiente : fila.diferencia?.pendiente ?? 0

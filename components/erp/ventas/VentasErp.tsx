@@ -25,7 +25,7 @@ import { usePantallaAngosta } from '@/lib/movil'
 import { buscarEnVentas, leerListaDeVentas, leerVentasAnteriores, leerPagosPosibles, ultimaListaDeVentas, type BusquedaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import {
   COBRO, COLUMNAS, ESTADO, PERIODOS_VENTAS, TANDA_ANTERIORES, VISTAS, accionesDeFila, alternarColumna, busquedaDelServidor, contarVistas, filtrar, moverColumna,
-  PEDIDO_VIEJO_DIAS, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, sumarDelServidor, variacion, vendidoPorDia,
+  PEDIDO_VIEJO_DIAS, cambiaEnElLocal, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, sumarDelServidor, variacion, vendidoPorDia,
 } from '@/lib/erp/ventas-lista.core.js'
 import { useRolVisto } from '@/lib/erp/ver-como'
 import { ResumenVentas, type Comparacion } from './ResumenVentas'
@@ -278,7 +278,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const abrirFicha = (fila: FilaVentaLista, accion?: 'anular' | 'cambiar' | 'cobrar') => { setVentana(null); setFicha({ fila, accion }) }
   // «Cambiar producto» (Bruno 13-dic): lo de Tienda Nube se cambia EN el pedido (la ficha abre su ventana); lo demás va al cambio de
   // la Caja con la venta ya cargada (antes abría la búsqueda vacía: «una ventana de cambios de no sé dónde»).
-  const cambiarProducto = (f: FilaVentaLista) => (f.origen === 'tn' || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
+  // Una online entregada o retirada también va a la Caja (Bruno 17-dic); la de prueba abre la ficha, que dice por qué ⛔.
+  const cambiarProducto = (f: FilaVentaLista) => ((f.origen === 'tn' && (!cambiaEnElLocal(f) || f.prueba)) || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
   // La diferencia de un «Cambiar producto» (Bruno 15-dic) se cobra o se devuelve en la ficha, ⛔ en el «Registrar cobro» de una cuenta.
   const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => (tipo === 'cobro' && fila.diferencia ? abrirFicha(fila, 'cobrar') : setVentana({ tipo, fila, desdeFicha }))
   const cerrarVentana = () => setVentana(null)
