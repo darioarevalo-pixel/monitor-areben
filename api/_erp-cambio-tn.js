@@ -19,6 +19,7 @@
  *   3. La «Alerta de stock» (Bruno 13-dic): si después del ajuste quedan unidades en CUALQUIER ubicación ⇒ Alertas + tarea de Lorena.
  * La cuenta se rehace acá con el MISMO núcleo que la ventana (`lib/erp/cambio-tn.core.js`): ⛔ se confía en el total del navegador.
  */
+import { deTN, indiceDe, listaPublicada } from './_erp-catalogo-tn.js'
 import { listaDeStock } from './_erp-stock.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
@@ -57,15 +58,6 @@ const SQL_REGLA = `select detalle->'regla' as regla from venta_correccion where 
  */
 const SQL_TOTAL = `select total_despues::float as total from venta_correccion where venta_id = $1 and exists (select 1 from venta_correccion d where d.venta_id = $1 and to_jsonb(d)->>'tipo' = 'diferencia') order by creada_en desc, id desc limit 1`
 const conTotal = (pedido, total) => (total == null ? pedido : { ...pedido, total })
-/** El índice de variantes ERP ↔ TN (como `vinculo-db.mjs`): vínculo, código de barras, SKU. */
-async function indiceDe(pg) {
-  const { indiceDeVariantes } = await import('../motor/depositos.mjs')
-  const q = async (sql, p) => (await pg.query(sql, p)).rows
-  const kits = (await q(`select to_regclass('public.tn_kit_pieza') is not null as hay`))[0].hay ? await q('select variant_id, n, product_id, size_id, cantidad from tn_kit_pieza order by variant_id, n') : []
-  return indiceDeVariantes(await q('select product_id, size_id, sku, barcode from variante order by product_id, size_id'), await q('select variant_id, product_id, size_id from tn_vinculo'), kits)
-}
-const deTN = (indice, tv) => (indice.piezasTN?.(tv.variant_id) ? null : indice.porVarianteTN?.(tv.variant_id) ?? indice.porBarcode?.(tv.barcode) ?? indice.porSku?.(String(tv.sku ?? '').trim().toUpperCase()) ?? null)
-
 /**
  * Lo que abre la ventana. El catálogo: las variantes PUBLICADAS de la tienda (el espejo `tn_variante`), cada una con su variante del ERP y
  * su stock por ubicación y disponible (ERP › Stock). Una variante sin cruce ⛔ se puede elegir (va sin stock).
@@ -78,12 +70,11 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
     alMotor({ accion: 'cotizar', tienda, tn_id: Number(tn_id) }, deps),
     deps.conMotor(marca, 'Cambiar producto · catálogo', async (pg) => {
       const indice = await indiceDe(pg)
-      const filas = (await pg.query(`select v.variant_id::text, v.tn_product_id::text, v.sku, v.barcode, v.valores, v.precio::float, v.precio_promocional::float, p.nombre
-          from tn_variante v join tn_producto p on p.tienda = v.tienda and p.tn_id = v.tn_product_id where v.tienda = $1 and p.publicado`, [tienda])).rows
+      const filas = await listaPublicada(pg, tienda, indice)
       const venta = venta_id && UUID.test(venta_id) ? (await pg.query(`select numero, estado, deposito from venta where id = $1`, [venta_id])).rows[0] ?? null : null
       const regla = venta ? (await pg.query(SQL_REGLA, [venta_id])).rows[0]?.regla ?? null : null
       const total = venta ? (await pg.query(SQL_TOTAL, [venta_id])).rows[0]?.total ?? null : null
-      return { filas: filas.map((f) => ({ ...f, erp: deTN(indice, f) })), venta, regla, total, indice }
+      return { filas, venta, regla, total, indice }
     }),
     listaDeStock({ marca }, deps),
   ])
@@ -95,11 +86,7 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
     const f = erp ? porVariante.get(`${erp.product_id}/${erp.size_id}`) : null
     return f ? { porUbicacion: Object.fromEntries(deps2.map((d) => [d, num(f.deps?.[d])])), disponible: num(f.disponible) } : { porUbicacion: {}, disponible: 0 }
   }
-  const precioDe = (f) => (num(f.precio_promocional) > 0 ? num(f.precio_promocional) : num(f.precio))
-  const items = catalogo.filas.map((f) => ({
-    variant_id: Number(f.variant_id), product_id: Number(f.tn_product_id), nombre: f.nombre ?? '', valores: f.valores ?? [], sku: f.sku ?? null,
-    precio: precioDe(f), erp: f.erp ? { product_id: Number(f.erp.product_id), size_id: Number(f.erp.size_id) } : null, ...stockDe(f.erp),
-  }))
+  const items = catalogo.filas.map((f) => ({ ...f, ...stockDe(f.erp) }))
   const porId = new Map(items.map((i) => [i.variant_id, i]))
   const pedido = conTotal(conDesglose(leido.cuerpo.pedido, catalogo.regla), catalogo.total)
   return {

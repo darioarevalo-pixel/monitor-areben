@@ -12,6 +12,7 @@
  * 🔑 Las ventas de PRUEBA ⛔ llegan a esta lista (las saca el servidor, Bruno 23-nov): eran la copia de cada venta real de GN.
  */
 
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import {
@@ -279,7 +280,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   // «Cambiar producto» (Bruno 13-dic): lo de Tienda Nube se cambia EN el pedido (la ficha abre su ventana); lo demás va al cambio de
   // la Caja con la venta ya cargada (antes abría la búsqueda vacía: «una ventana de cambios de no sé dónde»).
   // Una online entregada o retirada también va a la Caja (Bruno 17-dic); la de prueba abre la ficha, que dice por qué ⛔.
-  const cambiarProducto = (f: FilaVentaLista) => ((f.origen === 'tn' && (!cambiaEnElLocal(f) || f.prueba)) || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
+  const conEnvio = MARCAS_CAMBIO_ENVIO.includes(marca) && veCambioEnvio(perfil)
+  const cambiarProducto = (f: FilaVentaLista) => ((f.origen === 'tn' && (!cambiaEnElLocal(f) || f.prueba || conEnvio)) || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
   // La diferencia de un «Cambiar producto» (Bruno 15-dic) se cobra o se devuelve en la ficha, ⛔ en el «Registrar cobro» de una cuenta.
   const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => (tipo === 'cobro' && fila.diferencia ? abrirFicha(fila, 'cobrar') : setVentana({ tipo, fila, desdeFicha }))
   const cerrarVentana = () => setVentana(null)
@@ -401,7 +403,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       )}
 
       <div style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 14, overflow: 'hidden' }}>
-        <VistasLista vistas={VISTAS} valor={vista} conteo={conteo} sinRojo={SIN_ROJO} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
+        <VistasLista vistas={conEnvio ? VISTAS : VISTAS.filter(([k]) => k !== 'cambios')} valor={vista} conteo={conteo} sinRojo={SIN_ROJO} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
           <BuscadorLista
             valor={q} onCambio={setQ} etiqueta="Buscar en las ventas" placeholder="Número, cliente, DNI / CUIT, producto o factura"
@@ -429,7 +431,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           activa={ficha?.fila.id ?? null} onAbrir={(f) => abrirFicha(f)} etiquetaFila={(f) => `la venta ${f.ref}`}
           vacio={!cargando && datos ? (
             <div style={{ padding: space[6] }}>
-              <EmptyState title={vista === 'todas' ? 'Sin ventas en este período.' : 'Sin ventas.'} />
+              <EmptyState title={vista === 'cambios' ? 'Ningún cambio en curso.' : vista === 'todas' ? 'Sin ventas en este período.' : 'Sin ventas.'} />
               {vista !== 'todas' && <div style={{ textAlign: 'center' }}><Button variant="outline" onClick={() => setVista('todas')}>Ver todas</Button></div>}
             </div>
           ) : null}
@@ -460,7 +462,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       {ficha && (
         <FichaVenta
           // La fila RELEÍDA de la lista, ⛔ la del click: recién anulada seguía diciendo «Retirada · Cobrada» (prueba del corte, 28-oct).
-          key={ficha.fila.id} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede}
+          key={ficha.fila.id} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede} conEnvio={conEnvio}
           onCerrar={() => setFicha(null)} onCambio={(t) => { setAviso(t); setVersion((v) => v + 1); cargar() }}
           abrirVentana={(tipo) => abrirVentana(tipo, ficha.fila, true)} irACaja={irACaja}
           version={version}

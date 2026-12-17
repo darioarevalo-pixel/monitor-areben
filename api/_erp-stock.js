@@ -18,7 +18,7 @@ import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { armarFilasStock, conApartadoMayorista, depositosALaVista, reservaDePedidos } from '../lib/erp/stock-lista.core.js'
 import { depositosDe } from '../motor/stock/deposito.mjs'
-import { apartadoMayoristaDe } from '../motor/pedido/apartado.mjs'
+import { apartadoFueraDeTN } from '../motor/pedido/apartado.mjs'
 // Se carga al usarse: el motor de armado toca `pg.types` al importarse y los tests del resto del ERP simulan `pg` sin eso.
 const paquete = () => import('../motor/tn/paquete.mjs')
 import { armarComparacion } from '../lib/erp/comparacion.core.js'
@@ -42,7 +42,8 @@ async function libroSumado(pg, marca) {
   // Bruno 25-nov: «si se desactiva deja de aparecer». La regla es la del motor (`depositosDe`, sql/058), la misma de Mover y recibir.
   const ubicaciones = (await Promise.all(LINEAS_DE[marca].map((linea) => depositosDe(pg, { linea })))).flat()
   // 🔑 Darío/Bruno 9-dic (ítem 847): el pedido mayorista APARTA hasta quedar preparado (la regla es la del motor).
-  const mayorista = await apartadoMayoristaDe(pg, marca, null)
+  // 17-dic (Tablero 2557): y la unidad separada por un cambio con envío.
+  const mayorista = await apartadoFueraDeTN(pg, marca, null)
   // 🔑 Bruno 11-dic: «Pedidos cancelados». Lo resuelto (Desempaquetar / No encontrado) deja de contarse en el paquete, y la
   // lista por pedido sale del motor (la misma regla que el empuje a TN y Logística).
   const { resueltos, pedidosCancelados } = await paquetesDe(pg, marca)

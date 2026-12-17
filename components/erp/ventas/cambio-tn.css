@@ -257,3 +257,19 @@
 .ctn .enc.on{background:var(--mo-brand-solid);color:#fff;border-color:var(--mo-brand-solid)}
 .ctn .enc:focus-visible{outline:none;box-shadow:0 0 0 3px var(--mo-ring)}
 .ctn .dlg .ft{flex-wrap:wrap}
+/* El cambio con envío (maqueta v13, Bruno 17-dic): el retorno, el transporte, la dirección y la tarjeta de la ficha. */
+.ctn .tile small{font-size:11.5px;font-weight:500;color:var(--mo-mut)}
+.ctn .tile .rg{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--mo-warning-bg);color:var(--mo-warning-ink)}
+.ctn .tile:disabled{opacity:.55;cursor:not-allowed}
+.ctn .campo.monto{height:46px;box-shadow:none;border-color:var(--mo-line2);font-weight:600;color:var(--mo-ink)}
+.ctn .campo.monto:focus-within{border-color:var(--mo-brand-solid);box-shadow:0 0 0 3px var(--mo-ring)}
+.ctn .campo.monto input{font-size:17px;font-weight:600;min-width:0}
+.ctn .seccion{border-top:1px solid var(--mo-line);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.ctn .cuenta-r{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px;padding:2px 0;color:var(--mo-mut)}
+.ctn .seg-c{border:1px solid var(--mo-brand-border);border-radius:16px;background:linear-gradient(180deg,var(--mo-brand-bg),#fff 60%);padding:14px;display:flex;flex-direction:column;gap:12px}
+.ctn .seg-c .top{display:flex;gap:10px;align-items:center}
+.ctn .seg-c .top b{font-size:14.5px}
+.ctn .seg-c .top .w{font-size:12.5px;color:var(--mo-mut)}
+.ctn .trk{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.ctn .trk .paso{padding:5px 10px 5px 5px;font-size:12.5px}
+.ctn .trk .paso .o{width:22px;height:22px}

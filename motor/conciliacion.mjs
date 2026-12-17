@@ -31,7 +31,7 @@
  */
 import { gnYaNoManda } from './depositos.mjs'
 import { DEVUELTA, PAGADA, varianteDeLineaTN } from './tn/cruce.mjs'
-import { DEPOSITOS_TN, nivelDe } from './tn/stock.mjs'
+import { DEPOSITOS_TN, netoDe, nivelDe } from './tn/stock.mjs'
 
 export const TIPOS = ['stock_tn', 'pedido_erp', 'pedido_gn']
 /** Los de Mercado Libre (sólo BDI): los corre `bin/ml.mjs conciliar`, con su token. */
@@ -161,7 +161,7 @@ export function conciliarStockTN({ tienda, productos, indice, libro, gn, cortes,
   // 🔴 Una tienda que ya CORTÓ: GN ⛔ es testigo (se quedó donde estaba) ⇒ compararlo sólo da falso rojo. TN contra el libro.
   const sinGn = gnYaNoManda(tienda, ahora, cortes)
   const variante = varianteDeLineaTN(indice)
-  const deLibro = nivelDe(libro, deps)
+  const deLibro = netoDe(libro, deps)
   const deGN = nivelDe(gn, deps)
   const cuenta = { variantes: 0, sin_limite: 0, repetidas: 0, comparadas: 0, cierran: 0, ...(sinGn ? { sin_gn: true } : {}) }
   const filas = []

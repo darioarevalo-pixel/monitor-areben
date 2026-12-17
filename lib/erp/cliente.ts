@@ -584,6 +584,8 @@ export type FilaVentaLista = {
   estadoVisto?: string
   /** La diferencia sin cerrar de un «Cambiar producto» (> 0 falta cobrar · < 0 sobró). */
   diferencia?: { pendiente: number; forma: string | null; pidePlata: boolean } | null
+  /** El cambio con envío en curso (motor sql/106): lo ve quien lo ve. */
+  cambioEnvio?: { envio: number | null; diferencia: number } | null
   /** De otro período: está en la lista por su diferencia (⛔ suma a lo vendido). */
   fueraDelPeriodo?: boolean
   factura: { numero: string; de: 'erp' | 'gn' } | null; facturada: boolean
@@ -660,6 +662,8 @@ export const registrarDevolucionDeDiferencia: (m: MarcaErp, v: string, b: { ref:
 export type ExtraDeVenta = {
   /** La diferencia del último «Cambiar producto» (motor sql/105); null si no tuvo. */
   diferencia?: DiferenciaDeVenta | null
+  /** Los cambios con envío de la venta (motor sql/106); ⛔ viene = este usuario todavía ⛔ los ve. */
+  cambiosEnvio?: CambioEnvio[]
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   /** Lo que se cambió cuando era pedido (motor sql/103). */
@@ -1459,6 +1463,30 @@ export const cobrarPedidoTn = (marca: MarcaErp, b: { pedido: string; cuenta: str
 /** Ajustar el Local con el usuario y el PIN de quien lo hace (Bruno 2-dic; `ajustarLocalErp`). */
 export const ajustarDesdeElLocal = (b: { linea: TiendaErp; motivo: string; detalle: string; renglones: Array<{ producto: string; talle: string; sku: string | null; barcode: string | null; cantidad: number }>; persona: string; pin: string }) =>
   pedir<{ ok: true; numero: number; id: string; pendiente: boolean; responsable: string }>(post({ accion: 'ajustar-local', deposito: 'local', fuente: 'mano', ...b }), '', 'No se pudo guardar el ajuste.')
+
+// ── El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557; `api/_erp-cambio-envio.js`) ──
+type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | null; nombre: string; cantidad: number; precio: number; linea_id?: string | null }
+export type CambioEnvio = {
+  id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero'; transporte: string
+  envio: number | null; direccion: string | null; deposito: string; usuario: string; creado_en: string; cancelado_por: string | null; cancelado_en: string | null
+  sale: LineaCambioEnvio[]; entra: LineaCambioEnvio[]; diferencia: number
+}
+export type ItemCambioEnvio = { variant_id: number; product_id: number; nombre: string; valores: string[]; sku: string | null; precio: number; erp: { product_id: number; size_id: number } | null; disponible: number }
+export type DatosCambioEnvio = {
+  venta: { id: string; numero: number; pedido: string }; entregada: string | null; salio: string | null; vence: string | null
+  /** Por qué ⛔ se puede (pasaron los 30 días, en camino…); null = se puede. */
+  freno: string | null
+  pideDireccion: boolean
+  /** Un renglón por UNIDAD que todavía se puede cambiar. */
+  productos: Array<{ linea_id: string; sku: string | null; precio: number; nombre: string; valores: string[]; variant_id: number | null }>
+  catalogo: ItemCambioEnvio[]
+}
+export const leerCambioEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosCambioEnvio>(null, `&vista=cambio-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
+export const crearCambioEnvio = (c: {
+  marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; direccion: string; ref: string; cambios: { lineaId: string; variantId: number }[]
+}) => pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-crear', ...c }) }, '', 'No se pudo cambiar el producto.')
+export const cancelarCambioEnvio = (marca: MarcaErp, id: string) =>
+  pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-cancelar', marca, id }) }, '', 'No se pudo cancelar el cambio.')
 
 // ── «Cambiar producto» de un pedido de Tienda Nube (Bruno 13-dic; `api/_erp-cambio-tn.js`) ──
 export type ItemCatalogoTN = {

@@ -153,6 +153,8 @@ import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
+import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
 import { ACCIONES_DIFERENCIA, accionDeDiferencia, pagosDeLaDiferencia, ventasConPagoPosible } from './_erp-diferencia.js'
@@ -2412,6 +2414,18 @@ export default async function handler(req, res) {
       const r = await aplicarCambioTN({ body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor, pedidosParaStock })
       return res.status(r.status === 200 ? 200 : r.status || 200).json(r.status && r.status !== 200 ? { error: r.error, codigo: r.codigo, parcial: r.parcial } : r)
     }
+    // El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557): `api/_erp-cambio-envio.js`. 🔒 Está por la mitad: sólo `veCambioEnvio`.
+    const pideCambioEnvio = req.method === 'GET' ? req.query.vista === 'cambio-envio' : body.accion === 'cambio-envio-crear' || body.accion === 'cambio-envio-cancelar'
+    if (pideCambioEnvio) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const sobre = String(req.headers['x-monitor-auth'] || ''), usuario = perfil.name
+      const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || ''), sobre }, { conMotor })
+        : body.accion === 'cambio-envio-crear' ? await crearCambioEnvioErp({ body, usuario, sobre }, { conMotor }) : await cancelarCambioEnvioErp({ body, usuario }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
     // Cobrar o devolver la diferencia de ese cambio (Bruno 14/16-dic, Tablero 2556): `api/_erp-diferencia.js`.
     if (req.method === 'GET' && (req.query.vista === 'diferencia-pagos' || req.query.vista === 'diferencia-posibles')) {
       const marca = String(req.query.marca || '')
@@ -2680,7 +2694,7 @@ export default async function handler(req, res) {
       let tPedidos = 0
       const p = (MARCAS.includes(marca) ? pedidosSinPagar({ marca }) : Promise.resolve({ pedidos: [] })).finally(() => { tPedidos = Date.now() - t0 })
       p.catch(() => {}) // si la lista corta antes (400), el rechazo ⛔ queda suelto; el await de adentro lo sigue tirando
-      const r = await listaDeVentas({ marca, desde: String(req.query.desde || ''), hasta: String(req.query.hasta || ''), pedidos: p.then((x) => x.pedidos || []), tnLeidaEn: p.then((x) => x.leidaEn ?? null), linea: String(req.query.linea || '') }, { compradores: compradoresTn })
+      const r = await listaDeVentas({ marca, desde: String(req.query.desde || ''), hasta: String(req.query.hasta || ''), pedidos: p.then((x) => x.pedidos || []), tnLeidaEn: p.then((x) => x.leidaEn ?? null), linea: String(req.query.linea || '') }, { compradores: compradoresTn, conCambiosEnvio: veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) })
       // Dónde se va el tiempo (DevTools › Network › Timing): para cazar los picos de 8 s.
       const tp = await p.then((x) => x.tiempos || {}, () => ({}))
       res.setHeader('Server-Timing', [`pedidos;dur=${tPedidos}`, ...Object.entries(tp).map(([k, v]) => `${k};dur=${v}`), ...Object.entries(r.tiempos || {}).map(([k, v]) => `${k};dur=${v}`), `total;dur=${Date.now() - t0}`].join(', '))
@@ -2700,7 +2714,10 @@ export default async function handler(req, res) {
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'venta-extra') {
-      const r = await extraDeVenta({ marca: String(req.query.marca || ''), id: String(req.query.id || '') })
+      const marca = String(req.query.marca || ''), id = String(req.query.id || '')
+      const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
+      const [r, cambiosEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined])
+      if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'ventas') {
