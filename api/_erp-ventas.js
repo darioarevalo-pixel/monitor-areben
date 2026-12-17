@@ -786,7 +786,9 @@ async function delMotorParaLaFicha(marca, id, deps) {
     const c = await (deps.correccion !== undefined ? deps.correccion : await moduloDelMotor('correccion'))?.correccionesDe?.(db, { venta_id: id }).catch(() => null)
     // La diferencia de un «Cambiar producto» (sql/105): si ⛔ se puede leer, la ficha se abre igual.
     const d = await (deps.diferenciaDe ?? diferenciaParaLaFicha)(db, id).catch((e) => { console.error('[erp] venta-extra: diferencia', e?.message ?? e); return null })
-    return { h, n, c, d }
+    // Los cobros en plata como valen hoy (sql/042): «Corregir cuenta del cobro» los manda como están y cambia sólo la cuenta real.
+    const cobros = await cobrosEnPlata(db, id, deps).catch((e) => { console.error('[erp] venta-extra: cobros', e?.message ?? e); return [] })
+    return { h, n, c, d, cobros }
   })
   if (r.status) return { ediciones: [], notas: [], nota: null, correcciones: [], motor: r.error }
   const ediciones = (r.h.ok ? r.h.ediciones : []).map((e) => ({ campo: e.campo, antes: textoDeCampo(e.campo, e.antes), despues: textoDeCampo(e.campo, e.despues), usuario: e.usuario, cuando: e.en }))
@@ -797,7 +799,17 @@ async function delMotorParaLaFicha(marca, id, deps) {
     versiones.forEach((x, i) => notas.push({ cuando: x.creada_en, texto: x.texto, de: deDondeNota(x), reemplaza: i ? versiones[i - 1].texto : null }))
   }
   const correcciones = r.c?.ok ? r.c : { correcciones: [], total: null, cobrado: null, diferencia: 0 }
-  return { ediciones, notas, nota: vigente ? { id: vigente.id, texto: vigente.texto, de: deDondeNota(vigente) } : null, correcciones, diferencia: r.d ?? null, motor: null }
+  return { ediciones, notas, nota: vigente ? { id: vigente.id, texto: vigente.texto, de: deDondeNota(vigente) } : null, correcciones, diferencia: r.d ?? null, cobros: r.cobros, motor: null }
+}
+
+/** Los pagos vigentes que son plata que entró (`MEDIOS_COBRO` del motor, la misma lista que acepta la corrección). */
+export async function cobrosEnPlata(db, id, deps = {}) {
+  const m = deps.correccionMedio !== undefined ? deps.correccionMedio : await moduloDelMotor('correccion-medio')
+  if (typeof m?.pagosVigentes !== 'function') return []
+  const { medioDeCuenta } = await import('../motor/cuentas/cuentas.mjs')
+  return (await m.pagosVigentes(db, id))
+    .map((p) => ({ id: p.id, monto: p.monto, medio: p.medio ?? medioDeCuenta({ medio: p.cuenta_medio, nombre: p.cuenta }), cuenta: p.cuenta_cobro_id, cuentaReal: p.cuenta_real_id ?? null }))
+    .filter((p) => p.monto > 0 && m.MEDIOS_COBRO.includes(p.medio))
 }
 
 /** «camila» · «vino con el pedido de Tienda Nube» · «importada del Excel» (diseño §5). */
