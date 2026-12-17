@@ -12,6 +12,7 @@ import { useSoloOnline } from '@/lib/exhib/soloOnline'
 import { nuevosDesde } from '@/lib/exhib/reporte'
 import { agruparPorLugar, ANCHOS_EXPORT, balanceHecho, catsVisibles, compararConHistorial, filasExport, hallazgoDe, RAFAGA_MS, resumenRecorrido, separarEscaneoDelLugar, type Cobertura, type EscaneoLibre, type RecorridoLibre } from '@/lib/exhib/libre'
 import { colgarEnLugar, paraColgar, resumenColgar, type Colgar } from '@/lib/exhib/colgar'
+import type { StockLeidoEn } from './useEdadStock'
 import { ParaColgar } from './ParaColgar'
 import { ControlModulo, ControlRecorridoPanel } from './ControlModulo'
 import { leerMapa, type MapaGuardado } from '@/lib/mapa-local/cliente'
@@ -78,7 +79,7 @@ const fechaDe = (iso: string | null | undefined) =>
 const hora = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleTimeString('es-AR', { ...EN_AR, hour: '2-digit', minute: '2-digit' }) : '—'
 
-export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, errorMsg, selector, onTraerStock, trayendo }: { items: ExhibItem[]; buscables: ExhibItem[]; enCero: number; deStunned: number; cargando: boolean; errorMsg: string | null; selector: React.ReactNode; onTraerStock: () => Promise<void>; trayendo: boolean }) {
+export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, errorMsg, selector, stockLeidoEn, onTraerStock, trayendo }: { items: ExhibItem[]; buscables: ExhibItem[]; enCero: number; deStunned: number; cargando: boolean; errorMsg: string | null; selector: React.ReactNode; stockLeidoEn: StockLeidoEn; onTraerStock: () => Promise<void>; trayendo: boolean }) {
   const { marca } = useSesion()
   const { confirmar } = useConfirmar()
   const toast = useToast()
@@ -474,14 +475,14 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
               exhibe y lo que retira (Darío, 17-oct-2026). Reemplaza a la foto del ticket tildado. */}
           {marca === 'zattia' && !mapaGuardado?.puede.editar && ultimoChequeo.length > 0 && previos && (
             <>
-              <ReporteChequeo soloImprimir marca={marca} previos={previos} items={items} mapa={mapaLocal} onTraerStock={onTraerStock} trayendo={trayendo} onCobertura={ponerCobertura} />
+              <ReporteChequeo soloImprimir marca={marca} previos={previos} items={items} mapa={mapaLocal} stockLeidoEn={stockLeidoEn} onTraerStock={onTraerStock} trayendo={trayendo} onCobertura={ponerCobertura} />
               <ConfirmarTicket marca={marca} recorrido={ultimoChequeo[0]} buscables={buscables} onCobertura={ponerCobertura} />
             </>
           )}
 
           {/* 🔑 El reporte del chequeo: de quien edita el Mapa del local (el celular es para escanear). */}
           {marca === 'zattia' && mapaGuardado?.puede.editar && previos && (
-            <ReporteChequeo marca={marca} previos={previos} items={items} mapa={mapaLocal} onTraerStock={onTraerStock} trayendo={trayendo} onCobertura={ponerCobertura} />
+            <ReporteChequeo marca={marca} previos={previos} items={items} mapa={mapaLocal} stockLeidoEn={stockLeidoEn} onTraerStock={onTraerStock} trayendo={trayendo} onCobertura={ponerCobertura} />
           )}
 
           {/* 🔑 El chequeo sin mapa queda como alternativa sólo para quien edita el mapa, chico. */}
@@ -828,7 +829,7 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
               {...terminado}
               relevamiento={
                 cierreRelev && mapaGuardado?.puede.editar ? (
-                  <RelevamientoPanel escaneos={cierreRelev} items={items} marca={marca} guardado={mapaGuardado} onGuardado={setMapaGuardado} onTraerStock={onTraerStock} trayendo={trayendo} />
+                  <RelevamientoPanel escaneos={cierreRelev} items={items} guardado={mapaGuardado} onGuardado={setMapaGuardado} stockLeidoEn={stockLeidoEn} onTraerStock={onTraerStock} trayendo={trayendo} />
                 ) : null
               }
             />
@@ -882,7 +883,7 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
           {/* 🔑 Un recorrido «+ mapa» se mira con su relevamiento, ⛔ con el balance: serían dos
               respuestas a «¿qué falta?», y eso ya se sacó una vez (26-sep-2026). */}
           {viendo.recorrido.modo === 'mapa' ? (
-            mapaGuardado?.puede.editar && <RelevamientoPanel escaneos={viendo.escaneos} items={items} marca={marca} guardado={mapaGuardado} onGuardado={setMapaGuardado} onTraerStock={onTraerStock} trayendo={trayendo} />
+            mapaGuardado?.puede.editar && <RelevamientoPanel escaneos={viendo.escaneos} items={items} guardado={mapaGuardado} onGuardado={setMapaGuardado} stockLeidoEn={stockLeidoEn} onTraerStock={onTraerStock} trayendo={trayendo} />
           ) : (
             <BalanceSector
               escaneos={viendo.escaneos}
@@ -890,7 +891,7 @@ export function ExhibLibre({ items, buscables, enCero, deStunned, cargando, erro
               marca={marca}
               recorridoId={viendo.recorrido.id}
               cobertura={viendo.recorrido.cobertura}
-              onTraerStock={onTraerStock}
+              stockLeidoEn={stockLeidoEn} onTraerStock={onTraerStock}
               trayendo={trayendo}
               onGuardada={(c) => {
                 setViendo({ ...viendo, recorrido: { ...viendo.recorrido, cobertura: c } })

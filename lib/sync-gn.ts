@@ -29,7 +29,7 @@ export async function dispararSyncStock(marca: Marca, setLabel: (t: string) => v
     /* seguimos sin baseId */
   }
 
-  setLabel('⏳ Pidiendo a GN…')
+  setLabel('⏳ Actualizando…')
   const r = await apiFetch(SYNC_API, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -63,8 +63,8 @@ export async function dispararSyncStock(marca: Marca, setLabel: (t: string) => v
       // pero eso no arregla el aviso: cualquier otra falla del sync se seguía viendo como éxito.
       if (run.conclusion !== 'success') {
         throw new Error(
-          `la sincronización con Gestión Nube falló (${run.conclusion || 'sin resultado'}). ` +
-            'Lo que ves sigue siendo lo de la última sincronización buena.',
+          `la actualización falló (${run.conclusion || 'sin resultado'}). ` +
+            'Lo que ves sigue siendo lo de la última actualización buena.',
         )
       }
       return true

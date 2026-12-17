@@ -161,9 +161,10 @@ prenda con stock está colgada, y de paso controlar el cartelito de papel contra
 > reporte con la respuesta arriba (completo/incompleto + quién, de qué hora a qué hora), tres
 > números (`KpiCard`), Imprimir/Enviar por correo, y las tres listas PLEGADAS. ⛔ Ya no se tildan
 > recorridos: el chequeo es uno solo (si un día tiene varios, entran todos). La línea del stock
-> aparece sólo si se está trayendo o si está viejo. 🔴 **La hora del stock sale de `sync_state`**
-> (`ultimaSincronizacion`, la misma de Reposición) y ⛔ del último run del workflow: ése, mientras
-> corre, ⛔ tiene hora («Stock de hora desconocida» justo al actualizar) y ⛔ ve el sync diario.
+> aparece sólo si se está trayendo o si está viejo. 🔴 **La hora del stock es la de la LECTURA**
+> (17-dic-2026, `useEdadStock`): la tabla `inventario` se corrige sola con cada movimiento de Areben
+> Gestión desde el 23-nov. Salía de `sync_state`, que quedó parado ese día ⇒ siempre «stock viejo» y
+> una actualización disparada en cada apertura del reporte.
 
 > 🗣️ **La voz se elige (11-oct-2026, Darío: «demasiado eléctrica»)** — `lib/voces.ts` + `ElegirVoz.tsx`
 > al lado de «Escuchar los avisos». Antes sólo se pedía `lang es-AR` y el iPhone usaba la compacta.
@@ -245,7 +246,7 @@ compartido por los dos · `libre.ts` puro del libre · `colgar.ts` **qué falta 
   la tarde contra la foto de las 3 AM **manda a buscar al depósito prendas que se vendieron a la
   mañana**, y ⛔ nada lo delataba: la lista salía con la misma cara de correcta.
   🔑 **Por eso el balance muestra SIEMPRE de cuándo es el stock** y ofrece «Cargar el stock de
-  ahora» (el mismo `dispararSyncStock` del botón «Cargar de GN», 2-4 min). Arriba de **2 horas** el
+  ahora» (desde el 17-dic-2026 `actualizarInventario`, segundos; antes un workflow de 2-4 min). Arriba de **2 horas** el
   cartel se pone en alerta: a 160 u/día, dos horas de local abierto son unas 20 prendas que la foto
   ⛔ no conoce. ⚠️ **Y ⛔ no saber ⛔ no es estar al día**: si la consulta falla, avisa igual.
   ⚠️ **Se descartó congelar la foto al cerrar el recorrido** (opción A, 20-sep): obligaba a la

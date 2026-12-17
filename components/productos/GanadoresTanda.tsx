@@ -43,7 +43,7 @@ export function GanadoresTanda({ productos, tnIdx }: { productos: Producto[]; tn
   )
 
   if (!tanda || !r) {
-    return <EmptyState icon="🏷️" title="No hay tandas para comparar" hint="Una tanda son 3 o más productos dados de alta el mismo día en Gestión Nube." dashed />
+    return <EmptyState icon="🏷️" title="No hay tandas para comparar" hint="Una tanda son 3 o más productos dados de alta el mismo día en Areben Gestión." dashed />
   }
 
   const cartel = cartelDeTanda(r, UMBRAL_MIN_POR_MODELO)

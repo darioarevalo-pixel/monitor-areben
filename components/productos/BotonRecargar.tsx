@@ -8,12 +8,12 @@ import { color, useToast } from '@/components/ui'
 
 /**
  * Releer el espejo de Supabase salteando el caché de IndexedDB (TTL 6 h, `lib/cache.ts`).
- * NO toca Gestión Nube — para eso está `BotonActualizarInventario`, que dispara el workflow
- * de GitHub Actions y tarda ~2 min.
+ * ⛔ Trae los productos y precios cambiados hoy — para eso está `BotonActualizarInventario`, que
+ * primero los copia de Areben Gestión (`lib/actualizar-inventario.ts`).
  *
  * Existe porque las dos cosas vivían en un solo botón: el caso más común es "ya sincronicé,
  * mostrámelo", y ahí esperar el sync entero es tiempo tirado. Es la mitad barata de
- * `BotonActualizarInventario.tsx:27-29` (el `cargar(..., true)` sin el `dispararSyncStock`).
+ * `BotonActualizarInventario.tsx:27-29` (el `cargar(..., true)` sin la copia).
  *
  * El hook va aparte del botón porque cada sección usa su propio molde visual: Etiquetas monta
  * el `<BotonRecargar/>` (clase `btn-sm`, igual que su vecino) y Reposición lo cablea a un
@@ -48,7 +48,7 @@ export function BotonRecargar() {
       className="btn-sm"
       onClick={() => void recargar()}
       disabled={cargando}
-      title="Vuelve a leer los datos ya sincronizados, sin ir a Gestión Nube (~20 s)"
+      title="Vuelve a cargar los datos de esta pantalla"
       style={{ background: '#fff', border: `1px solid ${color.line2}`, whiteSpace: 'nowrap' }}
     >
       {cargando ? '↻ Recargando…' : '↻ Recargar'}

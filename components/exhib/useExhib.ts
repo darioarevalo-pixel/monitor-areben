@@ -8,6 +8,7 @@ import { armarProdMap, buscarItem, construirItems, esCruce, exhibId, ordenarCats
 import { aEscaneo, avanceDelRecorrido, estadosDe, nuevoRecorridoId, type EscaneoLibre } from '@/lib/exhib/libre'
 import type { ExhibErrores, ExhibEstado, ExhibEstados, ExhibItem } from '@/lib/exhib/tipos'
 import { useColaEscaneos } from './useColaEscaneos'
+import type { StockLeidoEn } from './useEdadStock'
 
 const keyEstados = (m: Marca) => 'monitor_exhib_' + m
 const keyErrores = (m: Marca) => 'monitor_exhib_err_' + m
@@ -74,6 +75,8 @@ export function useExhib(marca: Marca, productos: Producto[]) {
   const [viejas, setViejas] = useState(0)
   const [cargando, setCargando] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  /** Cuándo se leyó el stock que está en pantalla. Ver `useEdadStock`. */
+  const [leidoEn, setLeidoEn] = useState<StockLeidoEn>(undefined)
 
   const cola = useColaEscaneos<string>(marca, keyCola(marca), '', 'categoria')
 
@@ -93,8 +96,11 @@ export function useExhib(marca: Marca, productos: Producto[]) {
         const bajado = await bajarExhib(marca)
         if (!vivo) return
         setCrudos(bajado)
+        setLeidoEn(new Date())
       } catch (e) {
-        if (vivo) setErrorMsg((e as Error).message)
+        if (!vivo) return
+        setErrorMsg((e as Error).message)
+        setLeidoEn(null)
       } finally {
         if (vivo) setCargando(false)
       }
@@ -133,13 +139,17 @@ export function useExhib(marca: Marca, productos: Producto[]) {
   /** El estado de cada variante, **derivado de los escaneos del recorrido** (`estadosDe`, con test). */
   const estados = useMemo<ExhibEstados>(() => estadosDe(cola.escaneos), [cola.escaneos])
 
-  const recargar = useCallback(async () => {
+  /** Vuelve a bajar. `false` si ⛔ se pudo: en pantalla sigue lo de antes, con SU hora. */
+  const recargar = useCallback(async (): Promise<boolean> => {
     setCargando(true)
     try {
       setCrudos(await bajarExhib(marca))
+      setLeidoEn(new Date())
       setErrorMsg(null)
+      return true
     } catch (e) {
       setErrorMsg((e as Error).message)
+      return false
     } finally {
       setCargando(false)
     }
@@ -259,6 +269,7 @@ export function useExhib(marca: Marca, productos: Producto[]) {
     errores,
     cargando,
     errorMsg,
+    leidoEn,
     viejas,
     sacarViejas,
     // El recorrido, igual que en el libre

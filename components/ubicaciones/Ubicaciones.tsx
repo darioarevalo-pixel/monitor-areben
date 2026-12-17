@@ -341,16 +341,16 @@ export function Ubicaciones() {
     else toast.ok(`${hechos} ${hechos === 1 ? 'producto reparado' : 'productos reparados'}`)
   }
 
-  const traerGN = async () => {
+  const traerStock = async () => {
     if (sincronizando) return
     setSincronizando(true)
     try {
       const done = await dispararSyncStock(marca, setSyncLabel)
       recargar()
-      if (!done) toast.aviso('La sincronización con GN tardó más de lo normal. Te muestro lo último disponible.')
-      else toast.ok('Lista actualizada con lo último de GN')
+      if (!done) toast.aviso('La actualización tardó más de lo normal. Te muestro lo último disponible.')
+      else toast.ok('Lista actualizada')
     } catch (e) {
-      toast.error('No se pudo sincronizar: ' + (e instanceof Error ? e.message : String(e)))
+      toast.error('No se pudo actualizar: ' + (e instanceof Error ? e.message : String(e)))
     } finally {
       setSincronizando(false)
       setSyncLabel('')
@@ -363,7 +363,7 @@ export function Ubicaciones() {
         {progreso && <ProgressInline hechos={progreso.hechos} total={progreso.total} label={reparando ? 'reparando' : reintento ? `reintento ${reintento}` : 'guardando'} />}
         {syncLabel && <span style={{ fontSize: font.sm, color: color.mut }}>{syncLabel}</span>}
         <Button variant="ghost" onClick={recargar} disabled={ocupado} title="Volver a leer la lista">↻</Button>
-          <Button variant="outline" onClick={traerGN} loading={sincronizando} disabled={ocupado} title="Trae productos y stock nuevos de GN, y recarga la lista">Cargar de GN
+          <Button variant="outline" onClick={traerStock} loading={sincronizando} disabled={ocupado} title="Trae los productos y el stock nuevos de Areben Gestión, y recarga la lista">Actualizar inventario
         </Button>
         <Button
           variant="outline"

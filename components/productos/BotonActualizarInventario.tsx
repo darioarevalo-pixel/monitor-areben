@@ -4,14 +4,13 @@ import { useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import { useMonitorStore } from '@/store/useMonitorStore'
 import { veVentasHistoricas } from '@/lib/permisos'
-import { dispararSyncStock } from '@/lib/sync-gn'
+import { actualizarInventario } from '@/lib/actualizar-inventario'
 import { color, useToast } from '@/components/ui'
 
 /**
- * "🔄 Actualizar inventario": dispara el sync rápido de stock en GN, espera a que
- * termine y recarga el store. Port de dispararSyncInv (index.html:10585). Es la única
- * pieza de `productos` que toca GN, pero sólo DISPARA el sync (no escribe stock ni
- * ventas). El disparo+polling compartido vive en `lib/sync-gn.ts` (lo reusa caducados).
+ * "🔄 Actualizar inventario": copia de Areben Gestión lo cambiado hoy (`lib/actualizar-inventario.ts`) y
+ * recarga el store. Hasta el 17-dic-2026 corría un workflow de GitHub de 1 a 2 minutos y decía «Pidiendo a
+ * GN…» cuando ya ⛔ leía nada de Gestión Nube (Tablero 1014).
  */
 export function BotonActualizarInventario() {
   const toast = useToast()
@@ -24,14 +23,14 @@ export function BotonActualizarInventario() {
     if (syncing) return
     setSyncing(true)
     try {
-      const done = await dispararSyncStock(marca, setLabel)
+      setLabel('⏳ Actualizando…')
+      await actualizarInventario(marca)
       setLabel('↻ Recargando…')
       await cargar(marca, veVentasHistoricas(perfil, marca), true)
-      if (done) toast.ok('Inventario actualizado (' + marca.toUpperCase() + ')')
-      else
-        toast.aviso(
-          'La actualización está tardando más de lo normal. Te muestro lo último disponible; si falta algo, volvé a tocar "Actualizar inventario" en un minuto.',
-        )
+      // `cargar` ⛔ tira: deja el error en el store. Sin mirarlo, el cartel verde saldría sin datos nuevos.
+      const { estado, error } = useMonitorStore.getState()
+      if (estado === 'error') throw new Error(error || 'no se pudieron volver a cargar los datos')
+      toast.ok('Inventario actualizado (' + marca.toUpperCase() + ')')
     } catch (e) {
       toast.error('No se pudo actualizar el inventario: ' + (e as Error).message)
     } finally {
@@ -45,7 +44,7 @@ export function BotonActualizarInventario() {
       className="btn-sm"
       onClick={actualizar}
       disabled={syncing}
-      title="Trae el stock más nuevo desde Gestión Nube (~2 min)"
+      title="Trae de Areben Gestión los productos, los precios y el stock de ahora"
       style={{ background: '#fff', border: `1px solid ${color.line2}`, whiteSpace: 'nowrap' }}
     >
       {label}

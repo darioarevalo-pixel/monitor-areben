@@ -10,7 +10,6 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 
-vi.mock('@/lib/reposicion/cliente', () => ({ ultimaSincronizacion: async () => new Date(Date.now() - 18 * 36e5) }))
 vi.mock('@/lib/exhib/cliente', () => ({
   guardarCobertura: vi.fn(async (_m: string, _id: string, tipos: string[]) => ({ tipos, por: 'bruno', cuando: new Date().toISOString() })),
   tacharPrenda: vi.fn(),
@@ -44,6 +43,7 @@ describe('BalanceSector en pantalla', () => {
             recorridoId="r1"
             cobertura={{ tipos: ['SWEATER'], por: 'bruno', cuando: '2026-09-26T13:00:00Z' } as never}
             onGuardada={() => {}}
+            stockLeidoEn={new Date(Date.now() - 18 * 36e5)}
             onTraerStock={async () => {}}
             trayendo={false}
           />

@@ -37,11 +37,11 @@ import {
  *
  * Candidatos a depurar: sin stock en ningún depósito y última venta hace más de N días.
  * En la pestaña de TN, Darío y Bruno pueden marcar y Eliminar de la tienda (`eliminarTn.ts`; los
- * frenos de verdad están en `bdi-catalogo/api/_tn-eliminar.js`). En GN la baja sigue a mano; el
- * botón de GN solo dispara el sync. La lógica pura vive en `lib/caducados.ts`.
+ * frenos de verdad están en `bdi-catalogo/api/_tn-eliminar.js`). La baja en Areben Gestión se
+ * hace en Productos › «Eliminar» (desactiva); el botón de acá sólo actualiza el stock. La lógica pura vive en `lib/caducados.ts`.
  *
  * 🔑 **Dos pestañas, una por sistema** (5-oct-2026): «Tienda Nube» lista los caducados que siguen
- * en la tienda —activos o no en GN— y «Gestión Nube» los que siguen activos en GN. Cada una mira
+ * en la tienda —activos o no— y «Areben Gestión» los que siguen activos ahí. Cada una mira
  * sólo lo suyo para que el orden de la limpieza no importe. Los 30 días por defecto son el plazo
  * máximo de cambio: antes de eso un producto puede volver.
  *
@@ -115,14 +115,14 @@ export function Caducados() {
   const tnFilas = useMemo(() => (tnRes?.filas ?? []).filter((f) => coincide(buscar, f.nombre, f.cat)), [tnRes, buscar])
   const depositos = useMemo(() => (cad ? depositosOrdenados(cad.stock) : []), [cad])
 
-  async function traerStockGN() {
+  async function traerStock() {
     if (syncLabel) return
-    setSyncLabel('Pidiendo stock a GN…')
+    setSyncLabel('Actualizando…')
     try {
       const done = await dispararSyncStock(marca, setSyncLabel)
       setSyncLabel('Recargando…')
       await recargar()
-      if (!done) toast.aviso('La sincronización con GN tardó más de lo normal. Te muestro lo último disponible.')
+      if (!done) toast.aviso('La actualización tardó más de lo normal. Te muestro lo último disponible.')
       else toast.ok('Stock actualizado')
     } catch (e) {
       toast.error('No se pudo actualizar: ' + (e as Error).message)
@@ -205,8 +205,8 @@ export function Caducados() {
           Días sin venta
           <NumberField value={dias} onChange={(n) => setDias(n || 30)} min={1} width={80} />
         </label>
-        <Button variant="outline" onClick={() => void traerStockGN()} loading={!!syncLabel} title="Trae el stock más nuevo de GN para verificar que estos productos están realmente en 0">
-          {syncLabel || 'Cargar stock de GN'}
+        <Button variant="outline" onClick={() => void traerStock()} loading={!!syncLabel} title="Trae el stock más nuevo de Areben Gestión, para verificar que estos productos están en 0">
+          {syncLabel || 'Actualizar inventario'}
         </Button>
         {tab === 'tn' && puede && (
           <Button variant="solid" tone="danger" onClick={() => void eliminar()} loading={!!eliminando} disabled={!elegidos.length}>
@@ -226,7 +226,7 @@ export function Caducados() {
         onChange={(k) => setTab(k as Pestana)}
         items={[
           { key: 'tn', label: 'Tienda Nube', badge: tnRes ? tnFilas.length || undefined : undefined, hint: 'Caducados que siguen cargados en la tienda' },
-          { key: 'gn', label: 'Gestión Nube', badge: cad ? gn.length || undefined : undefined, hint: 'Caducados que siguen activos en Gestión Nube' },
+          { key: 'gn', label: 'Areben Gestión', badge: cad ? gn.length || undefined : undefined, hint: 'Caducados que siguen activos en Areben Gestión' },
           { key: 'eliminados', label: 'Eliminados', hint: 'Lo que se eliminó de Tienda Nube con el botón: qué, quién y cuándo' },
         ]}
       />
@@ -293,7 +293,7 @@ export function Caducados() {
               )}
               {tnRes.gemelos > 0 && (
                 <>
-                  {' '}No se muestran <b>{tnRes.gemelos}</b> que comparten nombre con un producto vigente de GN: esa publicación es del vigente.
+                  {' '}No se muestran <b>{tnRes.gemelos}</b> que comparten nombre con un producto vigente de Areben Gestión: esa publicación es del vigente.
                 </>
               )}
             </Notice>
@@ -313,7 +313,7 @@ export function Caducados() {
                   <Th>Producto</Th>
                   <Th>En la tienda</Th>
                   <Th>Última venta</Th>
-                  <Th>En Gestión Nube</Th>
+                  <Th>En Areben Gestión</Th>
                 </Tr>
               </THead>
               <TBody>
@@ -356,16 +356,16 @@ export function Caducados() {
           </>
         )
       ) : gn.length === 0 ? (
-        <EmptyState icon="🎉" title="No queda ningún caducado activo en Gestión Nube" hint={buscar ? 'Con este filtro no hay pendientes.' : `Nada quedó sin stock y sin vender por más de ${corte} días.`} dashed />
+        <EmptyState icon="🎉" title="No queda ningún caducado activo en Areben Gestión" hint={buscar ? 'Con este filtro no hay pendientes.' : `Nada quedó sin stock y sin vender por más de ${corte} días.`} dashed />
       ) : (
         <>
           <p style={{ fontSize: font.base, color: color.ink2, marginBottom: space[3] }}>
-            <b>{gn.length}</b> {gn.length === 1 ? 'producto sigue activo' : 'productos siguen activos'} en Gestión Nube sin stock y sin vender hace más de{' '}
+            <b>{gn.length}</b> {gn.length === 1 ? 'producto sigue activo' : 'productos siguen activos'} en Areben Gestión sin stock y sin vender hace más de{' '}
             <b>{corte}</b> días.
           </p>
 
           <Notice tone="warning" icon="⚠" style={{ marginBottom: space[3] }}>
-            Verificá físicamente que no quede ninguna unidad antes de desactivar. Se hace a mano en <b>Gestión Nube</b> (GN no permite hacerlo por API).
+            Verificá físicamente que no quede ninguna unidad antes de darlo de baja. Se hace en <b>Areben Gestión › Productos</b>: abrí el producto y tocá «Eliminar». Queda en «Inactivos» y se puede recuperar.
           </Notice>
 
           <TableWrap maxHeight={620}>

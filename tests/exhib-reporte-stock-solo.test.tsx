@@ -10,7 +10,6 @@ beforeAll(() => {
 })
 
 let horasDelStock = 3
-vi.mock('@/lib/reposicion/cliente', () => ({ ultimaSincronizacion: async () => new Date(Date.now() - horasDelStock * 36e5) }))
 vi.mock('@/lib/exhib/cliente', () => ({ leerRecorrido: async () => ({ escaneos: [] }) }))
 vi.mock('@/lib/supabase/rest', () => ({ fetchAll: async () => [] }))
 vi.mock('@/components/exhib/FotoTicket', () => ({ FotoTicket: () => null }))
@@ -36,7 +35,7 @@ async function abrir(trayendo = false, soloImprimir = false) {
     raiz = createRoot(host)
     raiz.render(
       <ToastProvider>
-        <ReporteChequeo marca="zattia" previos={[recorrido]} items={[]} mapa={null} onTraerStock={traer} trayendo={trayendo} onCobertura={() => {}} soloImprimir={soloImprimir} />
+        <ReporteChequeo marca="zattia" previos={[recorrido]} items={[]} mapa={null} stockLeidoEn={new Date(Date.now() - horasDelStock * 36e5)} onTraerStock={traer} trayendo={trayendo} onCobertura={() => {}} soloImprimir={soloImprimir} />
       </ToastProvider>,
     )
   })
@@ -55,10 +54,18 @@ describe('el reporte trae el stock solo', () => {
     const { traer } = await abrir()
     expect(traer).not.toHaveBeenCalled()
   })
+  it('🔴 recién leído dice «Stock de recién» y ⛔ pide nada: la hora es la de la lectura, ⛔ la de un sync parado', async () => {
+    horasDelStock = 0
+    const { traer, texto } = await abrir()
+    expect(traer).not.toHaveBeenCalled()
+    expect(texto).not.toContain('Stock de hace')
+    expect(texto).not.toContain('Actualizar stock')
+  })
   it('mientras la trae, avisa y ⛔ deja imprimir', async () => {
     horasDelStock = 3
     const { texto, host } = await abrir(true)
     expect(texto).toContain('Actualizando el stock')
+    expect(texto).not.toMatch(/Gestión Nube|minutos/)
     const boton = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Imprimir ticket'))
     expect(boton?.disabled).toBe(true)
   })
