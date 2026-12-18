@@ -12,26 +12,33 @@
  * 🔑 `marca` es la BASE (bdi | zattia): la marca de verdad —Stunned vive en la de Zattia, con su tienda— la dice la venta.
  * Del navegador llegan IDs: el nombre, el precio y el plazo los vuelve a leer el servidor.
  */
-import { catalogoParaEnviar, entranDe, nombreDeItem } from './_erp-catalogo-tn.js'
+import { catalogoDe, conDisponible, entranDe, nombreDeItem } from './_erp-catalogo-tn.js'
 import { avisarStock, cambiosParaLaFicha, LINEAS_DE, tareaDelCambio } from './_erp-cambio-envio-plata.js'
 import { favorPendiente, plataDe, plazoDeCambio, retiroEnElLocal } from '../lib/erp/cambio-envio.core.js'
 import { leerDestino } from '../motor/venta/cambio-envio.core.mjs'
 import { leerHistoriaCorreo, situacionDe } from '../lib/seguimiento-envios/core.core.js'
 
-const AUDIT = process.env.CATALOGO_AUDIT_URL || 'https://bdi-catalogo.vercel.app/api/tiendanube-audit'
+const MOTOR = 'https://erp.arebensrl.com/api/tn-pedido-editar'
 const CORREO = 'https://www.correoargentino.com.ar/sites/all/modules/custom/ca_forms/api/wsFacade.php'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ENTREGADAS = ['entregado', 'retirado']
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 
-/** La orden en Tienda Nube, por el catálogo (que tiene el token). null si ⛔ contesta: el plazo sale de lo que haya. */
-async function ordenDeTN(tienda, numero, sobre, fetchFn) {
+/**
+ * El envío del pedido en Tienda Nube, por el MOTOR y por su id. null si ⛔ contesta: el plazo sale de lo que haya. ⛔ Por el catálogo
+ * (`?orden=<número>`): busca el número página por página, y cuanto más viejo el pedido más tarda (📏 18-dic: 25 días, 4 s más).
+ */
+async function envioEnTN(tienda, tnId, { fetchFn = fetch, env = process.env }) {
+  if (!tienda || !tnId) return null
+  if (!env.ERP_LLAVE_MONITOR) { console.error('[erp] cambio-envio: falta ERP_LLAVE_MONITOR'); return null }
   try {
-    const r = await fetchFn(`${AUDIT}?store=${tienda}&orden=${encodeURIComponent(numero)}`, { headers: { 'x-monitor-auth': sobre }, signal: AbortSignal.timeout(12_000) })
+    const r = await fetchFn(MOTOR, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000),
+      headers: { 'content-type': 'application/json', 'x-erp-llave': env.ERP_LLAVE_MONITOR }, body: JSON.stringify({ accion: 'envio', tienda, tn_id: Number(tnId) }) })
     const d = await r.json().catch(() => null)
-    return (r.ok && d?.ok !== false && d?.orden) || null
+    if (!r.ok) console.error(`[erp] cambio-envio: el pedido ${tienda} ${tnId} no se pudo leer (${r.status})`)
+    return (r.ok && d?.envio) || null
   } catch (e) {
-    console.error(`[erp] cambio-envio: la orden ${tienda} ${numero} no se pudo leer (${e?.name ?? 'error'})`)
+    console.error(`[erp] cambio-envio: el pedido ${tienda} ${tnId} no se pudo leer (${e?.name ?? 'error'})`)
     return null
   }
 }
@@ -47,18 +54,18 @@ async function delCorreo(codigo, fetchFn) {
 }
 
 /**
- * Cuándo la recibió (📏 17-dic): en un pedido ENTREGADO, el `shipped_at` de Tienda Nube (`envio_despachado_en`) ES la entrega. Si falta: el
+ * Cuándo la recibió (📏 17-dic): en un pedido ENTREGADO, el `shipped_at` de Tienda Nube (`despachado_en`) ES la entrega. Si falta: el
  * seguimiento del Correo; si tampoco, cuándo salió (su historia, o cuándo se empaquetó).
  */
-async function fechasDe(v, sobre, fetchFn) {
-  const o = await ordenDeTN(v.tienda, v.numero_tn, sobre, fetchFn)
-  let entregada = o?.envio_estado === 'delivered' || ENTREGADAS.includes(v.estado_tn) ? o?.envio_despachado_en ?? null : null
+async function fechasDe(v, deps) {
+  const o = await envioEnTN(v.tienda, v.tn_id, deps)
+  let entregada = o?.estado === 'delivered' || ENTREGADAS.includes(v.estado_tn) ? o?.despachado_en ?? null : null
   let salio = null
-  if (!entregada && o?.envio_tracking && !/andreani/i.test(String(o.envio ?? ''))) ({ entregada = null, salio = null } = await delCorreo(o.envio_tracking, fetchFn))
-  return { entregada, salio: entregada ? null : salio ?? v.empaquetada_en ?? null, envio: o?.envio ?? null }
+  if (!entregada && o?.tracking && !/andreani/i.test(String(o.opcion ?? ''))) ({ entregada = null, salio = null } = await delCorreo(o.tracking, deps.fetchFn ?? fetch))
+  return { entregada, salio: entregada ? null : salio ?? v.empaquetada_en ?? null, envio: o?.opcion ?? null }
 }
 
-const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.deposito, o.tienda, o.numero::text as numero_tn, o.estado as estado_tn, o.envio_tipo,
+const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.deposito, o.tienda, o.tn_id::text, o.numero::text as numero_tn, o.estado as estado_tn, o.envio_tipo,
     (select min(m.ocurrido_en) from stock_movimiento m where m.tipo = 'armado' and m.clave like 'tn:' || o.tienda || ':' || o.tn_id::text || ':%') as empaquetada_en
   from venta v left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text where v.id = $1 and v.marca = any($2)`
 const SQL_LINEAS = `select l.id::text, l.n, l.product_id::text, l.size_id::text, l.sku, (l.importe / l.cantidad)::float as precio, p.nombre as nombre_erp, va.talle,
@@ -67,23 +74,41 @@ const SQL_LINEAS = `select l.id::text, l.n, l.product_id::text, l.size_id::text,
     left join variante va on va.empresa_id = v.empresa_id and va.product_id = l.product_id and va.size_id = l.size_id
   where l.venta_id = $1 and l.cantidad > 0 order by l.n`
 
-/** La venta, sus productos y el catálogo, en una conexión. */
-const leerTodo = (marca, id, deps) => deps.conMotor(marca, 'Cambio con envío · leer', async (pg) => {
+const leerVenta = (marca, id, deps) => deps.conMotor(marca, 'Cambio con envío · venta', async (pg) => {
   const v = (await pg.query(SQL_VENTA, [id, LINEAS_DE[marca]])).rows[0]
   if (!v) return mal('La venta no existe.', 404)
   const { enCambioConEnvio } = await import('../motor/pedido/apartado.mjs')
   const lineas = (await pg.query(SQL_LINEAS, [id])).rows
-  const enCurso = await enCambioConEnvio(pg, lineas.map((l) => l.id))
-  const items = await catalogoParaEnviar(pg, v.marca)
+  return { v, lineas, enCurso: await enCambioConEnvio(pg, lineas.map((l) => l.id)) }
+})
+
+/**
+ * La venta, sus productos, el catálogo y las fechas. 🔑 TODO A LA VEZ, cada lectura con su conexión: son ~30 consultas cortas y la base de BDI
+ * está lejos del servidor, así que en fila se pagaba el viaje 30 veces (📏 18-dic). `stock: false` (al guardar) ⛔ lee el disponible.
+ */
+async function leerTodo(marca, id, deps, { stock }) {
+  const venta = leerVenta(marca, id, deps)
+  // Con una sola marca en la base ⛔ se espera a la venta para saber de qué tienda es el catálogo.
+  const tienda = LINEAS_DE[marca]?.length === 1 ? Promise.resolve(LINEAS_DE[marca][0]) : venta.then((r) => r.v?.marca ?? null)
+  const leer = (que, fn) => tienda.then((t) => (t ? deps.conMotor(marca, `Cambio con envío · ${que}`, async (pg) => ({ dato: await fn(pg, t) })) : {}))
+  const [r, publicado, hay, fechas] = await Promise.all([
+    venta,
+    leer('catálogo', catalogoDe),
+    stock ? leer('stock', async (pg, t) => (await import('../motor/venta/cambio-envio.mjs')).disponibleParaEnviar(pg, t)) : {},
+    venta.then((x) => (x.v ? fechasDe(x.v, deps) : null)),
+  ])
+  const error = [r, publicado, hay].find((x) => x.status)
+  if (error) return error
+  const items = stock ? conDisponible(publicado.dato, hay.dato) : publicado.dato
   const porErp = new Map(items.filter((i) => i.erp).map((i) => [`${i.erp.product_id}:${i.erp.size_id}`, i]))
   // Un renglón por UNIDAD (de dos iguales puede cambiar una). El nombre, el de Tienda Nube; si ya ⛔ está publicado, el de Areben Gestión.
-  const productos = lineas.flatMap((l) => {
+  const productos = r.lineas.flatMap((l) => {
     const i = porErp.get(`${l.product_id}:${l.size_id}`)
     const uno = { linea_id: l.id, sku: l.sku, precio: Number(l.precio), nombre: i?.nombre ?? l.nombre_erp ?? 'Sin nombre', valores: i?.valores ?? (l.talle ? [l.talle] : []), variant_id: i?.variant_id ?? null }
-    return Array.from({ length: Math.max(0, Number(l.quedan) - (enCurso.get(l.id) ?? 0)) }, () => uno)
+    return Array.from({ length: Math.max(0, Number(l.quedan) - (r.enCurso.get(l.id) ?? 0)) }, () => uno)
   })
-  return { v, productos, items }
-})
+  return { v: r.v, productos, items, f: fechas }
+}
 
 /** Por qué esta venta ⛔ se cambia con envío, o null. */
 function frenoDe(v, plazo) {
@@ -94,11 +119,11 @@ function frenoDe(v, plazo) {
   return plazo.freno
 }
 
-export async function datosCambioEnvio({ marca, id, sobre }, deps) {
+export async function datosCambioEnvio({ marca, id }, deps) {
   if (!UUID.test(String(id || ''))) return mal('Venta inválida')
-  const r = await leerTodo(marca, id, deps)
+  const r = await leerTodo(marca, id, deps, { stock: true })
   if (r.status) return r
-  const f = await fechasDe(r.v, sobre, deps.fetchFn ?? fetch)
+  const { f } = r
   const plazo = plazoDeCambio(f, deps.ahora?.() ?? Date.now())
   return {
     venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, entregada: f.entregada, salio: f.salio, vence: plazo.vence, freno: frenoDe(r.v, plazo),
@@ -108,16 +133,16 @@ export async function datosCambioEnvio({ marca, id, sobre }, deps) {
 
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : 409, r.error.codigo)
 
-export async function crearCambioEnvioErp({ body, usuario, sobre }, deps) {
+export async function crearCambioEnvioErp({ body, usuario }, deps) {
   const b = body ?? {}
   if (!UUID.test(String(b.ventaId || ''))) return mal('Venta inválida')
   const ref = typeof b.ref === 'string' && /^[\w:-]{8,80}$/.test(b.ref) ? b.ref : null
   if (!ref) return mal('Falta la referencia del cambio.')
   const cambios = Array.isArray(b.cambios) ? b.cambios.slice(0, 30) : []
   if (!cambios.length || !cambios.every((c) => UUID.test(String(c?.lineaId)) && /^\d{1,18}$/.test(String(c?.variantId)))) return mal('Faltan los productos.')
-  const r = await leerTodo(b.marca, b.ventaId, deps)
+  const r = await leerTodo(b.marca, b.ventaId, deps, { stock: false })
   if (r.status) return r
-  const f = await fechasDe(r.v, sobre, deps.fetchFn ?? fetch)
+  const { f } = r
   const plazo = plazoDeCambio(f, deps.ahora?.() ?? Date.now())
   const pideDireccion = retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio })
   const agregados = Array.isArray(b.agregados) ? b.agregados.slice(0, 30) : []

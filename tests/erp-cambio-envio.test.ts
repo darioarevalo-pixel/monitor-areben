@@ -6,9 +6,9 @@ import { armarFila, contarVistas, ESTADO, VISTAS } from '../lib/erp/ventas-lista
 import { permisoErpDe } from '../lib/permisos.core.js'
 
 const V = '11111111-1111-4111-8111-111111111111', L = '22222222-2222-4222-8222-222222222222'
-const h = vi.hoisted(() => ({ crear: vi.fn(), cancelar: vi.fn(), avisar: vi.fn(), enCurso: new Map<string, number>(), hay: new Map<string, number>() }))
+const h = vi.hoisted(() => ({ crear: vi.fn(), cancelar: vi.fn(), avisar: vi.fn(), disponible: vi.fn(), enCurso: new Map<string, number>(), hay: new Map<string, number>() }))
 vi.mock('../motor/venta/cambio-envio.mjs', () => ({
-  crearCambioEnvio: (...a: unknown[]) => h.crear(...a), cancelarCambioEnvio: (...a: unknown[]) => h.cancelar(...a), cambiosEnvioDeVenta: async () => [], disponibleParaEnviar: async () => h.hay,
+  crearCambioEnvio: (...a: unknown[]) => h.crear(...a), cancelarCambioEnvio: (...a: unknown[]) => h.cancelar(...a), cambiosEnvioDeVenta: async () => [], disponibleParaEnviar: (...a: unknown[]) => h.disponible(...a),
 }))
 vi.mock('../motor/pedido/apartado.mjs', () => ({ enCambioConEnvio: async () => h.enCurso }))
 vi.mock('../motor/evento.mjs', () => ({ avisar: (...a: unknown[]) => h.avisar(...a) }))
@@ -25,15 +25,16 @@ const pg = { query: vi.fn(async (sql: string) => {
   if (sql.includes('from tn_variante')) return { rows: [{ variant_id: '501', tn_product_id: '50', sku: 'F-13', valores: ['iPhone 13', 'Gris'], precio: 12000, precio_promocional: 11000, nombre: 'STAR CASE' }, { variant_id: '502', tn_product_id: '50', sku: 'F-15', valores: ['iPhone 15', 'Gris'], precio: 12000, precio_promocional: null, nombre: 'STAR CASE' }] }
   return { rows: [] }
 }) }
-const fetchFn = vi.fn(async (url: string) => (String(url).includes('tiendanube-audit') ? new Response(JSON.stringify(orden ? { ok: true, orden } : { ok: false })) : new Response('')))
-const deps = { conMotor: async (_m: string, _q: string, fn: (p: typeof pg) => unknown) => fn(pg), fetchFn, ahora: () => AHORA }
+const fetchFn = vi.fn(async (url: string) => (String(url).includes('tn-pedido-editar') ? new Response(JSON.stringify(orden ? { ok: true, envio: orden } : { error: 'x' }), { status: orden ? 200 : 503 }) : new Response('')))
+const deps = { conMotor: async (_m: string, _q: string, fn: (p: typeof pg) => unknown) => fn(pg), fetchFn, env: { ERP_LLAVE_MONITOR: 'k' }, ahora: () => AHORA }
 const body = { marca: 'bdi', ventaId: V, motivo: 'Variante', camino: 'novuelve', transporte: 'Andreani', envio: 6500, ref: 'envio-abc-123', cambios: [{ lineaId: L, variantId: 502 }] }
-const crear = (x = {}) => crearCambioEnvioErp({ body: { ...body, ...x }, usuario: 'Bruno Arevalo', sobre: 's' }, deps) as Promise<Record<string, never>>
+const crear = (x = {}) => crearCambioEnvioErp({ body: { ...body, ...x }, usuario: 'Bruno Arevalo' }, deps) as Promise<Record<string, never>>
 
 beforeEach(() => {
-  venta = { id: V, marca: 'bdi', numero: 34390, estado: 'confirmada', tipo: 'venta', origen: 'tn', prueba: false, tienda: 'bdi', numero_tn: '22790', estado_tn: 'entregado', envio_tipo: 'ship', empaquetada_en: '2026-12-01T12:00:00Z' }
-  orden = { envio_estado: 'delivered', envio_despachado_en: '2026-12-06T18:00:00Z', envio: 'Correo Argentino' }
+  venta = { id: V, marca: 'bdi', numero: 34390, estado: 'confirmada', tipo: 'venta', origen: 'tn', prueba: false, tienda: 'bdi', tn_id: '777', numero_tn: '22790', estado_tn: 'entregado', envio_tipo: 'ship', empaquetada_en: '2026-12-01T12:00:00Z' }
+  orden = { estado: 'delivered', despachado_en: '2026-12-06T18:00:00Z', opcion: 'Correo Argentino' }
   h.enCurso = new Map(); h.hay = new Map([['1:15', 3]])
+  h.disponible.mockReset().mockImplementation(async () => h.hay); fetchFn.mockClear()
   h.crear.mockReset().mockResolvedValue({ ok: true, cambio: { id: 'c1' } }); h.cancelar.mockReset().mockResolvedValue({ ok: true, cambio: { id: 'c1', estado: 'cancelado' } }); h.avisar.mockReset()
 })
 
@@ -100,7 +101,7 @@ describe('las reglas', () => {
 describe('el servidor', () => {
   it('abre con un renglón por unidad, el nombre de Tienda Nube y el stock del depósito que prepara', async () => {
     h.enCurso = new Map([[L, 1]])
-    const d = await datosCambioEnvio({ marca: 'bdi', id: V, sobre: 's' }, deps) as Record<string, never>
+    const d = await datosCambioEnvio({ marca: 'bdi', id: V }, deps) as Record<string, never>
     expect(d).toMatchObject({ freno: null, entregada: '2026-12-06T18:00:00Z', pideDireccion: false, productos: [{ linea_id: L, nombre: 'STAR CASE', valores: ['iPhone 13', 'Gris'], precio: 10000 }] })
     expect((d.catalogo as Array<{ variant_id: number; disponible: number }>).find((x) => x.variant_id === 502)?.disponible).toBe(3)
   })
@@ -116,9 +117,9 @@ describe('el servidor', () => {
     expect(h.avisar.mock.calls[0][1]).toMatchObject({ clave: 'stunned' })
   })
   it('🔴 vuelve a controlar el plazo, la entrega y la dirección', async () => {
-    orden = { ...orden, envio_despachado_en: '2026-11-01T12:00:00Z' }
+    orden = { ...orden, despachado_en: '2026-11-01T12:00:00Z' }
     expect(await crear()).toMatchObject({ status: 409, error: 'Pasaron más de 30 días.' })
-    orden = { envio_estado: 'delivered', envio_despachado_en: '2026-12-06T18:00:00Z', envio: 'BDI Store' }
+    orden = { estado: 'delivered', despachado_en: '2026-12-06T18:00:00Z', opcion: 'BDI Store' }
     venta = { ...venta, envio_tipo: 'pickup', estado_tn: 'retirado' }
     const destino = { calle: 'San Luis', numero: '1500', cp: '2000', localidad: 'Rosario', provincia: 'Santa Fe' }
     expect(await crear()).toMatchObject({ error: 'Falta la calle.' })
@@ -130,9 +131,20 @@ describe('el servidor', () => {
     await crear({ destino })
     expect(h.crear.mock.calls[0][1]).toMatchObject({ destino })
   })
+  it('⏱️ el pedido se lee por su id (⛔ se busca por número) y guardar ⛔ recalcula el stock de todo el catálogo', async () => {
+    await crear()
+    expect(h.disponible).not.toHaveBeenCalled()
+    const [url, o] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toContain('tn-pedido-editar'); expect(JSON.parse(String(o.body))).toEqual({ accion: 'envio', tienda: 'bdi', tn_id: 777 })
+  })
+  it('una venta que no existe: 404, sin leer Tienda Nube', async () => {
+    venta = undefined as never
+    for (const marca of ['bdi', 'zattia']) expect(await datosCambioEnvio({ marca, id: V }, deps)).toMatchObject({ status: 404 })
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
   it('sin Tienda Nube ni Correo, cuenta desde que se empaquetó', async () => {
     orden = null
-    expect(await datosCambioEnvio({ marca: 'bdi', id: V, sobre: 's' }, deps)).toMatchObject({ entregada: null, salio: '2026-12-01T12:00:00Z', freno: null })
+    expect(await datosCambioEnvio({ marca: 'bdi', id: V }, deps)).toMatchObject({ entregada: null, salio: '2026-12-01T12:00:00Z', freno: null })
   })
   it('lo que rechaza el motor llega con su motivo y ⛔ avisa stock; si el aviso falla, el cambio igual queda', async () => {
     h.crear.mockResolvedValueOnce({ ok: false, error: { codigo: 'SIN_STOCK', mensaje: 'STAR CASE se quedó sin stock' } })

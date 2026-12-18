@@ -24,12 +24,10 @@ export async function listaPublicada(pg, tienda, indice) {
   })
 }
 
-/** Lo que se puede mandar en un cambio con envío: lo publicado, con lo disponible entre lo que prepara y lo que repone. */
-export async function catalogoParaEnviar(pg, tienda) {
-  const { disponibleParaEnviar } = await import('../motor/venta/cambio-envio.mjs')
-  const publicado = await listaPublicada(pg, tienda, await indiceDe(pg)), hay = await disponibleParaEnviar(pg, tienda)
-  return publicado.map((i) => ({ ...i, disponible: i.erp ? Math.max(0, hay.get(`${i.erp.product_id}:${i.erp.size_id}`) ?? 0) : 0 }))
-}
+/** El catálogo con lo que se puede mandar de cada uno (`disponibleParaEnviar`, del motor). Puro: son dos lecturas que se piden a la vez. */
+export const conDisponible = (publicado, hay) => publicado.map((i) => ({ ...i, disponible: i.erp ? Math.max(0, hay.get(`${i.erp.product_id}:${i.erp.size_id}`) ?? 0) : 0 }))
+/** El catálogo, sin el stock: para nombre, precio y vínculo (al GUARDAR, si queda o no lo decide el motor). */
+export const catalogoDe = async (pg, tienda) => listaPublicada(pg, tienda, await indiceDe(pg))
 export const nombreDeItem = (x) => [x.nombre, ...x.valores].filter(Boolean).join(' · ')
 /** Los elegidos, como los pide el motor: uno por variante con su cantidad. null = alguno ⛔ está vinculado. */
 export function entranDe(items, variantes, extra = {}) {
