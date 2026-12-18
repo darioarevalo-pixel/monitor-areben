@@ -34,8 +34,11 @@ const plata = (n) => `$${Number(n).toLocaleString('es-AR', { maximumFractionDigi
 const distinto = (a, b) => Math.abs(pesos(a) - pesos(b)) >= 1
 const RUTA = { Transferencia: 'local', 'Mercado Pago': 'online' }
 
-/** Una transacción con la venta y el cambio bloqueados; la `ref` repetida devuelve lo que ya quedó. */
-async function sobre(db, e, { cancelado = false } = {}, fn) {
+/**
+ * Una transacción con la venta y el cambio bloqueados; la `ref` repetida devuelve lo que ya quedó. Por defecto sólo el que está en curso y
+ * todavía ⛔ se envió a preparar; `cancelado`, `enviado` y `cerrado` dicen en qué otros momentos vale esa acción.
+ */
+export async function sobre(db, e, { cancelado = false, enviado = false, cerrado = false } = {}, fn) {
   const usuario = texto(e?.usuario, 100), ref = texto(e?.ref, 120)
   if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién lo hace', 'usuario')
   if (!ref) return falla('ENTRADA_INVALIDA', 'Falta la referencia', 'ref')
@@ -51,7 +54,9 @@ async function sobre(db, e, { cancelado = false } = {}, fn) {
       const c = await unCambio(db, e.id)
       const [ya] = await q(db, 'select 1 from cambio_envio_pago where cambio_id = $1 and ref = $2', [c.id, ref])
       if (ya) return { ok: true, ya_existia: true, cambio: c }
-      if (c.estado !== 'en_curso' && !(cancelado && c.estado === 'cancelado')) return falla(c.estado === 'cerrado' ? 'CERRADO' : 'CANCELADO', c.estado === 'cerrado' ? 'El cambio ya se cerró' : 'El cambio está cancelado')
+      if (c.estado === 'cancelado' && !cancelado) return falla('CANCELADO', 'El cambio está cancelado')
+      if (c.estado === 'cerrado' && !cerrado) return falla('CERRADO', 'El cambio ya se cerró')
+      if (c.estado === 'en_curso' && c.enviado_en && !enviado) return falla('ENVIADO', 'El pedido ya se envió a preparar')
       const h = await fn({ v, c }, { usuario, ref })
       return h.ok ? { ya_existia: false, ...h, cambio: await unCambio(db, c.id) } : h
     })()
@@ -66,7 +71,7 @@ async function sobre(db, e, { cancelado = false } = {}, fn) {
   }
 }
 
-async function anotar(db, { v, c }, { usuario, ref }, f) {
+export async function anotar(db, { v, c }, { usuario, ref }, f) {
   const m = f.cobro ?? {}
   await q(db, `insert into cambio_envio_pago (cambio_id, que, monto, monto_envio, monto_diferencia, monto_lista, cuenta_cobro_id, medio, cuenta_real_id, comision, acredita_el,
       cobrado_en, cobro_id, mp_pago_id, pago, encargada, nota, detalle, ref, usuario, prueba)
@@ -156,7 +161,7 @@ export const cobrarCambio = (db, e) => sobre(db, e, {}, async (l, x) => {
 })
 
 /** El pago que apareció después de cobrar la transferencia con comprobante. */
-export const conectarPagoCambio = (db, e) => sobre(db, e, { cancelado: true }, async (l, x) => {
+export const conectarPagoCambio = (db, e) => sobre(db, e, { cancelado: true, enviado: true, cerrado: true }, async (l, x) => {
   const pago = leerPago(e.pago)
   if (!pago) return falla('ENTRADA_INVALIDA', 'El pago viene incompleto', 'pago')
   const sin = l.c.plata.cobros.filter((k) => k.que === 'cobro' && !k.mp_pago_id && k.forma === 'Transferencia' && (!e.cobro_id || k.id === e.cobro_id))
@@ -169,7 +174,7 @@ export const conectarPagoCambio = (db, e) => sobre(db, e, { cancelado: true }, a
 })
 
 /** «No es este»: ⛔ se vuelve a ofrecer en este cambio (para otra venta sigue libre). */
-export const descartarPagoCambio = (db, e) => sobre(db, e, {}, async (l, x) => {
+export const descartarPagoCambio = (db, e) => sobre(db, e, { enviado: true, cerrado: true }, async (l, x) => {
   const pago = leerPago(e.pago)
   if (!pago) return falla('ENTRADA_INVALIDA', 'El pago viene incompleto', 'pago')
   if (!l.c.plata.descartados.includes(pago.id)) await anotar(db, l, x, { que: 'descarte', pago })
@@ -181,7 +186,7 @@ const frenoDelFavor = (favor) => (!favor ? falla('NADA_QUE_DEVOLVER', 'El cambio
     : favor.estado !== 'a_decidir' ? falla('NADA_QUE_DEVOLVER', 'La diferencia a favor ya se resolvió') : null)
 
 /** «Devolver la plata»: queda «Pendiente de devolución» hasta que Administración la devuelve de verdad. ⛔ frena el envío. */
-export const pedirDevolucionCambio = (db, e) => sobre(db, e, {}, async (l, x) => {
+export const pedirDevolucionCambio = (db, e) => sobre(db, e, { enviado: true, cerrado: true }, async (l, x) => {
   const f = l.c.plata.favor, freno = frenoDelFavor(f)
   if (freno) return freno
   await anotar(db, l, x, { que: 'pide_plata', monto: f.plata })
@@ -189,7 +194,7 @@ export const pedirDevolucionCambio = (db, e) => sobre(db, e, {}, async (l, x) =>
 })
 
 /** Saldo a favor de la clienta, a precio de LISTA. */
-export const dejarSaldoCambio = (db, e) => sobre(db, e, {}, async (l, x) => {
+export const dejarSaldoCambio = (db, e) => sobre(db, e, { enviado: true, cerrado: true }, async (l, x) => {
   const f = l.c.plata.favor, freno = frenoDelFavor(f)
   if (freno) return freno
   if (!l.v.cliente_id) return falla('FALTA_CLIENTE', 'La venta no tiene cliente: para dejar saldo a favor hace falta', 'cliente')
@@ -203,8 +208,9 @@ const moverSaldo = (db, v, monto, tipo, usuario) => q(db, `insert into saldo_fav
 /**
  * Administración ya devolvió. La diferencia a favor sale por donde pagó la COMPRA; lo de un cambio cancelado, por donde entró cada cobro (una
  * salida por cuenta). `cuenta`: si se devolvió por otra, TODO sale de ésa.
+ * Ya cerrado, la salida se escribe también en la venta del cambio: `cambio_envio_plata` ⛔ lo mira más.
  */
-export const registrarDevolucionCambio = (db, e) => sobre(db, e, { cancelado: true }, async (l, x) => {
+export const registrarDevolucionCambio = (db, e) => sobre(db, e, { cancelado: true, enviado: true, cerrado: true }, async (l, x) => {
   const monto = l.c.plata.pendiente_devolucion
   if (!(monto > 0)) return falla('NADA_QUE_DEVOLVER', 'El cambio no tiene una devolución pendiente')
   if (e.monto != null && distinto(e.monto, monto)) return falla('CAMBIO_EL_MONTO', `Ahora son ${plata(monto)}: volvé a abrir la ventana`, 'monto')
@@ -229,6 +235,9 @@ export const registrarDevolucionCambio = (db, e) => sobre(db, e, { cancelado: tr
   for (const [n, s] of salidas.entries()) {
     await anotar(db, l, { usuario: x.usuario, ref: n ? `${x.ref}:${n + 1}`.slice(0, 120) : x.ref }, { que: 'devolucion', monto: pesos(s.monto), cuenta: s.id, cobro: { medio: s.medio, cuenta_real_id: s.cuenta_real_id }, en, nota: texto(e.nota) })
   }
+  if (l.c.estado === 'cerrado') await q(db, `insert into venta_devolucion (empresa_id, marca, venta_id, forma, cuenta_cobro_id, medio, cuenta_real_id, monto, prueba, usuario, ocurrida_en)
+    select $1, $2, $3, 'plata', x.id, x.medio, x.cuenta_real_id, x.monto, $4, $5, $6 from jsonb_to_recordset($7::jsonb) as x(id uuid, medio text, cuenta_real_id uuid, monto numeric)`,
+  [l.v.empresa_id, l.v.marca, l.c.venta_cambio_id, l.v.prueba, x.usuario, en, JSON.stringify(salidas)])
   return { ok: true, monto }
 })
 

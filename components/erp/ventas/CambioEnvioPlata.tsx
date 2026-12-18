@@ -1,6 +1,6 @@
 'use client'
 /**
- * LA PLATA DEL CAMBIO CON ENVÍO en la ficha (Bruno 14/17-dic-2026, Tablero 2557, parte 3; maqueta v13). Piezas de `FichaVenta`:
+ * LA PLATA, LA ETIQUETA Y «ENVIAR A PREPARAR» DEL CAMBIO CON ENVÍO en la ficha (Bruno 14/17-dic-2026, Tablero 2557, partes 3 y 4; maqueta v13). Piezas de `FichaVenta`:
  *   · `BotonesEnvio`   el paso que sigue, con lo que falta cobrar; la diferencia a favor y la devolución
  *   · `CuentaEnvio`    el cuadro adentro de la tarjeta: qué se cobra, cómo se pagó y el «Pago posible»
  *   · `VentanaPlataEnvio`  las ventanas, con las mismas piezas que la diferencia de un pedido (`DiferenciaVenta.tsx`)
@@ -8,14 +8,19 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { accionCambioEnvio, leerPagosDeCambioEnvio, type AccionCambioEnvio, type CambioEnvio, type FormaCambio, type MarcaErp, type PagoParaElegir, type PlataCambioEnvio } from '@/lib/erp/cliente'
-import { botonCambioEnvio, esperaPagoCambio, montoEscrito, plataDe } from '@/lib/erp/cambio-envio.core.js'
-import { diferenciaConForma, FORMAS_CAMBIO, plataDelCambio } from '@/motor/venta/cambio-envio.core.mjs'
+import { botonCambioEnvio, CAMINOS, esperaPagoCambio, montoEscrito, plataDe, TRANSPORTES } from '@/lib/erp/cambio-envio.core.js'
+import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
+import { diferenciaConForma, FORMAS_CAMBIO, leerSeguimiento, plataDelCambio } from '@/motor/venta/cambio-envio.core.mjs'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { Cu, I } from './CambiarProductoTN'
 import { Dialogo, Encargada, ICONO_FORMA, NotaComprobante, PagosPosibles, PagosRecibidos, Renglon, TilesComprobante, nuevaRef, useGuardar, usePagosRecibidos } from './DiferenciaVenta'
 
-export type QuePlata = 'envio' | 'forma' | 'cobro' | 'cobromp' | 'plata' | 'saldo' | 'devuelta' | { conectar: PagoParaElegir }
+export type QuePlata = 'envio' | 'forma' | 'cobro' | 'cobromp' | 'plata' | 'saldo' | 'devuelta' | 'etiqueta' | 'enviar' | { conectar: PagoParaElegir }
+/** El paso que sigue (`botonCambioEnvio`). Sin `abre`, lo hace Logística. */
+export type BotonEnvio = { abre?: 'envio' | 'forma' | 'cobro' | 'cobromp' | 'etiqueta' | 'enviar'; t?: string; pide?: 'cambiar' | 'cobrar'; pill?: string; traba?: string | null; ubicacion?: boolean }
+const ICONO_PASO = { envio: 'camion', forma: 'tarjeta', cobro: 'plata', cobromp: 'plata', etiqueta: 'etiqueta', enviar: 'caja' }
+const ubicacionDe = (c: CambioEnvio) => NOMBRE_DEPOSITO[c.deposito as keyof typeof NOMBRE_DEPOSITO] ?? c.deposito
 type Puede = (verbo: 'cambiar' | 'cobrar' | 'registrar-devolucion') => boolean
 const de = (c: CambioEnvio) => plataDe(c) as PlataCambioEnvio
 const FORMAS = FORMAS_CAMBIO as FormaCambio[]
@@ -37,10 +42,10 @@ export function usePagosPosiblesEnvio(marca: MarcaErp, c: CambioEnvio | null, pu
 }
 
 export function BotonesEnvio({ c, puede, abrir }: { c: CambioEnvio; puede: Puede; abrir: (q: QuePlata) => void }) {
-  const p = de(c), b = c.estado === 'en_curso' ? (botonCambioEnvio(c) as { abre: 'envio' | 'forma' | 'cobro' | 'cobromp'; t: string; pide: 'cambiar' | 'cobrar'; pill?: string } | null) : null
+  const p = de(c), b = c.estado === 'en_curso' ? (botonCambioEnvio(c) as BotonEnvio | null) : null
   return <>
-    {b && puede(b.pide) && <button type="button" className="b p" onClick={() => abrir(b.abre)}><I k={b.abre === 'envio' ? 'camion' : b.abre === 'forma' ? 'tarjeta' : 'plata'} c="ic16" />{b.t}</button>}
-    {b?.pill && <span className="pill t-wa"><I k="sube" />{b.pill}</span>}
+    {b?.abre && puede(b.pide!) && <button type="button" className="b p" disabled={!!b.traba} title={b.traba ?? undefined} onClick={() => abrir(b.abre!)}><I k={b.traba ? 'candado' : ICONO_PASO[b.abre]} c="ic16" />{b.t}</button>}
+    {b?.ubicacion ? <span className={`pill ${b.pill ? 't-wa' : 't-ne'}`}><I k="caja" />{[b.pill, ubicacionDe(c)].filter(Boolean).join(' · ')}</span> : b?.pill && <span className="pill t-wa"><I k="sube" />{b.pill}</span>}
     {p.favor?.estado === 'a_decidir' && puede('cobrar') && <>
       <button type="button" className="b" onClick={() => abrir('plata')}><I k="baja" c="ic16" />Devolver la plata · {plata(p.favor.plata)}</button>
       <button type="button" className="b" onClick={() => abrir('saldo')}><I k="regalo" c="ic16" />Dejar saldo a favor · {plata(p.favor.lista)}</button>
@@ -86,6 +91,8 @@ export function VentanaPlataEnvio({ que, ...p }: PropsPlata & { que: QuePlata })
   if (que === 'cobro' || que === 'cobromp') return <Cobrar {...p} mp={que === 'cobromp'} />
   if (que === 'plata' || que === 'saldo') return <AFavor {...p} saldo={que === 'saldo'} />
   if (que === 'devuelta') return <Devuelta {...p} />
+  if (que === 'etiqueta') return <Etiqueta {...p} />
+  if (que === 'enviar') return <Enviar {...p} />
   return <Conectar {...p} pago={que.conectar} />
 }
 
@@ -109,6 +116,42 @@ function Envio(p: PropsPlata) {
       </div>
       <div><span className="lbl">Envío</span><div className="campo monto">$<input autoFocus inputMode="numeric" aria-label="Envío" placeholder="0" value={envio == null ? '' : envio.toLocaleString('es-AR')} onChange={(e) => setTxt(e.target.value)} /></div></div>
       {baja && <div className="recalc wa" role="alert"><I k="candado" c="ic16" />Ya pagado: el envío no baja de {plata(pagado)}.</div>}
+    </Dialogo>
+  )
+}
+
+/** La etiqueta se hace afuera (Andreani o el Correo): acá queda con qué transporte va y su código. */
+function Etiqueta(p: PropsPlata) {
+  const { c, onCerrar } = p
+  const g = useAccion(p)
+  const [transporte, setTransporte] = useState(c.transporte)
+  const [txt, setTxt] = useState(c.seguimiento ?? '')
+  const seguimiento = leerSeguimiento(txt) as string | null
+  return (
+    <Dialogo titulo={`Etiqueta · venta ${p.ventaRef}`} icono="etiqueta" ok="Guardar" traba={!seguimiento || (seguimiento === c.seguimiento && transporte === c.transporte)} trabajando={g.trabajando} error={g.error} onCerrar={onCerrar}
+      onOk={() => g.hacer({ accion: 'etiqueta', transporte, seguimiento: seguimiento! }, () => 'Etiqueta guardada.')}>
+      <div className="cuentas"><div className="r"><span>Retorno</span><b>{CAMINOS[c.camino]}</b></div></div>
+      <div><span className="lbl">Transporte</span>
+        <div className="tiles dos">{TRANSPORTES.map((t) => <button key={t} type="button" className={`tile bajo ${transporte === t ? 'on' : ''}`} aria-pressed={transporte === t} onClick={() => setTransporte(t)}><Cu k="camion" tono="in" tam="s" />{t}</button>)}</div></div>
+      <div><span className="lbl">Código de seguimiento</span><div className="campo monto"><I k="etiqueta" /><input autoFocus autoComplete="off" aria-label="Código de seguimiento" maxLength={60} value={txt} onChange={(e) => setTxt(e.target.value)} /></div></div>
+    </Dialogo>
+  )
+}
+
+/** ⛔ Vuelve atrás: desde acá lo prepara Logística. */
+function Enviar(p: PropsPlata) {
+  const { c, ventaRef } = p
+  const g = useAccion(p)
+  return (
+    <Dialogo titulo={`¿Enviar a preparar el pedido de la venta ${ventaRef}?`} icono="caja" iconoOk="caja" ok="Enviar a preparar" traba={!c.seguimiento} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
+      onOk={() => g.hacer({ accion: 'enviar', seguimiento: c.seguimiento! }, () => `Pedido enviado a preparar en ${ubicacionDe(c)}.`)}>
+      <div className="adx">{c.entra.map((x, i) => <span key={i} className="pill t-ok">{x.cantidad > 1 ? `${x.nombre} × ${x.cantidad}` : x.nombre}</span>)}</div>
+      <div className="cuentas">
+        <div className="r"><span>Ubicación</span><b>{ubicacionDe(c)}</b></div>
+        <div className="r"><span>Transporte</span><b>{c.transporte}</b></div>
+        <div className="r"><span>Código de seguimiento</span><b>{c.seguimiento}</b></div>
+        {c.direccion && <div className="r"><span>Dirección</span><b>{c.direccion}</b></div>}
+      </div>
     </Dialogo>
   )
 }

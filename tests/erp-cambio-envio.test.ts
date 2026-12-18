@@ -26,7 +26,7 @@ const pg = { query: vi.fn(async (sql: string) => {
 }) }
 const fetchFn = vi.fn(async (url: string) => (String(url).includes('tiendanube-audit') ? new Response(JSON.stringify(orden ? { ok: true, orden } : { ok: false })) : new Response('')))
 const deps = { conMotor: async (_m: string, _q: string, fn: (p: typeof pg) => unknown) => fn(pg), fetchFn, ahora: () => AHORA }
-const body = { marca: 'bdi', ventaId: V, motivo: 'Variante', camino: 'novuelve', transporte: 'Andreani', envio: 6500, direccion: '', ref: 'envio-abc-123', cambios: [{ lineaId: L, variantId: 502 }] }
+const body = { marca: 'bdi', ventaId: V, motivo: 'Variante', camino: 'novuelve', transporte: 'Andreani', envio: 6500, ref: 'envio-abc-123', cambios: [{ lineaId: L, variantId: 502 }] }
 const crear = (x = {}) => crearCambioEnvioErp({ body: { ...body, ...x }, usuario: 'Bruno Arevalo', sobre: 's' }, deps) as Promise<Record<string, never>>
 
 beforeEach(() => {
@@ -96,7 +96,7 @@ describe('el servidor', () => {
   })
   it('guarda con el nombre y el precio que lee él, y avisa el stock a Tienda Nube', async () => {
     expect(await crear()).toEqual({ cambio: { id: 'c1' } })
-    expect(h.crear.mock.calls[0][1]).toMatchObject({ venta_id: V, usuario: 'Bruno Arevalo', direccion: null, sale: [{ linea_id: L, cantidad: 1, nombre: 'STAR CASE · iPhone 13 · Gris' }], entra: [{ product_id: 1, size_id: 15, cantidad: 1, precio: 12000, nombre: 'STAR CASE · iPhone 15 · Gris' }] })
+    expect(h.crear.mock.calls[0][1]).toMatchObject({ venta_id: V, usuario: 'Bruno Arevalo', destino: null, sale: [{ linea_id: L, cantidad: 1, nombre: 'STAR CASE · iPhone 13 · Gris' }], entra: [{ product_id: 1, size_id: 15, cantidad: 1, precio: 12000, nombre: 'STAR CASE · iPhone 15 · Gris' }] })
     expect(h.avisar.mock.calls[0][1]).toMatchObject({ tipo: 'stock-tn-puntual', clave: 'bdi' })
   })
   it('🔴 vuelve a controlar el plazo, la entrega y la dirección', async () => {
@@ -104,10 +104,15 @@ describe('el servidor', () => {
     expect(await crear()).toMatchObject({ status: 409, error: 'Pasaron más de 30 días.' })
     orden = { envio_estado: 'delivered', envio_despachado_en: '2026-12-06T18:00:00Z', envio: 'BDI Store' }
     venta = { ...venta, envio_tipo: 'pickup', estado_tn: 'retirado' }
-    expect(await crear()).toMatchObject({ error: 'Falta la dirección.' })
+    const destino = { calle: 'San Luis', numero: '1500', cp: '2000', localidad: 'Rosario', provincia: 'Santa Fe' }
+    expect(await crear()).toMatchObject({ error: 'Falta la calle.' })
+    expect(await crear({ destino: { ...destino, cp: '' } })).toMatchObject({ error: 'Falta el código postal.' })
     venta = { ...venta, estado_tn: 'despachado' }
-    expect(await crear({ direccion: 'San Luis 1500, Rosario' })).toMatchObject({ status: 409 })
+    expect(await crear({ destino })).toMatchObject({ status: 409 })
     expect(h.crear).not.toHaveBeenCalled()
+    venta = { ...venta, estado_tn: 'retirado' }
+    await crear({ destino })
+    expect(h.crear.mock.calls[0][1]).toMatchObject({ destino })
   })
   it('sin Tienda Nube ni Correo, cuenta desde que se empaquetó', async () => {
     orden = null
