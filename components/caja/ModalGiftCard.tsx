@@ -52,7 +52,7 @@ export function ModalGiftCard({ gift, cargarBloqueado, onCargar, onCerrar }: {
     >
       <div style={{ display: 'grid', gap: space[3] }}>
         {nueva ? (
-          <span style={{ fontSize: font.md, color: color.ink2 }}>Sin vender.</span>
+          <span style={{ fontSize: font.md, color: color.ink2 }}>Inactiva</span>
         ) : (
           <div style={{ display: 'grid', gap: space[1] }}>
             <span style={{ fontSize: font.sm, color: color.mut }}>Saldo</span>

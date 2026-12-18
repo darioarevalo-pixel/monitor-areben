@@ -2,7 +2,7 @@
 
 /**
  * Caja · «Gift card o DNI» (Bruno, 18-dic): USAR la gift card y el saldo a favor de una clienta es una FORMA DE PAGO del cobro. Un buscador
- * por número de tarjeta o por DNI muestra el saldo (y el vencimiento de la tarjeta) y «Usar». El buscador de productos sólo VENDE, recarga y
+ * por número de tarjeta o por DNI muestra el saldo (y el vencimiento de la tarjeta) y «Agregar». El buscador de productos sólo VENDE, recarga y
  * muestra el saldo de la tarjeta (`ModalGiftCard`).
  * - Número de tarjeta TIPEADO (⛔ escaneado) ⇒ encargada y PIN, como en el buscador (`useLector`).
  * - Al terminar la venta, `AvisoTarjeta`: sin saldo ⇒ «Recibile la tarjeta»; con saldo ⇒ «Saldo restante $X · Devolvele la tarjeta».
@@ -22,10 +22,10 @@ export type UsoDeSaldo = { codigo: string; fin: string; saldo: number; vence: st
 
 const dia = (iso: string) => iso.split('-').reverse().join('/')
 const QUE_PASA: Partial<Record<GiftLeida['estado'], string>> = {
-  inactiva: 'Sin vender: no tiene saldo.',
-  pendiente: 'Espera que se confirme el pago de su venta.',
-  anulada: 'Anulada: no se puede usar.',
-  vencida: 'Vencida: no se puede usar.',
+  inactiva: 'Inactiva.',
+  pendiente: 'Pendiente de cobro.',
+  anulada: 'Anulada.',
+  vencida: 'Vencida.',
   agotada: 'Sin saldo.',
 }
 type Hallada = { tipo: 'gift'; codigo: string; gift: GiftLeida } | { tipo: 'cliente'; doc: string; nombre: string; saldo: number }
@@ -50,14 +50,14 @@ function BuscarGiftODni({ yaUsadas, onUsar, onCerrar }: { yaUsadas: string[]; on
     try {
       if (pareceGift(t)) {
         const codigo = normalizarCodigo(t)
-        if (yaUsadas.includes(codigo)) return setError('Esa gift card ya está en el cobro.')
+        if (yaUsadas.includes(codigo)) return setError('Ya agregada.')
         if (!escaneado) return setTipeada({ codigo, error: null, enviando: false })
         const r = await leerGiftCard(codigo)
         return setH({ tipo: 'gift', codigo, gift: r.gift })
       }
       const doc = t.replace(/\D/g, '')
-      if (!/^\d{7,8}$/.test(doc)) return setError('Escribí el DNI (7 u 8 números) o escaneá la gift card.')
-      if (yaUsadas.includes(`DNI${doc}`)) return setError('El saldo de ese DNI ya está en el cobro.')
+      if (!/^\d{7,8}$/.test(doc)) return setError('El DNI va con 7 u 8 números.')
+      if (yaUsadas.includes(`DNI${doc}`)) return setError('Ya agregada.')
       const r = await leerSaldoCaja(doc)
       if (!r.cliente) return setError(`Ninguna clienta con el DNI ${doc}.`)
       setH({ tipo: 'cliente', doc, nombre: r.cliente.nombre, saldo: r.saldo })
@@ -86,7 +86,7 @@ function BuscarGiftODni({ yaUsadas, onUsar, onCerrar }: { yaUsadas: string[]; on
     if (h.tipo === 'gift') onUsar({ codigo: h.codigo, fin: h.gift.fin, saldo: h.gift.saldo, vence: h.gift.vence })
     else onUsar({ codigo: `DNI${h.doc}`, fin: h.nombre, saldo: h.saldo, vence: null, doc: h.doc, nombre: h.nombre })
   }
-  const aviso = h ? (h.tipo === 'gift' ? QUE_PASA[h.gift.estado] : h.saldo > 0 ? null : 'Sin saldo a favor.') : null
+  const aviso = h ? (h.tipo === 'gift' ? QUE_PASA[h.gift.estado] : h.saldo > 0 ? null : 'Sin saldo.') : null
   return (
     <>
       <Modal
@@ -96,7 +96,7 @@ function BuscarGiftODni({ yaUsadas, onUsar, onCerrar }: { yaUsadas: string[]; on
         pie={
           <>
             <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
-            {usable && <Button tone="brand" variant="solid" onClick={usar}>Usar</Button>}
+            {usable && <Button tone="brand" variant="solid" onClick={usar}>Agregar</Button>}
           </>
         }
       >

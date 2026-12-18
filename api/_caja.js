@@ -1501,7 +1501,7 @@ export default async function handler(req, res) {
             const s = await saldoDeClienta({ marca: store, doc: saldoUso.doc, prueba: false })
             if (s.status) return res.status(s.status === 400 ? 400 : 503).json({ error: `${s.error}. La venta NO se guardó.` })
             if (!s.cliente) throw new Error(`Ninguna clienta con el DNI ${saldoUso.doc}.`)
-            if (s.saldo + 0.004 < saldoUso.monto) return res.status(409).json({ error: `${s.cliente.nombre} tiene ${pesos(s.saldo)} a favor: sacá el saldo y volvé a buscarlo.` })
+            if (s.saldo + 0.004 < saldoUso.monto) return res.status(409).json({ error: `A favor ${pesos(s.saldo)}: sacalo y volvé a buscarlo.` })
             saldoUso = { ...saldoUso, nombre: s.cliente.nombre }
           }
           if (gift && gift.ventas.length) {

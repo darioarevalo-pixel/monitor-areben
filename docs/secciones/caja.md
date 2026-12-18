@@ -704,7 +704,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 
 - 🏁 **Usar la tarjeta ⛔ es del buscador**: el buscador sólo VENDE, recarga y muestra el saldo (`ModalGiftCard`, ⛔ «Usar en esta compra»).
   Usarla es una FORMA DE PAGO más del cobro, la tarjeta **«Gift card o DNI»** (`components/caja/GiftODni.tsx`): busca por número de tarjeta
-  o por DNI, muestra saldo y vencimiento, y «Usar». Tipeado (⛔ escaneado) ⇒ encargada y PIN (`useLector`, `lib/caja/lector.ts`, el MISMO
+  o por DNI, muestra saldo y vencimiento, y «Agregar». Textos de Bruno 18-dic: «Inactiva.» · «Pendiente de cobro.» · «Anulada.» ·
+  «Vencida.» · «Sin saldo.» · «Ya agregada.» · «Pendiente $ X» (⛔ «Falta pagar … elegí con qué»). Tipeado (⛔ escaneado) ⇒ encargada y PIN (`useLector`, `lib/caja/lector.ts`, el MISMO
   del buscador).
 - 💳 **El saldo a favor por DNI sale JUNTO con la gift card** y paga igual: a lista, tapa primero la oferta (`cobroConGift({ saldo })`). Cuenta
   `CUENTA_SALDO` (99000002, ⛔ de GN): `registrarEnErp` la traduce al uuid de la cuenta «Saldo a favor» del motor y la venta lleva

@@ -1709,7 +1709,7 @@ pendientes
                       <Button size="sm" variant="ghost" onClick={() => setBor((b) => ({ ...b, gift: (b.gift ?? []).filter((x) => x.codigo !== g.codigo) }))}>Sacar</Button>
                     </div>
                   ))}
-                  {usos.length > 0 && <Notice tone={giftCubre ? 'success' : 'warning'}>{giftCubre ? `${giftPagos.length ? 'La gift card' : 'El saldo a favor'} cubre toda la compra.` : `Falta pagar ${plata(aPagarC ?? 0)}: elegí con qué.`}</Notice>}
+                  {usos.length > 0 && <Notice tone={giftCubre ? 'success' : 'warning'}>{giftCubre ? `${giftPagos.length ? 'La gift card' : 'El saldo a favor'} cubre toda la compra.` : `Pendiente ${plata(aPagarC ?? 0)}`}</Notice>}
                   {giftCubre ? null : sinMedios ? (
                     <Notice tone="danger">Formas de pago sin cargar: correr sql/migrate-caja-medios.sql.</Notice>
                   ) : (
@@ -2012,7 +2012,7 @@ pendientes
               )}
               {giftPagos.length > 0 && !enCobro && (
                 <div style={{ marginTop: space[2] }}>
-                  <Notice tone="success">Paga con gift card {plata(usadoGift)}. {giftCubre ? 'Cubre toda la compra.' : `Falta pagar ${plata(aPagarC ?? 0)}.`}</Notice>
+                  <Notice tone="success">Paga con gift card {plata(usadoGift)}. {giftCubre ? 'Cubre toda la compra.' : `Pendiente ${plata(aPagarC ?? 0)}`}</Notice>
                 </div>
               )}
     </>
