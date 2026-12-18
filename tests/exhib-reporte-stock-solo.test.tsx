@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // El reporte del chequeo trae el stock SOLO al abrirse si la foto es vieja (Darío, 12-oct-2026), y
 // ⛔ lo vuelve a traer si es de hace menos de media hora.
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -10,7 +10,6 @@ beforeAll(() => {
 })
 
 let horasDelStock = 3
-vi.mock('@/lib/reposicion/cliente', () => ({ ultimaSincronizacion: async () => new Date(Date.now() - horasDelStock * 36e5) }))
 vi.mock('@/lib/exhib/cliente', () => ({ leerRecorrido: async () => ({ escaneos: [] }) }))
 vi.mock('@/lib/supabase/rest', () => ({ fetchAll: async () => [] }))
 vi.mock('@/components/exhib/FotoTicket', () => ({ FotoTicket: () => null }))
@@ -20,14 +19,23 @@ const { ToastProvider } = await import('@/components/ui/Toast')
 
 const recorrido = { id: 'r1', estado: 'cerrado', escaneos: 300, creado_en: '2026-10-10T12:04:00Z', persona: 'Camila' } as never
 
+// 🔴 Desmontar SIEMPRE: la lectura de Reposición (`soloOnline.ts`) contestaba con el test ya terminado y el CI salía rojo con
+// todos los tests en verde («window is not defined», 16-dic-2026).
+let raiz: ReturnType<typeof createRoot> | null = null
+afterEach(async () => {
+  await act(async () => raiz?.unmount())
+  raiz = null
+})
+
 async function abrir(trayendo = false, soloImprimir = false) {
   const traer = vi.fn(async () => {})
   const host = document.createElement('div')
   document.body.appendChild(host)
   await act(async () => {
-    createRoot(host).render(
+    raiz = createRoot(host)
+    raiz.render(
       <ToastProvider>
-        <ReporteChequeo marca="zattia" previos={[recorrido]} items={[]} mapa={null} onTraerStock={traer} trayendo={trayendo} onCobertura={() => {}} soloImprimir={soloImprimir} />
+        <ReporteChequeo marca="zattia" previos={[recorrido]} items={[]} mapa={null} stockLeidoEn={new Date(Date.now() - horasDelStock * 36e5)} onTraerStock={traer} trayendo={trayendo} onCobertura={() => {}} soloImprimir={soloImprimir} />
       </ToastProvider>,
     )
   })
@@ -46,10 +54,18 @@ describe('el reporte trae el stock solo', () => {
     const { traer } = await abrir()
     expect(traer).not.toHaveBeenCalled()
   })
+  it('🔴 recién leído dice «Stock de recién» y ⛔ pide nada: la hora es la de la lectura, ⛔ la de un sync parado', async () => {
+    horasDelStock = 0
+    const { traer, texto } = await abrir()
+    expect(traer).not.toHaveBeenCalled()
+    expect(texto).not.toContain('Stock de hace')
+    expect(texto).not.toContain('Actualizar stock')
+  })
   it('mientras la trae, avisa y ⛔ deja imprimir', async () => {
     horasDelStock = 3
     const { texto, host } = await abrir(true)
     expect(texto).toContain('Actualizando el stock')
+    expect(texto).not.toMatch(/Gestión Nube|minutos/)
     const boton = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Imprimir ticket'))
     expect(boton?.disabled).toBe(true)
   })

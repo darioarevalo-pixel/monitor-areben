@@ -19,7 +19,7 @@ import { type HistorialSolicitudes, type ResultadoCrearGen } from '@/components/
 import { origenesDe } from '@/lib/inicio/core'
 import { veTodo } from '@/lib/solicitudes/overview'
 import { AYUDA_DESTINO, DESTINO_DEFAULT, MOTIVO_DEFAULT, motivosDe, necesitaAprobacion, PRESET_FOTOS, type PresetSolicitud } from '@/components/solicitudes/preset'
-import type { TipoSol } from '@/lib/sesionfotos/tipos'
+import type { TipoSol, VentaGN } from '@/lib/sesionfotos/tipos'
 import { credencialConPrompt, type Credencial } from '@/lib/sesion'
 import { agregarCombinada, faseCompletaCombi, type ItemCombinado } from '@/lib/sesionfotos/combinada'
 import {
@@ -242,7 +242,6 @@ export function SolicitudesInner({
         prioridad={sf.prioridad}
         persistir={sf.persistir}
         crearVentasDe={sf.crearVentasDe}
-        cerrarAnuladas={sf.cerrarAnuladas}
         mapaBc={mapaBc}
         catalogoListo={catalogoListo}
         variantes={datos?.allVariantes ?? []}
@@ -262,7 +261,6 @@ function Contenido({
   prioridad,
   persistir,
   crearVentasDe,
-  cerrarAnuladas,
   mapaBc,
   catalogoListo,
   variantes,
@@ -278,7 +276,6 @@ function Contenido({
   prioridad: Origen
   persistir: Persistir
   crearVentasDe: CrearVentasDe
-  cerrarAnuladas: () => Promise<number>
   mapaBc: Record<string, string>
   catalogoListo: boolean
   variantes: Variante[]
@@ -311,7 +308,7 @@ function Contenido({
    * escanear con el foco en el campo «Cargalo sin código» (dispara con Enter, como el lector).
    *
    * 🔑 **Se guarda por `persistir`, que re-lee fresco y escribe SÓLO el diff**: el cajón es
-   * compartido y esto corre al abrir la sección. Mismo camino que `cerrarAnuladas`.
+   * compartido y esto corre al abrir la sección.
    * 🔴 **Una sola vez por carga** (la ref): `persistir` actualiza `data`, y sin la guarda el efecto
    * volvería a entrar por su propio resultado.
    * ⚠️ **Vale tal cual para Solicitudes internas**, que monta este mismo componente: ahí ⛔ no hay
@@ -515,7 +512,6 @@ function Contenido({
           onVer={setViendo}
           onBorrar={onBorrar}
           onNueva={() => setArmando(true)}
-          cerrarAnuladas={cerrarAnuladas}
           seleccion={seleccion}
           onToggleSel={(id, on) =>
             setSeleccion((s) => {
@@ -595,7 +591,6 @@ function Historial({
   onVer,
   onBorrar,
   onNueva,
-  cerrarAnuladas,
   seleccion,
   onToggleSel,
   onVerCombinada,
@@ -609,12 +604,10 @@ function Historial({
   onVer: (id: string) => void
   onBorrar: (s: Solicitud) => void
   onNueva: () => void
-  cerrarAnuladas: () => Promise<number>
   seleccion: Set<string>
   onToggleSel: (id: string, on: boolean) => void
   onVerCombinada: () => void
 }) {
-  const toast = useToast()
   const { marca: marcaHist, perfil: perfilHist } = useSesion()
   const cerradasN = useMemo(() => contarCerradas(data), [data])
   // Local ve solo lo de local, Depósito solo lo suyo — el mismo recorte que ya hacía
@@ -628,22 +621,10 @@ function Historial({
     () => historialVisible(data, verCerradas, origenesHist, esFotosHist ? filtroDisp : null),
     [data, verCerradas, origenesHist, esFotosHist, filtroDisp],
   )
-  const [chequeando, setChequeando] = useState(false)
   // Consumos pendientes de aprobación (para el aprobador). Lo define el DESTINO de cada
   // solicitud, no la sección: una de sesión de fotos también puede ser consumo.
   const consumosPend = visibles.filter((s) => necesitaAprobacion(s) && s.estado === 'pendiente')
   const esAprobadorHist = admin || puedeSub(perfilHist, marcaHist, preset.seccionKey, 'aprobar')
-  const verificarAnulaciones = async () => {
-    setChequeando(true)
-    try {
-      const n = await cerrarAnuladas()
-      if (n) toast.ok(`${n} ${n === 1 ? 'solicitud cerrada' : 'solicitudes cerradas'}: su venta fue anulada en GN.`)
-      else toast.info('Todavía ninguna venta fue anulada en GN.')
-    } finally {
-      setChequeando(false)
-    }
-  }
-
   return (
     <div>
       {consumosPend.length > 0 && esAprobadorHist ? (
@@ -671,17 +652,6 @@ function Historial({
         ) : seleccion.size === 1 ? (
           <span style={{ fontSize: 12, color: color.mut2 }}>Tildá otra solicitud para combinarlas.</span>
         ) : null}
-        {admin && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={verificarAnulaciones}
-            disabled={chequeando}
-            title="Consulta en GN si las ventas ya se anularon y cierra esas solicitudes"
-          >
-            {chequeando ? 'Verificando en GN…' : 'Verificar anulaciones en GN'}
-          </Button>
-        )}
         {cerradasN > 0 && (
           <label style={{ fontSize: 12, color: color.mut, marginLeft: 'auto', cursor: 'pointer' }}>
             <input type="checkbox" checked={verCerradas} onChange={(e) => onToggleCerradas(e.target.checked)} style={{ verticalAlign: 'middle', marginRight: 4 }} />
@@ -778,7 +748,7 @@ function Historial({
 
 // ── Detalle de una solicitud ────────────────────────────────────────────────────
 
-const NUM_VENTA = (v: { number?: number | string; id: number | string }) => String(v.number || v.id || '?')
+const NUM_VENTA = (v: VentaGN) => v.erp || `N° ${v.number || v.id || '?'}`
 
 /**
  * Corre una salida (PDF, etiqueta, clipboard) y avisa si falla. El aviso llega por
@@ -920,7 +890,7 @@ function Detalle({
   const onCrearVentas = async () => {
     const cred = await credencialConPrompt('del Monitor')
     if (!cred) {
-      await avisar('No pude verificar tu identidad para crear las ventas. Volvé a entrar al Monitor y probá de nuevo.')
+      await avisar('No se pudo verificar la contraseña, así que no se descontó stock. Volver a entrar al Monitor y probar de nuevo.')
       return
     }
     setCreando(true)
@@ -928,14 +898,14 @@ function Detalle({
       const r = await crearVentasDe(work, cred)
       if (r.tipo === 'no-leido') {
         await avisar({
-          titulo: 'No se pudo crear',
+          titulo: 'No se pudo descontar',
           tono: 'danger',
-          mensaje: 'No se pudo leer el historial para crear las ventas de forma segura, así que no se creó ninguna. Recargá y probá de nuevo.',
+          mensaje: 'No se pudo leer el historial, así que no se descontó stock. Recargar y probar de nuevo.',
         })
         return
       }
       if (r.tipo === 'ya-tenia') {
-        await avisar({ titulo: 'Ya estaban creadas', mensaje: 'Esta solicitud ya tiene sus ventas creadas en GN. No se creó ninguna de nuevo.' })
+        await avisar({ titulo: 'Ya estaba separado', mensaje: 'El stock de esta solicitud ya se había descontado. No se descontó de nuevo.' })
         setWork((w) => ({ ...w, ventas: r.ventas, estado: r.estadoSol as EstadoSolicitud }))
         return
       }
@@ -944,7 +914,7 @@ function Detalle({
         // Es la única escritura irreversible de la sección: un fallo parcial se cuenta
         // con un diálogo que hay que cerrar a mano, no con un Toast que se va solo.
         await avisar({
-          titulo: 'No se pudieron crear todas las ventas',
+          titulo: 'No se pudo descontar todo',
           tono: 'danger',
           mensaje: r.errores.join('\n'),
         })
@@ -1082,7 +1052,7 @@ function Detalle({
                     {i.nuevo && i.barcode ? (
                       <div style={{ fontSize: 11, color: color.mut2, fontFamily: 'monospace' }}>
                         {i.barcode}
-                        {i.pendiente ? ' · pendiente en GN' : ''}
+                        {i.pendiente ? ' · sin cargar en Areben Gestión' : ''}
                       </div>
                     ) : null}
                   </td>
@@ -1282,12 +1252,12 @@ function Detalle({
       {s.ventas ? (
         <div style={{ background: color.successBg, border: `1px solid ${color.successBorder}`, borderRadius: 9, padding: '9px 12px', marginBottom: 10, fontSize: 13 }}>
           <div>
-            <b>Separado</b> en GN:{' '}
+            <b>{esConsumo ? 'Descontado' : 'Separado'}</b> en Areben Gestión:{' '}
             {(['deposito', 'local'] as Origen[])
               .filter((o) => s.ventas?.[o] && origenVisible(o))
-              .map((o) => `${ROTULO_ORIGEN[o]} N° ${NUM_VENTA(s.ventas![o]!)}`)
+              .map((o) => `${ROTULO_ORIGEN[o]} ${NUM_VENTA(s.ventas![o]!)}`)
               .join(' · ')}{' '}
-            <span style={{ color: color.mut2, fontSize: 11 }}>Se separó el stock (no es retiro). Para anular, hacelo en GN.</span>
+            <span style={{ color: color.mut2, fontSize: 11 }}>{esConsumo ? 'El stock ya se descontó.' : 'El stock vuelve al escanear la devolución.'}</span>
           </div>
           {/* Retiro físico por sector: local retira lo suyo, depósito lo suyo. */}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -1314,9 +1284,9 @@ function Detalle({
       ) : hayVentables && veTodosLosItems && (!necesitaAprobacion(s) || s.estado === 'aprobada') ? (
         <div style={{ marginBottom: 10 }}>
           <Button variant="solid" tone="brand" onClick={onCrearVentas} disabled={creando}>
-            {creando ? 'Separando en GN…' : esConsumo ? 'Crear venta en GN (descontar)' : 'Crear venta en GN (separar)'}
+            {creando ? (esConsumo ? 'Descontando…' : 'Separando…') : esConsumo ? 'Descontar stock' : 'Separar stock'}
           </Button>{' '}
-          <span style={{ color: color.mut2, fontSize: 12 }}>{esConsumo ? 'Descuenta el stock (baja definitiva).' : 'Separa el stock con el cliente “Sesión de fotos” (no es retiro).'}</span>
+          <span style={{ color: color.mut2, fontSize: 12 }}>{esConsumo ? 'Descuenta el stock (baja definitiva).' : 'Descuenta el stock en Areben Gestión hasta que vuelva.'}</span>
         </div>
       ) : null}
 
@@ -1342,7 +1312,7 @@ function Detalle({
         <div style={{ margin: '4px 0 10px' }}>
           {s.ventas ? (
             <div style={{ background: color.warningBg, border: `1px solid ${color.warningBorder}`, borderRadius: 8, padding: '7px 11px', fontSize: 12, color: color.warningInk, marginBottom: 8 }}>
-              ⚠ Esta solicitud ya tiene venta en GN. Los cambios acá <b>no ajustan GN</b> — reconciliá el stock a mano en Gestión Nube.
+              ⚠ El stock de esta solicitud ya se descontó. Los cambios acá <b>no mueven el stock</b>: corregirlo en Areben Gestión › Ajustes.
             </div>
           ) : null}
           {!agregando ? (
@@ -1643,7 +1613,7 @@ function Combinada({
 
   const nventa = (s: Solicitud) =>
     s.ventas
-      ? (['deposito', 'local'] as Origen[]).filter((o) => s.ventas?.[o]).map((o) => `${ROTULO_ORIGEN[o]} N° ${NUM_VENTA(s.ventas![o]!)}`).join(' · ')
+      ? (['deposito', 'local'] as Origen[]).filter((o) => s.ventas?.[o]).map((o) => `${ROTULO_ORIGEN[o]} ${NUM_VENTA(s.ventas![o]!)}`).join(' · ')
       : ''
 
   const onScan = (origen: Origen, code: string) => {
@@ -1930,7 +1900,7 @@ function Draft({
       {faltaronDelPuente.length ? (
         <div style={{ background: color.warningBg, border: `1px solid ${color.warningBorder}`, borderRadius: 9, padding: '9px 12px', marginBottom: 10, fontSize: 13, color: color.warningInk }}>
           ⚠ <b>{faltaronDelPuente.length}</b> {faltaronDelPuente.length === 1 ? 'variante que se pidió no entró' : 'variantes que se pidieron no entraron'} al borrador
-          (no aparecen con stock en Gestión Nube). Revisá que no falte nada antes de crear la solicitud.
+          (no aparecen con stock en Areben Gestión). Revisá que no falte nada antes de crear la solicitud.
         </div>
       ) : null}
 
@@ -2061,8 +2031,8 @@ function Draft({
           <span style={{ fontSize: 12.5, fontWeight: 600, color: color.ink2 }}>¿Ya los separaste? Escaneálos</span>
           <InfoPopover titulo="Cargar por escáner">
             Si ya separaste los productos físicamente, escaneá el código de barras: se agregan solos con la ubicación elegida y
-            <b> quedan marcados como preparados</b>, así no hay que volver a escanearlos adentro de la solicitud. Como la venta
-            en Gestión Nube sale por lo preparado, escaneá sólo lo que de verdad separaste. Lo que agregues con el buscador
+            <b> quedan marcados como preparados</b>, así no hay que volver a escanearlos adentro de la solicitud. Escaneá
+            sólo lo que de verdad separaste. Lo que agregues con el buscador
             entra sin marcar, para escanearlo después.
           </InfoPopover>
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -2085,7 +2055,7 @@ function Draft({
           <span style={{ fontWeight: 600, fontSize: 12.5, color: color.ink2 }}>¿No lo encontrás? Cargalo sin código</span>
           <InfoPopover titulo="Producto sin código de barra">
             Para prendas que todavía no tienen código de barras. No genera venta: solo se controla que salga y vuelva.
-            Si escaneás un código y el producto ya existe en Gestión Nube, se carga como producto; si todavía no está, el
+            Si escaneás un código y el producto ya existe en Areben Gestión, se carga como producto; si todavía no está, el
             código queda guardado y se vincula solo cuando aparezca.
           </InfoPopover>
         </div>
@@ -2169,7 +2139,7 @@ function Draft({
 
           {draft.pendientes.length > 0 && (
             <div style={{ border: `1px dashed ${color.warningBorder}`, background: color.warningBg, borderRadius: 9, padding: '9px 11px', marginBottom: 8 }}>
-              <div style={{ fontWeight: 700, fontSize: 13, color: color.warningInk, marginBottom: 4 }}>Nuevos escaneados (aún no en GN)</div>
+              <div style={{ fontWeight: 700, fontSize: 13, color: color.warningInk, marginBottom: 4 }}>Nuevos escaneados (sin cargar en Areben Gestión)</div>
               {draft.pendientes.map((pn) => (
                 <div key={pn.barcode} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '3px 0', borderTop: `1px solid ${color.warningBorder}` }}>
                   <span style={{ flex: 1, fontFamily: 'monospace' }}>
@@ -2181,7 +2151,7 @@ function Draft({
                   </button>
                 </div>
               ))}
-              <div style={{ fontSize: 11, color: color.warningInk, marginTop: 4 }}>Se guardan por código de barras. Cuando el producto se cargue en GN, se vinculan solos.</div>
+              <div style={{ fontSize: 11, color: color.warningInk, marginTop: 4 }}>Se guardan por código de barras. Cuando el producto se cargue en Areben Gestión, se vinculan solos.</div>
             </div>
           )}
 

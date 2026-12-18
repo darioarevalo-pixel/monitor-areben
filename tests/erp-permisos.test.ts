@@ -29,7 +29,10 @@ describe('ERP · permisos por rol', () => {
     expect(puedeErp(abierto(['mayorista']), 'bdi', 'cambiar')).toBe(false)
     expect(puedeErp(abierto(['deposito']), 'bdi', 'aprobar-ajuste')).toBe(true)
     expect(puedeErp(abierto(['administracion']), 'bdi', 'facturacion')).toBe(true)
-    expect(puedeErp(abierto(['administracion']), 'bdi', 'anular')).toBe(false)
+    // «Cancelar» (Bruno 14-dic): Local, Administración y Admin; «Registrar devolución», Local y Administración (Bruno 14-dic: «tambien lo podria hacer el local»).
+    expect(puedeErp(abierto(['administracion']), 'bdi', 'anular')).toBe(true)
+    expect(puedeErp(abierto(['administracion']), 'bdi', 'registrar-devolucion')).toBe(true)
+    expect(puedeErp(abierto(['local']), 'bdi', 'registrar-devolucion')).toBe(true)
   })
 
   it('Consulta ve y ⛔ toca nada; los costos son de Admin y Administración (que los carga, Bruno 30-oct); la Configuración, sólo Admin', () => {

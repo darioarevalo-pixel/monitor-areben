@@ -24,7 +24,7 @@ describe('poner-contacto', () => {
     poner.mockResolvedValue({ ok: true, cliente: { whatsapp: '5493515551234', email: null } })
     const r = await ponerContactoCliente({ marca: 'bdi', body: { clienteId: CLIENTE, whatsapp: '0351 15 555-1234' }, usuario: 'bruno' }, { conMotor: conMotor() })
     expect(r).toEqual({ ok: true, contacto: { whatsapp: '5493515551234', email: null } })
-    expect(poner.mock.calls[0][1]).toMatchObject({ empresa_id: 'areben', cliente_id: CLIENTE, whatsapp: '0351 15 555-1234' })
+    expect(poner.mock.calls[0][1]).toMatchObject({ empresa_id: 'areben', cliente_id: CLIENTE, whatsapp: '5493515551234' }) // ya armado
   })
 
   it('un cliente que no está da 404 y un número dudoso da 400 con el mensaje del motor', async () => {

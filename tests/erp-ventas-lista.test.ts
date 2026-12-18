@@ -123,7 +123,7 @@ describe('la fila, las vistas y el resumen', () => {
     expect(contarVistas([armarFila({ kind: 'pedido', tienda: 'zattia', tnId: '2', tnNumero: 8, creadaEn: '2026-10-01T00:00:00Z', total: 100, dias: 14 })])).toMatchObject({ cancelar: 0, sinpagar: 1 })
   })
   it('las vistas cuentan lo suyo', () => {
-    expect(contarVistas(filas)).toEqual({ cancelar: 0, todas: 6, preparar: 2, listas: 0, desarmar: 0, sinpagar: 1, saldo: 1, sinfactura: 2, anuladas: 1 })
+    expect(contarVistas(filas)).toEqual({ cancelar: 0, todas: 6, preparar: 2, listas: 0, cambios: 0, desarmar: 0, sinpagar: 1, saldo: 1, devolver: 0, sinfactura: 2, anuladas: 1 })
   })
   it('el buscador lee número, pedido de Tienda Nube, cliente y nota, sin tildes', () => {
     expect(filtrar(filas, { q: '#293' }).map((f: { id: string }) => f.id)).toEqual(['v3'])

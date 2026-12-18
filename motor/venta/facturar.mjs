@@ -12,7 +12,7 @@
  *
  * Sin dependencias fuera de `lib/venta`: el monitor lo usa desde la copia (`npm run traer-motor`).
  */
-import { fuentePagos } from './pagos-fuente.mjs'
+import { fuentePagos, hayPlataDeCambios } from './pagos-fuente.mjs'
 
 /** Por qué una venta propia ⛔ entra (para el contador de lo que se dejó afuera). */
 export function motivoFuera(v) {
@@ -27,7 +27,9 @@ export function motivoFuera(v) {
 /**
  * Los cobros del mes de las ventas propias que se facturan desde el motor, y cuántas quedaron afuera y por qué.
  * @param {import('pg').ClientBase} db @param {string} mes 'YYYY-MM'
- * @returns {Promise<{ cobros: Array<{ marca: string, venta_id: string, fecha: string, cuenta: string, monto: number }>, fuera: Record<string, number> }>}
+ * @returns {Promise<{ cobros: Array<{ marca: string, venta_id: string, fecha: string, cuenta: string, monto: number }>, fuera: Record<string, number>,
+ *   cambios: Array<{ marca: string, cambio_id: string, venta_numero: number, fecha: string, cuenta: string, monto: number }> }>}
+ *   `cambios` (sql/107): la plata de los cambios con envío que todavía ⛔ son una venta. Suma al TOPE del mes; ⛔ hay qué facturar hasta cerrarlo.
  */
 export async function cobrosPropios(db, mes) {
   if (!/^\d{4}-\d{2}$/.test(mes || '')) throw new Error(`Mes inválido: ${mes}`)
@@ -63,7 +65,11 @@ export async function cobrosPropios(db, mes) {
     cobros.push({ marca: r.marca, venta_id: r.venta_id, fecha: r.fecha, cuenta: r.cuenta, monto: Number(r.monto) })
   }
   if (hay) for (const r of await devueltoEn(db, mes)) if (!motivoFuera(r)) cobros.push({ marca: r.marca, venta_id: r.venta_id, fecha: r.fecha, cuenta: r.cuenta, monto: -Number(r.monto) })
-  return { cobros, fuera }
+  const cambios = !(await hayPlataDeCambios(db)) ? [] : (await db.query(
+    `select k.marca, k.cambio_id::text, v.numero::int as venta_numero, to_char(k.cobrado_en ${AR}, 'YYYY-MM-DD') as fecha, c.nombre as cuenta, k.monto::float
+       from cambio_envio_plata k join venta v on v.id = k.venta_id join cuenta_cobro c on c.id = k.cuenta_cobro_id
+      where not k.prueba and to_char(k.cobrado_en ${AR}, 'YYYY-MM') = $1 order by k.cobrado_en, k.id`, [mes])).rows
+  return { cobros, fuera, cambios }
 }
 
 /**

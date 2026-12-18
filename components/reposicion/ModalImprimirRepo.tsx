@@ -14,10 +14,12 @@
 import { useState } from 'react'
 import { Button, Modal, Notice, color, font, space, weight } from '@/components/ui'
 import type { PapelRollo } from '@/lib/reposicion/rollo'
+import type { OrdenLista } from '@/lib/reposicion/orden'
+import { OrdenarPor } from './partes'
 
 type Que = '80' | 'a4' | 'etiquetas'
 
-export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, onCerrar }: {
+export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, orden, onCerrar }: {
   /** «Reposición Zattia» · «Devolución Stunned». */
   titulo: string
   devolucion: boolean
@@ -25,6 +27,8 @@ export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, 
   onA4: () => Promise<boolean>
   /** Cuántos productos van empaquetados y cómo se imprimen sus etiquetas; `null` si no hay ninguno. */
   etiquetas: { n: number; imprimir: () => Promise<boolean> } | null
+  /** «Ordenar por», el mismo de la preparación; `null` si no hay qué elegir (un solo grupo, o la Devolución). */
+  orden: { valor: OrdenLista; elegir: (o: OrdenLista) => void } | null
   onCerrar: () => void
 }) {
   const [que, setQue] = useState<Que>('80')
@@ -84,8 +88,9 @@ export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, 
             {error}
           </Notice>
         )}
+        {orden && <OrdenarPor orden={orden.valor} onOrden={orden.elegir} />}
         {etiquetas && etiquetas.n > 0 && opcion('etiquetas', 'Etiquetas 10 × 15', `Una por producto en bolsa (${etiquetas.n}): imprimilas antes de juntar.`)}
-        {opcion('80', '80 mm', devolucion ? 'La impresora térmica. Así se ve:' : 'La impresora térmica, ordenado por posición como se recorre el depósito. Así se ve:')}
+        {opcion('80', '80 mm', 'La impresora térmica. Así se ve:')}
         {que === '80' && <VistaRollo papel={papel} />}
         {opcion('a4', 'A4', devolucion ? 'Producto · variante · SKU · cantidad · una casilla.' : 'Posición · producto · variante · SKU · cantidad · una casilla.')}
       </div>

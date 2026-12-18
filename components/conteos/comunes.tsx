@@ -67,7 +67,7 @@ export function InstructivoConteo({ pasoCarga, queAplica }: { pasoCarga: React.R
         pasoCarga,
         <>Apretá <b>Terminar producto</b> en cada uno. <b>Si no lo terminás, ese producto no se guarda ni recibe fecha.</b></>,
         <>Cuando terminaste todos, apretá <b>Generar el ajuste</b> ({queAplica}).</>,
-        <>En la revisión, <b>Generar Excel y guardar</b> (o <b>Guardar el conteo igual</b> si no hubo diferencias). <b>Si salís con Volver, no se guarda nada.</b></>,
+        <>En la revisión, <b>Ajustar en Areben Gestión y guardar</b> (o <b>Guardar el conteo igual</b> si no hubo diferencias). <b>Si salís con Volver, no se guarda nada.</b></>,
       ]}
     />
   )
@@ -251,8 +251,8 @@ export function AvisoErp({ erp, unidad }: { erp: { renglones: RenglonErp[] } | u
   return (
     <>
       <Notice tone="warning" icon="📦" style={{ marginBottom: space[3] }}>
-        <b>{n}</b> {n === 1 ? `${unidad[0]} es` : `${unidad[1]} son`} de <b>{lineas}</b>, que ya trabaja con <b>Areben Gestión</b>: se ajustan ahí al guardar,
-        en el acto, y <b>no van al Excel</b>. El «sistema» de {lineas} es el stock de Areben Gestión.
+        <b>{n}</b> {n === 1 ? `${unidad[0]} es` : `${unidad[1]} son`} de <b>{lineas}</b>: el stock se ajusta en
+        Areben Gestión al guardar, en el acto.
       </Notice>
       {grandes.length > 0 && (
         <Notice tone="danger" icon="⚠" style={{ marginBottom: space[3] }}>

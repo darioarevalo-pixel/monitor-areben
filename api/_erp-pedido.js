@@ -589,7 +589,8 @@ export async function whatsappDesdeElPedido(pg, pedido_id) {
     const { esFichaSinCliente } = await import('../motor/venta/cliente.mjs')
     if (esFichaSinCliente(p.cliente_id)) return // la ficha general «Pedido mayorista» ⛔ es de nadie
     const { ponerContactoCliente } = await import('../motor/venta/cliente.mjs')
-    await ponerContactoCliente(pg, { empresa_id: p.empresa_id, cliente_id: p.cliente_id, whatsapp: p.telefono })
+    const { waParaMotor } = await import('./_erp-clientes.js')
+    await ponerContactoCliente(pg, { empresa_id: p.empresa_id, cliente_id: p.cliente_id, whatsapp: waParaMotor(p.telefono) })
   } catch (e) {
     console.warn('[erp-pedido] no se pudo completar el WhatsApp del cliente desde el pedido:', e?.message)
   }

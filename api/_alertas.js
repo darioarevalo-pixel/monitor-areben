@@ -20,7 +20,7 @@ import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { CAMPO_NO_ENCONTRADO, conciliarTareas } from '../lib/alertas/agenda-no-encontrado.core.js'
 import { hoyAR } from '../lib/agenda/correo-diario.core.js'
-import { DESDE_NO_ENCONTRADO, VIVAS, accionSobre, alertasDeArmados, alertasDeSolicitudes, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
+import { DESDE_NO_ENCONTRADO, SQL_AJUSTE_QUE_DEJO_EN_CERO, VIVAS, accionSobre, alertasDeArmados, alertasDeSolicitudes, cierresPorAjuste, noEncontradosVivos, vivaDesde } from '../lib/alertas/core.core.js'
 import { depositosEnMotor } from '../lib/reposicion/armado.core.js'
 import { noEncontradosDe } from '../lib/sesionfotos/pos.core.js'
 import { conMotor } from './_motor-pg.js'
@@ -99,6 +99,11 @@ async function cerrarPorAjustes(sb) {
         // La «Alerta de stock» la cierra un ajuste en cualquier ubicación ($5): `cierresPorAjuste` filtra por tipo.
         [depositosEnMotor(store, 'llevar'), desde, deStore.map((a) => Number(a.datos.pid)), deStore.map((a) => Number(a.datos.sid)), deStore.some((a) => a.tipo === 'alerta-stock')])).rows)
       if (Array.isArray(r)) ajustes.push(...r.map((x) => ({ ...x, store })))
+      const noEncontradas = deStore.filter((a) => a.tipo === 'no-encontrado')
+      if (!noEncontradas.length) continue
+      const ceros = await conMotor(store, 'Alertas › ajuste que dejó en 0', async (pg) => (await pg.query(SQL_AJUSTE_QUE_DEJO_EN_CERO,
+        [noEncontradas.map((a) => Number(a.datos.pid)), noEncontradas.map((a) => Number(a.datos.sid))])).rows)
+      if (Array.isArray(ceros)) ajustes.push(...ceros.map((x) => ({ ...x, store })))
     } catch (e) {
       console.error(`[alertas] cierre por ajuste (${store})`, e)
     }

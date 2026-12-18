@@ -70,6 +70,11 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
 - **El papel de 80 mm** (Bruno 12-dic): nombre y «SKU · posición» en negrita a la izquierda, la cantidad a la derecha; ⛔
   casilla ni «Listo» («no salen con birome»). 🔴 Las PARTES de 250 mm (`lib/rollo80.ts`) quedan hasta que alguien suba el
   largo de hoja en el driver de la Epson y se pruebe: sacarlas antes vuelve a perder el final de la lista.
+- 🔑 **«Ordenar por: Grupo | Posición»** (Bruno 15-dic-2026, por un reporte de Lorena: los títulos «Pedidos» y «Reposición»
+  salían repetidos, porque se ordenaba sólo por posición). `ordenarLista` (`orden.ts`) para la preparación, el A4 y el de 80 mm:
+  **Grupo** (como viene) = primero Pedidos y después Reposición, cada uno por posición y con su título; **Posición** = una sola
+  pasada, ⛔ sin títulos (el pedido lo dice la marca; en el A4, la nota «Pedido: a la bolsa»). Se elige en la preparación y en
+  Imprimir, se recuerda por compu (`monitor_repo_orden`) y sólo aparece si la lista tiene de los dos grupos.
 - **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
   🔑 **Pedido es SÓLO del Exclusivo online** (`paraPedidoFila`): lo que no lo es va al local y el pedido se arma allá.
   En Pedidos la cantidad es **fija** (`cantidadFija`).
@@ -132,7 +137,8 @@ columna.
   A4 de Lorena: producto · talle · cuánto · una casilla (tilde / cruz / número, **en palabras**:
   Helvetica no tiene ✓ ni ✗). El rollo de 80 mm: «PRODUCTO · variante» y «SKU · posición» a la izquierda, la cantidad a la derecha (⛔ «Listo» desde el 12-dic-2026).
 - 🔑 **Orden:** la Devolución **por SKU**, que es como está ordenado el depósito del local. La Reposición
-  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas (`orden.ts`); sin posición, al final.
+  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas (`orden.ts`); sin posición, al final. Con pedidos,
+  por grupo o por posición, a elección («Ordenar por», arriba).
 - 🔑 **OUTLET («SIN CAMBIO») y ACCESORIO** son «todo exhibido» por el nombre: no tienen categoría en
   GN. Una marca por producto les gana. «Por categoría» se sacó de la pantalla (TN mezcla «BEST
   SELLERS» y «(sin categoría)»); el cálculo la entiende igual (`modosCat`).
@@ -191,6 +197,20 @@ Los diseños nuevos que llegan y todavía se están etiquetando ⛔ van al local
 - ⛔ No es «Sin reponer»: eso es lo que se deja de vender y se olvidaba prender.
 - El parte de la mañana avisa en «Sin terminar» lo que lleva 3 días o más (`lib/parte/preparacion.core.js`). Lo lee de
   bdi-catalogo con la llave del reloj (`STOCK_CRON_KEY`), que ahí abre sólo ese GET.
+
+### Zattia: queda solo (Darío, 16-dic-2026)
+
+«Ayer hubo ingreso que todavía falta etiquetar … la vista es larguísima»: 145 de las 166 unidades eran del viaje del 15-dic.
+
+- Lo que entra de una compra (`tipo='ingreso'` en el libro, línea `zattia`, desde `INGRESOS_DESDE`) está en preparación **solo**:
+  `api/_reposicion-erp.js` devuelve `ingresos` (último ingreso y proveedor por producto) y `conIngresos` lo suma a la config
+  **de cálculo** (`cfgCalc`). 🔴 `cfgCalc` ⛔ se guarda nunca.
+- Se guarda sólo lo liberado: `cfg.listos` (pid → hora del STOCK que se veía al tocar). Un ingreso posterior lo vuelve a poner.
+- Frena el producto entero, ⛔ sólo lo que entró. Lo vendido en un pedido (Local en negativo) se pide igual.
+- Cartel por proveedor; se abre y se libera por producto. El botón: Darío, Bruno y **Lorena** (por nombre, `puedeListo`).
+- 🔑 «Listo para local» guarda con `cambiarCfg` (lee la última config y guarda encima), ⛔ con la de la pantalla: son varios
+  tocando a la vez y la config se guarda entera. Si no la puede leer, ⛔ guarda.
+- Stunned ⛔ entra: hoy no tiene ingresos de compra en el libro. El parte de la mañana avisa sólo lo de BDI.
 
 ## El correo de los lunes (BDI, 12-oct-2026)
 
@@ -363,7 +383,15 @@ La Zebra está en la **misma compu** donde Lorena escanea (Darío). Sólo en la 
 
 Desde el Cyber, el Depósito de Zattia suma en Tienda Nube. La venta online sigue descontando del Local: si la prenda estaba
 en el depósito, el Local queda en negativo. La lista sigue siendo **una sola, con la suma de todo**, y al escanear la pantalla
-dice cuáles van a la **bolsa de pedidos** (una sola, sin separar por pedido; el local las reparte).
+dice cuáles van a la **bolsa de pedidos**.
+
+- 🔑 **Cada una dice de qué pedido es** (Darío 15-dic-2026, reporte d8f3ba45: «se confunden de bolsas»; maqueta con OK de Bruno
+  16-dic): ícono y `#7761` en la lista, la preparación y los papeles; al escanear, «Pedido #7761: a la bolsa» y **sale sola la
+  etiqueta de 50 × 25** (`buildPedidoPdf`) con número, producto y talle. Los números quedan congelados en la preparación
+  (casilla «Imprimir la etiqueta de pedido al escanear» en la preparación: viene prendida y la recuerda cada compu, Bruno 16-dic;
+  `nros`, uno por unidad de `paraPedido`; si falta alguno, ninguno: mejor sin número que con el de otro).
+- 🔑 **Dos pedidos del mismo producto: el más viejo primero** (Bruno 16-dic). Lo que el Local YA tiene cuenta como del más viejo
+  (`pedidosDeLoQueSeLleva`): si a la mañana se llevó la de #7758, la de la tarde es de #7764.
 
 - 🔴 **Después del corte el pedido RESERVA y el libro baja recién al ARMAR** (Bruno 16-nov, `esReservaTN`): el Local de una
   prenda pedida que está sólo en el depósito queda en 0, ⛔ en negativo, y la alerta ⛔ salía (25-nov: 0 renglones de pedido
@@ -383,7 +411,7 @@ dice cuáles van a la **bolsa de pedidos** (una sola, sin separar por pedido; el
 - 🔴 **Hay SKU repetidos** (17 el 1-nov; el corpiño y la bombacha Tayra comparten el suyo): ahí desempatan nombre y talle, y si
   no coinciden no hay alerta.
 - Los pedidos se leen al **Iniciar armado**, por `action=pedidos-web` de `repo-armado` (permiso de Reposición: quien arma puede no
-  tener la Caja; sólo la prenda, ni clienta ni plata). Si no se pueden leer, la pantalla lo dice y pregunta. Quedan congelados en
+  tener la Caja; sólo la prenda y el número, ni clienta ni plata). Si no se pueden leer, la pantalla lo dice y pregunta. Quedan congelados en
   el armado: ⛔ **un pedido cancelado con el armado empezado sigue diciendo «Pedido»**.
 - 🔴 **El negativo sale del último sync**: un pedido posterior no avisa. Por eso se actualiza el stock antes de iniciar.
 - **Apagado** frena el «llevar», salvo lo vendido: con el Local en negativo se lleva sólo eso (⛔ en BDI). **Todo exhibido** no

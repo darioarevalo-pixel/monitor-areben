@@ -57,7 +57,7 @@ export function Miniatura({ foto, w = 40, si_no }: { foto: string | null; w?: nu
   return <img src={fotoChica(foto)} alt="" width={w} height={Math.round(w * 1.35)} loading="lazy" decoding="async" onError={() => setRota(true)}
     style={{ flex: 'none', objectFit: 'cover', borderRadius: 6, background: '#f1f5f9' }} />
 }
-const Dot = ({ valores }: { valores: string[] }) => <span className="dot" style={{ background: colorDe(valores) ?? '#cbd5e1' }} />
+export const Dot = ({ valores }: { valores: string[] }) => <span className="dot" style={{ background: colorDe(valores) ?? '#cbd5e1' }} />
 /** Los chips de la variante: cada valor (modelo, color, talle). */
 export const ChipsVar = ({ valores }: { valores: string[] }) => <>{valores.map((v, i) => <span key={i} className="mini">{colorDe([v]) ? <Dot valores={[v]} /> : null}{v}</span>)}</>
 
@@ -306,20 +306,20 @@ function deshacer(e: Estado, i: number): Estado {
 }
 
 /** El buscador agrupado por producto y, adentro, por modelo (lo que no es color); el chip es el color (o lo que queda). */
-function agrupar(items: ItemCatalogoTN[]) {
-  const porProducto = new Map<number, ItemCatalogoTN[]>()
+export function agrupar<T extends Pick<ItemCatalogoTN, 'product_id' | 'nombre' | 'valores' | 'precio'>>(items: T[]) {
+  const porProducto = new Map<number, T[]>()
   for (const it of items) { const l = porProducto.get(it.product_id) ?? []; l.push(it); porProducto.set(it.product_id, l) }
   return [...porProducto.entries()].map(([product_id, its]) => {
-    const modDe = (it: ItemCatalogoTN) => it.valores.filter((v) => !colorDe([v])).join(' · ') || ' '
-    const mods = new Map<string, ItemCatalogoTN[]>()
+    const modDe = (it: T) => it.valores.filter((v) => !colorDe([v])).join(' · ') || ' '
+    const mods = new Map<string, T[]>()
     for (const it of its) { const k = modDe(it); const l = mods.get(k) ?? []; l.push(it); mods.set(k, l) }
-    const chip = (it: ItemCatalogoTN) => it.valores.filter((v) => colorDe([v])).join(' ') || it.valores.at(-1) || ''
+    const chip = (it: T) => it.valores.filter((v) => colorDe([v])).join(' ') || it.valores.at(-1) || ''
     return { product_id, nombre: its[0].nombre, precio: its[0].precio, items: its, mods: [...mods.entries()].map(([mod, l]) => ({ mod, items: l, chip })) }
   }).sort((a, b) => a.nombre.localeCompare(b.nombre))
 }
 
 /** La capa de la ventana (la de la maqueta: `.velo` + `.ficha` ancha), bajo `.ctn`. */
-function Capa({ children, onCerrar, titulo, extra }: { children: React.ReactNode; onCerrar: () => void; titulo?: React.ReactNode; extra?: React.ReactNode }) {
+export function Capa({ children, onCerrar, titulo, extra }: { children: React.ReactNode; onCerrar: () => void; titulo?: React.ReactNode; extra?: React.ReactNode }) {
   useEffect(() => {
     const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onCerrar() }
     window.addEventListener('keydown', k)

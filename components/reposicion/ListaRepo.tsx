@@ -28,7 +28,7 @@ export type VarLista = {
   min: number
   /** Pedidos: la cantidad ⛔ se cambia (Bruno 12-dic-2026). */
   fija?: boolean
-  marcas: { m: Marca; title: string }[]
+  marcas: { m: Marca; title: string; texto?: string }[]
   motivo?: string
   celdas: { k: string; v: ReactNode; tono?: 'da' | 'ok' | 'dev' }[]
 }
@@ -171,7 +171,7 @@ function PastillaVariante({ v, onCant }: { v: VarLista; onCant: (vid: string, n:
       )}
       {!v.fija && v.cant >= v.max && <span style={{ width: 24 }} />}
       {v.marcas.map((x) => (
-        <IconoMarca key={x.m} m={x.m} title={x.title} />
+        <IconoMarca key={x.m} m={x.m} title={x.title} texto={x.texto} />
       ))}
     </span>
   )
@@ -195,7 +195,7 @@ function DetalleProducto({ p }: { p: ProdLista }) {
               <b>{v.talle}</b>
               <span style={{ fontSize: font.xs, color: color.mut2 }}>{v.sku || 'sin SKU'}</span>
               {v.marcas.map((x) => (
-                <ChipMarca key={x.m} m={x.m} title={x.title} />
+                <ChipMarca key={x.m} m={x.m} title={x.title} texto={x.texto} />
               ))}
             </div>
             {v.motivo && (

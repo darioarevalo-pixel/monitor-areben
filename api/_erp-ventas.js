@@ -5,6 +5,9 @@
  * Lo arma `lib/erp/ventas-lista.core.js`; lo llama `api/_erp.js` (`vista=ventas-lista` y `vista=venta-extra`).
  */
 
+import { cambiosEnvioEnCurso } from './_erp-cambio-envio.js'
+import { devolucionesPendientes } from './_erp-cancelar.js'
+import { diferenciaParaLaFicha } from './_erp-diferencia.js'
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
@@ -181,6 +184,16 @@ export function filaCruda(v, a, numeros) {
 const COLUMNAS_027 = 'vendedor, entrega, facturar, notas'
 const COLUMNAS_LISTA = 'id, numero, cliente_id, marca, tipo, estado, origen, origen_ref, canal, deposito, total, prueba, usuario, ocurrida_en, gn_sale_id, detalle, pagos, facturas, cliente, tiene_cambio, venta_original_id'
 
+/** Las ventas con la diferencia de un «Cambiar producto» sin cerrar: id → `{ pendiente, forma, pide_plata_en }`. Sin la sql/105, ninguna. */
+async function diferenciasPendientes(sb) {
+  const r = await sb.from('venta_diferencia_vigente').select('venta_id, pendiente, forma, pide_plata_en').eq('prueba', false).or('pendiente.gt.0.01,pendiente.lt.-0.01').limit(1000)
+  if (r.error) {
+    if (r.error.code !== '42P01' && r.error.code !== 'PGRST205') console.error('[erp] ventas: diferencias', r.error.message)
+    return new Map()
+  }
+  return new Map(r.data.map((d) => [d.venta_id, { ...d, pendiente: Number(d.pendiente) }]))
+}
+
 /**
  * Las ventas propias del período (días argentinos, `desde`..`hasta` inclusive) + los pedidos de TN sin pagar (los
  * abiertos HOY, de cualquier fecha: `pedidos` ya leídos por `pedidosSinPagar`), armadas para la lista.
@@ -208,7 +221,14 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // tiene que hacer algo. Sin la 028 (otra base) la vista ⛔ está y ⛔ hay ninguna.
   const pendientes028 = deps.sb || ids ? { data: [] } : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
   const vueltas = new Map((pendientes028.error ? [] : pendientes028.data).map((x) => [x.venta_id, x.vuelta]))
-  const fuera = [...vueltas.keys()].filter((id) => !ventas.some((v) => v.id === id))
+  // «Pendiente de devolución» (Bruno 14-dic, motor sql/104): también de cualquier mes, hasta que Administración la registra.
+  const aDevolver = deps.sb ? new Map() : await devolucionesPendientes(sb)
+  // La DIFERENCIA de un «Cambiar producto» sin cerrar (Bruno 14-dic, motor sql/105): tampoco mira el mes («Pendientes»).
+  const diferencias = deps.sb && !deps.diferencias ? new Map() : await (deps.diferencias ?? diferenciasPendientes)(sb)
+  // Los cambios con envío en curso (sql/106): sólo para quien los ve (`deps.conCambiosEnvio`), tampoco miran el mes.
+  const cambiosEnvio = deps.conCambiosEnvio ? await cambiosEnvioEnCurso(sb) : new Map()
+  const delPeriodo = new Set(ventas.map((v) => v.id))
+  const fuera = [...new Set([...vueltas.keys(), ...(ids ? [] : aDevolver.keys()), ...(ids ? [] : diferencias.keys()), ...(ids ? [] : cambiosEnvio.keys())])].filter((id) => !ventas.some((v) => v.id === id))
   if (fuera.length) ventas.push(...await enTandas(fuera, (t) => leerTodo(sb, 'venta_ficha', (q) => deLinea(q.select(COLUMNAS_LISTA).in('id', t)).order('id'))))
   const numeros = new Map(ventas.map((v) => [v.id, v.numero]))
   const faltan = ventas.map((v) => v.venta_original_id).filter((id) => id && !numeros.has(id))
@@ -228,7 +248,7 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // Una venta de TN sin nombre ni del ERP ni de GN (Stunned no tiene GN detrás) ⛔ queda «sin nombre» para siempre: se lee de TN EN VIVO,
   // como el pedido sin pagar (Bruno, 26-oct). Desde la sql/059 del motor la venta `tn` nace con la ficha del comprador ⇒ esto
   // queda para las que todavía ⛔ la tienen.
-  const crudas = ventas.map((v) => ({ ...filaCruda(v, a, numeros), origen_ref: v.origen_ref }))
+  const crudas = ventas.map((v) => ({ ...filaCruda(v, a, numeros), origen_ref: v.origen_ref, aDevolver: aDevolver.get(v.id) ?? 0, diferencia: diferencias.get(v.id) ?? null, cambioEnvio: cambiosEnvio.get(v.id) ?? null, fueraDelPeriodo: !delPeriodo.has(v.id) }))
   const sinNombre = deps.compradores ? ventasDeTnSinNombre(crudas) : []
   if (sinNombre.length) {
     const nombres = await deps.compradores(sinNombre.map(({ tienda, tnId }) => ({ tienda, tnId })))
@@ -764,7 +784,11 @@ async function delMotorParaLaFicha(marca, id, deps) {
     const [h, n] = await Promise.all([m.historialDe(db, { venta_id: id }), m.notasDe(db, { venta_id: id })])
     // Las correcciones de precio (sql/036): una base sin la 036 ⛔ tiene la tabla ⇒ vacías, ⛔ rompe la ficha.
     const c = await (deps.correccion !== undefined ? deps.correccion : await moduloDelMotor('correccion'))?.correccionesDe?.(db, { venta_id: id }).catch(() => null)
-    return { h, n, c }
+    // La diferencia de un «Cambiar producto» (sql/105): si ⛔ se puede leer, la ficha se abre igual.
+    const d = await (deps.diferenciaDe ?? diferenciaParaLaFicha)(db, id).catch((e) => { console.error('[erp] venta-extra: diferencia', e?.message ?? e); return null })
+    // Los cobros en plata como valen hoy (sql/042): «Cambiar cuenta» los manda como están y cambia sólo la cuenta real.
+    const cobros = await cobrosEnPlata(db, id, deps).catch((e) => { console.error('[erp] venta-extra: cobros', e?.message ?? e); return [] })
+    return { h, n, c, d, cobros }
   })
   if (r.status) return { ediciones: [], notas: [], nota: null, correcciones: [], motor: r.error }
   const ediciones = (r.h.ok ? r.h.ediciones : []).map((e) => ({ campo: e.campo, antes: textoDeCampo(e.campo, e.antes), despues: textoDeCampo(e.campo, e.despues), usuario: e.usuario, cuando: e.en }))
@@ -775,7 +799,17 @@ async function delMotorParaLaFicha(marca, id, deps) {
     versiones.forEach((x, i) => notas.push({ cuando: x.creada_en, texto: x.texto, de: deDondeNota(x), reemplaza: i ? versiones[i - 1].texto : null }))
   }
   const correcciones = r.c?.ok ? r.c : { correcciones: [], total: null, cobrado: null, diferencia: 0 }
-  return { ediciones, notas, nota: vigente ? { id: vigente.id, texto: vigente.texto, de: deDondeNota(vigente) } : null, correcciones, motor: null }
+  return { ediciones, notas, nota: vigente ? { id: vigente.id, texto: vigente.texto, de: deDondeNota(vigente) } : null, correcciones, diferencia: r.d ?? null, cobros: r.cobros, motor: null }
+}
+
+/** Los pagos vigentes que son plata que entró (`MEDIOS_COBRO` del motor, la misma lista que acepta la corrección). */
+export async function cobrosEnPlata(db, id, deps = {}) {
+  const m = deps.correccionMedio !== undefined ? deps.correccionMedio : await moduloDelMotor('correccion-medio')
+  if (typeof m?.pagosVigentes !== 'function') return []
+  const { medioDeCuenta } = await import('../motor/cuentas/cuentas.mjs')
+  return (await m.pagosVigentes(db, id))
+    .map((p) => ({ id: p.id, monto: p.monto, medio: p.medio ?? medioDeCuenta({ medio: p.cuenta_medio, nombre: p.cuenta }), cuenta: p.cuenta_cobro_id, cuentaReal: p.cuenta_real_id ?? null }))
+    .filter((p) => p.monto > 0 && m.MEDIOS_COBRO.includes(p.medio))
 }
 
 /** «camila» · «vino con el pedido de Tienda Nube» · «importada del Excel» (diseño §5). */

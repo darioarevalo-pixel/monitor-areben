@@ -75,7 +75,7 @@ describe('la lista', () => {
   it('vistas con su número, resumen arriba y la prueba dicha', async () => {
     await montar()
     const vistas = [...host.querySelectorAll('[role="tab"]')].map((t) => t.textContent)
-    expect(vistas).toEqual(['Todas3', 'A preparar1', 'Listas0', 'A desarmar0', 'Sin pagar0', 'Para cancelar0', 'Pendientes1', 'Sin factura2', 'Anuladas1'])
+    expect(vistas).toEqual(['Todas3', 'A preparar1', 'Listas0', 'A desarmar0', 'Sin pagar0', 'Para cancelar0', 'Pendientes1', 'Pendiente de devolución0', 'Sin factura2', 'Anuladas1'])
     expect(todo()).toContain('$ 205.390') // vendido: 18.990 + 186.400 (la anulada ⛔)
     expect(todo()).toContain('$ 93.200') // por cobrar
     await clic(boton(/^Pendientes/))
@@ -169,6 +169,44 @@ describe('la ficha y las ventanas', () => {
     expect((boton('Guardar') as HTMLButtonElement).disabled).toBe(true)
     await clic(boton('Cambiar producto'))
     expect(irACaja).toHaveBeenCalledWith('cambio', '301') // con el número: la pantalla Cambio arranca con esa venta (13-dic)
+  })
+
+  // Bruno 17-dic (Tablero 2557): una online que la clienta YA tiene se cambia en la Caja, ⛔ en el pedido de Tienda Nube.
+  describe('«Cambiar producto» de una venta online, según el estado', () => {
+    const online = (tnEstado: string, o: Record<string, unknown> = {}) => V({ id: 'v2', numero: 34480, origen: 'tn', prueba: false, tnEstado, total: 186400, ...o })
+    const conVenta = async (f: FilaVentaLista, hacer: () => Promise<void>) => {
+      const antes = { ...ficha.venta }
+      Object.assign(ficha.venta, { numero: 34480, origen: 'tn', origenRef: 'bdi:999', prueba: false })
+      leerListaDeVentas.mockResolvedValueOnce({ filas: [f], desde: '2026-10-01', hasta: '2026-10-18', puede })
+      try { await montar(); await clic(filaDe('#34480')); await act(async () => {}); await hacer() } finally { Object.assign(ficha.venta, antes) }
+    }
+    const elBoton = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cambiar producto') as HTMLButtonElement
+    for (const estado of ['entregado', 'retirado']) {
+      it(`${estado}: abre la Caja con esa venta`, () => conVenta(online(estado), async () => {
+        expect(elBoton().disabled).toBe(false)
+        await clic(elBoton())
+        expect(irACaja).toHaveBeenCalledWith('cambio', '34480')
+      }))
+    }
+    it('en camino: sigue con candado', () => conVenta(online('despachado'), async () => {
+      expect(elBoton().disabled).toBe(true)
+      expect(elBoton().title).toBe('El pedido ya salió.')
+    }))
+    it('empaquetado para retirar: sigue con candado', () => conVenta(online('listo', { envioTipo: 'pickup' }), async () => {
+      expect(elBoton().disabled).toBe(true)
+      expect(elBoton().title).toBe('Empaquetado: desempaquetar primero.')
+    }))
+    it('entregada pero de prueba: candado, con el porqué', () => conVenta(online('entregado', { prueba: true }), async () => {
+      expect(elBoton().disabled).toBe(true)
+      expect(elBoton().title).toContain('Venta de prueba')
+    }))
+    it('desde el ⋯ de la lista: la entregada va directo a la Caja', async () => {
+      leerListaDeVentas.mockResolvedValueOnce({ filas: [online('entregado')], desde: '2026-10-01', hasta: '2026-10-18', puede })
+      await montar()
+      await clic(boton('Más acciones de la venta #34480', filaDe('#34480')))
+      await clic([...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent?.includes('Cambiar producto'))!)
+      expect(irACaja).toHaveBeenCalledWith('cambio', '34480')
+    })
   })
 
   it('una anulada ⛔ se edita', async () => {

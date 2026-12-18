@@ -97,18 +97,27 @@ export function useAutosave<T>(
     }
   }, [sinGuardar, intentar])
 
+  // 🔴 14-dic-2026: el guardado al SALIR corría en cada redibujo. Dependía de `persistUno`, que cambia cada vez que se relee
+  // la lista (la solicitud llega como un objeto nuevo): guardar → releer → redibujar → guardar otra vez. Con un guardado sin
+  // confirmar eran 111 lecturas de la lista en un segundo y el navegador cortaba todo con «Failed to fetch». Ahora corre una
+  // sola vez, al salir de verdad, con lo último de `persistUno`; y si ya hay un guardado en vuelo, ése termina el trabajo.
+  const persistRef = useRef(persistUno)
+  const aListaRef = useRef(aLista)
+  useEffect(() => {
+    persistRef.current = persistUno
+    aListaRef.current = aLista
+  }, [persistUno, aLista])
   useEffect(() => {
     return () => {
       const w = actual.current
-      if (w !== guardado.current) {
-        void persistUno(w).then((ok) => {
-          if (!ok) return
-          guardado.current = w
-          for (const s of aLista(w)) eliminarRespaldoSiIgual(s)
-        })
-      }
+      if (w === guardado.current || enVuelo.current) return
+      void persistRef.current(w).then((ok) => {
+        if (!ok) return
+        guardado.current = w
+        for (const s of aListaRef.current(w)) eliminarRespaldoSiIgual(s)
+      })
     }
-  }, [persistUno, aLista])
+  }, [])
 
   const reintentar = useCallback(() => {
     setGuardando(true)

@@ -45,13 +45,18 @@ export type RepoCfg = {
    */
   enPreparacion?: Record<string, EnPreparacion>
   /**
+   * Zattia: cuándo se tocó «Listo para local» de cada producto (pid → hora ISO del stock que se veía). Lo que entró de una
+   * compra DESPUÉS de esa hora vuelve a quedar en preparación (Darío, 16-dic-2026). ⚠️ Viaja en `leerRepoConfig`.
+   */
+  listos?: Record<string, string>
+  /**
    * «Escaneo: Origen / Destino» por línea y sentido (Bruno 12-dic-2026, `escaneo.ts`). Lo que falta va por defecto.
    * ⚠️ Tiene que viajar en `leerRepoConfig`, igual que `ventas`.
    */
   escaneo?: CfgEscaneo
 }
 
-export type EnPreparacion = { desde: string; nombre?: string }
+export type EnPreparacion = { desde: string; nombre?: string; proveedor?: string }
 
 export function repoCfgDefault(): RepoCfg {
   return { mins: {}, apagados: [], defaultMin: 4, reservaDeposito: 1, reservaTodos: true, topes: {}, catsOff: [], prioridadRetiro: 'deposito' }

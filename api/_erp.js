@@ -153,7 +153,13 @@ import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
+import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
+import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
+import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
+import { ACCIONES_DIFERENCIA, accionDeDiferencia, pagosDeLaDiferencia, ventasConPagoPosible } from './_erp-diferencia.js'
+import { pagosDeDiferencias } from './_pagos-diferencias.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
@@ -258,14 +264,14 @@ export async function leerMes(mes) {
   const delErp = await Promise.all(MARCAS.map(async (marca) => {
     const leido = await conMotor(marca, 'La facturación de las ventas de Areben Gestión', async (db) => {
       const { cobrosPropios } = await import('../motor/venta/facturar.mjs')
-      const { cobros: propios } = await cobrosPropios(db, mes)
+      const { cobros: propios, cambios } = await cobrosPropios(db, mes)
       const ids = [...new Set(propios.map((c) => c.venta_id))]
       const [fichas, pagos, sinPlata] = await Promise.all([
         ids.length ? db.query(SQL_FICHAS_ERP, [ids]) : { rows: [] },
         db.query(SQL_PAGOS_A_CUENTA_ERP, [mes]),
         db.query(SQL_CUENTAS_SIN_PLATA),
       ])
-      return { propios, fichas: fichas.rows, pagos: pagos.rows, sinPlata: sinPlata.rows.map((r) => r.nombre) }
+      return { propios, cambios, fichas: fichas.rows, pagos: pagos.rows, sinPlata: sinPlata.rows.map((r) => r.nombre) }
     })
     if (leido.error) throw new Error(leido.error)
     const e = cobrosDeVentasErp(marca, leido)
@@ -965,11 +971,13 @@ export async function ticketDeVentaErp({ marca, id }) {
 async function devolucionDeVenta(sb, f) {
   const { vueltaDe, pagosDePlata, pinEn } = await import('../motor/venta/devolucion.core.mjs')
   const [tienda, tnId] = f.origen === 'tn' ? String(f.origen_ref || '').split(':') : []
-  const [pagos, orden, devs, volvio] = await Promise.all([
+  const [pagos, orden, devs, volvio, pend] = await Promise.all([
     sb.from('venta_pago').select('monto, cuenta:cuenta_cobro_id (medio)').eq('venta_id', f.id),
     tienda && /^\d+$/.test(tnId || '') ? sb.from('tn_orden').select('estado').eq('tienda', tienda).eq('tn_id', tnId).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('venta_devolucion').select('forma, medio, monto, usuario, ocurrida_en, cuenta:cuenta_cobro_id (nombre)').eq('venta_id', f.id).order('ocurrida_en'),
     sb.from('venta_vuelta').select('usuario, vuelta_en').eq('venta_id', f.id).maybeSingle(),
+    // «Pendiente de devolución» (motor sql/104). Sin la tabla (otra base) ⛔ hay ninguna.
+    sb.from('venta_devolucion_pendiente').select('monto, medio, usuario, creada_en, registrada_por, registrada_en').eq('venta_id', f.id).maybeSingle(),
   ])
   if (pagos.error) throw new Error(`venta_pago: ${pagos.error.message}`)
   if (orden.error) throw new Error(`tn_orden: ${orden.error.message}`)
@@ -977,6 +985,7 @@ async function devolucionDeVenta(sb, f) {
   return devolucionDeFicha({
     plata, subtotal: Number(f.subtotal), total: Number(f.total), vueltaSiAnula: vueltaDe(orden.data?.estado ?? null), pin: pinEn(f.marca),
     devoluciones: devs.error ? [] : devs.data, volvio: volvio.error ? null : volvio.data, conDevolucion: !devs.error,
+    pendiente: pend?.error ? null : pend?.data ?? null,
   })
 }
 
@@ -1775,10 +1784,12 @@ async function esperarTransferencia({ sb, db, marca, c, espera, usuario, reglas 
     return { llego: false, para: { desde, cruce: { estado: 'sin_cuenta', motivo: 'Esta tienda todavía no tiene la cuenta de Mercado Pago conectada: mirá el comprobante en el teléfono de la clienta y confirmá con el número de operación.' } } }
   }
   const hace2d = new Date(Date.parse(desde) - 2 * 86400000).toISOString()
-  const [porDia, unoSolo, sumados, deCambios] = await Promise.all([
+  const [porDia, unoSolo, sumados, deDiferencias, deCambios] = await Promise.all([
     Promise.all(diasDelCruce(Date.parse(desde), ahora).map((dia) => pagosDelDia(sb, usos, dia))),
     sb.from('caja_venta').select('mp_pago_id').eq('store', marca).not('mp_pago_id', 'is', null).gte('creada_en', hace2d),
     sb.from('caja_venta_mp').select('mp_pago_id').eq('store', marca).gte('creado_en', hace2d),
+    // Los que cobraron la diferencia de un «Cambiar producto», de las dos marcas (Bruno 14-dic).
+    pagosDeDiferencias({ sb, store: marca, desde: hace2d }),
     // El pago atado (`pago_id`) y los de «Varios pagos» (`pagos`).
     db.query(`select detalle->'mp'->>'pago_id' as id from venta where marca = $1 and estado = 'confirmada' and detalle->'mp'->>'pago_id' is not null and registrada_en >= $2
       union all select jsonb_array_elements_text(detalle->'mp'->'pagos') from venta where marca = $1 and estado = 'confirmada' and jsonb_typeof(detalle->'mp'->'pagos') = 'array' and registrada_en >= $2`, [marca, hace2d]),
@@ -1787,7 +1798,7 @@ async function esperarTransferencia({ sb, db, marca, c, espera, usuario, reglas 
   if (sumados.error && sumados.error.code !== '42P01') throw new Error(sumados.error.message)
   const vistos = new Set()
   const pagos = porDia.flatMap((x) => x.pagos).filter((p) => !vistos.has(p.id) && vistos.add(p.id))
-  const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id).concat(deCambios.rows.map((r) => r.id))
+  const reclamados = [...(unoSolo.data || []), ...(sumados.data || [])].map((r) => r.mp_pago_id).concat(deCambios.rows.map((r) => r.id), deDiferencias)
   if (c.salida) {
     const sal = await salidaDelCambio({ db, c, espera, desde, pagos, reclamados, usuario, reglas })
     if (sal) return sal
@@ -2404,6 +2415,41 @@ export default async function handler(req, res) {
       const r = await aplicarCambioTN({ body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor, pedidosParaStock })
       return res.status(r.status === 200 ? 200 : r.status || 200).json(r.status && r.status !== 200 ? { error: r.error, codigo: r.codigo, parcial: r.parcial } : r)
     }
+    // El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557): `api/_erp-cambio-envio.js`. 🔒 Está por la mitad: sólo `veCambioEnvio`.
+    const pidePlataCambio = req.method === 'GET' ? req.query.vista === 'cambio-envio-pagos' : ACCIONES_CAMBIO_PLATA.includes(body.accion)
+    if (pidePlataCambio) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const r = req.method === 'GET' ? await pagosDelCambio({ marca, ventaId: String(req.query.ventaId || ''), id: String(req.query.id || ''), monto: req.query.monto }, { conMotor })
+        : await accionDelCambio({ accion: body.accion, body, usuario: perfil.name }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
+    const pideCambioEnvio = req.method === 'GET' ? req.query.vista === 'cambio-envio' : body.accion === 'cambio-envio-crear' || body.accion === 'cambio-envio-cancelar'
+    if (pideCambioEnvio) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const sobre = String(req.headers['x-monitor-auth'] || ''), usuario = perfil.name
+      const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || ''), sobre }, { conMotor })
+        : body.accion === 'cambio-envio-crear' ? await crearCambioEnvioErp({ body, usuario, sobre }, { conMotor }) : await cancelarCambioEnvioErp({ body, usuario }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
+    // Cobrar o devolver la diferencia de ese cambio (Bruno 14/16-dic, Tablero 2556): `api/_erp-diferencia.js`.
+    if (req.method === 'GET' && (req.query.vista === 'diferencia-pagos' || req.query.vista === 'diferencia-posibles')) {
+      const marca = String(req.query.marca || '')
+      const r = req.query.vista === 'diferencia-pagos'
+        ? await pagosDeLaDiferencia({ marca, id: String(req.query.id || ''), monto: req.query.monto }, { conMotor })
+        : await ventasConPagoPosible({ marca }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (req.method === 'POST' && ACCIONES_DIFERENCIA.includes(body.accion)) {
+      const r = await accionDeDiferencia({ accion: body.accion, body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor })
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
     if (req.method === 'POST' && body.accion === 'poner-vinculo') {
       const r = await ponerVinculoErp({ body, usuario: perfil.name || perfil.user || null }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
@@ -2659,7 +2705,7 @@ export default async function handler(req, res) {
       let tPedidos = 0
       const p = (MARCAS.includes(marca) ? pedidosSinPagar({ marca }) : Promise.resolve({ pedidos: [] })).finally(() => { tPedidos = Date.now() - t0 })
       p.catch(() => {}) // si la lista corta antes (400), el rechazo ⛔ queda suelto; el await de adentro lo sigue tirando
-      const r = await listaDeVentas({ marca, desde: String(req.query.desde || ''), hasta: String(req.query.hasta || ''), pedidos: p.then((x) => x.pedidos || []), tnLeidaEn: p.then((x) => x.leidaEn ?? null), linea: String(req.query.linea || '') }, { compradores: compradoresTn })
+      const r = await listaDeVentas({ marca, desde: String(req.query.desde || ''), hasta: String(req.query.hasta || ''), pedidos: p.then((x) => x.pedidos || []), tnLeidaEn: p.then((x) => x.leidaEn ?? null), linea: String(req.query.linea || '') }, { compradores: compradoresTn, conCambiosEnvio: veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) })
       // Dónde se va el tiempo (DevTools › Network › Timing): para cazar los picos de 8 s.
       const tp = await p.then((x) => x.tiempos || {}, () => ({}))
       res.setHeader('Server-Timing', [`pedidos;dur=${tPedidos}`, ...Object.entries(tp).map(([k, v]) => `${k};dur=${v}`), ...Object.entries(r.tiempos || {}).map(([k, v]) => `${k};dur=${v}`), `total;dur=${Date.now() - t0}`].join(', '))
@@ -2679,7 +2725,10 @@ export default async function handler(req, res) {
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'venta-extra') {
-      const r = await extraDeVenta({ marca: String(req.query.marca || ''), id: String(req.query.id || '') })
+      const marca = String(req.query.marca || ''), id = String(req.query.id || '')
+      const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
+      const [r, cambiosEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined])
+      if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'ventas') {
@@ -2810,6 +2859,17 @@ export default async function handler(req, res) {
     }
     if (body.accion === 'anular') {
       const r = await anularVentaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    // «Cancelar» con motivo (Bruno 14-dic): la anulación de arriba + el ajuste «Sin stock», la alerta y la devolución pendiente.
+    if (body.accion === 'cancelar') {
+      if (!MARCAS.includes(String(body.marca || ''))) return res.status(400).json({ error: 'Marca inválida' })
+      const r = await cancelarVentaPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor, anular: anularVentaPropia })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'registrar-devolucion') {
+      if (!MARCAS.includes(String(body.marca || ''))) return res.status(400).json({ error: 'Marca inválida' })
+      const r = await registrarDevolucionPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio') {

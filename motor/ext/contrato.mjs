@@ -23,11 +23,14 @@ export const PERMISOS = Object.freeze({
   'locations:read': { explica: 'Leer la ubicación física de cada variante por depósito.', datos: 'Código de barras, SKU, depósito y ubicación.' },
   'variants:read': { explica: 'Leer el catálogo de variantes, para escanear.', datos: 'Producto, talle o modelo, SKU, código de barras y si está activa.' },
   'stock:read': { explica: 'Leer el stock de cada variante: disponible, físico, reservado, en bolsas y por depósito.', datos: 'Solo cantidades por variante y depósito, con su SKU y código de barras. Ni precios ni costos.' },
+  // Darío, 14-dic: la app de Ger que publica en Mercado Libre necesita el costo para calcular el precio. Sólo el costo vigente.
+  'costs:read': { explica: 'Leer el costo vigente de cada producto, para calcular precios de venta (por ejemplo, Mercado Libre).', datos: 'Producto, nombre, costo unitario vigente y desde cuándo vale. Ni márgenes, ni listas de precios, ni proveedor.' },
 })
 
 /** Lo que un token ⛔ puede hacer nunca (B.4). Cada línea tiene su control y su prueba en `test/ext-pg.mjs` y `test/ext.test.mjs`. */
 export const NUNCA = Object.freeze([
-  'Ver costos, márgenes ni listas de precios.',
+  'Ver márgenes ni listas de precios.',
+  'Ver costos sin `costs:read`.',
   'Ver el documento o el domicilio del cliente, salvo el destinatario de un canje o un reemplazo con `internal_orders:sensitive`.',
   'Ver el teléfono o el mail del cliente, o el precio por renglón, sin `wholesale_orders:sensitive`.',
   'Leer datos de otro negocio.',
@@ -176,6 +179,11 @@ export function varianteExterna(v) {
   return { product_id: Number(v.product_id), size_id: Number(v.size_id), sku: v.sku ?? null, barcode: v.barcode ?? null, name: v.nombre ?? null, size: v.talle ?? null, image_url: v.foto ?? null, active: v.activa === true, updated_at: instante(v.actualizado_en) }
 }
 
+/** Una fila de `listarCostos`: el costo es del PRODUCTO (⛔ variante, `sql/009`). Sin costo cargado, `unit_cost` en `null`. */
+export function costoExterno(c) {
+  return { product_id: Number(c.product_id), name: c.nombre ?? null, active: c.activo === true, unit_cost: c.costo == null ? null : monto(c.costo), valid_from: instante(c.vigente_desde), updated_at: instante(c.actualizado_en) }
+}
+
 /** Una fila de `listarStock` (`lib/ext/stock.mjs`), en el contrato. Las cantidades van ENTERAS y, si son negativas, tal cual. */
 export function stockExterno(f) {
   return {
@@ -295,6 +303,15 @@ export const ESQUEMAS = Object.freeze({
     updated_at: s('string', 'Último cambio de la variante o de su producto.', { format: 'date-time' }),
   }),
   ExtVariantsPage: pagina('Una página de variantes.', 'ExtVariant'),
+  ExtCost: cerrado('El costo vigente de un producto del negocio del token. Es del producto: todas sus variantes cuestan lo mismo.', {
+    product_id: s('integer', 'Producto, el mismo `product_id` de `/variants` y `/stock`.'),
+    name: n('string', 'Nombre del producto.'),
+    active: s('boolean', 'El producto está activo.'),
+    unit_cost: { ...montoS('Costo unitario vigente, en pesos.'), type: ['string', 'null'], description: 'Costo unitario vigente, en pesos. Texto decimal, para no perder precisión. `null` si el producto no tiene costo cargado.' },
+    valid_from: instanteS('Desde cuándo vale ese costo. `null` si no tiene.'),
+    updated_at: s('string', 'El último cambio del costo o del producto. Es lo que usa `updated_since`.', { format: 'date-time' }),
+  }),
+  ExtCostsPage: pagina('Una página de costos.', 'ExtCost'),
   ExtStockWarehouse: cerrado('Lo que hay en un depósito.', {
     warehouse: s('string', 'El depósito, con los valores de `/locations`. `store` es el local. El depósito es `warehouse` en Zattia y Stunned y `retail_warehouse` en BDI. `event` aparece solo mientras Stunned tenga el Evento activo.', { enum: [...WAREHOUSES, 'other'] }),
     quantity: s('integer', 'Unidades en el estante de ese depósito, según el libro de stock. Puede ser negativa.'),

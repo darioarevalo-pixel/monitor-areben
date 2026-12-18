@@ -266,7 +266,7 @@ export type FichaDeVenta = {
     /** Corregida (motor sql/088): nació de una corrección / la cantidad vendida si después se sacó algo. */
     agregada?: boolean; cantidadOriginal?: number | null
   }>
-  pagos: Array<{ cuenta: string | null; medio: string | null; monto: number; base: number | null; porcentaje: number | null }>
+  pagos: Array<{ id?: string; cuenta: string | null; medio: string | null; monto: number; base: number | null; porcentaje: number | null }>
   anulacion: { motivo: string; usuario: string; anuladaEn: string; devolucion: unknown; vuelta: Vuelta } | null
   /** §17: lo que se devuelve al anular y si la prenda ya volvió (null = el servidor viejo ⛔ lo manda). */
   devolucion: DevolucionDeVenta | null
@@ -309,7 +309,31 @@ export type DevolucionDeVenta = {
   aLista: number
   devoluciones: Array<{ forma: 'plata' | 'saldo'; cuenta: string | null; medio: string | null; monto: number; usuario: string; en: string }>
   volvio: { usuario: string; en: string } | null
+  /** «Pendiente de devolución» (motor sql/104): la plata de TN que devuelve Administración. `registradaEn` = ya la devolvió. */
+  pendiente?: { monto: number; medio: string | null; usuario: string; en: string; registradaPor: string | null; registradaEn: string | null } | null
 }
+
+/** Lo que devuelve «Cancelar venta» (`api/_erp-cancelar.js`). */
+export type CancelacionHecha = {
+  ok: true
+  vuelta: Vuelta
+  devolucion: { forma: string; monto: number; pagos: Array<{ medio: string | null; monto: number }> } | null
+  saldo: number | null
+  ncPendiente: boolean
+  /** El ajuste «Sin stock», o null. `error` = la venta se canceló pero el ajuste ⛔ se hizo. */
+  ajuste: { numero: number } | { error: string } | null
+  alertas: Array<{ titulo: string; quedan: Record<string, number> } | { error: string }>
+  /** La plata quedó «Pendiente de devolución» (venta de Tienda Nube con «Devolver la plata»). */
+  pendiente: { monto: number; tarea?: { error: string } } | null
+  /** La venta es de Tienda Nube: el pedido se cancela a mano en Tienda Nube. */
+  tiendaNube: boolean
+}
+
+export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; devolucion: { forma: 'plata' | 'saldo' }; cliente?: { doc: string; nombre: string } }) =>
+  pedir<CancelacionHecha>(post({ accion: 'cancelar', marca, ...x }), '', 'No se pudo cancelar.')
+
+export const registrarDevolucion = (marca: MarcaErp, ventaId: string) =>
+  pedir<{ ok: true; monto: number }>(post({ accion: 'registrar-devolucion', marca, ventaId }), '', 'No se pudo registrar la devolución.')
 
 export const anularVenta = (marca: MarcaErp, ventaId: string, motivo: string, devolucion: { forma: 'plata' | 'saldo' }, cliente?: { doc: string; nombre: string }) =>
   pedir<{ ok: true; movimientos: number; ncPendiente: boolean; vuelta: Vuelta; devolucion: { forma: string; monto: number; pagos: Array<{ medio: string | null; monto: number }> } | null; saldo: number | null }>(
@@ -556,6 +580,14 @@ export type FilaVentaLista = {
   pedidoEn: string
   cliente: string; clienteDe: 'erp' | 'gn' | 'tn' | 'falta' | null; clienteId: string | null; total: number; saldo: number
   estadoKey: string; cobroKey: string; origenTexto: string; vendio: string
+  /** El estado que se muestra: con la diferencia de un «Cambiar producto» sin cobrar, «Espera el cobro» / «Se cobra al retirar». */
+  estadoVisto?: string
+  /** La diferencia sin cerrar de un «Cambiar producto» (> 0 falta cobrar · < 0 sobró). */
+  diferencia?: { pendiente: number; forma: string | null; pidePlata: boolean } | null
+  /** El cambio con envío en curso (motor sql/106): lo ve quien lo ve. */
+  cambioEnvio?: { envio: number | null; diferencia: number } | null
+  /** De otro período: está en la lista por su diferencia (⛔ suma a lo vendido). */
+  fueraDelPeriodo?: boolean
   factura: { numero: string; de: 'erp' | 'gn' } | null; facturada: boolean
   nota: { id: string; texto: string; de: string } | null; entrega: { tipo: string; direccion?: string } | null
   prueba: boolean; anulada: boolean; tieneCambio?: boolean; link: string | null; unidades: number | null; busca: string
@@ -596,7 +628,42 @@ export const buscarEnVentas = (marca: MarcaErp, q: string, desde: string, hasta:
 export const leerVentasAnteriores = (marca: MarcaErp, antes: string, limite: number, linea: '' | 'zattia' | 'stunned' = '') =>
   pedir<{ filas: FilaVentaLista[]; hayMas: boolean }>(null, `&vista=ventas-anteriores&marca=${marca}&antes=${encodeURIComponent(antes)}&limite=${limite}${linea ? `&linea=${linea}` : ''}`, 'No se pudieron leer las ventas.')
 
+// ── Cobrar o devolver la diferencia de «Cambiar producto» (Bruno 14/16-dic; `api/_erp-diferencia.js`) ──
+export type DiferenciaDeVenta = {
+  estado: 'a_cobrar' | 'a_devolver' | 'pendiente_devolucion' | 'cobrada' | 'devuelta' | 'saldo' | 'sin_diferencia'
+  pendiente: number; bruto: number; bonificacion: number; resto: number; descuento: number; forma: string | null; porcentaje: number
+  favor: { plata: number; lista: number; medio_pct: number } | null
+  motivo: string; cambio: { id: string; en: string; pedido: number | null }; editable: boolean
+  cobros: Array<{ id: string; que: 'cobro' | 'devolucion' | 'saldo'; en: string; monto: number; monto_lista: number | null; venta_pago_id: string | null; mp_pago_id: string | null; comprobante: boolean; encargada: string | null; forma: string | null }>
+  total: number; cobrado: number; retira: boolean; formas: string[]; estado_pedido: string | null
+  eventos: Array<{ que: string; en: string; venta_pago_id: string | null; monto: number | null; cuenta: string | null }>
+  /** Por dónde se puede devolver lo que sobró. */
+  devolverPor: Array<{ id: string; nombre: string }>
+}
+export type PagoParaElegir = { id: string; monto: number; cuando: string; origen: string; antes: boolean; mismo: boolean; tomado: boolean; tomadoPor: string | null; descartado: boolean }
+export const leerPagosDeDiferencia = (marca: MarcaErp, id: string, monto?: number) =>
+  pedir<{ pagos: PagoParaElegir[]; posibles: PagoParaElegir[]; sinCuenta?: boolean }>(null, `&vista=diferencia-pagos&marca=${marca}&id=${id}${monto ? `&monto=${monto}` : ''}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
+/** Qué ventas de la lista tienen un «Pago posible». */
+export const leerPagosPosibles = (marca: MarcaErp) =>
+  pedir<{ ventas: string[] }>(null, `&vista=diferencia-posibles&marca=${marca}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
+type HechoDiferencia = { ok: true; ya_existia?: boolean; diferencia: DiferenciaDeVenta; ajuste?: { numero: number; deshecho?: boolean } | null; alertas?: unknown[]; monto?: number; tarea?: { error: string } }
+export type PinEncargada = { persona: string; pin: string }
+/** Cada guardado lleva su `ref`: el reintento devuelve lo mismo. */
+const diferencia = (accion: string, fallo: string) => (marca: MarcaErp, ventaId: string, b: Record<string, unknown> & { ref: string }) =>
+  pedir<HechoDiferencia>(post({ accion, marca, ventaId, ...b }), '', fallo)
+export const cobrarDiferencia: (m: MarcaErp, v: string, b: { ref: string; forma: string; monto: number; pago?: string; encargada?: PinEncargada; nota?: string }) => Promise<HechoDiferencia> = diferencia('diferencia-cobrar', 'No se pudo registrar el cobro.')
+export const descartarPagoDeDiferencia: (m: MarcaErp, v: string, b: { ref: string; pago: string }) => Promise<HechoDiferencia> = diferencia('diferencia-descartar', 'No se pudo guardar.')
+export const editarDiferencia: (m: MarcaErp, v: string, b: { ref: string; bonificacion?: number; forma?: string; encargada?: PinEncargada }) => Promise<HechoDiferencia> = diferencia('diferencia-editar', 'No se pudo guardar.')
+export const editarMotivoDelCambio: (m: MarcaErp, v: string, b: { ref: string; motivo: string }) => Promise<HechoDiferencia> = diferencia('diferencia-motivo', 'No se pudo guardar el motivo.')
+export const devolverDiferencia: (m: MarcaErp, v: string, b: { ref: string }) => Promise<HechoDiferencia> = diferencia('diferencia-devolver', 'No se pudo guardar.')
+export const dejarSaldoDeDiferencia: (m: MarcaErp, v: string, b: { ref: string }) => Promise<HechoDiferencia> = diferencia('diferencia-saldo', 'No se pudo dejar el saldo a favor.')
+export const registrarDevolucionDeDiferencia: (m: MarcaErp, v: string, b: { ref: string; cuenta: string; monto: number }) => Promise<HechoDiferencia> = diferencia('diferencia-devuelta', 'No se pudo registrar la devolución.')
+
 export type ExtraDeVenta = {
+  /** La diferencia del último «Cambiar producto» (motor sql/105); null si no tuvo. */
+  diferencia?: DiferenciaDeVenta | null
+  /** Los cambios con envío de la venta (motor sql/106); ⛔ viene = este usuario todavía ⛔ los ve. */
+  cambiosEnvio?: CambioEnvio[]
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   /** Lo que se cambió cuando era pedido (motor sql/103). */
@@ -611,12 +678,14 @@ export type ExtraDeVenta = {
   /** ERP › Cuentas para el canal de la venta: adónde va cada medio (la vigente es la de `desde` más nuevo ≤ hoy) y las cuentas reales. */
   rutas?: RutaDeCobroLeida[]
   cuentasReales?: CuentaRealDeCobro[]
+  /** Los cobros en plata como VALEN hoy, con la cuenta donde entró cada uno. ⛔ viene = servidor viejo. */
+  cobros?: CobroACorregir[]
   ediciones: Array<{ campo: string; antes: string; despues: string; usuario: string; cuando: string }>
   notas: Array<{ cuando: string; texto: string; de: string; reemplaza: string | null }>
   nota: { id: string; texto: string; de: string } | null
   /** Correcciones de precio (motor sql/036): la diferencia contra lo cobrado queda a la vista, ⛔ se mueve plata sola. */
   correcciones?: {
-    correcciones: Array<{ id: string; tipo?: 'precio' | 'productos'; motivo: string; usuario: string; creada_en: string; total_antes: number; total_despues: number; cobrado: number; diferencia: number
+    correcciones: Array<{ id: string; tipo?: 'precio' | 'productos' | 'pedido' | 'diferencia'; motivo: string; usuario: string; creada_en: string; total_antes: number; total_despues: number; cobrado: number; diferencia: number
       lineas: Array<{ n: number; precio_antes: number; precio_despues: number }>
       /** De productos (motor sql/088): los renglones que agregó (negativo = lo que se sacó). */
       renglones?: Array<{ linea_id: string; n: number; product_id: string; size_id: string; sku: string | null; cantidad: number; precio: number; importe: number; linea_origen_id: string | null }>
@@ -763,7 +832,7 @@ export const leerMovimientos = (marca: MarcaErp, desde: string, hasta: string) =
 
 // ── ERP › Ventas › Cobros (`api/_erp-cobros.js`, núcleo `lib/erp/cobros.core.js`; `cobrosDe` del motor, contrato §18) ──
 export type CobroDelMotor = {
-  id: string; origen: 'venta' | 'pago_a_cuenta' | 'devolucion'; fecha: string; en: string; clase: 'plata' | 'a_cuenta' | 'saldo'
+  id: string; origen: 'venta' | 'pago_a_cuenta' | 'devolucion' | 'cambio'; fecha: string; en: string; clase: 'plata' | 'a_cuenta' | 'saldo'
   monto: number; medio: string | null; cuenta: { id: string; nombre: string }; cuenta_real: { id: string; nombre: string } | null
   venta: { id: string; numero: number; canal: string | null; origen: string } | null; cliente: { id: string; nombre: string } | null
   usuario: string | null; comision: number | null; acredita_el: string | null; anulado: boolean; ref: string | null; linea: string
@@ -855,6 +924,7 @@ export const leerCuentasCorrientes = (marca: MarcaErp, linea: string, prueba: bo
 
 export type RenglonMayor = { fecha: string; tipo: 'compra' | 'pago'; ref: string; detalle: string; debe: number; haber: number; saldo: number }
 export type RutaDeCobroLeida = { marca: string; canal: string; medio: string; cuenta_real_id: string | null; desde: string }
+export type CobroACorregir = { id: string; monto: number; medio: string; /** La cuenta de cobro. */ cuenta: string; cuentaReal: string | null }
 export type CuentaRealDeCobro = { id: string; titular: string | null; nombre: string; banco: string | null }
 export type CuentaDeCliente = {
   hoy: string; cliente: { id: string; nombre: string; doc: string | null }; credito: CreditoCliente
@@ -1396,6 +1466,53 @@ export const cobrarPedidoTn = (marca: MarcaErp, b: { pedido: string; cuenta: str
 /** Ajustar el Local con el usuario y el PIN de quien lo hace (Bruno 2-dic; `ajustarLocalErp`). */
 export const ajustarDesdeElLocal = (b: { linea: TiendaErp; motivo: string; detalle: string; renglones: Array<{ producto: string; talle: string; sku: string | null; barcode: string | null; cantidad: number }>; persona: string; pin: string }) =>
   pedir<{ ok: true; numero: number; id: string; pendiente: boolean; responsable: string }>(post({ accion: 'ajustar-local', deposito: 'local', fuente: 'mano', ...b }), '', 'No se pudo guardar el ajuste.')
+
+// ── El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557; `api/_erp-cambio-envio.js`) ──
+type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | null; nombre: string; cantidad: number; precio: number; linea_id?: string | null }
+export type CambioEnvio = {
+  id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero'; transporte: string
+  envio: number | null; direccion: string | null; deposito: string; usuario: string; creado_en: string; cancelado_por: string | null; cancelado_en: string | null
+  sale: LineaCambioEnvio[]; entra: LineaCambioEnvio[]; diferencia: number
+  /** Su plata (motor sql/107; `plataDelCambio`). ⛔ vienen de un servidor viejo. */
+  forma?: FormaCambio | null; medio_pct?: number; plata?: PlataCambioEnvio; eventos?: EventoCambioEnvio[]
+  /** Por dónde se puede devolver la diferencia a favor (sólo «Pendiente de devolución»). */
+  devolverPor?: Array<{ id: string; nombre: string }>
+}
+export type FormaCambio = 'Transferencia' | 'Mercado Pago'
+export type EventoCambioEnvio = { id: string; que: string; en: string; monto: number | null; monto_envio: number | null; monto_diferencia: number | null; monto_lista: number | null; cobro_id: string | null; mp_pago_id: string | null; pago: { monto: number; cuando: string; origen: string } | null; encargada: string | null; nota: string | null; detalle: Record<string, unknown> | null; usuario: string }
+export type PlataCambioEnvio = {
+  pagado: { total: number; envio: number; diferencia: number }; devuelto: number
+  diferencia: { lista: number; forma: FormaCambio | null; porcentaje: number; descuento: number; monto: number } | null
+  falta_forma: boolean; transferencia: { envio: number; diferencia: number; monto: number }; mercado_pago: number
+  favor: { lista: number; plata: number; medio_pct: number; estado: 'a_decidir' | 'pendiente_devolucion' | 'devuelta' | 'saldo' } | null
+  a_devolver: number; pendiente_devolucion: number; forma_editable: boolean
+  cobros: Array<{ id: string; que: 'cobro' | 'devolucion' | 'saldo'; en: string; monto: number; monto_envio: number; monto_diferencia: number; monto_lista: number | null; forma: FormaCambio | null; mp_pago_id: string | null; comprobante: boolean; encargada: string | null }>
+  descartados: string[]
+}
+export type ItemCambioEnvio = { variant_id: number; product_id: number; nombre: string; valores: string[]; sku: string | null; precio: number; erp: { product_id: number; size_id: number } | null; disponible: number }
+export type DatosCambioEnvio = {
+  venta: { id: string; numero: number; pedido: string }; entregada: string | null; salio: string | null; vence: string | null
+  /** Por qué ⛔ se puede (pasaron los 30 días, en camino…); null = se puede. */
+  freno: string | null
+  pideDireccion: boolean
+  /** Un renglón por UNIDAD que todavía se puede cambiar. */
+  productos: Array<{ linea_id: string; sku: string | null; precio: number; nombre: string; valores: string[]; variant_id: number | null }>
+  catalogo: ItemCambioEnvio[]
+}
+export const leerCambioEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosCambioEnvio>(null, `&vista=cambio-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
+export const crearCambioEnvio = (c: {
+  marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; direccion: string; ref: string; cambios: { lineaId: string; variantId: number }[]
+}) => pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-crear', ...c }) }, '', 'No se pudo cambiar el producto.')
+export const cancelarCambioEnvio = (marca: MarcaErp, id: string) =>
+  pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-cancelar', marca, id }) }, '', 'No se pudo cancelar el cambio.')
+
+// Su plata (parte 3; `api/_erp-cambio-envio-plata.js`). Cada guardado lleva su `ref` y devuelve el cambio como quedó.
+export const leerPagosDeCambioEnvio = (marca: MarcaErp, c: { id: string; venta_id: string }, monto?: number) =>
+  pedir<{ pagos: PagoParaElegir[]; posibles: PagoParaElegir[]; sinCuenta?: boolean }>(null, `&vista=cambio-envio-pagos&marca=${marca}&ventaId=${c.venta_id}&id=${c.id}${monto ? `&monto=${monto}` : ''}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
+export type AccionCambioEnvio = { accion: 'envio'; envio: number } | { accion: 'forma'; forma: FormaCambio } | { accion: 'descartar'; pago: string } | { accion: 'devolver' } | { accion: 'saldo' }
+  | { accion: 'cobrar'; por: FormaCambio; forma?: FormaCambio; monto: number; pago?: string; encargada?: PinEncargada; nota?: string } | { accion: 'devuelta'; monto: number; cuenta?: string }
+export const accionCambioEnvio = (marca: MarcaErp, c: { id: string; venta_id: string }, ref: string, { accion, ...b }: AccionCambioEnvio) =>
+  pedir<{ ok: true; ya_existia?: boolean; cambio: CambioEnvio; tarea?: { error: string } }>(post({ accion: `cambio-envio-${accion}`, marca, ventaId: c.venta_id, id: c.id, ref, ...b }), '', 'No se pudo guardar.')
 
 // ── «Cambiar producto» de un pedido de Tienda Nube (Bruno 13-dic; `api/_erp-cambio-tn.js`) ──
 export type ItemCatalogoTN = {

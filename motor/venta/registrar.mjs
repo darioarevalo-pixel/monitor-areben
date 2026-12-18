@@ -17,8 +17,9 @@ import { frena } from '../cuenta/cuenta.core.mjs'
 import { anularCompraDe, cuentaBloqueada, filaCompra, insertarFila } from '../cuenta/libro.mjs'
 import { guardarClienteGN } from './cliente.mjs'
 import { leerCortes, stockTnManda } from '../llave-corte.mjs'
-import { fuentePagos } from './pagos-fuente.mjs'
+import { fuentePagos, hayPlataDeCambios } from './pagos-fuente.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { enCambioConEnvio, hayCambioEnvio } from '../pedido/apartado.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
 
@@ -374,6 +375,27 @@ async function tieneFactura(db, ventaId) {
   return r.hay
 }
 
+/**
+ * ¿Lo que vuelve ya está en un CAMBIO CON ENVÍO en curso (sql/106, Bruno 17-dic)? Todavía ⛔ es un cambio, así que `cambiado` ⛔ lo cuenta:
+ * sin esto la Caja cambiaba un producto que ya tiene otro separado. Las ventas ya están bloqueadas (`leerParaCambiar`).
+ */
+async function frenarEnCambioConEnvio(db, e, leidas) {
+  const pedidas = new Map()
+  for (const d of Array.isArray(e?.devueltas) ? e.devueltas : []) {
+    const id = d?.linea_id ?? d?.linea_origen_id
+    if (id != null) pedidas.set(String(id).toLowerCase(), (pedidas.get(String(id).toLowerCase()) ?? 0) + Number(d.cantidad || 0))
+  }
+  const enCurso = await enCambioConEnvio(db, [...pedidas.keys()])
+  if (!enCurso.size) return null
+  for (const { venta, lineas } of leidas) {
+    for (const l of lineas) {
+      const n = enCurso.get(String(l.id))
+      if (n && (pedidas.get(String(l.id)) ?? 0) + Number(l.cambiado || 0) + n > Number(l.cantidad)) return falla('CAMBIO_EN_CURSO', `La venta ${venta.numero} tiene un cambio con envío en curso`, 'devueltas')
+    }
+  }
+  return null
+}
+
 /** §1 registrarCambio. @param {import('pg').ClientBase} db @param {any} e */
 export async function registrarCambio(db, e) {
   const devueltas = Array.isArray(e?.devueltas) ? e.devueltas.reduce((s, d) => s + Number(d?.cantidad || 0), 0) : 0
@@ -392,6 +414,8 @@ export async function registrarCambio(db, e) {
     // Varias ventas en un cambio (Bruno 7-dic): cada devuelta trae la línea de SU venta; cada venta se lee (y se bloquea) como
     // la del cambio de una venta, con lo ya cambiado y la lista de la Caja.
     const origenes = suelto ? await leerOrigenes(db, e.devueltas) : new Map()
+    const enCurso = await frenarEnCambioConEnvio(db, e, [...(original ? [original] : []), ...origenes.values()])
+    if (enCurso) return enCurso
     const armada = armarCambio(e, conf, original, { yaDevueltas, origenes })
     if (!armada.ok) return armada
     // 14-nov (Bruno): lo que queda a favor se puede DESESTIMAR (la clienta deja los $200): ⛔ se guarda saldo ni se pide la
@@ -573,6 +597,10 @@ async function anularDentro(db, e) {
   // 37a: empaquetado ⇒ «a desarmar», ya salió ⇒ «a recibir»: el libro espera a `confirmarVuelta`.
   const vuelta = con028 ? vueltaDe(await estadoDelPedido(db, v)) : 'ya'
   if (con028) Object.assign(armada.anulacion, { vuelta, autoriza })
+  if (await hayPlataDeCambios(db)) {
+    const [d] = await q(db, `select exists (select 1 from cambio_envio_pago p join cambio_envio c on c.id = p.cambio_id where c.venta_id = $1 and c.estado = 'en_curso' and p.que = 'devolucion') as hay`, [v.id])
+    if (d.hay) return falla('FAVOR_DEVUELTO', `La venta ${v.numero} tiene un cambio con envío con la diferencia ya devuelta: no se anula`)
+  }
   // §6.2: lo que la venta movió del saldo se da vuelta. Si generó saldo y ya se usó, primero se anula la que lo usó.
   const netos = await q(db, `select cliente_id, sum(monto) as neto from saldo_favor_movimiento where venta_id = $1 group by 1`, [actual.venta.id])
   const vueltas = []
@@ -590,6 +618,11 @@ async function anularDentro(db, e) {
   // §15: lo que dejó a cuenta se da vuelta (si ya lo pagó, le queda a favor en la cuenta).
   await anularCompraDe(db, actual.venta, { usuario: armada.anulacion.usuario, motivo: armada.anulacion.motivo, en: armada.anulacion.anulada_en })
   await db.query(`update venta set estado = 'anulada' where id = $1`, [actual.venta.id])
+  // Con un cambio con envío en curso (sql/106), la unidad separada se suelta con la venta: ⛔ queda apartada para nadie. Lo que la clienta
+  // pagó de ese cambio queda «Pendiente de devolución» (sql/107); el saldo que dejó ya lo dio vuelta la cuenta de arriba.
+  if (await hayCambioEnvio(db)) {
+    await db.query(`update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where venta_id = $1 and estado = 'en_curso'`, [actual.venta.id, armada.anulacion.usuario])
+  }
   const movimientos = vuelta === 'ya' ? armada.movimientos : []
   await insertarMovimientos(db, movimientos)
   const quien = { usuario: armada.anulacion.usuario, autoriza, en: armada.anulacion.anulada_en }

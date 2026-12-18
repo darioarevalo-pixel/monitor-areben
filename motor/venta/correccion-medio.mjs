@@ -9,7 +9,9 @@
  * pago nueva traía otro descuento, el precio se corrige aparte (`corregirPrecio`).
  *
  * Con factura (`venta_factura`) ⇒ `FACTURADA`: cambiar de medio puede cambiar si se factura, y eso se resuelve con una nota
- * de crédito. En un cambio ⇒ `ES_CAMBIO` (se corrige en la venta original). Quién puede lo decide el monitor, ⛔ el motor.
+ * de crédito. 🔑 Salvo que cambie SÓLO la cuenta real (Bruno 17-dic, Stunned #150: «por un lado es la venta y por otro lado es
+ * cobro»): mismo medio y misma cuenta de cobro ⇒ la factura queda y el cobro dice dónde entró la plata.
+ * En un cambio ⇒ `ES_CAMBIO` (se corrige en la venta original). Quién puede lo decide el monitor, ⛔ el motor.
  *
  * `db` conectado y sin transacción. Devuelven `{ ok: true, … }` o `{ ok: false, error: { codigo, mensaje, campo? } }`.
  */
@@ -87,7 +89,7 @@ async function dentro(db, e, motivo, usuario) {
   if (v.estado === 'anulada') return falla('ANULADA', `La venta ${v.numero} está anulada`)
   if (v.tipo !== 'venta') return falla('ES_CAMBIO', `La ${v.numero} es un cambio: el cobro se corrige en la venta original`)
   const [f] = await q(db, 'select 1 from venta_factura where venta_id = $1 limit 1', [v.id])
-  if (f) return falla('FACTURADA', `La venta ${v.numero} ya tiene factura: el medio se corrige con una nota de crédito`)
+  const facturada = () => falla('FACTURADA', `La venta ${v.numero} ya tiene factura: sólo se puede corregir la cuenta donde entró la plata`)
   const pagos = await pagosVigentes(db, v.id)
   const cobros = pagos.filter((p) => p.monto > 0 && !NO_ES_PLATA.includes(p.cuenta_medio))
   let p
@@ -100,16 +102,19 @@ async function dentro(db, e, motivo, usuario) {
     if (cobros.length > 1) return falla('PAGO_AMBIGUO', `La venta ${v.numero} tiene ${cobros.length} cobros: decí cuál (pago_id)`, 'pago_id')
     p = cobros[0]
   }
+  const medioAntes = p.medio ?? medioDeCuenta({ medio: p.cuenta_medio, nombre: p.cuenta })
+  if (f && e.medio !== medioAntes) return facturada()
   const conf = await leerConf(db, v.marca)
-  const c = cuentaDelMedio(conf, v.marca, e.medio, e.cuenta)
+  // Con factura la cuenta de cobro ⛔ cambia: sin decirla, es la del pago (⛔ la que elige `cuentaDelMedio`).
+  const c = cuentaDelMedio(conf, v.marca, e.medio, f && (e.cuenta == null || e.cuenta === '') ? p.cuenta_cobro_id : e.cuenta)
   if (!c.cuenta) return c
+  if (f && c.cuenta.id !== p.cuenta_cobro_id) return facturada()
   const en = new Date(p.cobrado_en ?? v.ocurrida_en).toISOString()
   const pide = texto(e.cuenta_real)
   const ruta = rutaVigente(conf.rutas ?? [], { marca: v.marca, canal: v.canal, medio: e.medio, en })
   const seElige = ruta != null && ruta.cuenta_real_id == null
   const real = cobroReal({ monto: p.monto, elegida: seElige ? pide : null }, c.cuenta, { marca: v.marca, canal: v.canal, en }, conf)
   if (!real.ok) return falla(real.codigo, real.mensaje, 'cuenta_real')
-  const medioAntes = p.medio ?? medioDeCuenta({ medio: p.cuenta_medio, nombre: p.cuenta })
   let nuevo = real.cobro
   const avisos = []
   if (pide && !seElige && pide !== nuevo.cuenta_real_id) {
@@ -122,6 +127,8 @@ async function dentro(db, e, motivo, usuario) {
   if (p.cuenta_cobro_id === c.cuenta.id && medioAntes === nuevo.medio && (p.cuenta_real_id ?? null) === (nuevo.cuenta_real_id ?? null)) {
     return falla('SIN_CAMBIO', 'El cobro ya es de ese medio y esa cuenta')
   }
+  if (f && nuevo.medio !== medioAntes) return facturada()
+  if (f && nuevo.cuenta_real_id == null) return falla('ENTRADA_INVALIDA', 'Falta la cuenta donde entró la plata', 'cuenta_real')
   const [k] = await q(db, `insert into venta_pago_correccion (empresa_id, marca, venta_id, venta_pago_id, medio_antes, medio_despues,
       cuenta_cobro_antes, cuenta_cobro_despues, cuenta_real_antes, cuenta_real_despues, comision_antes, comision_despues,
       acredita_el_antes, acredita_el_despues, motivo, usuario, prueba)

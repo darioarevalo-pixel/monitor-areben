@@ -13,7 +13,7 @@
  * el repetido). Por eso ⛔ importa por qué camino llegó el pedido ni si la venta de antes ya bajó el libro: converge.
  * 🔴 Sólo DESPUÉS del corte de la tienda (`erp_corte`): lo de antes va por ajuste (Bruno 15-nov).
  */
-import { LOGISTICA_ARMADO, despuesDelCorteTN, enPaqueteTN, esEnBolsasTN, fueraDelEstanteTN, reservaSinLoArmado, salioDelEstanteTN } from '../venta/pago-tn.mjs'
+import { LOGISTICA_ARMADO, grupoTN, despuesDelCorteTN, enPaqueteTN, esEnBolsasTN, fueraDelEstanteTN, reservaSinLoArmado, salioDelEstanteTN } from '../venta/pago-tn.mjs'
 import { piezasDeLineaTN } from './cruce.mjs'
 import { DEPOSITO_ONLINE } from './venta.mjs'
 import { leerCortes } from '../llave-corte.mjs'
@@ -21,9 +21,9 @@ import { cargarIndice } from '../cargar.mjs'
 import { existe } from '../db.mjs'
 import { cargarAbiertas } from './guardar.mjs'
 import { HORAS_RESERVA, reservasTN } from './reserva.mjs'
-import { apartadoMayoristaDe, sumarApartado } from '../pedido/apartado.mjs'
+import { apartadoFueraDeTN, sumarApartado } from '../pedido/apartado.mjs'
 
-export const grupoTN = (tienda, tnId) => `tn:${tienda}:${tnId}`
+export { grupoTN }
 
 /** Cuándo y quién desarmó, de `events` de Logística (el último `disassembled`) o de su estado. null si no se desarmó. Puro. */
 export function desarmeDe({ estado, eventos, actualizado_en }) {
@@ -317,8 +317,9 @@ export async function reservaParaEmpuje(db, tienda, { indice, ahora, horas = HOR
   const ordenes = await cargarAbiertas(db, tienda)
   const tn = reservasTN({ ordenes, indice, ahora, horas, corte, netos: await netosDeAbiertas(db, ordenes, tienda, corte) })
   // 🔑 Darío/Bruno 9-dic (ítem 847): el pedido mayorista APARTA hasta que sale del estante (escaneado o listo; ⛔ baja el libro al entrar)
+  // 17-dic (2557): y la unidad separada por un cambio con envío.
   // ⇒ se resta igual que lo de la tienda: sin esto TN y Logística verían de más lo que el mayorista ya tiene pedido.
-  const mayorista = DEPOSITO_ONLINE[tienda] ? await apartadoMayoristaDe(db, tienda, DEPOSITO_ONLINE[tienda]) : new Map()
+  const mayorista = DEPOSITO_ONLINE[tienda] ? await apartadoFueraDeTN(db, tienda, DEPOSITO_ONLINE[tienda]) : new Map()
   const reservas = mayorista.size ? { ...tn, reservado: sumarApartado(tn.reservado, mayorista), mayorista } : { ...tn, mayorista }
   return { reservas, enBolsas: await cargarEnBolsas(db, tienda) }
 }
@@ -333,7 +334,7 @@ export async function reservadoOnlineDe(db, tienda, deposito, { ahora = Date.now
   if (!tienda || !deposito) return new Map()
   db = comoMotor(db)
   // 🔑 9-dic (ítem 847): también lo apartado por los pedidos MAYORISTAS sin preparar de ese depósito (`lib/pedido/apartado.mjs`).
-  const mayorista = await apartadoMayoristaDe(db, tienda, deposito)
+  const mayorista = await apartadoFueraDeTN(db, tienda, deposito)
   if (DEPOSITO_ONLINE[tienda] == null || DEPOSITO_ONLINE[tienda] !== deposito) return mayorista
   // Una base sin los pedidos de TN (sql/015: las de prueba) ⛔ tiene nada apartado online.
   if (!(await existe(db, 'tn_orden'))) return mayorista

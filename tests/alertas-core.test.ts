@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { accionSobre, alertasDeArmados, cierresPorAjuste, claveNoEncontrado, noEncontradosVivos } from '@/lib/alertas/core.core.js'
+import { SQL_AJUSTE_QUE_DEJO_EN_CERO, accionSobre, alertasDeArmados, cierresPorAjuste, claveNoEncontrado, noEncontradosVivos } from '@/lib/alertas/core.core.js'
 
 /** Bruno 30-nov: el «No encontrado» del armado abre una alerta de administración; mientras está abierta, etiqueta en Reposiciones. */
 const AHORA = '2026-12-02T15:00:00.000Z'
@@ -82,6 +82,19 @@ describe('alertas · se cierra sola con el ajuste (Bruno 30-nov)', () => {
   it('🔴 si no se encontró OTRA VEZ después del ajuste, sigue abierta', () => {
     const [otraVez] = alertasDeArmados([armado('a2', '2026-12-04')], [viva], AHORA)
     expect(cierresPorAjuste([otraVez], [ajuste()], AHORA)).toEqual([])
+  })
+  it('🔑 el ajuste que la dejó en 0 la cierra aunque sea de ANTES (se ajustó con la preparación abierta), con la fecha de la alerta', () => {
+    const antes = { resuelto_en: '2026-12-01T12:45:00.000Z', deposito: 'deposito' }
+    expect(cierresPorAjuste([viva], [ajuste(antes)], AHORA)).toEqual([])
+    const [c] = cierresPorAjuste([viva], [ajuste({ ...antes, dejo_en_cero: true })], AHORA)
+    expect(c.cambios).toMatchObject({ estado: 'resuelta', como: 'se_corrigio', nota: 'Ajuste de stock N° 12', resuelta_en: '2026-12-01T13:00:00.000Z' })
+  })
+  it('🔴 ⛔ la cierra un 0 en OTRA ubicación, ni el que dejó un canje', () => {
+    const antes = { resuelto_en: '2026-12-01T12:45:00.000Z', dejo_en_cero: true }
+    expect(cierresPorAjuste([viva], [ajuste({ ...antes, deposito: 'local' }), ajuste({ ...antes, deposito: 'deposito', motivo: 'canje' })], AHORA)).toEqual([])
+  })
+  it('🔴 un 0 SIN ajuste (pedido, venta, transferencia) ⛔ cierra: la consulta sólo trae el último movimiento si es un ajuste (Bruno 17-dic)', () => {
+    expect(SQL_AJUSTE_QUE_DEJO_EN_CERO).toMatch(/u\.tipo = 'ajuste' and u\.saldo <= 0/)
   })
   it('la «Sin aviso» y la resuelta ⛔ se tocan', () => {
     expect(cierresPorAjuste([{ ...viva, estado: 'sin_aviso' }, { ...viva, estado: 'resuelta' }], [ajuste()], AHORA)).toEqual([])

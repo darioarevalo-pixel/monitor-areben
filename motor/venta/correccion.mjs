@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { movimientoDe, mueveStock, porArmado } from './armar.mjs'
 import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { ajustarSinStock } from '../stock/sin-stock.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -21,7 +22,13 @@ const pesos = (n) => Math.round(Number(n) * 100) / 100
 const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 /** ¿La base tiene esa tabla? (una base sin la 017 o la 025 ⛔ tiene pedidos ni cuenta corriente: ⛔ se consulta, rompería la transacción). */
 /** Lo COBRADO de una venta: con la corrección de monto de un cobro encima (sql/102, `venta_pago_vigente`) si la base la tiene. */
-const cobradoDe = async (db, ventaId) => (await q(db, `select coalesce(sum(monto), 0)::float as cobrado from ${await fuentePagos(db)} where venta_id = $1`, [ventaId]))[0].cobrado
+const cobradoDe = async (db, ventaId) => {
+  const [{ cobrado }] = await q(db, `select coalesce(sum(monto), 0)::float as cobrado from ${await fuentePagos(db)} where venta_id = $1`, [ventaId])
+  if (!await hay(db, 'venta_diferencia')) return cobrado
+  // Lo que quedó de SALDO A FAVOR por un cambio (sql/105) ya ⛔ es de esta venta: es de la próxima compra.
+  const [{ saldo }] = await q(db, `select coalesce(sum(monto), 0)::float as saldo from venta_diferencia where venta_id = $1 and que = 'saldo'`, [ventaId])
+  return pesos(cobrado - saldo)
+}
 const hay = async (db, tabla) => (await q(db, 'select to_regclass($1) is not null as hay', [tabla]))[0]?.hay === true
 
 /** El precio y el importe VIGENTES de cada línea (el de la última corrección, o el original). */
@@ -139,10 +146,13 @@ async function precioAlPedido(db, v, filas, totalDespues, usuario) {
       JSON.stringify({ total: totalDespues, unidades: Number(p.unidades), lineas, de: 'corregir-precio' }), usuario])
 }
 
-/** La compra de la venta en la cuenta corriente (la mayorista y la que dejó algo a cuenta), o null. */
+/**
+ * La compra de la venta en la cuenta corriente (la mayorista y la que dejó algo a cuenta), o null. El cliente es el de la VENTA, ⛔ el
+ * de la fila: el pedido que pasó de cliente (16-dic) tiene la compra original en la cuenta del de antes.
+ */
 async function compraACuenta(db, v) {
   if (!await hay(db, 'cuenta_movimiento')) return null
-  const [compra] = await q(db, `select cliente_id::text, marca, empresa_id, prueba from cuenta_movimiento where empresa_id = $1 and ref = $2 and tipo = 'compra'`,
+  const [compra] = await q(db, `select v.cliente_id::text, m.marca, m.empresa_id, m.prueba from cuenta_movimiento m join venta v on v.id = m.venta_id where m.empresa_id = $1 and m.ref = $2 and m.tipo = 'compra'`,
     [v.empresa_id, `venta:${v.id}`])
   return compra ?? null
 }
@@ -225,11 +235,12 @@ export async function correccionesDe(db, { venta_id }) {
  * Frena lo mismo que el precio (anulada, cambio, factura, ya cambiada) y además: la de TN/ML (se corrige en su plataforma),
  * la mayorista y la que dejó algo a cuenta (fase 2: la cuenta corriente), y la de GN (su stock lo movió GN).
  * `ref` (opcional): la misma en la misma venta devuelve la misma corrección (el «Guardar» dos veces).
+ * `seco`: hace TODO igual y lo deshace ⇒ dice si se puede ANTES de tocar Tienda Nube (16-dic: el 7773 cambió allá y acá ⛔).
  * @param {import('pg').ClientBase} db
  * @param {{ venta_id: string, motivo: string, usuario: string, ref?: string,
  *   sacar?: { linea_id: string, cantidad: number }[], agregar?: { product_id: number, size_id: number, cantidad: number, precio: number }[] }} e
  */
-export async function corregirProductos(db, e) {
+export async function corregirProductos(db, e, { seco = false } = {}) {
   if (!UUID.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   const motivo = texto(e.motivo)
   if (!motivo) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
@@ -254,7 +265,7 @@ export async function corregirProductos(db, e) {
   await db.query('begin')
   try {
     const r = await productosDentro(db, { venta_id: e.venta_id, motivo, usuario, ref, sacar, agregar, tn: tn?.tn ?? null })
-    await db.query(r.ok ? 'commit' : 'rollback')
+    await db.query(r.ok && !seco ? 'commit' : 'rollback')
     return r
   } catch (x) {
     await db.query('rollback').catch(() => {})
@@ -330,16 +341,18 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   // TN de después del corte: el libro lo mueve el ARMADO del pedido (TN avisa la edición ⇒ `lib/tn/armado.mjs`), ⛔ la corrección.
   const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, tn ? { mueveLibro: mueveStock(v) } : {})
   // «Sin stock» (Bruno 13-dic: «en principio resta lo que falto» · «del lugar donde vende»): lo que salió ⛔ existe ⇒ sale del libro
-  // con un ajuste APLICADO en el DEPÓSITO DE LA VENTA, en esta transacción (como el faltante del mayorista). La de prueba ⛔ ajusta.
+  // con un ajuste APLICADO en el DEPÓSITO DE LA VENTA, en esta transacción (`lib/stock/sin-stock.mjs`: queda en 0, ⛔ en negativo). La de prueba ⛔ ajusta.
   let ajuste = null
   if (tn?.sinStock && !v.prueba) {
-    const renglones = nuevas.filter((x) => x.cantidad < 0).map((x) => ({ product_id: x.product_id, size_id: x.size_id, sku: x.sku, cantidad: x.cantidad }))
-    if (renglones.length) {
-      const a = await guardarAjuste(db, { linea: v.marca, deposito: v.deposito, motivo: 'faltante_robo', usuario, ref: `cambio-sin-stock:${k.id}`,
-        detalle: `Sin stock: cambio del pedido ${tn.detalle.pedido ?? ''} (venta ${v.numero})`.replace('  ', ' '), renglones }, { instantaneo: true })
-      if (!a.ok) throw Object.assign(new Error(a.error?.mensaje ?? 'No se pudo hacer el ajuste'), { falla: a })
-      ajuste = { numero: Number(a.ajuste.numero), deposito: v.deposito, renglones: renglones.map((r) => ({ product_id: r.product_id, size_id: r.size_id, sku: r.sku, cantidad: r.cantidad })) }
-    }
+    // Lo que el pedido SIGUE llevando de esa variante (otra línea igual, o una de dos).
+    const quedan = new Map((await q(db, 'select product_id, size_id, sum(cantidad)::int as n from venta_linea where venta_id = $1 group by product_id, size_id', [v.id])).map((l) => [`${l.product_id}:${l.size_id}`, l.n]))
+    const [tienda, tnId] = String(v.origen_ref ?? '').split(':')
+    const a = await ajustarSinStock(db, { linea: v.marca, deposito: v.deposito, usuario, ref: `cambio-sin-stock:${k.id}`,
+      detalle: `Sin stock: cambio del pedido ${tn.detalle.pedido ?? ''} (venta ${v.numero})`.replace('  ', ' '),
+      pedido: tienda && /^\d+$/.test(tnId ?? '') ? { tienda, tn_id: tnId, numero: tn.detalle.pedido } : null,
+      faltan: nuevas.filter((x) => x.cantidad < 0).map((x) => ({ ...x, cantidad: -x.cantidad, quedan: Math.max(0, quedan.get(`${x.product_id}:${x.size_id}`) ?? 0) })) })
+    if (!a.ok) throw Object.assign(new Error(a.error?.mensaje ?? 'No se pudo hacer el ajuste'), { falla: a })
+    ajuste = a.ajuste
   }
   return { ok: true, ya_existia: false, correccion: await unaCorreccion(db, k.id), movimientos: movimientos.length, avisos, ...(tn ? { ajuste } : {}) }
 }
@@ -510,7 +523,7 @@ export async function corregirPedidoDentro(db, e) {
     }
   }
   if (delta) {
-    const [compra] = await q(db, `select cliente_id::text, marca, empresa_id, prueba from cuenta_movimiento where empresa_id = $1 and ref = $2 and tipo = 'compra'`, [v.empresa_id, `venta:${v.id}`])
+    const [compra] = await q(db, `select v.cliente_id::text, m.marca, m.empresa_id, m.prueba from cuenta_movimiento m join venta v on v.id = m.venta_id where m.empresa_id = $1 and m.ref = $2 and m.tipo = 'compra'`, [v.empresa_id, `venta:${v.id}`])
     if (!compra) throw new Error(`La venta ${v.numero} no tiene su compra en la cuenta corriente: no se puede corregir el total`)
     await q(db, `insert into cuenta_movimiento (empresa_id, marca, cliente_id, tipo, ref, monto, venta_id, detalle, prueba, usuario, ocurrida_en)
       values ($1, $2, $3, 'correccion', $4, $5, $6, $7::jsonb, $8, $9, now())`,

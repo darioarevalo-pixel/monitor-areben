@@ -18,7 +18,7 @@ import { puedePedir } from '@/lib/solicitudes/overview'
 import { construirMapaBc } from '@/lib/sesionfotos/escaneo'
 import { mapaDeCodigos, vincularSolicitudes } from '@/lib/sesionfotos/vincular'
 import { tomarPuenteFotos, tomarVerSolicitud, type SeleccionFotos } from '@/lib/sesionfotos/puente'
-import { estadoLado, ladosConItems, quienPos, type SolicitudPos } from '@/lib/sesionfotos/pos'
+import { estadoLado, ladosConItems, PALABRAS, quienPos, type SolicitudPos } from '@/lib/sesionfotos/pos'
 import { lineaDe, type Linea } from '@/lib/lineas'
 import type { Solicitud } from '@/lib/sesionfotos/tipos'
 import type { DatosETL } from '@/lib/etl/tipos'
@@ -31,6 +31,7 @@ import { useAccionesPos } from './useAccionesPos'
 import { ListaPos } from './ListaPos'
 import { SolicitudPos as VistaSolicitud } from './SolicitudPos'
 import { NuevaPos } from './NuevaPos'
+import { VariasPos } from './VariasPos'
 import { ESTILOS, IconoCamara, IconoInfo, LADO } from './partes'
 
 const COMO_DEV: Record<string, { admin: boolean; funciones: string[]; puedePedir: boolean }> = {
@@ -56,7 +57,7 @@ export function SesionFotosPos() {
             <b>Depósito y Local</b> preparan su lado: escanean cada producto y aprietan «Cerrar preparación». Ahí sale la salida en Areben Gestión con lo escaneado; lo que no apareció queda como «No encontrado» y Administración verifica el stock.
           </p>
           <p style={{ margin: 0 }}>
-            Cuando vuelve de la sesión, se escanea en «Recibir»: cada producto entra al stock del Destino. Administración elige el Destino y cierra la recepción; lo que no volvió queda en «Sin devolver».
+            Cuando vuelve de la sesión, se escanea en «Recibir»: cada producto entra al stock del Destino. Administración elige el Destino y cierra la recepción; lo que no volvió queda en «Sin devolver». Si vuelven varias solicitudes juntas: «{PALABRAS.seleccionarVarias}», en Preparadas.
           </p>
         </div>
       </Modal>
@@ -107,7 +108,7 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
   // Puentes: desde Marketing / la cola de fotos (abre la nueva ya cargada) y desde Inicio (abre una solicitud).
   const [puente] = useState<SeleccionFotos | null>(() => tomarPuenteFotos())
   const [verInicial] = useState<string | null>(() => tomarVerSolicitud())
-  const [vista, setVista] = useState<{ v: 'lista' } | { v: 'nueva' } | { v: 'sol'; id: string; modo?: 'preparar' | 'recibir' }>(() =>
+  const [vista, setVista] = useState<{ v: 'lista'; tab?: 'preparadas' } | { v: 'nueva' } | { v: 'varias'; ids: string[] } | { v: 'sol'; id: string; modo?: 'preparar' | 'recibir' }>(() =>
     puente?.pids.length && quien.pide ? { v: 'nueva' } : verInicial ? { v: 'sol', id: verInicial } : { v: 'lista' },
   )
 
@@ -187,6 +188,25 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
     )
   }
 
+  if (vista.v === 'varias') {
+    return (
+      <VariasPos
+        ids={vista.ids}
+        data={data}
+        quien={quien}
+        usuario={usuario}
+        mapaBc={mapaBc}
+        catalogoListo={!!datos}
+        acciones={acciones}
+        fotoDe={fotoDe}
+        persistir={persistir}
+        onVolver={() => setVista({ v: 'lista', tab: 'preparadas' })}
+        onAbrir={(id) => setVista({ v: 'sol', id, modo: 'recibir' })}
+        onInfo={onInfo}
+      />
+    )
+  }
+
   if (vista.v === 'sol') {
     const s = data.find((x) => x.id === vista.id)
     if (!s) {
@@ -228,7 +248,7 @@ function Contenido({ linea, datos, selector, onInfo }: { linea: Linea; datos: Da
   return (
     <>
       {barraLista}
-      <ListaPos fotoDe={fotoDe} data={data} quien={quien} linea={linea} usuario={usuario} mapaBc={mapaBc} persistir={persistir} onAbrir={(id, modo) => setVista({ v: 'sol', id, modo })} />
+      <ListaPos tabInicial={vista.tab} fotoDe={fotoDe} data={data} quien={quien} linea={linea} usuario={usuario} mapaBc={mapaBc} persistir={persistir} onAbrir={(id, modo) => setVista({ v: 'sol', id, modo })} onRecibirVarias={(ids) => setVista({ v: 'varias', ids })} />
     </>
   )
 }

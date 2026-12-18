@@ -11,18 +11,18 @@
  * tiene token de TN. El stock que se muestra es el de ERP › Stock (`listaDeStock`, el disponible), ⛔ el espejo de GN.
  *
  * Orden al aplicar (lo primero que falla frena lo que sigue):
+ *   0. El ENSAYO de 2 en seco: si la venta o el stock ⛔ lo permiten, Tienda Nube ⛔ se toca.
  *   1. Tienda Nube: la edición con UN cupón hasta el total de Areben Gestión (Bruno 13-dic: «lo que no vaya como descuento que vaya
  *      como cupon»). Si TN ⛔ lo acepta, NADA se escribe.
  *   2. La venta (si hay: un pedido sin pagar ⛔ tiene): `corregirProductos` con `tn`, MISMO número, total del «Ahora»; con «Sin stock»
- *      el ajuste en la ubicación de la venta. Sin venta y con «Sin stock», el ajuste solo.
+ *      el ajuste en la ubicación de la venta. Sin venta y con «Sin stock», el ajuste solo. El producto que falta queda en 0 (motor `stock/sin-stock.mjs`).
  *   3. La «Alerta de stock» (Bruno 13-dic): si después del ajuste quedan unidades en CUALQUIER ubicación ⇒ Alertas + tarea de Lorena.
  * La cuenta se rehace acá con el MISMO núcleo que la ventana (`lib/erp/cambio-tn.core.js`): ⛔ se confía en el total del navegador.
  */
-import { createClient } from '@supabase/supabase-js'
-import { cfgDeMarca } from './_recepciones-base.js'
+import { deTN, indiceDe, listaPublicada } from './_erp-catalogo-tn.js'
 import { listaDeStock } from './_erp-stock.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
-import { alertaDeCambio, claveStock } from '../lib/alertas/stock-cambio.core.js'
+import { alertasSinStock } from './_erp-alerta-sin-stock.js'
 import { NOMBRE_DEPOSITO } from '../lib/erp/stock.core.js'
 
 const MOTOR = 'https://erp.arebensrl.com/api/tn-pedido-editar'
@@ -52,15 +52,12 @@ const errorDelMotor = (r) => ({ status: r.status === 409 ? 409 : r.status === 40
 /** El desglose del último cambio de esta venta (motor `detalle.regla`), o null. */
 const SQL_REGLA = `select detalle->'regla' as regla from venta_correccion where venta_id = $1 and detalle->'regla' is not null and detalle->'regla' <> 'null'::jsonb order by creada_en desc limit 1`
 
-/** El índice de variantes ERP ↔ TN (como `vinculo-db.mjs`): vínculo, código de barras, SKU. */
-async function indiceDe(pg) {
-  const { indiceDeVariantes } = await import('../motor/depositos.mjs')
-  const q = async (sql, p) => (await pg.query(sql, p)).rows
-  const kits = (await q(`select to_regclass('public.tn_kit_pieza') is not null as hay`))[0].hay ? await q('select variant_id, n, product_id, size_id, cantidad from tn_kit_pieza order by variant_id, n') : []
-  return indiceDeVariantes(await q('select product_id, size_id, sku, barcode from variante order by product_id, size_id'), await q('select variant_id, product_id, size_id from tn_vinculo'), kits)
-}
-const deTN = (indice, tv) => (indice.piezasTN?.(tv.variant_id) ? null : indice.porVarianteTN?.(tv.variant_id) ?? indice.porBarcode?.(tv.barcode) ?? indice.porSku?.(String(tv.sku ?? '').trim().toUpperCase()) ?? null)
-
+/**
+ * El total de la venta en Areben Gestión, si después de un cambio se le editó la DIFERENCIA (bonificación o forma de pago, motor sql/105):
+ * Tienda Nube ⛔ se entera ⇒ un segundo cambio tiene que partir de ÉSTE, ⛔ del del pedido (se perdía la bonificación).
+ */
+const SQL_TOTAL = `select total_despues::float as total from venta_correccion where venta_id = $1 and exists (select 1 from venta_correccion d where d.venta_id = $1 and to_jsonb(d)->>'tipo' = 'diferencia') order by creada_en desc, id desc limit 1`
+const conTotal = (pedido, total) => (total == null ? pedido : { ...pedido, total })
 /**
  * Lo que abre la ventana. El catálogo: las variantes PUBLICADAS de la tienda (el espejo `tn_variante`), cada una con su variante del ERP y
  * su stock por ubicación y disponible (ERP › Stock). Una variante sin cruce ⛔ se puede elegir (va sin stock).
@@ -73,11 +70,11 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
     alMotor({ accion: 'cotizar', tienda, tn_id: Number(tn_id) }, deps),
     deps.conMotor(marca, 'Cambiar producto · catálogo', async (pg) => {
       const indice = await indiceDe(pg)
-      const filas = (await pg.query(`select v.variant_id::text, v.tn_product_id::text, v.sku, v.barcode, v.valores, v.precio::float, v.precio_promocional::float, p.nombre
-          from tn_variante v join tn_producto p on p.tienda = v.tienda and p.tn_id = v.tn_product_id where v.tienda = $1 and p.publicado`, [tienda])).rows
+      const filas = await listaPublicada(pg, tienda, indice)
       const venta = venta_id && UUID.test(venta_id) ? (await pg.query(`select numero, estado, deposito from venta where id = $1`, [venta_id])).rows[0] ?? null : null
       const regla = venta ? (await pg.query(SQL_REGLA, [venta_id])).rows[0]?.regla ?? null : null
-      return { filas: filas.map((f) => ({ ...f, erp: deTN(indice, f) })), venta, regla, indice }
+      const total = venta ? (await pg.query(SQL_TOTAL, [venta_id])).rows[0]?.total ?? null : null
+      return { filas, venta, regla, total, indice }
     }),
     listaDeStock({ marca }, deps),
   ])
@@ -89,13 +86,9 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
     const f = erp ? porVariante.get(`${erp.product_id}/${erp.size_id}`) : null
     return f ? { porUbicacion: Object.fromEntries(deps2.map((d) => [d, num(f.deps?.[d])])), disponible: num(f.disponible) } : { porUbicacion: {}, disponible: 0 }
   }
-  const precioDe = (f) => (num(f.precio_promocional) > 0 ? num(f.precio_promocional) : num(f.precio))
-  const items = catalogo.filas.map((f) => ({
-    variant_id: Number(f.variant_id), product_id: Number(f.tn_product_id), nombre: f.nombre ?? '', valores: f.valores ?? [], sku: f.sku ?? null,
-    precio: precioDe(f), erp: f.erp ? { product_id: Number(f.erp.product_id), size_id: Number(f.erp.size_id) } : null, ...stockDe(f.erp),
-  }))
+  const items = catalogo.filas.map((f) => ({ ...f, ...stockDe(f.erp) }))
   const porId = new Map(items.map((i) => [i.variant_id, i]))
-  const pedido = conDesglose(leido.cuerpo.pedido, catalogo.regla)
+  const pedido = conTotal(conDesglose(leido.cuerpo.pedido, catalogo.regla), catalogo.total)
   return {
     pedido: { ...pedido, productos: pedido.productos.map((p) => { const i = porId.get(p.variant_id); return { ...p, erp: i?.erp ?? null, valores: i?.valores ?? [], nombreProducto: i?.nombre ?? p.nombre, porUbicacion: i?.porUbicacion ?? {}, disponible: i?.disponible ?? 0 } }) },
     progresivo: leido.cuerpo.progresivo,
@@ -142,8 +135,10 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   // El pedido EN VIVO y el progresivo del carrito nuevo ⇒ la cuenta, con el mismo núcleo que la ventana.
   const leido = await alMotor({ accion: 'cotizar', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
   if (leido.status !== 200) return errorDelMotor(leido)
-  const regla = b.venta_id ? await deps.conMotor(b.marca, 'Cambiar producto · desglose', async (pg) => (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null) : null
-  const pedido = conDesglose(leido.cuerpo.pedido, regla && !regla.status ? regla : null)
+  const previo = b.venta_id ? await deps.conMotor(b.marca, 'Cambiar producto · desglose', async (pg) => ({
+    regla: (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null, total: (await pg.query(SQL_TOTAL, [b.venta_id])).rows[0]?.total ?? null })) : {}
+  if (previo.status) return previo
+  const pedido = conTotal(conDesglose(leido.cuerpo.pedido, previo.regla ?? null), previo.total)
   if (!pedido.editable) return { status: 409, error: `El pedido ${pedido.numero} ya está empaquetado.`, codigo: 'EMPAQUETADO' }
   const cantidad = new Map(pedido.productos.map((p) => [p.linea_id, p.cantidad]))
   for (const c of cambiar) {
@@ -194,17 +189,11 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     entra.push({ product_id: Number(erp.product_id), size_id: Number(erp.size_id), cantidad: a.cantidad, precio: precioNuevo(a.variant_id) })
   }
 
-  // 1. TIENDA NUBE. Si ⛔ lo acepta, ⛔ se escribe nada.
-  const ed = await alMotor({ tienda: b.tienda, tn_id: Number(b.tn_id), cambiar: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })),
-    agregar: agregar.map((a) => ({ product_id: Number(a.product_id), variant_id: Number(a.variant_id), cantidad: a.cantidad })),
-    total: c.ahora, notificar: b.notificar === true, motivo: `Cambio de producto (${b.motivo}) desde Areben Gestión` }, { ...deps, espera: 40_000 })
-  if (ed.status !== 200) return errorDelMotor(ed)
-  const tn = ed.cuerpo
-
-  // 2. LA VENTA (o el ajuste solo, sin venta). Si falla, TN YA cambió: se dice.
+  // LA VENTA (o el ajuste solo, sin venta). Con `seco` hace todo igual y ⛔ guarda nada.
   const deposito = DEPOSITO_ONLINE[b.tienda]
-  let correccion = null, ajuste = null
-  const escrito = await deps.conMotor(b.marca, 'Cambiar producto · venta', async (pg) => {
+  /** Lo que el pedido SIGUE llevando de una variante del ERP (de dos, sale una). */
+  const quedanDe = (s) => quedan.reduce((n, l) => { const e = cruce.get(l.variant_id); return n + (e && Number(e.product_id) === s.product_id && Number(e.size_id) === s.size_id ? l.cantidad : 0) }, 0)
+  const enLaVenta = (cupon, seco) => deps.conMotor(b.marca, `Cambiar producto · venta${seco ? ' (ensayo)' : ''}`, async (pg) => {
     if (b.venta_id) {
       const { corregirProductos } = await import('../motor/venta/correccion.mjs')
       // Lo que sale, contra las líneas VIGENTES de la venta (lo ya sacado por otra corrección ⛔ se vuelve a sacar).
@@ -222,18 +211,37 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
       }
       const r = await corregirProductos(pg, { venta_id: b.venta_id, motivo: b.motivo, usuario, ref, sacar, agregar: entra,
         tn: { total: c.ahora, sin_stock: sinStock, pedido: pedido.numero, bonificacion: c.bonificacion || null, forma: c.forma, porcentaje: c.porcentaje,
-          descuento_forma: c.descForma || null, cupon: tn.cupon ?? null, notificar: b.notificar === true, regla: c.regla } })
+          descuento_forma: c.descForma || null, cupon, notificar: b.notificar === true, regla: c.regla } }, { seco })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo cambiar la venta.' }
       return { correccion: r.correccion, ajuste: r.ajuste ?? null }
     }
     if (sinStock && sale.length) {
-      const { crearAjuste } = await import('../motor/stock/ajuste.mjs')
-      const r = await crearAjuste(pg, { linea: b.tienda, deposito, motivo: 'faltante_robo', usuario, ref: `cambio-sin-stock:pedido:${b.tienda}:${b.tn_id}:${ref}`.slice(0, 120),
-        detalle: `Sin stock: cambio del pedido ${pedido.numero}`, renglones: sale.map((s) => ({ product_id: s.product_id, size_id: s.size_id, cantidad: -s.cantidad })) }, { instantaneo: true })
+      const { descontarSinStock } = await import('../motor/stock/sin-stock.mjs')
+      const r = await descontarSinStock(pg, { linea: b.tienda, deposito, usuario, ref: `cambio-sin-stock:pedido:${b.tienda}:${b.tn_id}:${ref}`.slice(0, 120),
+        detalle: `Sin stock: cambio del pedido ${pedido.numero}`, pedido: { tienda: b.tienda, tn_id: String(b.tn_id), numero: Number(pedido.numero) },
+        faltan: sale.map((s) => ({ product_id: s.product_id, size_id: s.size_id, cantidad: s.cantidad, quedan: quedanDe(s) })) }, { seco })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo hacer el ajuste.' }
-      return { correccion: null, ajuste: { numero: Number(r.ajuste.numero), deposito, renglones: sale } }
+      return { correccion: null, ajuste: r.ajuste }
     }
     return { correccion: null, ajuste: null }
+  })
+
+  // 0. EL ENSAYO (16-dic, pedido 7773 de Zattia: TN cambió y la venta ⛔). Si acá ⛔ se puede, Tienda Nube ⛔ se toca.
+  const ensayo = await enLaVenta(null, true)
+  if (ensayo?.status) return ensayo
+
+  // 1. TIENDA NUBE. Si ⛔ lo acepta, ⛔ se escribe nada.
+  const ed = await alMotor({ tienda: b.tienda, tn_id: Number(b.tn_id), cambiar: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })),
+    agregar: agregar.map((a) => ({ product_id: Number(a.product_id), variant_id: Number(a.variant_id), cantidad: a.cantidad })),
+    total: c.ahora, notificar: b.notificar === true, motivo: `Cambio de producto (${b.motivo}) desde Areben Gestión` }, { ...deps, espera: 40_000 })
+  if (ed.status !== 200) return errorDelMotor(ed)
+  const tn = ed.cuerpo
+
+  // 2. LA VENTA, de verdad. Si igual falla (algo cambió en el medio), TN YA cambió: se dice.
+  let correccion = null, ajuste = null
+  const escrito = await enLaVenta(tn.cupon ?? null, false).catch((e) => {
+    console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}`, e)
+    return { status: 500, error: 'no se pudo guardar.' }
   })
   if (escrito?.status) {
     console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: TN cambió pero Areben Gestión no: ${escrito.error}`)
@@ -264,45 +272,11 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     }
   }
 
-  // 3. LA ALERTA DE STOCK: con «Sin stock», si después del ajuste quedan unidades en CUALQUIER ubicación (Bruno 13-dic).
-  const alertas = []
-  if (sinStock && sale.length) {
-    try {
-      const quedanEn = await deps.conMotor(b.marca, 'Cambiar producto · alerta', async (pg) => {
-        const out = []
-        for (const s of sale) {
-          const rows = (await pg.query(`select deposito, sum(cantidad)::int as n from stock_movimiento where linea = $1 and product_id = $2 and size_id = $3 group by deposito`, [b.tienda, s.product_id, s.size_id])).rows
-          const [v] = (await pg.query('select sku from variante where product_id = $1 and size_id = $2 limit 1', [s.product_id, s.size_id])).rows
-          out.push({ ...s, sku: v?.sku ?? null, quedan: Object.fromEntries(rows.filter((r) => r.deposito !== 'deposito_mayorista').map((r) => [r.deposito, Number(r.n)])) })
-        }
-        return out
-      })
-      const conQuedan = Array.isArray(quedanEn) ? quedanEn.filter((x) => Object.values(x.quedan).some((n) => n > 0)) : []
-      if (conQuedan.length) {
-        const cfg = cfgDeMarca('bdi')
-        const sb = (deps.supabase ?? createClient)(cfg.url, cfg.key)
-        const ahora = new Date().toISOString()
-        for (const x of conQuedan) {
-          const clave = claveStock(b.marca, x.product_id, x.size_id)
-          const { data: previa } = await sb.from('alertas').select('*').eq('clave', clave).maybeSingle()
-          const fila = alertaDeCambio({ store: b.marca, linea: b.tienda, pid: x.product_id, sid: x.size_id, sku: x.sku, titulo: x.nombre ?? x.sku ?? `Producto ${x.product_id}`,
-            deposito, quedan: x.quedan, pedido: pedido.numero, venta: correccion?.numero ?? null, persona: usuario }, previa ?? null, ahora)
-          if (!fila) continue
-          const { id: _id, ...sinId } = fila
-          const { error } = await sb.from('alertas').upsert(sinId, { onConflict: 'clave' })
-          if (error) throw error
-          alertas.push({ titulo: fila.titulo, quedan: x.quedan })
-        }
-        // ⛔ import fijo: `_alertas.js` trae el motor (`motor/tn/paquete.mjs` ⇒ `db.mjs`), y `_erp.js` lo arrastraría entero.
-        const { tareasDeAgenda } = await import('./_alertas.js')
-        await tareasDeAgenda(sb)
-      }
-    } catch (e) {
-      // El cambio ya está hecho: la alerta que ⛔ se pudo abrir se dice, ⛔ deshace nada.
-      console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: alerta de stock`, e)
-      alertas.push({ error: 'No se pudo abrir la alerta de stock.' })
-    }
-  }
+  // 3. LA ALERTA DE STOCK: con «Sin stock», si después del ajuste quedan unidades en CUALQUIER ubicación (Bruno 13-dic). La misma que
+  // la de «Cancelar» con «Sin stock» (`api/_erp-alerta-sin-stock.js`).
+  const alertas = sinStock && sale.length
+    ? await alertasSinStock({ marca: b.marca, linea: b.tienda, deposito, items: sale, pedido: pedido.numero, venta: correccion?.numero ?? null, usuario, que: `cambio-tn ${b.tienda} ${pedido.numero}` }, deps)
+    : []
 
   return { status: 200, pedido: tn.pedido, aviso: tn.aviso ?? null, correccion, ajuste, alertas, cuentas: { antes: c.antes, ahora: c.ahora, dif: c.dif, forma: c.forma, bonificacion: c.bonificacion } }
 }

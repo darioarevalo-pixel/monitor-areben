@@ -280,6 +280,6 @@ describe('No encontrado de fotos → alerta y tarea «Verificar stock · product
     const t = tareaDe(a, '2026-12-13')
     expect(t.titulo).toBe('Verificar stock: BERMUDA SWOOSH · M · Stunned · Local')
     expect(t.cuerpo).toMatch(/^No se encontró en la preparación de la sesión de fotos del 13\/12 \(Camila\)\. SKU STU-BER-3\./)
-    expect(t.cuerpo).toMatch(/Buscalo en el Local\. Si no está, hacé el ajuste de stock en el Local/)
+    expect(t.cuerpo).toMatch(/Contá cuántos hay en el Local\. .*ajuste de stock en el Local/)
   })
 })

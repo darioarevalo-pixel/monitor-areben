@@ -21,7 +21,7 @@ import { puedeSub, puedeVer } from '@/lib/permisos'
 import { apiFetch } from '@/lib/api-fetch'
 import { marcasVisibles } from '@/lib/inicio/core'
 import { lineasDeMarca } from '@/lib/lineas'
-import { filtrarPorFuncion, resumenFoto, resumenInterna, type ResumenSolicitud } from '@/lib/solicitudes/overview'
+import { filtrarPorFuncion, resumenFoto, type ResumenSolicitud } from '@/lib/solicitudes/overview'
 import { avisosDeFicha, avisosDeAprobacion, avisosDeCanjeAprobacion, avisosDeCanjeVencido, avisosDeContenidoSinRevisar, avisosDeFallas, avisosDeHallazgo, avisosDeInsumo, avisosDeNoDevueltos, avisosDeReclamo, avisosDeRetorno, avisosDeSolicitud, contarNuevos, ordenarAvisos } from '@/lib/notificaciones/derivar'
 import { esCiego, leerCanjes } from '@/lib/canjes/cliente'
 import { lineasQueVe } from '@/lib/meta-ads/acciones'
@@ -36,7 +36,6 @@ import type { Cargados } from '@/lib/tn-desc/atributos'
 import type { Perfil } from '@/lib/permisos'
 import type { Marca } from '@/lib/nav'
 import type { Solicitud } from '@/lib/sesionfotos/tipos'
-import type { SolicitudInterna } from '@/lib/solicitudes-internas/tipos'
 
 /** 3 minutos, el mismo que tenían Inicio y Solicitudes por su cuenta. */
 export const POLL_AVISOS_MS = 180000
@@ -178,15 +177,14 @@ export const useAvisos = create<AvisosState>((set, get) => ({
       const marcas = marcasVisibles(perfil, marca)
       const porMarca = await Promise.all(
         marcas.map(async (m) => {
-          // 🔴 **Las de FOTOS se piden por LÍNEA, las internas por marca.** Sin esto la sesión de
+          // 🔴 **Se piden por LÍNEA.** (Las internas ⛔ se leen desde el 16-dic: la sección está oculta, `KEYS_OCULTAS`.) Sin esto la sesión de
           // fotos de Stunned existiría pero **no la vería nadie**: ésta es la lista de la que sale
           // el aviso y la pantalla `/solicitudes`, o sea por dónde el local se entera de que hay
           // algo para preparar. Una solicitud que no aparece acá no se prepara nunca.
-          const [porFoto, i, fallas, reclamos, retornos] = await Promise.all([
+          const [porFoto, fallas, reclamos, retornos] = await Promise.all([
             Promise.all(
               lineasDeMarca(m).map(async (l) => ({ l, r: await leerCajon<Solicitud>('sesionfotos', l) })),
             ),
-            leerCajon<SolicitudInterna>('solicitudesinternas', m),
             // Una falla que no se pudo leer no puede tumbar el resto de los avisos.
             leerFallas(m).catch(() => []),
             // 🔑 **El permiso se pregunta ANTES de pedir, no después de recibir**: traerlos para
@@ -210,7 +208,6 @@ export const useAvisos = create<AvisosState>((set, get) => ({
           const solsFoto = porFoto.flatMap(({ r }) => (r.ok ? r.dato : []))
           const resumenes = [
             ...porFoto.flatMap(({ l, r }) => (r.ok ? r.dato.map((s) => resumenFoto(s, l)) : [])),
-            ...(i.ok ? i.dato.map((s) => resumenInterna(s, m)) : []),
           ]
           return { m, resumenes, solsFoto, fallas, reclamos, retornos }
         }),

@@ -574,7 +574,7 @@ function CabeceraCola({ cola, filtro, setFiltro, porNumero }: { cola: EstadoCola
       <div style={{ fontSize: 12, color: color.mut, marginTop: 8 }}>
         Entra sola cualquier prenda a la que le haya cambiado el precio desde el Monitor —se puso una
         oferta, se sacó, se ajustó— y sale al imprimirla. Reimprimir es libre y no avisa nada.
-        {porNumero > 0 && ` ${porNumero} ${porNumero === 1 ? 'entró' : 'entraron'} porque la etiqueta dice otro número del que se cobra hoy — eso incluye los precios de lista cambiados a mano en Gestión Nube.`}
+        {porNumero > 0 && ` ${porNumero} ${porNumero === 1 ? 'entró' : 'entraron'} porque la etiqueta dice otro número del que se cobra hoy — eso incluye los precios de lista cambiados a mano en Areben Gestión.`}
         {cola.sinStock.length > 0 && ` ${cola.sinStock.length} quedaron afuera por no tener stock.`}
       </div>
       <FormasDePagoDeCaja cola={cola} />
@@ -975,7 +975,7 @@ function ModoPanel({
                         <td style={{ ...tdC, textAlign: 'right', fontWeight: 600 }}>
                           {precioDe(v) ? '$' + Math.round(precioDe(v)).toLocaleString('es-AR') : '—'}
                           {precioDe(v) > 0 && sinPrecioDeTn(v) && (
-                            <span title="Este producto no cruza con Tienda Nube: el precio sale del espejo de Gestión Nube, que se actualiza una vez por día. Puede no ser el que la tienda cobra hoy.">
+                            <span title="Este producto no cruza con Tienda Nube: el precio es el de lista de Areben Gestión. Puede no ser el que la tienda cobra hoy.">
                               {' '}
                               <Badge tone="warning">no es de TN</Badge>
                             </span>
@@ -1036,14 +1036,14 @@ function AvisoDesalineados({ filas, nombreDe }: { filas: PrecioDesalineado[]; no
   const pesos = (n: number) => '$' + Math.round(n).toLocaleString('es-AR')
   return (
     <div style={{ background: color.warningBg, border: `1px solid ${color.warningBorder}`, borderRadius: 8, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: color.warningInk }}>
-      ⚠️ <b>{filas.length === 1 ? 'Un producto tiene' : `${filas.length} productos tienen`} en Gestión Nube un precio de lista distinto del de la tienda.</b>{' '}
+      ⚠️ <b>{filas.length === 1 ? 'Un producto tiene' : `${filas.length} productos tienen`} en Areben Gestión un precio de lista distinto del de la tienda.</b>{' '}
       {filas.length === 1 ? 'No entra' : 'No entran'} a la lista de abajo a propósito: la etiqueta sale con el precio de la tienda, así que
       esto se arregla emparejando el precio en uno de los dos lados —y recién después se etiqueta—.
       <details style={{ marginTop: 4 }}>
         <summary style={{ cursor: 'pointer' }}>Ver cuáles</summary>
         {items.map((f) => (
           <div key={f.pid} style={{ marginTop: 2 }}>
-            • {nombreDe[f.pid] || `Producto ${f.pid}`} — Gestión Nube {pesos(f.gn)} · tienda {pesos(f.tienda)}
+            • {nombreDe[f.pid] || `Producto ${f.pid}`} — Areben Gestión {pesos(f.gn)} · tienda {pesos(f.tienda)}
           </div>
         ))}
         {filas.length > 30 && <div style={{ marginTop: 2, color: color.mut2 }}>…y {filas.length - 30} más</div>}
@@ -1057,7 +1057,7 @@ function AvisoSinCodigo({ lista }: { lista: VarianteEti[] }) {
   return (
     <div style={{ background: color.warningBg, border: `1px solid ${color.warningBorder}`, borderRadius: 8, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: color.warningInk }}>
       ⚠️ <b>{lista.length} {lista.length === 1 ? 'producto con stock SIN código de barras' : 'productos con stock SIN código de barras'}.</b>{' '}
-      {lista.length === 1 ? 'No se puede etiquetar' : 'No se pueden etiquetar'} hasta tener el código (cargalo en GN; a veces GN tarda en sincronizarlo).
+      {lista.length === 1 ? 'No se puede etiquetar' : 'No se pueden etiquetar'} hasta tener el código (se carga en Areben Gestión › Productos; después tocá «Actualizar inventario»).
       <details style={{ marginTop: 4 }}>
         <summary style={{ cursor: 'pointer' }}>Ver cuáles</summary>
         {items.map((v, i) => (

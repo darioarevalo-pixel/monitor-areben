@@ -40,6 +40,9 @@ export const PALABRAS = {
   cerradas: 'Cerradas',
   destino: 'Destino',
   noEstaEnLista: 'No está en esta lista',
+  // Recibir varias a la vez (Bruno 17-dic, Tablero 1090): esperan a Darío.
+  seleccionarVarias: 'Seleccionar varias',
+  tambienEsta: 'También está en',
 } as const
 
 export const NOMBRE_LADO: Record<Origen, string> = { deposito: 'Depósito', local: 'Local' }
@@ -56,6 +59,8 @@ export type SolicitudPos = Solicitud & {
   destinos?: Record<string, Origen[]>
   /** Quién cerró la recepción (a mano o sola, cuando volvió todo). */
   recibio?: { por: string; ts: number; aMano?: boolean }
+  /** Las marcas de los últimos guardados que llegaron a la base (ver `baseConfirmada`). */
+  guardados?: string[]
 }
 
 export const ladoDe = (s: SolicitudPos, o: Origen): Lado => ladoDeJs(s, o) as Lado
@@ -278,6 +283,47 @@ export function recibirUno(s: SolicitudPos, it: ItemSolicitud, destino: Origen, 
   return { sol, resultado: { tipo: 'ok', item: it, hecho: dev(sol, it), tope: enSalida(sol, it), cerro, todoRecibido: porRecibir(sol) === 0 } }
 }
 
+// ── Recibir varias solicitudes en un mismo escaneo (Tablero 1090) ─────────────
+
+/** Cuándo salió lo primero de la solicitud (las viejas ⛔ guardaban la hora de la salida: vale cuándo se pidió). */
+const salioEl = (s: SolicitudPos): number =>
+  Math.min(...(['deposito', 'local'] as Origen[]).flatMap((o) => ladoDe(s, o).salidas.map((t) => t.ts || s.creado || 0)), Number.MAX_SAFE_INTEGER)
+
+/** La que salió primero, primero: es el orden en que se reparte un producto que está en dos. */
+export const enOrdenDeSalida = (sols: SolicitudPos[]): SolicitudPos[] => [...sols].sort((a, b) => salioEl(a) - salioEl(b))
+
+export type EnSolicitud = { sol: SolicitudPos; item: ItemSolicitud }
+export type ResultadoVarias =
+  | { tipo: 'no-esta'; code: string }
+  | { tipo: 'ya-completo'; en: EnSolicitud }
+  | { tipo: 'ok'; en: EnSolicitud; tambien: SolicitudPos[]; cerro: boolean }
+
+/**
+ * Un escaneo contra las solicitudes que se seleccionaron. Cada una conserva su cuenta: el producto va a UNA, la que salió
+ * primero y todavía lo espera; el siguiente igual va a la otra (`tambien`). Las que se cerraron en el medio van al final.
+ * Cada unidad se recibe con `recibirUno`: mismo tope (lo que salió), mismo Destino y mismo cierre que recibiendo una sola.
+ */
+export function escanearVarias(sols: SolicitudPos[], code: string, mapa: Record<string, string>, destino: Origen, datos: { por: string; ts: number }): { sols: SolicitudPos[]; resultado: ResultadoVarias } {
+  const hits: EnSolicitud[] = enOrdenDeSalida(sols).flatMap((sol) =>
+    (sol.items || []).filter((i) => enSalida(sol, i) > 0 && i === resolverItem([i], code, mapa, true)).map((item) => ({ sol, item })),
+  )
+  if (!hits.length) return { sols, resultado: { tipo: 'no-esta', code } }
+  const cerrada = (x: EnSolicitud) => (estadoPos(x.sol) === 'cerrada' ? 1 : 0)
+  const libres = hits.filter((x) => faltaRecibir(x.sol, x.item) > 0).sort((a, b) => cerrada(a) - cerrada(b))
+  if (!libres.length) return { sols, resultado: { tipo: 'ya-completo', en: hits[0] } }
+  const { sol, item } = libres[0]
+  const r = recibirUno(sol, item, destino, datos)
+  return {
+    sols: sols.map((s) => (s.id === sol.id ? r.sol : s)),
+    resultado: {
+      tipo: 'ok',
+      en: { sol: r.sol, item },
+      tambien: [...new Set(libres.map((x) => x.sol))].filter((s) => s.id !== sol.id),
+      cerro: r.resultado.tipo === 'ok' && r.resultado.cerro,
+    },
+  }
+}
+
 /** «a mano» − en la recepción (deshacer una unidad recibida por error, mientras la solicitud ⛔ cerró). */
 export function sacarRecibido(s: SolicitudPos, vid: string): SolicitudPos {
   const it = (s.items || []).find((i) => i.vid === vid)
@@ -433,15 +479,23 @@ export function botonFila(s: SolicitudPos, quien: { vis: Origen[]; prepara: Orig
  * CAMBIÓ desde la última vez que se guardó (`base` → `mia`), aplicado sobre lo que está en la base ahora (`fresca`).
  * Lo demás (cerrar un lado, agregar, cerrar la recepción…) ⛔ pasa por acá: va como una acción sobre la fresca.
  */
-export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: SolicitudPos): SolicitudPos {
+export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: SolicitudPos, marca?: string): SolicitudPos {
+  // 🔴 14-dic-2026: lo recibido ⛔ pasa de lo que salió (si ya estaba de más, ⛔ se le suma). Es el tope de `recibirUno`, que
+  // en la mezcla se perdía: dos guardados con el mismo escaneo (un reintento, o escanear y «Cerrar» enseguida) lo sumaban dos veces.
+  const topeRec = (vid: string, antes: number) => {
+    const it = (fresca.items || []).find((i) => i.vid === vid)
+    return it ? Math.max(antes, enSalida(fresca, it)) : Infinity
+  }
   const conteo = (k: 'verif' | 'devuelto') => {
     const out: Record<string, number> = { ...(fresca[k] || {}) }
     let cambio = false
     for (const vid of new Set([...Object.keys(base[k] || {}), ...Object.keys(mia[k] || {})])) {
       const d = n((mia[k] || {})[vid]) - n((base[k] || {})[vid])
       if (!d) continue
-      out[vid] = Math.max(0, n(out[vid]) + d)
-      cambio = true
+      const antes = n(out[vid])
+      const v = Math.max(0, antes + d)
+      out[vid] = k === 'devuelto' && d > 0 ? Math.min(v, topeRec(vid, antes)) : v
+      if (out[vid] !== antes) cambio = true
     }
     return cambio ? out : fresca[k]
   }
@@ -451,7 +505,9 @@ export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: So
     const m = (mia.destinos || {})[vid] || []
     if (b.length === m.length) continue
     const f = (fresca.destinos || {})[vid] || []
-    destinos = { ...(destinos || {}), [vid]: m.length > b.length ? [...f, ...m.slice(b.length)] : f.slice(0, Math.max(0, f.length - (b.length - m.length))) }
+    // Lo que se suma ⛔ pasa del tope de lo recibido (mismo tope que `devuelto`).
+    const lugar = Math.max(0, topeRec(vid, f.length) - f.length)
+    destinos = { ...(destinos || {}), [vid]: m.length > b.length ? [...f, ...m.slice(b.length).slice(0, lugar)] : f.slice(0, Math.max(0, f.length - (b.length - m.length))) }
   }
   const sol: SolicitudPos = { ...fresca }
   const verif = conteo('verif')
@@ -465,7 +521,26 @@ export function mezclarConteos(fresca: SolicitudPos, base: SolicitudPos, mia: So
   const out = conEstadoPos(sol)
   // Se cerró sola con lo que se recibió ahora (y ⛔ antes): queda quién.
   if (out.estado === 'cerrada' && estadoPos(fresca) !== 'cerrada' && !out.recibio) out.recibio = mia.recibio || { por: '', ts: Date.now() }
+  // La marca de este guardado: si la respuesta se pierde, el reintento la encuentra en la base y ⛔ vuelve a sumar.
+  if (marca && JSON.stringify(out) !== JSON.stringify(fresca)) out.guardados = [...(fresca.guardados || []), marca].slice(-MARCAS_GUARDADAS)
   return out
+}
+
+const MARCAS_GUARDADAS = 30
+
+/** Un guardado mandado del que todavía ⛔ volvió la respuesta: con qué marca fue y qué copia de trabajo llevaba. */
+export type GuardadoEnVuelo = { marca: string; mia: SolicitudPos }
+
+/**
+ * 🔴 14-dic-2026 (Recepción del Drop 3 de Stunned): el guardado LLEGABA a la base pero la respuesta se perdía («Failed to
+ * fetch»). La pantalla lo daba por no guardado y el reintento volvía a sumar lo mismo sobre la base, que ya lo tenía:
+ * una remera que salió 1 quedó con 6 recibidas. Ahora cada guardado lleva una marca; antes de mezclar se mira en la base
+ * cuál fue el último que llegó, y se mezcla desde ESA copia (lo que llegó ya está sumado) y ⛔ desde la última confirmada.
+ */
+export function baseConfirmada(fresca: SolicitudPos, base: SolicitudPos, enVuelo: GuardadoEnVuelo[]): SolicitudPos {
+  const llegaron = new Set(fresca.guardados || [])
+  for (let i = enVuelo.length - 1; i >= 0; i--) if (llegaron.has(enVuelo[i].marca)) return enVuelo[i].mia
+  return base
 }
 
 /**

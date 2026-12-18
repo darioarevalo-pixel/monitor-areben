@@ -15,7 +15,6 @@ beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 
-vi.mock('@/lib/reposicion/cliente', () => ({ ultimaSincronizacion: async () => new Date(Date.now() - 5 * 36e5) }))
 const guardarMapa = vi.fn(async (_m: MapaLocal, _b: string | null) => ({ actualizadoEn: '2026-10-05T15:00:00Z', actualizadoPor: 'bruno' }))
 vi.mock('@/lib/mapa-local/cliente', () => ({ guardarMapa: (m: MapaLocal, b: string | null) => guardarMapa(m, b), leerMapa: vi.fn() }))
 
@@ -124,7 +123,7 @@ describe('RelevamientoPanel', () => {
       createRoot(host).render(
         <ToastProvider>
           <ConfirmProvider>
-            <RelevamientoPanel escaneos={escaneos} items={[item('A'), item('B'), item('C'), item('F')]} marca="zattia" guardado={guardado} onGuardado={() => {}} onTraerStock={async () => {}} trayendo={false} />
+            <RelevamientoPanel escaneos={escaneos} items={[item('A'), item('B'), item('C'), item('F')]} guardado={guardado} onGuardado={() => {}} stockLeidoEn={new Date(Date.now() - 5 * 36e5)} onTraerStock={async () => {}} trayendo={false} />
           </ConfirmProvider>
         </ToastProvider>,
       ),

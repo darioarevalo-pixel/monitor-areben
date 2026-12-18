@@ -34,9 +34,9 @@ export const crearReporte = (r: { tipo: TipoReporte; texto: string; seccion: str
 export const marcarReporte = (id: string, estado: Reporte['estado']) =>
   pedirPost<{ reporte: Reporte }>({ action: 'estado', id, estado }, 'No se pudo cambiar el reporte.')
 
-/** Sólo admin. */
-export async function leerReportes(): Promise<Reporte[]> {
-  const r = await apiFetch(`${API}&nc=${Date.now()}`)
+/** Sin `de`: sólo admin (la lista general, sin los del panel). `de: 'panel'`: los del panel de WhatsApp, para quien lo usa. */
+export async function leerReportes(de?: 'panel'): Promise<Reporte[]> {
+  const r = await apiFetch(`${API}${de ? `&de=${de}` : ''}&nc=${Date.now()}`)
   const d = await r.json().catch(() => null)
   if (!r.ok || !d?.ok) throw new Error((d && d.error) || 'No se pudieron leer los reportes.')
   return d.reportes || []

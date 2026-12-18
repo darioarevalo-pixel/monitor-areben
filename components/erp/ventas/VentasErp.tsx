@@ -12,6 +12,7 @@
  * 🔑 Las ventas de PRUEBA ⛔ llegan a esta lista (las saca el servidor, Bruno 23-nov): eran la copia de cada venta real de GN.
  */
 
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import {
@@ -22,10 +23,10 @@ import { PanelColumnas } from '@/components/ui/PanelColumnas'
 import { AccionSeleccion, BarraSeleccion } from '@/components/ui/FichaCostado'
 import { BotonActualizar, BuscadorLista, ChipEstado, FiltroOpciones, VistasLista, cuandoCorto } from '@/components/ui/PiezasLista'
 import { usePantallaAngosta } from '@/lib/movil'
-import { buscarEnVentas, leerListaDeVentas, leerVentasAnteriores, ultimaListaDeVentas, type BusquedaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
+import { buscarEnVentas, leerListaDeVentas, leerVentasAnteriores, leerPagosPosibles, ultimaListaDeVentas, type BusquedaDeVentas, type FilaVentaLista, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import {
   COBRO, COLUMNAS, ESTADO, PERIODOS_VENTAS, TANDA_ANTERIORES, VISTAS, accionesDeFila, alternarColumna, busquedaDelServidor, contarVistas, filtrar, moverColumna,
-  PEDIDO_VIEJO_DIAS, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, sumarDelServidor, variacion, vendidoPorDia,
+  PEDIDO_VIEJO_DIAS, cambiaEnElLocal, mismoTramoDelMesPasado, normalizarPrefs, ordenar, plata, rangoDePeriodo, resumen, sumarDelServidor, variacion, vendidoPorDia,
 } from '@/lib/erp/ventas-lista.core.js'
 import { useRolVisto } from '@/lib/erp/ver-como'
 import { ResumenVentas, type Comparacion } from './ResumenVentas'
@@ -64,7 +65,7 @@ function bajarCsv(filas: FilaVentaLista[]) {
   const c = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
   const renglones = [['Nº', 'Fecha', 'Cliente', 'Origen', 'Estado', 'Cobro', 'Total', 'Pendiente', 'Factura', 'Vendió', 'Nota'].map(c).join(';')]
   for (const f of filas) {
-    renglones.push([f.ref, cuandoCorto(f.pedidoEn), f.cliente, f.origenTexto, ESTADO[f.estadoKey]?.[1] ?? f.estadoKey, COBRO[f.cobroKey]?.[1] ?? f.cobroKey,
+    renglones.push([f.ref, cuandoCorto(f.pedidoEn), f.cliente, f.origenTexto, ESTADO[f.estadoVisto ?? f.estadoKey]?.[1] ?? f.estadoKey, COBRO[f.cobroKey]?.[1] ?? f.cobroKey,
       String(f.total).replace('.', ','), String(f.saldo).replace('.', ','), f.factura?.numero ?? '', f.vendio, f.nota?.texto ?? ''].map(c).join(';'))
   }
   const url = URL.createObjectURL(new Blob(['﻿' + renglones.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
@@ -73,6 +74,19 @@ function bajarCsv(filas: FilaVentaLista[]) {
   a.download = `ventas-${diaArgentino(Date.now())}.csv`
   a.click()
   URL.revokeObjectURL(url)
+}
+
+/** Qué ventas de la lista tienen un «Pago posible»: se lee sólo si alguna espera su diferencia. */
+function usePagosPosiblesDeLaLista(marca: MarcaErp, esperan: string, version: number): Set<string> {
+  const [leidas, setLeidas] = useState<{ clave: string; ids: Set<string> } | null>(null)
+  const clave = esperan ? `${marca}|${esperan}|${version}` : ''
+  useEffect(() => {
+    if (!clave) return
+    let vivo = true
+    leerPagosPosibles(marca).then((r) => { if (vivo) setLeidas({ clave, ids: new Set(r.ventas) }) }).catch(() => { /* la ficha lo vuelve a leer */ })
+    return () => { vivo = false }
+  }, [clave, marca])
+  return useMemo(() => (clave && leidas?.clave === clave ? leidas.ids : new Set<string>()), [clave, leidas])
 }
 
 export function VentasErp({ irACaja, abrir, alAbrir }: {
@@ -105,7 +119,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   // Lo guardado por usuario (la sección es sólo de navegador: `localStorage` existe; si falla, las de siempre).
   const [prefs, setPrefsState] = useState<Prefs>(() => normalizarPrefs(typeof window === 'undefined' ? null : leerPrefsDeLista('erp-ventas', usuario)))
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
-  const [ficha, setFicha] = useState<{ fila: FilaVentaLista; accion?: 'anular' | 'cambiar' } | null>(null)
+  const [ficha, setFicha] = useState<{ fila: FilaVentaLista; accion?: 'anular' | 'cambiar' | 'cobrar' } | null>(null)
   const [ventana, setVentana] = useState<Ventana>(null)
   // Sube con cada guardado: la ficha abierta se vuelve a leer.
   const [version, setVersion] = useState(0)
@@ -187,7 +201,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       .then((d) => setAnteriores({ clave, filas: [...previas, ...d.filas], hayMas: d.hayMas }))
       .catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron leer las ventas.'))
   }, [marca, linea, clave])
-  const mesLeido = todas && leidos?.clave === clave ? leidos.filas.filter((f) => f.kind === 'venta').length : null
+  const mesLeido = todas && leidos?.clave === clave ? leidos.filas.filter((f) => f.kind === 'venta' && !f.fueraDelPeriodo).length : null
   const deAntes = useMemo(() => (!todas ? null : anteriores?.clave === clave ? anteriores
     : mesLeido != null && mesLeido >= TANDA_ANTERIORES ? { clave, filas: [] as FilaVentaLista[], hayMas: true } : null), [todas, anteriores, clave, mesLeido])
   useEffect(() => {
@@ -195,7 +209,11 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     pedirAnteriores([], Math.max(TANDA_ANTERIORES - mesLeido, 50))
   }, [mesLeido, anteriores?.clave, clave, pedirAnteriores])
   const verMas = () => { setLeyendoMas(true); pedirAnteriores(deAntes?.filas ?? [], TANDA_ANTERIORES).finally(() => setLeyendoMas(false)) }
-  const cargadas = useMemo(() => [...(datos?.filas ?? []), ...(deAntes?.filas ?? [])], [datos, deAntes])
+  // Una vieja con algo pendiente (una diferencia, una devolución) ya vino con el mes: ⛔ dos veces.
+  const cargadas = useMemo(() => {
+    const ya = new Set((datos?.filas ?? []).map((f) => f.id))
+    return [...(datos?.filas ?? []), ...(deAntes?.filas ?? []).filter((f) => !ya.has(f.id))]
+  }, [datos, deAntes])
 
   useEffect(() => {
     const texto = q.trim()
@@ -258,11 +276,14 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const vendedores = useMemo(() => [...new Set((datos?.filas ?? []).map((f) => f.vendio).filter((x) => x && x !== '—' && x !== 'Tienda Nube' && x !== 'Sistema anterior'))].sort(), [datos])
   const nombrePeriodo = periodos.find(([k]) => k === periodo)?.[1] ?? ''
 
-  const abrirFicha = (fila: FilaVentaLista, accion?: 'anular' | 'cambiar') => { setVentana(null); setFicha({ fila, accion }) }
+  const abrirFicha = (fila: FilaVentaLista, accion?: 'anular' | 'cambiar' | 'cobrar') => { setVentana(null); setFicha({ fila, accion }) }
   // «Cambiar producto» (Bruno 13-dic): lo de Tienda Nube se cambia EN el pedido (la ficha abre su ventana); lo demás va al cambio de
   // la Caja con la venta ya cargada (antes abría la búsqueda vacía: «una ventana de cambios de no sé dónde»).
-  const cambiarProducto = (f: FilaVentaLista) => (f.origen === 'tn' || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
-  const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => setVentana({ tipo, fila, desdeFicha })
+  // Una online entregada o retirada también va a la Caja (Bruno 17-dic); la de prueba abre la ficha, que dice por qué ⛔.
+  const conEnvio = MARCAS_CAMBIO_ENVIO.includes(marca) && veCambioEnvio(perfil)
+  const cambiarProducto = (f: FilaVentaLista) => ((f.origen === 'tn' && (!cambiaEnElLocal(f) || f.prueba || conEnvio)) || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
+  // La diferencia de un «Cambiar producto» (Bruno 15-dic) se cobra o se devuelve en la ficha, ⛔ en el «Registrar cobro» de una cuenta.
+  const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => (tipo === 'cobro' && fila.diferencia ? abrirFicha(fila, 'cobrar') : setVentana({ tipo, fila, desdeFicha }))
   const cerrarVentana = () => setVentana(null)
   const despuesDeGuardar = (texto: string) => { setAviso(texto); setVentana(null); setVersion((v) => v + 1); cargar() }
 
@@ -272,6 +293,16 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
     const [titulo, ancho, ordena] = COLUMNAS[k]
     return { key: k, titulo: k === 'h' ? 'Fecha' : titulo, ancho, ordena, derecha: k === 'total', movil: MOVIL[k] ?? 'oculta' }
   })
+
+  // «Pendientes» muestra lo que falta (o sobró, con −) al lado del Total.
+  if (vista === 'saldo') {
+    const i = columnas.findIndex((c) => c.key === 'total')
+    columnas.forEach((c) => { if (c.key === 'total') c.ancho = '88px'; if (c.key === 'e') c.ancho = '136px'; if (c.key === 'o') c.ancho = 'minmax(132px, 1.3fr)' })
+    columnas.splice(i < 0 ? columnas.length : i + 1, 0, { key: 'pend', titulo: 'Pendiente', ancho: '92px', ordena: false, derecha: true, movil: MOVIL.total ?? 'oculta' })
+  }
+  // Las que tienen un pago de Mercado Pago que podría ser el suyo (`diferencia-posibles`).
+  const esperan = (datos?.filas ?? []).filter((f) => (f.diferencia?.pendiente ?? 0) > 0).map((f) => f.id).join(',')
+  const conPago = usePagosPosiblesDeLaLista(marca, rol('cobrar') ? esperan : '', version)
 
   const celda = (f: FilaVentaLista, k: string): React.ReactNode => {
     if (k === 'n') return <b style={{ color: f.kind === 'pedido' ? color.mut : color.ink }}>{f.ref}</b>
@@ -294,7 +325,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       const viejo = f.kind === 'pedido' && (f.dias ?? 0) >= PEDIDO_VIEJO_DIAS
       return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <ChipEstado mapa={ESTADO} k={f.estadoKey} />
+          <ChipEstado mapa={ESTADO} k={f.estadoVisto ?? f.estadoKey} />
           {f.entregadoSinCobrar && <span title="Entregado sin cobrar." style={{ fontSize: font.xs, fontWeight: weight.semibold, color: 'var(--mo-danger-ink)', whiteSpace: 'nowrap' }}>entregado</span>}
           {f.paraCancelar && <span title={`${f.dias} días sin pagar.`} style={{ fontSize: font.xs, fontWeight: weight.semibold, color: 'var(--mo-danger-ink)', whiteSpace: 'nowrap' }}>para cancelar</span>}
           {f.paraDesarmar && <span title="Pago anulado con el pedido preparado." style={{ fontSize: font.xs, fontWeight: weight.semibold, color: 'var(--mo-danger-ink)', whiteSpace: 'nowrap' }}>para desarmar</span>}
@@ -302,7 +333,9 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         </span>
       )
     }
-    if (k === 'p') return <ChipEstado mapa={COBRO} k={f.cobroKey} />
+    // «Pago posible» va EN LUGAR de «Pendiente»: las dos juntas ⛔ entran en el monitor de Bruno (1333 px), y el monto está al lado.
+    if (k === 'p') return conPago.has(f.id) && f.cobroKey === 'saldo' ? <ChipEstado mapa={{ posible: ['info', 'Pago posible'] }} k="posible" /> : <ChipEstado mapa={COBRO} k={f.cobroKey} />
+    if (k === 'pend') return <b style={{ color: f.diferencia && f.diferencia.pendiente < 0 ? 'var(--mo-info)' : 'var(--mo-warning-ink)' }}>{f.diferencia && f.diferencia.pendiente < 0 ? `− ${plata(-f.diferencia.pendiente)}` : plata(f.saldo)}</b>
     if (k === 'total') return <b>{plata(f.total)}</b>
     if (k === 'fac') return f.factura ? <span style={{ color: color.ink2 }}>{f.factura.numero}{f.factura.de === 'gn' && <span style={{ marginLeft: 4, fontSize: font.xs, color: color.mut2 }}>Sistema anterior</span>}</span> : <span style={{ color: color.mut2 }}>—</span>
     if (k === 'ven') return <span style={{ color: color.ink2 }}>{f.vendio}</span>
@@ -333,7 +366,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           { key: 'imprimir', label: 'Imprimir', icono: 'impresora', onClick: () => imprimir(f) },
           ...(rol('cambiar') ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, onClick: () => cambiarProducto(f), disabled: f.anulada }] : []),
           ...(f.link ? [{ key: 'tn', label: 'Ver el pedido en Tienda Nube ↗', icono: 'abrir' as const, onClick: () => window.open(f.link!, '_blank', 'noopener') }] : []),
-          ...(rol('anular') ? [{ key: 'anular', label: 'Anular…', icono: 'anular' as const, tone: 'danger' as const, onClick: () => abrirFicha(f, 'anular'), disabled: f.anulada }] : []),
+          ...(rol('anular') ? [{ key: 'anular', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, onClick: () => abrirFicha(f, 'anular'), disabled: f.anulada }] : []),
         ]
     return (
       <>
@@ -370,7 +403,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       )}
 
       <div style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 14, overflow: 'hidden' }}>
-        <VistasLista vistas={VISTAS} valor={vista} conteo={conteo} sinRojo={SIN_ROJO} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
+        <VistasLista vistas={conEnvio ? VISTAS : VISTAS.filter(([k]) => k !== 'cambios')} valor={vista} conteo={conteo} sinRojo={SIN_ROJO} onCambio={(k) => { setVista(k); setSeleccion(new Set()) }} />
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', padding: 12 }}>
           <BuscadorLista
             valor={q} onCambio={setQ} etiqueta="Buscar en las ventas" placeholder="Número, cliente, DNI / CUIT, producto o factura"
@@ -398,7 +431,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
           activa={ficha?.fila.id ?? null} onAbrir={(f) => abrirFicha(f)} etiquetaFila={(f) => `la venta ${f.ref}`}
           vacio={!cargando && datos ? (
             <div style={{ padding: space[6] }}>
-              <EmptyState title={vista === 'todas' ? 'Sin ventas en este período.' : 'Sin ventas.'} />
+              <EmptyState title={vista === 'cambios' ? 'Ningún cambio en curso.' : vista === 'todas' ? 'Sin ventas en este período.' : 'Sin ventas.'} />
               {vista !== 'todas' && <div style={{ textAlign: 'center' }}><Button variant="outline" onClick={() => setVista('todas')}>Ver todas</Button></div>}
             </div>
           ) : null}
@@ -429,14 +462,15 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       {ficha && (
         <FichaVenta
           // La fila RELEÍDA de la lista, ⛔ la del click: recién anulada seguía diciendo «Retirada · Cobrada» (prueba del corte, 28-oct).
-          key={ficha.fila.id} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede}
+          key={ficha.fila.id} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede} conEnvio={conEnvio}
           onCerrar={() => setFicha(null)} onCambio={(t) => { setAviso(t); setVersion((v) => v + 1); cargar() }}
           abrirVentana={(tipo) => abrirVentana(tipo, ficha.fila, true)} irACaja={irACaja}
           version={version}
         />
       )}
       {ventana?.tipo === 'cobro' && (ventana.fila.kind === 'pedido'
-        ? <VentanaCobroPedido marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />
+        ? // Cobrado, el pedido pasa a ser una VENTA (otro id): la ficha del pedido se cierra, si no quedaba «sin pagar» y con «Cobrar».
+          <VentanaCobroPedido marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} onHecho={(t) => { setFicha(null); despuesDeGuardar(t) }} />
         : <VentanaCobro marca={marca} fila={ventana.fila} puede={puede} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} />)}
       {ventana?.tipo === 'imprimir' && <ModalImprimir marca={marca} fila={ventana.fila} onCerrar={cerrarVentana} />}
       {ventana?.tipo === 'editar' && <VentanaEditar marca={marca} fila={ventana.fila} puede={puede} vendedores={vendedores} onCerrar={cerrarVentana} onHecho={despuesDeGuardar} irACaja={(que, id) => (que === 'cambio' ? cambiarProducto(ventana.fila) : irACaja(que, id))} abrirCobro={() => setVentana({ ...ventana, tipo: 'cobro' })} anular={() => abrirFicha(ventana.fila, 'anular')} />}

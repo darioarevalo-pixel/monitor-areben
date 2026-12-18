@@ -66,6 +66,7 @@ describe('listaDeProductos (el servidor)', () => {
   const deps = (sqls: string[]) => ({
     conMotor: async (_m: string, _t: string, fn: (pg: unknown) => unknown) => fn({
       query: async (sql: string) => {
+        if (sql.includes("to_regclass('cambio_envio')")) return { rows: [{ hay: false }] } // sin la sql/106
         sqls.push(sql)
         if (/from costo_vigente/.test(sql)) return { rows: [{ product_id: 1, marca: 'zattia', costo: 9000 }] }
         if (/from producto p/.test(sql)) return { rows: [{ id: 1, nombre: 'Remera', marca: 'zattia' }] }

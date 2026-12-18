@@ -153,6 +153,8 @@ export function CampoEscaneo({ placeholder, onLeer, disabled, foco }: { placehol
         disabled={disabled}
         onKeyDown={(e) => {
           if (e.key !== 'Enter') return
+          // 🔴 17-dic-2026: sin esto, el mismo Enter del lector le llegaba a «Continuar» (el cartel rojo toma el foco) y lo cerraba en el acto.
+          e.preventDefault()
           const v = e.currentTarget.value.trim()
           e.currentTarget.value = ''
           if (v) onLeer(v)

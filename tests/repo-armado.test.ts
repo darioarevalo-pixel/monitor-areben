@@ -75,6 +75,10 @@ describe('lo puro', () => {
     expect(sanearPedido([{ ...base, cant: 2, paraPedido: 1 }])[0].paraPedido).toBe(1)
     expect(sanearPedido([{ ...base, cant: 2, paraPedido: 9 }])[0].paraPedido).toBe(2)
     expect(sanearPedido([{ ...base, cant: 2 }])[0].paraPedido).toBeUndefined()
+    // Los números de pedido: uno por unidad o ninguno, y viajan congelados en la preparación.
+    expect(sanearPedido([{ ...base, cant: 2, paraPedido: 2, nros: [7758, '7764'] }])[0].nros).toEqual([7758, 7764])
+    expect(sanearPedido([{ ...base, cant: 2, paraPedido: 2, nros: [7758] }])[0].nros).toBeUndefined()
+    expect(sanearPedido([{ ...base, cant: 2, nros: [7758] }])[0].nros).toBeUndefined()
   })
 
   it('lo que no se pidió se nombra, y lo desconocido se dice', () => {

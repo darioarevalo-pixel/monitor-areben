@@ -1,0 +1,215 @@
+/**
+ * EL CAMBIO CON ENVÍO (Bruno 14/17-dic-2026, Tablero 2557; maqueta v13): la PRECARGA. ⛔ Archivo `_`: NO es una ruta; lo monta `api/_erp.js`,
+ * que además deja pasar sólo a quien lo ve (`veCambioEnvio`) mientras está por la mitad.
+ *
+ *   GET  ?recurso=erp&vista=cambio-envio&marca=…&id=<venta>      lo que abre la ventana: productos que se pueden cambiar, plazo, catálogo
+ *   POST { accion: 'cambio-envio-crear', marca, ventaId, motivo, camino, transporte, envio, direccion, ref, cambios: [{ lineaId, variantId }] }
+ *   POST { accion: 'cambio-envio-cancelar', marca, id }
+ *
+ * Guarda y separa la unidad el MOTOR (`motor/venta/cambio-envio.mjs`, sql/106). La plata: `api/_erp-cambio-envio-plata.js` (parte 3).
+ * ⛔ Etiqueta y ⛔ manda a preparar (parte 4).
+ * Del navegador llegan IDs: el nombre, el precio y el plazo los vuelve a leer el servidor.
+ */
+import { listaPublicada, indiceDe } from './_erp-catalogo-tn.js'
+import { cambiosParaLaFicha, tareaDelCambio } from './_erp-cambio-envio-plata.js'
+import { plataDe, plazoDeCambio, retiroEnElLocal } from '../lib/erp/cambio-envio.core.js'
+import { leerHistoriaCorreo, situacionDe } from '../lib/seguimiento-envios/core.core.js'
+
+const AUDIT = process.env.CATALOGO_AUDIT_URL || 'https://bdi-catalogo.vercel.app/api/tiendanube-audit'
+const CORREO = 'https://www.correoargentino.com.ar/sites/all/modules/custom/ca_forms/api/wsFacade.php'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ENTREGADAS = ['entregado', 'retirado']
+const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
+
+/** La orden en Tienda Nube, por el catálogo (que tiene el token). null si ⛔ contesta: el plazo sale de lo que haya. */
+async function ordenDeTN(tienda, numero, sobre, fetchFn) {
+  try {
+    const r = await fetchFn(`${AUDIT}?store=${tienda}&orden=${encodeURIComponent(numero)}`, { headers: { 'x-monitor-auth': sobre }, signal: AbortSignal.timeout(12_000) })
+    const d = await r.json().catch(() => null)
+    return (r.ok && d?.ok !== false && d?.orden) || null
+  } catch (e) {
+    console.error(`[erp] cambio-envio: la orden ${tienda} ${numero} no se pudo leer (${e?.name ?? 'error'})`)
+    return null
+  }
+}
+/** Entrega y salida según el Correo. 🔑 `situacionDe`: lo que VOLVIÓ a nosotros también dice «ENTREGADO». */
+async function delCorreo(codigo, fetchFn) {
+  try {
+    const r = await fetchFn(CORREO, { method: 'POST', signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': 'Mozilla/5.0' }, body: `action=ecommerce&id=${encodeURIComponent(codigo)}` })
+    const filas = r.ok ? leerHistoriaCorreo(await r.text()) : []
+    if (!filas.length) return {}
+    return { entregada: situacionDe(filas).situacion === 'entregado' ? new Date(filas[0].instante).toISOString() : null, salio: new Date(filas.at(-1).instante).toISOString() }
+  } catch { return {} }
+}
+
+/**
+ * Cuándo la recibió (📏 17-dic): en un pedido ENTREGADO, el `shipped_at` de Tienda Nube (`envio_despachado_en`) ES la entrega. Si falta: el
+ * seguimiento del Correo; si tampoco, cuándo salió (su historia, o cuándo se empaquetó).
+ */
+async function fechasDe(v, sobre, fetchFn) {
+  const o = await ordenDeTN(v.tienda, v.numero_tn, sobre, fetchFn)
+  let entregada = o?.envio_estado === 'delivered' || ENTREGADAS.includes(v.estado_tn) ? o?.envio_despachado_en ?? null : null
+  let salio = null
+  if (!entregada && o?.envio_tracking && !/andreani/i.test(String(o.envio ?? ''))) ({ entregada = null, salio = null } = await delCorreo(o.envio_tracking, fetchFn))
+  return { entregada, salio: entregada ? null : salio ?? v.empaquetada_en ?? null, envio: o?.envio ?? null }
+}
+
+const SQL_VENTA = `select v.id::text, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.deposito, o.tienda, o.numero::text as numero_tn, o.estado as estado_tn, o.envio_tipo,
+    (select min(m.ocurrido_en) from stock_movimiento m where m.tipo = 'armado' and m.clave like 'tn:' || o.tienda || ':' || o.tn_id::text || ':%') as empaquetada_en
+  from venta v left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text where v.id = $1 and v.marca = $2`
+const SQL_LINEAS = `select l.id::text, l.n, l.product_id::text, l.size_id::text, l.sku, (l.importe / l.cantidad)::float as precio, p.nombre as nombre_erp, va.talle,
+    l.cantidad + coalesce((select sum(d.cantidad) from venta_linea d join venta c on c.id = d.venta_id where d.linea_origen_id = l.id and c.estado = 'confirmada'), 0)::int as quedan
+  from venta_linea l join venta v on v.id = l.venta_id left join producto p on p.empresa_id = v.empresa_id and p.id = l.product_id
+    left join variante va on va.empresa_id = v.empresa_id and va.product_id = l.product_id and va.size_id = l.size_id
+  where l.venta_id = $1 and l.cantidad > 0 order by l.n`
+
+/** La venta, sus productos y el catálogo, en una conexión. */
+const leerTodo = (marca, id, deps) => deps.conMotor(marca, 'Cambio con envío · leer', async (pg) => {
+  const v = (await pg.query(SQL_VENTA, [id, marca])).rows[0]
+  if (!v) return mal('La venta no existe.', 404)
+  const { disponibleParaEnviar } = await import('../motor/venta/cambio-envio.mjs')
+  const { enCambioConEnvio } = await import('../motor/pedido/apartado.mjs')
+  const lineas = (await pg.query(SQL_LINEAS, [id])).rows
+  const enCurso = await enCambioConEnvio(pg, lineas.map((l) => l.id))
+  const publicado = await listaPublicada(pg, marca, await indiceDe(pg))
+  const hay = await disponibleParaEnviar(pg, marca)
+  const items = publicado.map((i) => ({ ...i, disponible: i.erp ? Math.max(0, hay.get(`${i.erp.product_id}:${i.erp.size_id}`) ?? 0) : 0 }))
+  const porErp = new Map(items.filter((i) => i.erp).map((i) => [`${i.erp.product_id}:${i.erp.size_id}`, i]))
+  // Un renglón por UNIDAD (de dos iguales puede cambiar una). El nombre, el de Tienda Nube; si ya ⛔ está publicado, el de Areben Gestión.
+  const productos = lineas.flatMap((l) => {
+    const i = porErp.get(`${l.product_id}:${l.size_id}`)
+    const uno = { linea_id: l.id, sku: l.sku, precio: Number(l.precio), nombre: i?.nombre ?? l.nombre_erp ?? 'Sin nombre', valores: i?.valores ?? (l.talle ? [l.talle] : []), variant_id: i?.variant_id ?? null }
+    return Array.from({ length: Math.max(0, Number(l.quedan) - (enCurso.get(l.id) ?? 0)) }, () => uno)
+  })
+  return { v, productos, items }
+})
+
+/** Por qué esta venta ⛔ se cambia con envío, o null. */
+function frenoDe(v, plazo) {
+  if (v.estado !== 'confirmada') return 'La venta está anulada: no se puede cambiar.'
+  if (v.origen !== 'tn' || v.tipo !== 'venta' || !v.tienda) return 'La venta no es de Tienda Nube.'
+  if (v.prueba) return 'Venta de prueba.'
+  if (!ENTREGADAS.includes(v.estado_tn)) return 'El pedido todavía no está entregado.'
+  return plazo.freno
+}
+
+export async function datosCambioEnvio({ marca, id, sobre }, deps) {
+  if (!UUID.test(String(id || ''))) return mal('Venta inválida')
+  const r = await leerTodo(marca, id, deps)
+  if (r.status) return r
+  const f = await fechasDe(r.v, sobre, deps.fetchFn ?? fetch)
+  const plazo = plazoDeCambio(f, deps.ahora?.() ?? Date.now())
+  return {
+    venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn }, entregada: f.entregada, salio: f.salio, vence: plazo.vence, freno: frenoDe(r.v, plazo),
+    pideDireccion: retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio }), productos: r.productos, catalogo: r.items,
+  }
+}
+
+/** Tienda Nube se entera al minuto (el envío puntual del motor); si el aviso falla, lo cubre el de cada hora. */
+async function avisarStock(marca, deps) {
+  try {
+    await deps.conMotor('bdi', 'Cambio con envío · aviso de stock', async (pg) => {
+      const { avisar } = await import('../motor/evento.mjs')
+      await avisar(pg, { tipo: 'stock-tn-puntual', clave: marca, origen: 'cambio-envio' })
+      return {}
+    })
+  } catch (e) { console.error(`[erp] cambio-envio: no se pudo avisar el stock de ${marca}: ${e?.message ?? e}`) }
+}
+const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : 409, r.error.codigo)
+
+export async function crearCambioEnvioErp({ body, usuario, sobre }, deps) {
+  const b = body ?? {}
+  if (!UUID.test(String(b.ventaId || ''))) return mal('Venta inválida')
+  const ref = typeof b.ref === 'string' && /^[\w:-]{8,80}$/.test(b.ref) ? b.ref : null
+  if (!ref) return mal('Falta la referencia del cambio.')
+  const cambios = Array.isArray(b.cambios) ? b.cambios.slice(0, 30) : []
+  if (!cambios.length || !cambios.every((c) => UUID.test(String(c?.lineaId)) && /^\d{1,18}$/.test(String(c?.variantId)))) return mal('Faltan los productos.')
+  const r = await leerTodo(b.marca, b.ventaId, deps)
+  if (r.status) return r
+  const f = await fechasDe(r.v, sobre, deps.fetchFn ?? fetch)
+  const plazo = plazoDeCambio(f, deps.ahora?.() ?? Date.now())
+  const direccion = String(b.direccion ?? '').trim().slice(0, 300)
+  const pideDireccion = retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio })
+  const sale = new Map(), entra = new Map()
+  const nombreDe = (x) => [x.nombre, ...x.valores].filter(Boolean).join(' · ')
+  for (const c of cambios) {
+    const p = r.productos.find((x) => x.linea_id === String(c.lineaId).toLowerCase())
+    const i = r.items.find((x) => String(x.variant_id) === String(c.variantId))
+    // Sin productos que cambiar (ya en curso, o el reintento de un pedido que sí entró) lo contesta el motor con su motivo.
+    if (!i?.erp) return mal('Ese producto no está vinculado en Areben Gestión.', 409)
+    const s = sale.get(c.lineaId) ?? { linea_id: String(c.lineaId), cantidad: 0, nombre: p ? nombreDe(p) : 'Producto' }
+    s.cantidad++; sale.set(c.lineaId, s)
+    const e = entra.get(i.variant_id) ?? { product_id: i.erp.product_id, size_id: i.erp.size_id, cantidad: 0, precio: i.precio, nombre: nombreDe(i) }
+    e.cantidad++; entra.set(i.variant_id, e)
+  }
+  const freno = frenoDe(r.v, plazo)
+  if (freno) return mal(freno, 409)
+  if (pideDireccion && direccion.length < 8) return mal('Falta la dirección.')
+  const hecho = await deps.conMotor(b.marca, 'Cambio con envío · guardar', async (pg) => {
+    const { crearCambioEnvio } = await import('../motor/venta/cambio-envio.mjs')
+    return crearCambioEnvio(pg, { ref, marca: b.marca, venta_id: b.ventaId, motivo: b.motivo, camino: b.camino, transporte: b.transporte, envio: b.envio ?? null, direccion: pideDireccion ? direccion : null,
+      usuario, detalle: { entregada: f.entregada, salio: f.salio, vence: plazo.vence }, sale: [...sale.values()], entra: [...entra.values()] })
+  })
+  if (hecho.status) return hecho
+  if (!hecho.ok) return delMotor(hecho)
+  await avisarStock(b.marca, deps)
+  return { cambio: hecho.cambio }
+}
+
+export async function cancelarCambioEnvioErp({ body, usuario }, deps) {
+  const b = body ?? {}
+  if (!UUID.test(String(b.id || ''))) return mal('Falta el cambio.')
+  const r = await deps.conMotor(b.marca, 'Cambio con envío · cancelar', async (pg) => {
+    const { cancelarCambioEnvio } = await import('../motor/venta/cambio-envio.mjs')
+    const x = await cancelarCambioEnvio(pg, { id: b.id, marca: b.marca, usuario })
+    if (!x.ok) return x
+    const venta = (await pg.query(`select v.numero::text as numero, v.marca, o.numero::text as pedido from venta v left join tn_orden o on v.origen_ref = o.tienda || ':' || o.tn_id where v.id = $1`, [x.cambio.venta_id])).rows[0]
+    return { ...x, venta }
+  })
+  if (r.status) return r
+  if (!r.ok) return delMotor(r)
+  await avisarStock(b.marca, deps)
+  // Con plata adentro queda «Pendiente de devolución» por todo (Bruno 17-dic): la tarea de Administración; sin plata, se apaga la que hubiera.
+  const t = r.ya_existia ? { ok: true } : await tareaDelCambio({ marca: b.marca, venta: r.venta, ventaId: r.cambio.venta_id, cambio: r.cambio, usuario }, deps)
+  return { cambio: r.cambio, ...('error' in t ? { tarea: t } : {}) }
+}
+
+/** Para la ficha: los cambios con envío de la venta. Si ⛔ se pueden leer, ninguno (la ficha ⛔ se rompe). */
+export async function cambiosEnvioDe({ marca, id }, deps) {
+  try {
+    const r = await deps.conMotor(marca, 'Cambio con envío · ficha', async (pg) => {
+      return { cambios: await cambiosParaLaFicha(pg, id) }
+    })
+    return r.cambios ?? []
+  } catch (e) {
+    console.error('[erp] cambio-envio: ficha', e?.message ?? e)
+    return []
+  }
+}
+
+/**
+ * Para la lista, por venta y sin mirar el mes: el que está en curso, y lo que falta devolver de uno cancelado (`aDevolver`). Sin la sql/106,
+ * ninguno; sin la 107, en curso y sin plata.
+ */
+export async function cambiosEnvioEnCurso(sb) {
+  const LINEAS = 'cambio_envio_linea(lado, cantidad, precio)', PLATA = 'cambio_envio_pago(que, monto, monto_envio, monto_diferencia, en)'
+  const leerEstado = (estado, cols) => sb.from('cambio_envio').select(`venta_id, estado, envio, ${cols}`).eq('estado', estado).eq('prueba', false).order('creado_en', { ascending: false }).limit(1000)
+  let [curso, cancelados] = await Promise.all([leerEstado('en_curso', `forma, ${LINEAS}, ${PLATA}`), leerEstado('cancelado', PLATA.replace('(', '!inner('))])
+  if (curso.error) { curso = await leerEstado('en_curso', LINEAS); cancelados = { data: [] } }
+  if (curso.error) {
+    if (curso.error.code !== '42P01' && curso.error.code !== 'PGRST205') console.error('[erp] ventas: cambios con envío', curso.error.message)
+    return new Map()
+  }
+  const eventos = (c) => [...(c.cambio_envio_pago ?? [])].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))
+  const out = new Map(curso.data.map((c) => {
+    const x = { estado: 'en_curso', envio: c.envio == null ? null : Number(c.envio), forma: c.forma ?? null,
+      diferencia: (c.cambio_envio_linea || []).reduce((s, l) => s + (l.lado === 'entra' ? 1 : -1) * Number(l.precio) * l.cantidad, 0) }
+    return [c.venta_id, { ...x, plata: plataDe({ ...x, eventos: eventos(c) }) }]
+  }))
+  for (const c of cancelados.data ?? []) {
+    const falta = plataDe({ estado: 'cancelado', diferencia: 0, eventos: eventos(c) }).a_devolver
+    if (falta > 0) out.set(c.venta_id, { ...(out.get(c.venta_id) ?? { estado: 'cancelado' }), aDevolver: (out.get(c.venta_id)?.aDevolver ?? 0) + falta })
+  }
+  return out
+}

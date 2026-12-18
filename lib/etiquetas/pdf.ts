@@ -410,6 +410,28 @@ export async function buildLibrePdf(cfg: { grande: boolean; copias: number; barc
   return pdf
 }
 
+/** La etiqueta de un pedido (5 × 2,5 cm) para la bolsa: el número enorme, el producto y el talle (Darío, 15-dic-2026). */
+export async function buildPedidoPdf(p: { numero: number; name: string; size: string }): Promise<Pdf> {
+  const { jsPDF } = await import('jspdf')
+  const W = 50, Hh = 25, M = 2.5, ancho = W - M * 2
+  const pdf = new jsPDF({ unit: 'mm', format: [W, Hh], orientation: 'landscape' })
+  pdf.setTextColor(0)
+  const titulo = `PEDIDO ${p.numero}`
+  pdf.setFont('helvetica', 'bold')
+  let fs = 19
+  pdf.setFontSize(fs)
+  while (fs > 10 && pdf.getTextWidth(titulo) > ancho) pdf.setFontSize(--fs)
+  pdf.text(titulo, M, 3, { baseline: 'top' })
+  pdf.setFontSize(9.5)
+  pdf.text(pdf.splitTextToSize((p.name || '—').toUpperCase(), ancho).slice(0, 2), M, 11.5, { baseline: 'top' })
+  if (p.size) {
+    pdf.setFont('helvetica', 'normal')
+    pdf.setFontSize(9.5)
+    pdf.text(pdf.splitTextToSize(p.size, ancho).slice(0, 1), M, 19.6, { baseline: 'top' })
+  }
+  return pdf
+}
+
 /**
  * Manda el PDF a imprimir sin abrir pestaña: lo carga en un iframe oculto y dispara
  * el diálogo de impresión (autoPrint). Port de _etiPrint.

@@ -8,7 +8,7 @@
 
 import { apiFetch } from '@/lib/api-fetch'
 import { normCode } from '@/lib/exhib/core'
-import { agruparLista, paraPedidoFila, type PrendaPedido } from './paraPedido'
+import { agruparLista, paraPedidoFila, pedidosDeLoQueSeLleva, type PrendaPedido } from './paraPedido'
 import type { FilaManual } from './manual'
 import type { FilaVentas, LineaZ } from './porVentas'
 import type { RepoItem } from './tipos'
@@ -28,6 +28,8 @@ export type LineaPedido = {
   soloAlarma?: boolean
   /** Cuántas de este renglón son de un pedido web: las primeras que se escanean van a la bolsa (1-nov-2026). */
   paraPedido?: number
+  /** De qué pedido es cada una de esas, en el orden en que se escanean (16-dic-2026). Falta en las preparaciones de antes. */
+  nros?: number[]
   /**
    * Vidrios de BDI que van por caja: la caja cerrada NO tiene etiqueta (se etiqueta al abrirla, Darío
    * 12-oct-2026), así que no se puede escanear: se suma con el botón «Caja cerrada».
@@ -92,9 +94,10 @@ export type Armado = {
  * Lo que se congela al empezar: la lista de «Llevar» tal como está en pantalla (con lo corregido a mano). Primero Pedidos,
  * después Reposición; lo agregado a mano (`manual`) entra con la Reposición: en la preparación ⛔ hay grupo Manual.
  */
-export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => number, conCaja = false, enPedidos: Record<string, number> = {}, manual: FilaManual[] = []): LineaPedido[] {
+export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => number, conCaja = false, enPedidos: Record<string, number> = {}, manual: FilaManual[] = [], numeros: Record<string, number[]> = {}): LineaPedido[] {
   const linea = (f: FilaVentas, cant: number, esManual: boolean): LineaPedido => {
     const paraPedido = esManual ? 0 : paraPedidoFila(f, enPedidos, cant)
+    const nros = paraPedido > 0 ? pedidosDeLoQueSeLleva(numeros[f.it.vid] ?? [], f.it.local, cant) : []
     return {
       vid: f.it.vid,
       pid: f.it.pid,
@@ -107,6 +110,7 @@ export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => nu
       exhibir: f.d.exhibir,
       soloAlarma: f.d.soloAlarma,
       ...(paraPedido > 0 ? { paraPedido } : {}),
+      ...(nros.length ? { nros } : {}),
       ...(conCaja && f.d.caja ? { caja: f.d.caja } : {}),
       ...(esManual ? { manual: true } : {}),
       ...(f.it.ubic ? { ubic: f.it.ubic } : {}),
@@ -120,7 +124,7 @@ export function pedidoDesde(filas: FilaVentas[], cantidad: (f: FilaVentas) => nu
 
 /** Qué pasó con un código que pasó por el lector. */
 export type Lectura =
-  | { tipo: 'suma'; linea: LineaPedido; n: number; faltan: number; exhibir: boolean; soloAlarma: boolean; pedido: boolean }
+  | { tipo: 'suma'; linea: LineaPedido; n: number; faltan: number; exhibir: boolean; soloAlarma: boolean; pedido: boolean; /** De qué pedido es ésta. */ nro?: number }
   | { tipo: 'sobra'; linea: LineaPedido }
   | { tipo: 'no-pedida'; nombre: string; prenda: Prenda }
   | { tipo: 'desconocido' }
@@ -157,7 +161,7 @@ export function leerCodigo(pedido: LineaPedido[], escaneos: Record<string, numbe
     // «Sin etiqueta de precio» va con TODAS las del perchero: cada una sale con alarma (todo exhibido). 🩱 Si además la primera
     // va para exhibir (las bikinis nuevas, Bruno 30-nov), ésa lleva etiquetas y ⛔ dice «sin precio».
     const exhibir = !!abierta.exhibir && n === deBolsa + 1
-    return { tipo: 'suma', linea: abierta, n, faltan: abierta.cant - n, exhibir, soloAlarma: !pedido && !exhibir && !!abierta.soloAlarma, pedido }
+    return { tipo: 'suma', linea: abierta, n, faltan: abierta.cant - n, exhibir, soloAlarma: !pedido && !exhibir && !!abierta.soloAlarma, pedido, nro: pedido ? abierta.nros?.[n - 1] : undefined }
   }
   const otra = coinciden(inv.map((x) => ({ ...x, sku: x.sku || '', barcode: x.barcode || '' })), code)[0]
   return otra ? { tipo: 'no-pedida', nombre: `${otra.name}${talle(otra.size) ? ` ${talle(otra.size)}` : ''}`, prenda: { pid: otra.pid, sid: otra.sid, sku: otra.sku, barcode: otra.barcode, name: otra.name, size: otra.size } } : { tipo: 'desconocido' }

@@ -53,12 +53,17 @@ describe('el núcleo', () => {
 })
 
 const anularVenta = vi.fn(async () => ({ ok: true, movimientos: 0, ncPendiente: false, vuelta: 'a_desarmar', devolucion: { forma: 'plata', monto: 25000, pagos: [{ medio: 'transferencia', monto: 25000 }] }, saldo: null }))
+const cancelarVenta = vi.fn(async () => ({ ok: true, vuelta: 'ya', devolucion: { forma: 'plata', monto: 25000, pagos: [{ medio: 'transferencia', monto: 25000 }] }, saldo: null, ncPendiente: false,
+  ajuste: null, alertas: [], pendiente: { monto: 25000 }, tiendaNube: true }))
+const registrarDevolucion = vi.fn(async () => ({ ok: true, monto: 25000 }))
 const confirmarVuelta = vi.fn(async () => ({ ok: true, movimientos: 2, vuelta: 'a_desarmar' }))
 let ficha: FichaDeVenta
 vi.mock('@/lib/erp/cliente', () => ({
   leerFichaDeVenta: async () => ficha,
   leerExtraDeVenta: async () => null,
   anularVenta: (...a: unknown[]) => (anularVenta as (...x: unknown[]) => unknown)(...a),
+  cancelarVenta: (...a: unknown[]) => (cancelarVenta as (...x: unknown[]) => unknown)(...a),
+  registrarDevolucion: (...a: unknown[]) => (registrarDevolucion as (...x: unknown[]) => unknown)(...a),
   confirmarVuelta: (...a: unknown[]) => (confirmarVuelta as (...x: unknown[]) => unknown)(...a),
   notaDeCreditoDeVenta: vi.fn(),
 }))
@@ -96,27 +101,86 @@ async function escribir(el: HTMLInputElement | HTMLTextAreaElement, v: string) {
   })
 }
 
-describe('anular desde la ficha', () => {
-  it('dice adónde va el producto y, con plata pagada, elegir saldo pide la clienta', async () => {
-    ficha = fichaDe()
+// «Cancelar» con motivo (Bruno 14-dic; maqueta https://claude.ai/artifact/BVAmCzCa7AE2EY3yaqmrjv): reemplaza a «Anular…».
+describe('cancelar desde la ficha', () => {
+  const YA = { ...DEV, vueltaSiAnula: 'ya' as const }
+  it('sin motivo ⛔ deja; con saldo a favor sin clienta, la pide', async () => {
+    ficha = fichaDe({ devolucion: YA })
     await montar(fila(), 'anular')
-    expect(todo()).toContain('queda «A desarmar»')
-    expect(todo()).toContain('Devolver la plata · $ 25.000')
-    await escribir(document.querySelector('textarea')!, 'la clienta se arrepintió')
+    expect(todo()).toContain('¿Cancelar la venta #412?')
+    expect(todo()).toContain('Elegí el motivo.')
+    expect(boton('Cancelar venta').disabled).toBe(true)
+    await clic(boton('Arrepentimiento'))
+    expect(todo()).toContain('Vuelve a Local')
     await clic(boton(/Dejar saldo a favor/))
-    expect(boton('Anular venta').disabled).toBe(true) // falta la clienta
-    const [doc, nombre] = [...document.querySelectorAll<HTMLInputElement>('input.mo-input')]
-    await escribir(doc, '30111222'); await escribir(nombre, 'Ana Pérez')
-    await clic(boton('Anular venta'))
-    expect(anularVenta).toHaveBeenCalledWith('zattia', ficha.venta.id, 'la clienta se arrepintió', { forma: 'saldo' }, { doc: '30111222', nombre: 'Ana Pérez' })
+    expect(boton('Cancelar venta').disabled).toBe(true) // falta la clienta
+    await escribir(document.querySelector<HTMLInputElement>('input[aria-label="Documento de la clienta"]')!, '30111222')
+    await escribir(document.querySelector<HTMLInputElement>('input[aria-label="Nombre"]')!, 'Ana Pérez')
+    await clic(boton('Cancelar venta'))
+    expect(cancelarVenta).toHaveBeenCalledWith('zattia', { ventaId: ficha.venta.id, motivo: 'arrepentimiento', porque: '', sinStock: [], devolucion: { forma: 'saldo' }, cliente: { doc: '30111222', nombre: 'Ana Pérez' } })
   })
-  it('con la plata: sale «plata» y el aviso dice cuánto devolver y que queda a desarmar', async () => {
+  it('«Sin stock» con dos productos: marcar uno es OBLIGATORIO, y ése lleva el ajuste', async () => {
+    ficha = fichaDe({ devolucion: YA })
+    await montar(fila(), 'anular')
+    await clic(boton('Sin stock'))
+    expect(todo()).toContain('Marcá qué producto no tiene stock.')
+    expect(boton('Cancelar venta').disabled).toBe(true)
+    await clic([...document.querySelectorAll('button.bch')][0])
+    expect(todo()).toContain('Ajuste de stock · − Negativo 2')
+    await clic(boton('Cancelar venta'))
+    expect(cancelarVenta).toHaveBeenCalledWith('zattia', expect.objectContaining({ motivo: 'sin_stock', sinStock: ['l1'], devolucion: { forma: 'plata' } }))
+    expect(onCambio.mock.calls[0][0]).toBe('Venta #412 cancelada. Pendiente de devolución: $ 25.000. Falta cancelarlo en Tienda Nube. Administración tiene la tarea.')
+  })
+  it('«Sin stock» con un solo producto: ya viene marcado', async () => {
+    ficha = fichaDe({ devolucion: YA, lineas: [LINEAS[1]] })
+    await montar(fila(), 'anular')
+    await clic(boton('Sin stock'))
+    expect(document.querySelector('button.bch')).toBeNull()
+    expect(todo()).toContain('Ajuste de stock · − Negativo 1')
+    expect(boton('Cancelar venta').disabled).toBe(false)
+  })
+  it('empaquetado: «Sin stock» pide desempaquetar primero; los otros motivos van a Pedidos cancelados', async () => {
     ficha = fichaDe()
     await montar(fila(), 'anular')
-    await escribir(document.querySelector('textarea')!, 'la clienta se arrepintió')
-    await clic(boton('Anular venta'))
-    expect(anularVenta).toHaveBeenCalledWith('zattia', ficha.venta.id, 'la clienta se arrepintió', { forma: 'plata' }, undefined)
-    expect(onCambio.mock.calls[0][0]).toMatch(/Devolvé \$ 25\.000 \(transferencia\)\. Queda «A desarmar»/)
+    await clic(boton('Sin stock'))
+    expect(todo()).toContain('Empaquetado: desempaquetar primero.')
+    expect(boton('Cancelar venta').disabled).toBe(true)
+    await clic(boton('Pedido duplicado'))
+    expect(todo()).toContain('Vuelve a Pedidos cancelados · Local')
+    expect(boton('Cancelar venta').disabled).toBe(false)
+  })
+  it('«Otro» pide escribir el porqué', async () => {
+    ficha = fichaDe({ devolucion: YA })
+    await montar(fila(), 'anular')
+    await clic(boton('Otro'))
+    expect(todo()).toContain('Escribí el motivo.')
+    await escribir(document.querySelector<HTMLInputElement>('input[aria-label="Por qué se cancela"]')!, 'se mudó')
+    await clic(boton('Cancelar venta'))
+    expect(cancelarVenta).toHaveBeenCalledWith('zattia', expect.objectContaining({ motivo: 'otro', porque: 'se mudó' }))
+  })
+  it('Pendiente de devolución: la ficha lo dice y «Registrar devolución» la pasa a Devuelta', async () => {
+    const pendiente = { monto: 25000, medio: 'Pago Nube', usuario: 'Gise', en: '2026-12-14T15:00:00Z', registradaPor: null, registradaEn: null }
+    ficha = fichaDe({ anulacion: { motivo: 'Sin stock', usuario: 'Gise', anuladaEn: '2026-12-14T15:00:00Z', devolucion: null, vuelta: 'ya' },
+      devolucion: { ...YA, pendiente, devoluciones: [{ forma: 'plata', cuenta: 'Pago Nube', medio: 'pagonube', monto: 25000, usuario: 'Gise', en: '2026-12-14T15:00:00Z' }] } })
+    await montar(fila({ estado: 'anulada', aDevolver: 25000 }))
+    expect(todo()).toContain('Pendiente de devolución · $ 25.000')
+    // Lo que hay que hacer, en pasos, con el botón adentro (Bruno 14-dic: «que se vea el accionable»).
+    const bloque = document.querySelector('[aria-label="Falta devolver la plata"]')!
+    expect(bloque.textContent).toContain('Devolvé $ 25.000 por Pago Nube')
+    expect(bloque.textContent).toContain('Registrá la devolución: el cobro pasa a «Devuelta».')
+    expect(bloque.querySelector('button.b.p')?.textContent).toBe('Registrar devolución')
+    expect(todo()).not.toContain('Se devolvieron')
+    expect(boton('Cancelar')).toBeUndefined()
+    await clic(boton('Registrar devolución'))
+    await clic([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Registrar devolución')!)
+    expect(registrarDevolucion).toHaveBeenCalledWith('zattia', ficha.venta.id)
+    expect(onCambio.mock.calls[0][0]).toBe('Devolución de $ 25.000 registrada.')
+  })
+  it('la lista: una anulada con plata pendiente dice «Pendiente de devolución» y entra en su vista', () => {
+    const f = armarFila({ kind: 'venta', id: 'v7', numero: 7, linea: 'zattia', tipo: 'venta', estado: 'anulada', origen: 'tn', total: 1, aDevolver: 1, pagos: [] })
+    expect(f.cobroKey).toBe('a_devolver')
+    expect(contarVistas([f]).devolver).toBe(1)
+    expect(armarFila({ kind: 'venta', id: 'v8', numero: 8, linea: 'zattia', tipo: 'venta', estado: 'anulada', origen: 'tn', total: 1, pagos: [] }).cobroKey).toBe('devuelta')
   })
 })
 

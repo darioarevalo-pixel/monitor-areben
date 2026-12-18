@@ -21,7 +21,13 @@
  *    10:53 como `split` + `payments[]`): forma `partido` con `pagos` = [{ forma: efectivo, monto }, { forma: transferencia, monto }]
  *    ⇒ UNA venta con DOS cobros. Si los montos ⛔ suman lo que faltaba (el total del pedido), la entrega se anota igual y el cobro
  *    queda PENDIENTE con su motivo (⛔ se inventa cuál de los dos está mal).
+ *
+ * 🔑 LA DIFERENCIA DE UN «CAMBIAR PRODUCTO» (sql/105; Bruno 14/16-dic): el pedido ya tiene su venta, pagada en TN, y falta plata. Logística
+ *    la ve en `amount-due` (`lib/ext/cobro.mjs`) y la cobra al entregar ⇒ se registra SÓLO la diferencia en esa venta, ⛔ el total ni otra
+ *    venta. El monto es el que falta (como siempre, ⛔ el que tipeen). Envíos (el cadete) avisa «entregado» también de pedidos ya pagados ⇒ con
+ *    él sólo cuenta si el monto a cobrar ES la diferencia. Con `ya_pagado` y plata pendiente queda el aviso, ⛔ se cobra nada.
  */
+import { cobrarDiferenciaEntrega, diferenciaDe } from '../venta/diferencia.mjs'
 import { DEVUELTA, PAGADA } from './cruce.mjs'
 import { TIENDAS } from './orden.mjs'
 import { cargarOrdenesPorId } from './guardar.mjs'
@@ -101,12 +107,14 @@ export function entregaDeEnvios({ id, tienda, pedido, cobrado, monto, cadete, fe
 
 /**
  * Qué hacer con la entrega de ESTE pedido. Puro.
- * @param {{ orden: object|null, entrega: ReturnType<typeof leerEntrega> extends infer R ? any : never, venta: { id: string, estado: string }|null }} p
- * @returns {{ rechazo: { codigo: string, mensaje: string } } | { cobrar: boolean, ordenCobrada?: object, resultado: string, avisos: string[] }}
+ * @param {{ orden: object|null, entrega: ReturnType<typeof leerEntrega> extends infer R ? any : never, venta: { id: string, estado: string }|null, pendiente?: number }} p
+ *   `pendiente`: lo que falta de la diferencia de un cambio de producto (0 = nada).
+ * @returns {{ rechazo: { codigo: string, mensaje: string } } | { cobrar: boolean, diferencia?: boolean, motivo?: string, ordenCobrada?: object, resultado: string, avisos: string[] }}
  */
-export function planEntrega({ orden, entrega, venta }) {
+export function planEntrega({ orden, entrega, venta, pendiente = 0 }) {
   if (!orden) return { rechazo: { codigo: 'PEDIDO_DESCONOCIDO', mensaje: `El ERP todavía no tiene el pedido #${entrega.pedido}` } }
   if (orden.status === 'cancelled' || DEVUELTA.has(orden.payment_status)) return { rechazo: { codigo: 'PEDIDO_CANCELADO', mensaje: `El pedido #${entrega.pedido} está cancelado o devuelto` } }
+  if (venta && pendiente > 0) return planDiferencia(entrega, pendiente)
   const avisos = []
   if (entrega.monto != null && Math.abs(pesos(entrega.monto) - pesos(orden.total)) > 1 && entrega.forma_pago !== 'ya_pagado') avisos.push('MONTO_DISTINTO')
   const pagaTN = PAGADA.has(orden.payment_status) && !!orden.pagada_en
@@ -128,6 +136,15 @@ export function planEntrega({ orden, entrega, venta }) {
   const forma = entrega.forma_pago === 'partido' ? 'efectivo' : entrega.forma_pago
   const ordenCobrada = { ...orden, payment_status: 'paid', pagada_en: entrega.fecha, gateway: GATEWAY[forma], medio: forma }
   return { cobrar: true, ordenCobrada, resultado: 'registrada', avisos }
+}
+
+/** La entrega de un pedido que ya tiene su venta pero debe la diferencia de un cambio. Puro. */
+function planDiferencia(entrega, pendiente) {
+  if (entrega.forma_pago === 'ya_pagado') return { cobrar: false, resultado: 'ya_tenia', avisos: ['DIFERENCIA_SIN_COBRAR'] }
+  const otro = entrega.monto != null && Math.abs(pesos(entrega.monto) - pesos(pendiente)) > 1
+  if (esDeEnvios(entrega.id) && (entrega.monto == null || otro)) return { cobrar: false, resultado: 'ya_tenia', avisos: ['YA_TENIA_COBRO', 'DIFERENCIA_SIN_COBRAR'] }
+  if (entrega.forma_pago === 'partido' && otro) return { cobrar: false, resultado: 'pendiente', motivo: `partido_no_suma: ${pesos(entrega.monto)} de ${pesos(pendiente)}`, avisos: ['MONTO_DISTINTO'] }
+  return { cobrar: false, diferencia: true, resultado: 'registrada', avisos: otro ? ['MONTO_DISTINTO'] : [] }
 }
 
 const q = async (conexion, sql, p = []) => (await conexion.query(sql, p)).rows
@@ -179,6 +196,24 @@ async function cobrar(conexion, entrega, ordenCobrada) {
   return { resultado: 'registrada', venta_id: r.venta?.id ?? r.venta_id ?? null }
 }
 
+const FORMA_DIFERENCIA = { efectivo: 'Efectivo', transferencia: 'Transferencia' }
+
+/** Registra la diferencia de un cambio que se cobró al entregar, en la venta que ya está. `ref` = la entrega ⇒ ⛔ se duplica. */
+async function cobrarLaDiferencia(conexion, entrega, venta, pendiente) {
+  const deEnvios = esDeEnvios(entrega.id)
+  const partes = (entrega.forma_pago === 'partido' ? entrega.pagos : [{ forma: entrega.forma_pago, monto: pendiente }]).map((p) => ({ forma: FORMA_DIFERENCIA[p.forma], monto: p.monto }))
+  if (deEnvios && entrega.forma_pago === 'efectivo') {
+    const [c] = await q(conexion, 'select id::text from cuenta_cobro where marca = $1 and nombre = $2 and activa is not false', [entrega.tienda, CUENTA_CADETE])
+    if (!c) return { resultado: 'pendiente', venta_id: venta.id, motivo: 'sin_cuenta_cadete' }
+    partes[0].cuenta = c.id
+  }
+  const r = await cobrarDiferenciaEntrega(conexion, { venta_id: venta.id, partes, en: entrega.fecha, entrega: entrega.id, usuario: `${deEnvios ? 'envios' : 'logistica'}:${entrega.entrego}`.slice(0, 100), ref: `entrega:${entrega.id}`.slice(0, 115) })
+  if (!r.ok) return { resultado: 'pendiente', venta_id: venta.id, motivo: `${r.error.codigo}: ${r.error.mensaje}`.slice(0, 300) }
+  return { resultado: 'registrada', venta_id: venta.id, motivo: null }
+}
+
+const pendienteDe = async (conexion, venta) => (venta ? Math.max((await diferenciaDe(conexion, { venta_id: venta.id }))?.pendiente ?? 0, 0) : 0)
+
 /**
  * Una entrega de Logística: la anota y, si corresponde, crea la venta del cobro. Idempotente por `id`.
  * @param {{ conexion: import('pg').Client, entrega: any }} p  `conexion` SIN transacción abierta; `entrega` ya pasó por `leerEntrega`
@@ -194,10 +229,12 @@ export async function procesarEntrega({ conexion, entrega }) {
   }
   const orden = await cargarOrden(conexion, entrega.tienda, entrega.pedido)
   const venta = orden ? await ventaDe(conexion, entrega.tienda, orden.tn_id) : null
-  const plan = planEntrega({ orden, entrega, venta })
+  const pendiente = await pendienteDe(conexion, venta)
+  const plan = planEntrega({ orden, entrega, venta, pendiente })
   if (plan.rechazo) return { ok: false, error: plan.rechazo }
   let cobro = { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: plan.motivo ?? null }
   if (plan.cobrar) cobro = { motivo: null, venta_id: null, ...(await cobrar(conexion, entrega, plan.ordenCobrada)) }
+  else if (plan.diferencia) cobro = await cobrarLaDiferencia(conexion, entrega, venta, pendiente)
   const insertada = (await conexion.query(
     `insert into entrega (empresa_id, id, marca, tn_id, numero, forma_pago, monto, entrego, entregada_en, avisos, pagos)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (empresa_id, id) do nothing`,
@@ -232,9 +269,10 @@ export async function reintentarEntregas({ conexion, tienda }) {
     const entrega = { id: p.id, tienda: p.tienda, pedido: Number(p.numero), forma_pago: p.forma_pago, monto: p.monto, ...(p.pagos ? { pagos: p.pagos } : {}), entrego: p.entrego, fecha: new Date(p.entregada_en).toISOString() }
     const orden = await cargarOrden(conexion, tienda, entrega.pedido)
     const venta = orden ? await ventaDe(conexion, tienda, orden.tn_id) : null
-    const plan = planEntrega({ orden, entrega, venta })
+    const pendiente = await pendienteDe(conexion, venta)
+    const plan = planEntrega({ orden, entrega, venta, pendiente })
     if (plan.rechazo) { siguen.push({ id: p.id, motivo: plan.rechazo.codigo }); continue }
-    const cobro = plan.cobrar ? await cobrar(conexion, entrega, plan.ordenCobrada) : { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: plan.motivo ?? null }
+    const cobro = plan.cobrar ? await cobrar(conexion, entrega, plan.ordenCobrada) : plan.diferencia ? await cobrarLaDiferencia(conexion, entrega, venta, pendiente) : { resultado: plan.resultado, venta_id: venta?.id ?? null, motivo: plan.motivo ?? null }
     if (cobro.resultado === 'pendiente') { siguen.push({ id: p.id, motivo: cobro.motivo ?? null }); continue }
     await conexion.query(
       `insert into entrega_cobro (empresa_id, entrega_id, venta_id, resultado, motivo) values ($1, $2, $3, $4, $5)`,

@@ -7,7 +7,8 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { Lightbox, color, font, radius, space, weight } from '@/components/ui'
+import { Chips, Lightbox, color, font, radius, space, weight } from '@/components/ui'
+import type { OrdenLista } from '@/lib/reposicion/orden'
 
 /** La barra oscura del POS (`--mo-side-bg`): a la izquierda qué es, a la derecha las acciones de la pantalla. */
 export function BarraRepo({ izquierda, derecha }: { izquierda: ReactNode; derecha: ReactNode }) {
@@ -87,8 +88,9 @@ function TrazoMarca({ m, size }: { m: Marca; size: number }) {
 }
 
 /** La marca sólo con el ícono (la lista: «así no ensancha la vista»); la palabra, al pasar el mouse. */
-export function IconoMarca({ m, title }: { m: Marca; title?: string }) {
+export function IconoMarca({ m, title, texto }: { m: Marca; title?: string; /** Al lado del ícono: el número del pedido. */ texto?: string }) {
   const t = TONO[m]
+  if (texto) return <ChipMarca m={m} texto={texto} title={title} />
   return (
     <span role="img" aria-label={PALABRA_MARCA[m]} title={title ?? PALABRA_MARCA[m]} style={{ width: 22, height: 22, borderRadius: 999, border: `1px solid ${t.borde}`, background: t.bg, color: t.fg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
       <TrazoMarca m={m} size={12} />
@@ -176,3 +178,23 @@ export function Pasos({ nombres, actual, hecho }: { nombres: string[]; actual: n
 
 /** Una ventana chica con la explicación (el ⓘ). */
 export type Parrafo = { k: string; v: string }
+
+/**
+ * «Ordenar por: Grupo | Posición» (Bruno 15-dic-2026), en la preparación y en Imprimir. ⛔ Le saca el foco al lector: el
+ * próximo código que se escanea tiene que entrar igual.
+ */
+export function OrdenarPor({ orden, onOrden }: { orden: OrdenLista; onOrden: (o: OrdenLista) => void }) {
+  return (
+    <div onMouseDown={(e) => e.preventDefault()} style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
+      <span style={{ fontSize: font.sm, color: color.mut }}>Ordenar por</span>
+      <Chips
+        value={orden}
+        onChange={onOrden}
+        opciones={[
+          { key: 'grupo', label: 'Grupo', title: 'Primero Pedidos y después Reposición' },
+          { key: 'posicion', label: 'Posición', title: 'Una sola pasada por el depósito' },
+        ]}
+      />
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 # AREBEN — LO COMÚN: las palabras y la forma de trabajo de todos los sistemas
 
-Versión: 2026-12-13b (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
+Versión: 2026-12-16 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
 Dueño: **Areben Gestión** (el ERP; repo `monitor-areben`). Decidido por Bruno el 23-nov-2026: *«ordenar todo desde ERP para
 el resto de los sistemas, y que sea uniforme la forma de trabajo»*.
 
@@ -564,6 +564,10 @@ inicial) · `PIN` · `Nota`, `Banco` y `N° de operación` con «Opcional» aden
 transferencia» como botón) · `Seguir vendiendo` (⛔ «… mientras llega») · `Cambiar forma de pago` · `¿Cancelar la venta?` + `Devolver
 $ X` · `Volver` / `Cancelar venta` · éxito `¡Listo! Venta cobrada` (Bruno 10-dic) · la línea de arriba `Venta <código> · Esperando
 transferencia` + `Ver venta`. `components/caja/EsperaTransferencia.tsx`.
+
+🟡 **PREAPROBADO por Bruno, falta Darío — Caja › Publicidad** (Bruno, 16-dic-2026: *«ya fue el texto, subilo y luego vemos, ponelo como
+preaprobado»*): `Si se lleva más, se cobra la diferencia.`, abajo del TOTAL cuando lo a favor cubre toda la compra (en lugar de «El descuento
+de la forma de pago se ve al cobrar.»). ⚠️ Para ver con Darío: es una explicación fija, y §E.2 pide no explicar. `components/caja/CajaPOS.tsx`.
 
 | se dice | ⛔ no se dice | app | dónde | por qué / desde |
 |---|---|---|---|---|

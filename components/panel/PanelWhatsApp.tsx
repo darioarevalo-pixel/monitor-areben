@@ -10,6 +10,7 @@ import { anotarEnQuienCompra, FranjaCuenta, HojaCargarPago, MasDelCliente, Tarje
 import { LoQueSigue, loQueSigue, refsDePedidosAbiertos, TarjetaPedidos, usePedidosPanel } from './PedidosMayoristas'
 import { ProximoContacto, RayaEstado, estadoDeFicha } from './ProximoContacto'
 import { QueLeMando } from './QueLeMando'
+import { MisMejoras } from './MisMejoras'
 import { SOBRE_OSCURO } from './oscuro'
 import type { QuienPaga } from './NuevoCompromiso'
 import { color, font, radius, space, type Tone } from '@/components/ui/tokens'
@@ -1114,6 +1115,8 @@ function PanelInterno({
           ) : null}
         </button>
       ))}
+      {/* «Resolver o mejorar» (Darío, 14-dic): su lista propia, ⛔ la de Bruno. */}
+      <MisMejoras cliente={estado.t === 'ficha' ? estado.ficha.cliente.name || null : null} />
     </div>
   )
 

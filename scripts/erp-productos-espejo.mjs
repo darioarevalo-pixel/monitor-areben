@@ -7,6 +7,7 @@ import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { configPg } from '../lib/pg.core.js'
 import { planProductosErp, SQL_PRODUCTOS_LINEAS } from '../lib/erp/productos-espejo.core.js'
+import { escribirProductos } from './lib/erp-productos-escribir.mjs'
 import { ENV_MOTOR, lineasCortadasDe } from './lib/lineas-cortadas.mjs'
 
 const base = process.argv[2]
@@ -53,12 +54,5 @@ const sinPrecio = [...plan.existentes, ...plan.nuevos].filter((r) => r.active &&
 console.log(`[erp-productos] ${base} · líneas: ${lineas.join(', ')} · motor: ${motor.length} productos · ya en el espejo: ${plan.existentes.length} · nuevos: ${plan.nuevos.length} · activos sin precio: ${sinPrecio}${seco ? ' · SECO: no se escribe' : ''}`)
 if (seco) process.exit(0)
 
-// Dos tandas: un upsert de PostgREST pisa las columnas que manda, y los existentes ⛔ mandan `created_at` ni `sku`.
-const LOTE = 500
-for (const filas of [plan.existentes, plan.nuevos]) {
-  for (let i = 0; i < filas.length; i += LOTE) {
-    const { error } = await sb.from('productos').upsert(filas.slice(i, i + LOTE), { onConflict: 'id' })
-    if (error) throw new Error(`escribiendo productos: ${error.message}`)
-  }
-}
+await escribirProductos(sb, plan.existentes, plan.nuevos)
 console.log(`[erp-productos] ${base} OK`)

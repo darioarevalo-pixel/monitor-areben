@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   agregarProducto, bloqueoRenglon, cambiarCantidadPos, cerrarRecepcion, destinoPara, enSalida, escanearPrep, escanearRec, estadoLado,
-  estadoPara, estadoPos, hayRecepcion, ajustarPrep, ladoDe, ladosConItems, mezclarConteos, PALABRAS, paraFaltantes, porRecibir,
+  estadoPara, estadoPos, hayRecepcion, ajustarPrep, ladoDe, ladosConItems, PALABRAS, paraFaltantes, porRecibir,
   puedeEliminar, recibirUno, reiniciarRecepcion, resumenCierre, sacarPos, sacarRecibido, sinDevolver, topePrep,
   type QuienPos, type SolicitudPos,
 } from '@/lib/sesionfotos/pos'
@@ -30,12 +30,11 @@ import { BarraRepo } from '@/components/reposicion/partes'
 import { Modal, color, useConfirmar, useToast } from '@/components/ui'
 import { AvisoGuardado, unaSola, useAutosave } from '../autosave'
 import type { AccionesPos } from './useAccionesPos'
+import { abrirBases, accionSobre, anotarBase, guardarConteos } from './guardado'
 import { FotoProducto } from '@/components/reposicion/partes'
 import { ahora, BotonGrande, CampoEscaneo, CartelRojo, COLOR_ESTADO, cuando, Etiqueta, IconoImpresora, IconoInfo, LADO, PastillaLado, Segmento, sonar, type FotoDe, type Tono } from './partes'
 
 type Modo = 'preparar' | 'recibir'
-/** Lo último guardado de cada solicitud abierta: la base de `mezclarConteos`. Se vacía al abrir la vista. */
-const BASES = new Map<string, SolicitudPos>()
 const ORDEN = [
   ['pendiente', PALABRAS.pendiente],
   ['preparada', PALABRAS.preparada],
@@ -91,34 +90,18 @@ export function SolicitudPos({
 
   // ── la copia de trabajo y su guardado ──
   const [work, setWork] = useState<SolicitudPos>(s0)
-  // Lo último guardado, contra lo que se mezcla lo escaneado: vive en `BASES` (se lee y se escribe sólo en handlers).
-  const sid = s0.id
-  // Al abrir se arranca de lo que se abrió. ⛔ Se vacía al salir: el guardado de salida (`useAutosave`) la usa después.
-  useEffect(() => {
-    BASES.delete(sid)
-  }, [sid])
-  const persistUno = useCallback(
-    async (w: SolicitudPos, opts?: { silencioso?: boolean }) => {
-      const b = BASES.get(w.id) ?? s0
-      const ok = await persistir((l) => l.map((x) => (x.id === w.id ? mezclarConteos(x, b, w) : x)), opts)
-      if (ok) BASES.set(w.id, w)
-      return ok
-    },
-    [persistir, s0],
-  )
+  // Cómo estaba al abrirla (`s0` cambia con cada relectura de la lista).
+  const [inicial] = useState(s0)
+  useEffect(() => abrirBases([inicial]), [inicial])
+  const persistUno = useCallback((w: SolicitudPos, opts?: { silencioso?: boolean }) => guardarConteos([w], [inicial], persistir, opts), [persistir, inicial])
   const [alAbrir] = useState(() => clasificarRespaldos([s0]))
-  const auto = useAutosave(work, s0, persistUno as (w: SolicitudPos, o?: { silencioso?: boolean }) => Promise<boolean>, unaSola, alAbrir.iguales)
+  const auto = useAutosave(work, inicial, persistUno as (w: SolicitudPos, o?: { silencioso?: boolean }) => Promise<boolean>, unaSola, alAbrir.iguales)
   const [pendientes, setPendientes] = useState<Respaldo[]>(alAbrir.distintos)
   const bloqueado = auto.sinGuardar || pendientes.length > 0
   /** Una acción sobre la fresca, con lo escaneado de acá adentro. Deja la copia de trabajo igual a lo guardado. */
   const accion = async (fn: (x: SolicitudPos) => SolicitudPos): Promise<SolicitudPos | null> => {
-    const w = work
-    const b = BASES.get(w.id) ?? s0
-    const r = await acciones.aplicar(w.id, (x) => fn(mezclarConteos(x, b, w)))
-    if (r) {
-      BASES.set(r.id, r)
-      setWork(r)
-    }
+    const r = await accionSobre(acciones, work, inicial, fn)
+    if (r) setWork(r)
     return r
   }
 
@@ -196,7 +179,7 @@ export function SolicitudPos({
         return
       }
       if (r.tipo === 'ya-completo') {
-        sonar('mira')
+        sonar('no')
         setUltimo({ vid: r.item.vid, sobra: true })
         return
       }
@@ -212,7 +195,7 @@ export function SolicitudPos({
       return
     }
     if (r.tipo === 'ya-completo') {
-      sonar('mira')
+      sonar('no')
       setUltimo({ vid: r.item.vid, sobra: true })
       return
     }
@@ -249,7 +232,7 @@ export function SolicitudPos({
         toast.error(r.error)
         return
       }
-      BASES.set(r.sol.id, r.sol)
+      anotarBase(r.sol)
       setWork(r.sol)
       setIniPrep(false)
       setUltimo(null)
@@ -464,6 +447,7 @@ export function SolicitudPos({
             }}
             onEliminar={() => {
               pendientes.forEach((r) => eliminarRespaldo(r.sol.id))
+              anotarBase(work)
               setPendientes([])
             }}
           />
@@ -519,15 +503,19 @@ export function SolicitudPos({
                 foco={foco}
               />
               {ul ? (
-                <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: 14, borderRadius: 12, border: `2px solid ${ultimo?.sobra ? color.warningInk : color.brandSolid}`, background: ultimo?.sobra ? color.warningBg : '#f8f9ff' }}>
+                <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: 14, borderRadius: 12, border: `2px solid ${ultimo?.sobra ? color.dangerInk : color.brandSolid}`, background: ultimo?.sobra ? color.dangerBg : '#f8f9ff' }}>
                   <FotoProducto src={fotoDe({ sku: ul.sku, nombre: ul.nombre })} nombre={ul.nombre} size={64} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 11.5, fontWeight: 800, color: ultimo?.sobra ? color.warningInk : color.brand, letterSpacing: '.04em' }}>ÚLTIMO ESCANEADO</div>
+                    <div style={{ fontSize: ultimo?.sobra ? 20 : 11.5, fontWeight: 800, color: ultimo?.sobra ? color.dangerInk : color.brand, letterSpacing: '.04em' }}>{ultimo?.sobra ? 'PRODUCTO EXCEDENTE' : 'ÚLTIMO ESCANEADO'}</div>
                     <div style={{ fontSize: 17, fontWeight: 700 }}>
                       {ul.nombre} · {ul.variante}
                     </div>
+                    {ultimo?.sobra && (
+                      <div style={{ fontSize: 14, fontWeight: 700, color: color.dangerInk }}>
+                        {tope(ul) === 1 ? 'Ya estaba completo: 1 de 1.' : `Ya estaban los ${tope(ul)} de ${tope(ul)}.`} Este no se sumó.
+                      </div>
+                    )}
                     <div className="sfp-k">
-                      {ultimo?.sobra ? 'Ya estaba completo · ' : ''}
                       {dev ? `Entra a ${LADO[destino]}` : LADO[ul.origen]} · {ul.sku || 'sin código'}
                     </div>
                   </div>

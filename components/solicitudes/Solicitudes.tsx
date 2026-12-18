@@ -19,7 +19,7 @@ const FILTROS: { k: GrupoEstado | 'todas'; label: string }[] = [
   { k: 'todas', label: 'Todas' },
   { k: 'pendiente', label: 'Pendientes' },
   { k: 'enproceso', label: 'En proceso' },
-  { k: 'conventagn', label: 'Con venta GN' },
+  { k: 'conventagn', label: 'Separadas' },
   { k: 'devuelta', label: 'Devueltas' },
   { k: 'cerrada', label: 'Cerradas' },
 ]
@@ -99,11 +99,11 @@ export function Solicitudes() {
       <HeaderAcciones>
         <InfoPopover titulo="Solicitudes">
           Todas las solicitudes de productos: cada una tiene un <b>motivo</b> (para qué sale — sesión de fotos,
-          video, muestra…) y un <b>destino</b> (si vuelve a la venta o se consume).{' '}
+          video…) y un <b>destino</b> (si vuelve a la venta o se consume).{' '}
           {sector
             ? 'Ves lo que tiene productos de tu sector, en la marca en la que estás parado, para prepararlo y entregarlo.'
             : 'Ves las de todas tus marcas.'}{' '}
-          Para preparar, crear la venta en GN o devolver, entrá con “Ver”.
+          Para preparar, separar el stock o devolver, entrar con “Ver”.
         </InfoPopover>
         <Button variant="outline" onClick={() => void cargar()}>
           Actualizar

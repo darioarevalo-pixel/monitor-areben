@@ -23,12 +23,11 @@ export const DESTINO_DEFAULT: TipoSol = 'retornable'
 
 /**
  * Qué significa cada destino, en la palabra del negocio. Vive acá y no inline en la UI
- * porque no es un rótulo: es la diferencia entre que el sistema espere la devolución (y
- * haya que anular la venta en GN) o que la unidad salga para siempre.
+ * porque no es un rótulo: es la diferencia entre que el sistema espere la devolución o que la unidad salga para siempre.
  */
 export const AYUDA_DESTINO: Record<TipoSol, string> = {
   retornable:
-    'El producto vuelve a la venta. Sale del stock mientras se usa y, cuando lo devolvés, hay que anular la venta en Gestión Nube para que la unidad vuelva a estar disponible.',
+    'El producto vuelve a la venta. Sale del stock mientras se usa y vuelve al stock al escanear la devolución.',
   consumo:
     'El producto no vuelve a la venta. Ejemplo: un vidrio templado que se pega para la foto o el video: se usa y ya no se puede vender. La unidad sale del stock de forma definitiva, por eso necesita aprobación.',
 }

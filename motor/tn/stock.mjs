@@ -19,9 +19,19 @@ import { grupoComparte } from './vinculo.mjs'
 
 export const DEPOSITOS_TN = { bdi: ['deposito_minorista'], zattia: ['deposito', 'local'], stunned: ['deposito', 'local'] }
 
-/** @param {Map<string, number>} niveles 'pid:sid:deposito' → unidades @returns {(pid:number, sid:number) => number} */
+/**
+ * El nivel SIN topear: puede dar negativo. Para toda cuenta que todavía suma o resta algo (paquetes cancelados, apartado): el tope en 0
+ * va UNA vez, al final. 🔴 17-dic (Vestido Sunset, Zattia): se topeaba antes de sumar el paquete ⇒ −1 + 1 mandaba 1 y se vendió sin stock.
+ * @param {Map<string, number>} niveles 'pid:sid:deposito' → unidades @returns {(pid:number, sid:number) => number}
+ */
+export function netoDe(niveles, depositos) {
+  return (pid, sid) => depositos.reduce((s, d) => s + (Number(niveles.get(`${pid}:${sid}:${d}`)) || 0), 0)
+}
+
+/** El nivel topeado en 0, para usarlo TAL CUAL (⛔ para seguir sumándole: eso es `netoDe`). */
 export function nivelDe(niveles, depositos) {
-  return (pid, sid) => Math.max(0, depositos.reduce((s, d) => s + (Number(niveles.get(`${pid}:${sid}:${d}`)) || 0), 0))
+  const neto = netoDe(niveles, depositos)
+  return (pid, sid) => Math.max(0, neto(pid, sid))
 }
 
 /**
@@ -40,7 +50,7 @@ export function planStockTN({ tienda, productos, indice, libro, gn, reservado = 
   const deps = DEPOSITOS_TN[tienda]
   if (!deps) throw new Error(`tienda desconocida: ${tienda}`)
   const variante = varianteDeLineaTN(indice)
-  const deLibro = nivelDe(libro, deps)
+  const deLibro = netoDe(libro, deps)
   const deGN = nivelDe(gn, deps)
   const cuenta = { variantes: 0, sin_limite: 0, sin_variante: 0, tn_igual_gn: 0, libro_igual_tn: 0, libro_igual_gn: 0 }
   const cambios = []

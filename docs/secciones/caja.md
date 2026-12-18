@@ -72,6 +72,9 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   qué cuenta como pago allá cambia qué confirma una venta acá.
 
 ## Reglas que el código no dice
+- 🔑 **La DIFERENCIA de un «Cambiar producto» (dic-2026, ficha en `erp.md`) se cobra desde Areben Gestión, ⛔ desde la Caja**, pero en efectivo cae en el
+  cajón del día en que se cobró (renglón propio del cierre, `diferenciasEnEfectivo`; la que cobró Logística ⛔). Sus pagos de Mercado Pago
+  ⛔ se ofrecen para otra venta (`pagosParaCruzar` los excluye).
 - 🔑 **FACTURAR DESDE LA CAJA (Bruno, 22-nov; maqueta aprobada https://claude.ai/artifact/R6Pgxdw9h62d7E6QvzYsV8)**: «Facturar» en la
   tarjeta de la última venta y en Ventas (lista y resumen), SÓLO con la venta `en_erp` y ⛔ en un cambio, con el permiso `facturar-venta`
   (`usePuedeErp`). Abre `components/caja/FacturarVenta.tsx` = la MISMA factura a pedido de Areben Gestión (`FacturaCaja` con
@@ -124,6 +127,10 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   dice «A favor de [persona]». Lo que sobra se ve en la pestaña Caja › «Publicidad con saldo» (`action=publicidad`, `conSaldo`, 120 días),
   sólo para mirar: lo organiza quien acordó el monto. Persona y monto A MANO: lo automático con Canjes es otra tanda (Bruno, 25-nov).
   ⚠️ El mail del ticket (`areben-mailer`) todavía dice «Descuento en la venta». Tests `caja-publicidad`, `caja-pos-falla`, `caja-handler`.
+  🔴 **El botón de cobrar a la vista (16-dic)**: el alto del pedido descontaba 56 px fijos de cabecera y con la franja de Publicidad
+  «Continuar al cobro» quedaba debajo del borde de la pantalla. Con Publicidad se descuenta lo que mide de verdad lo de arriba
+  (`useAltoDeArriba` ⇒ `--pos-arriba`); la venta común, Cambios y Falla siguen con los 56 px. La franja va en un renglón y el aviso
+  dice qué falta (`faltaEnPublicidad`). El mail del pie queda igual en todas las vistas (Bruno, 16-dic). Test `caja-pos-publicidad`.
 - 🔑 **LO ACORDADO DE CANJES EN LA PUBLICIDAD (bikinis; Bruno 1/2-dic, para el evento del 4/12)**: «al poner el nombre, que traiga solo lo
   acordado». Bruno eligió: las invitadas se cargan en **Cupones › Canjes** (canje de la marca, tope por **unidades**) y lo acordado es una
   **cantidad de bikinis**. En la banda de Publicidad, al escribir el nombre, @ o CJ- salen los canjes de la marca en `enviada|acuerdo|preparando`
