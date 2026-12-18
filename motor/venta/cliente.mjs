@@ -48,6 +48,21 @@ export function docValido(doc) {
 }
 
 /**
+ * 🔑 El saldo a favor se busca SÓLO por DNI (Bruno, 18-dic: «que sea obligatorio colocar el DNI en todos los lugares, así se busca solo por
+ * DNI») ⇒ la ficha a la que se le DEJA saldo tiene que tener documento. Lo llaman todos los caminos que guardan saldo a favor (cambio,
+ * anulación, diferencia, cambio con envío). `null` si está bien; si no, la falla para la pantalla. «Publicidad con saldo» ⛔ es esto.
+ * @param {any} db @param {string|null|undefined} clienteId
+ */
+export async function faltaDniParaSaldo(db, clienteId) {
+  if (!clienteId) return falla('FALTA_CLIENTE', 'Para dejar saldo a favor hace falta la clienta, con su DNI', 'cliente')
+  const sql = 'select doc from cliente where id = $1'
+  const [c] = db.q ? await db.q(sql, [clienteId]) : (await db.query(sql, [clienteId])).rows
+  if (!c) return falla('FALTA_CLIENTE', 'Esa clienta no está', 'cliente_id')
+  if (!/^\d{7,11}$/.test(String(c.doc ?? ''))) return falla('FALTA_DNI', 'Para dejar saldo a favor, la clienta tiene que tener el DNI en su ficha', 'cliente.doc')
+  return null
+}
+
+/**
  * @param {import('pg').ClientBase} db
  * @param {{ empresa_id: string, doc: string|number, nombre: string, razon_social?: string, condicion_iva?: number,
  *   domicilio?: string, whatsapp?: string, email?: string, gn_client_id?: number }} e

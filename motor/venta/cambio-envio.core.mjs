@@ -8,10 +8,26 @@
  *   · A FAVOR: en plata vuelve lo que pagó (−10% si la compra fue por transferencia); en saldo queda a lista. ⛔ se descuenta del envío y
  *     ⛔ lo frena.
  *   · CANCELADO con plata adentro: se debe TODO lo cobrado, hasta que Administración lo devuelve.
+ *   · SALDO A FAVOR y GIFT CARD (18-dic): cubren la diferencia a precio de lista, ⛔ el envío; el −10% va sobre lo que falta. ⛔ son plata: al
+ *     cancelar vuelven solos al saldo o a la tarjeta.
+ *   · AGREGAR un producto suma a la misma diferencia. Lo que quedó a favor y YA se resolvió (devuelto, de saldo, desestimado) ⛔ lo paga.
  */
 import { pesos, PORCENTAJE } from './diferencia.core.mjs'
 
 export const FORMAS_CAMBIO = ['Transferencia', 'Mercado Pago']
+/** 🔒 Mercado Pago está bloqueado (Bruno 18-dic): por ahora sólo Transferencia. `CAMBIOS_CON_MERCADO_PAGO=si` es sólo para las pruebas. */
+export const MERCADO_PAGO_EN_CAMBIOS = false
+export const conMercadoPago = (env = globalThis.process?.env) => MERCADO_PAGO_EN_CAMBIOS || env?.CAMBIOS_CON_MERCADO_PAGO === 'si'
+/** Lo que cubre la diferencia sin ser plata que entra. */
+export const SALDO = 'Saldo a favor', GIFT = 'Gift card'
+const cubre = (x) => [SALDO, GIFT].includes(x.detalle?.forma)
+
+/** Las marcas que tienen el cambio con envío. Stunned vive en la base de Zattia, con su tienda (Bruno 18-dic: «tiene que entrar stunned también»). */
+export const MARCAS_CAMBIO_ENVIO = ['bdi', 'zattia', 'stunned']
+/** Dónde se puede recibir lo que vuelve, la más común primero: entra al stock de donde llegó. */
+export const RECIBE_EN = { bdi: ['deposito_minorista', 'local'], zattia: ['local', 'deposito'], stunned: ['local', 'deposito'] }
+/** A los cuántos días sin volver se le avisa a Administración (Bruno 18-dic). ⛔ se cierra solo. */
+export const DIAS_VUELTA = 20
 const num = (v) => (v == null || v === '' ? 0 : Number(v) || 0)
 const suma = (l, k) => pesos(l.reduce((s, x) => s + num(x[k]), 0))
 /** El % con que se pagó la COMPRA: en Tienda Nube sólo la transferencia lo lleva. */
@@ -38,13 +54,38 @@ export function leerSeguimiento(v) {
   const t = String(v ?? '').replace(/\s+/g, '').toUpperCase()
   return /^[A-Z0-9-]{6,40}$/.test(t) && /\d/.test(t) ? t : null
 }
+/** El código de PRECARGA que da el correo al cotizar (Bruno 18-dic). ⛔ es el de seguimiento: sirve hasta generar la etiqueta. */
+export function leerPrecarga(v) {
+  const t = String(v ?? '').replace(/\s+/g, '').toUpperCase()
+  return /^[A-Z0-9-]{2,40}$/.test(t) ? t : null
+}
+/**
+ * Por qué ⛔ se puede ese retorno, o null. La inversa la hace sólo Andreani. En Zattia y Stunned «No vuelve» va sólo si el envío sale más caro
+ * que el producto (Bruno 14-dic); en BDI, siempre. `sale`: lo que tenía la clienta.
+ */
+export function frenoRetorno({ marca, camino, transporte, envio, sale }) {
+  if (camino === 'inversa' && transporte && transporte !== 'Andreani') return 'La logística inversa es sólo por Andreani.'
+  if (camino !== 'novuelve' || marca === 'bdi') return null
+  const producto = suma((sale ?? []).map((s) => ({ n: num(s.precio) * num(s.cantidad) })), 'n')
+  return envio != null && num(envio) > producto ? null : 'No vuelve: sólo si el envío sale más caro que el producto.'
+}
+/** ¿Este cambio todavía espera el producto viejo? */
+export const esperaVuelta = (c) => c.estado === 'en_curso' && c.camino !== 'novuelve' && !c.recibido_en && !c.no_volvio_en
+/** Por qué todavía ⛔ se recibe el viejo, o null. */
+export function frenoRecibir(c) {
+  if (c.recibido_en) return 'Ya se recibió.'
+  if (c.no_volvio_en) return 'Figura como «No volvió».'
+  if (!esperaVuelta(c)) return 'No hay nada que recibir.'
+  if (c.camino === 'inversa') return c.salio_en ? null : 'El pedido todavía no salió.'
+  return frenoEtiqueta(c) ?? (c.seguimiento_vuelta ? null : 'Primero la etiqueta de vuelta.')
+}
 /** Por qué todavía ⛔ va la etiqueta, o null. Lo que quedó a favor ⛔ la frena (Bruno 14-dic). */
 export function frenoEtiqueta(c) {
   const p = c.plata
   return c.envio == null || p.falta_forma || p.transferencia.monto > 0 || p.mercado_pago > 0 ? 'Primero el cobro.' : null
 }
 /** Por qué todavía ⛔ se envía a preparar, o null. */
-export const frenoEnviar = (c) => frenoEtiqueta(c) ?? (!c.seguimiento ? 'Primero la etiqueta.' : c.direccion && !c.destino ? 'Falta la dirección.' : null)
+export const frenoEnviar = (c) => frenoEtiqueta(c) ?? (!c.seguimiento ? 'Primero la etiqueta.' : c.camino === 'primero' && !c.recibido_en ? 'Primero recibir el producto.' : c.direccion && !c.destino ? 'Falta la dirección.' : null)
 
 /** Los campos de la dirección a la que se manda, sólo si retiró en el local. */
 const CAMPOS_DESTINO = ['calle', 'numero', 'piso', 'depto', 'cp', 'localidad', 'provincia']
@@ -65,30 +106,37 @@ export function leerDestino(d) {
  */
 export function plataDelCambio({ estado, envio = null, forma = null, diferencia, medio_pct = 0, eventos = [] }) {
   const de = (que) => eventos.filter((x) => x.que === que)
-  const cobros = de('cobro')
+  const todos = de('cobro'), cobros = todos.filter((x) => !cubre(x))
   const pagado = { total: suma(cobros, 'monto'), envio: suma(cobros, 'monto_envio'), diferencia: suma(cobros, 'monto_diferencia') }
+  const cubierto = suma(todos.filter(cubre), 'monto')
   const devuelto = suma(de('devolucion'), 'monto')
-  const enCurso = estado === 'en_curso'
-  const debe = num(diferencia) > 0
+  const enCurso = estado === 'en_curso', pct = num(medio_pct)
 
-  const d = diferenciaConForma(Math.max(num(diferencia), 0), forma)
+  // Lo que quedó a favor y ya se resolvió: de ahí en más ⛔ cuenta. `monto_lista` es de la 121: lo de antes, lo que da la cuenta.
+  const ultimo = (que) => eventos.findLast((x) => x.que === que)
+  const resuelve = estado === 'cancelado' ? null : ultimo('saldo') ?? ultimo('desestimado') ?? ultimo('pide_plata') ?? null
+  const resuelto = resuelve ? (resuelve.monto_lista == null ? pesos(Math.max(-num(diferencia), 0)) : num(resuelve.monto_lista)) : 0
+  const neta = pesos(num(diferencia) + resuelto), debe = neta > 0
+
+  const restante = pesos(Math.max(neta - cubierto, 0)), d = diferenciaConForma(restante, forma)
   const faltaEnvio = enCurso && envio != null ? pesos(Math.max(num(envio) - pagado.envio, 0)) : 0
-  const faltaDif = enCurso && debe && forma ? pesos(Math.max(d.monto - pagado.diferencia, 0)) : 0
+  const faltaDif = enCurso && restante > 0 && forma ? pesos(Math.max(d.monto - pagado.diferencia, 0)) : 0
   const transferencia = { envio: faltaEnvio, diferencia: forma === 'Transferencia' ? faltaDif : 0 }
 
-  const ultimo = (que) => eventos.findLast((x) => x.que === que)
-  const lista = pesos(Math.max(-num(diferencia), 0))
-  const plata = pesos(lista * (1 - num(medio_pct) / 100))
+  const lista = resuelve ? resuelto : pesos(Math.max(-neta, 0))
+  const plata = resuelve?.que === 'pide_plata' && resuelve.monto != null ? num(resuelve.monto) : pesos(lista * (1 - pct / 100))
   const favor = !lista || estado === 'cancelado' ? null : {
-    lista, plata, medio_pct: num(medio_pct),
-    estado: ultimo('devolucion') ? 'devuelta' : ultimo('saldo') ? 'saldo' : ultimo('pide_plata') ? 'pendiente_devolucion' : 'a_decidir',
+    lista, plata, medio_pct: pct,
+    estado: ultimo('devolucion') ? 'devuelta' : resuelve?.que === 'saldo' ? 'saldo' : resuelve?.que === 'desestimado' ? 'desestimada' : resuelve ? 'pendiente_devolucion' : 'a_decidir',
   }
   const aDevolver = estado === 'cancelado' ? pesos(Math.max(pagado.total - devuelto, 0)) : 0
   return {
     pagado, devuelto,
-    diferencia: debe ? { lista: pesos(diferencia), forma, ...d } : null,
+    /** Pagado con saldo a favor o gift card, a precio de lista; y lo que todavía pueden cubrir. */
+    cubierto, por_cubrir: enCurso ? pesos(Math.max(restante - pagado.diferencia / (1 - d.porcentaje / 100), 0)) : 0,
+    diferencia: debe ? { lista: neta, forma, ...d } : null,
     /** La forma de pago pendiente de elegir. */
-    falta_forma: enCurso && debe && !forma,
+    falta_forma: enCurso && restante > 0 && !forma,
     /** Lo que falta cobrar, por cada camino: la transferencia es UN pago (envío + diferencia). */
     transferencia: { ...transferencia, monto: pesos(transferencia.envio + transferencia.diferencia) },
     mercado_pago: forma === 'Mercado Pago' ? faltaDif : 0,
@@ -97,7 +145,7 @@ export function plataDelCambio({ estado, envio = null, forma = null, diferencia,
     a_devolver: aDevolver,
     /** Lo que Administración tiene para devolver ahora: la diferencia a favor pedida, o todo lo del cancelado. */
     pendiente_devolucion: aDevolver || (favor?.estado === 'pendiente_devolucion' ? plata : 0),
-    forma_editable: enCurso && debe && !cobros.length,
+    forma_editable: enCurso && debe && !(pagado.diferencia > 0),
     cobros: eventos.filter((x) => ['cobro', 'devolucion', 'saldo'].includes(x.que)).map((x) => {
       const con = x.que === 'cobro' && !x.mp_pago_id ? eventos.find((y) => y.que === 'pago_conectado' && y.cobro_id === x.id) : null
       return { id: x.id, que: x.que, en: new Date(x.en).toISOString(), monto: num(x.monto), monto_envio: num(x.monto_envio), monto_diferencia: num(x.monto_diferencia),

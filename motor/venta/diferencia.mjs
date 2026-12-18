@@ -26,6 +26,7 @@ import { cuentaDe } from './armar.mjs'
 import { cuentaDiferencia, estadoDiferencia, formasDe, FORMAS, pesos } from './diferencia.core.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 import { leerConf } from './registrar.mjs'
+import { faltaDniParaSaldo } from './cliente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -319,7 +320,8 @@ export const registrarDevolucion = (db, e) => sobre(db, e, async (l, x) => {
 /** Saldo a favor de la clienta, a precio de LISTA. Vale desde que hay plata a favor; pedida la devolución ⛔ (son una o la otra). */
 export const dejarSaldo = (db, e) => sobre(db, e, async (l, x) => {
   if (l.d.estado !== 'a_devolver') return falla(l.d.estado === 'pendiente_devolucion' ? 'YA_PEDIDA' : 'NADA_QUE_DEVOLVER', l.d.estado === 'pendiente_devolucion' ? 'La devolución ya está pendiente' : `La venta ${l.v.numero} no tiene diferencia a devolver`)
-  if (!l.v.cliente_id) return falla('FALTA_CLIENTE', 'La venta no tiene cliente: para dejar saldo a favor hace falta', 'cliente')
+  const sinDni = await faltaDniParaSaldo(db, l.v.cliente_id)
+  if (sinDni) return sinDni
   const { plata: monto, lista } = l.d.favor
   await q(db, `insert into saldo_favor_movimiento (empresa_id, marca, cliente_id, venta_id, monto, tipo, prueba, usuario) values ($1, $2, $3, $4, $5, 'cambio', $6, $7)`,
     [l.v.empresa_id, l.v.marca, l.v.cliente_id, l.v.id, lista, l.v.prueba, x.usuario])

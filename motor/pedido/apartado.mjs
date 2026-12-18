@@ -76,12 +76,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** ¿La base tiene la sql/106? Sin ella ⛔ hay cambios con envío y todo lo demás sigue igual. */
 export const hayCambioEnvio = async (db) => (await q(db, `select to_regclass('cambio_envio') is not null as hay`))[0].hay
 
+/** El que ya SALIÓ y espera que vuelva el viejo (sql/121) sigue en curso, pero ya es una venta: ahí se descuenta, ⛔ acá. Por `to_jsonb`: sin la 121, null. */
+const SIN_SALIR = `to_jsonb(c)->>'salio_en' is null`
+
 /** Cuántas unidades de cada línea de venta están en un cambio con envío EN CURSO: `venta_linea.id` → unidades. */
 export async function enCambioConEnvio(db, lineaIds) {
   const ids = [...new Set((lineaIds || []).map(String).filter((x) => UUID.test(x)))]
   if (!ids.length || !(await hayCambioEnvio(db))) return new Map()
   const filas = await q(db, `select l.venta_linea_id::text as id, sum(l.cantidad)::int as n from cambio_envio_linea l join cambio_envio c on c.id = l.cambio_id
-    where l.lado = 'sale' and c.estado = 'en_curso' and l.venta_linea_id = any($1::uuid[]) group by 1`, [ids])
+    where l.lado = 'sale' and c.estado = 'en_curso' and ${SIN_SALIR} and l.venta_linea_id = any($1::uuid[]) group by 1`, [ids])
   return new Map(filas.map((f) => [f.id, f.n]))
 }
 
@@ -92,7 +95,7 @@ export async function enCambioConEnvio(db, lineaIds) {
 export async function apartadoPorCambiosDe(db, marca, deposito) {
   if (!marca || deposito === undefined || !(await hayCambioEnvio(db))) return new Map()
   const filas = await q(db, `select l.product_id, l.size_id, sum(l.cantidad)::int as n from cambio_envio_linea l join cambio_envio c on c.id = l.cambio_id join venta v on v.id = c.venta_id
-    where c.marca = $1 and ($2::text is null or c.deposito = $2) and c.estado = 'en_curso' and l.lado = 'entra' and v.estado = 'confirmada' and not c.prueba group by 1, 2`, [marca, deposito])
+    where c.marca = $1 and ($2::text is null or c.deposito = $2) and c.estado = 'en_curso' and ${SIN_SALIR} and l.lado = 'entra' and v.estado = 'confirmada' and not c.prueba group by 1, 2`, [marca, deposito])
   return new Map(filas.map((f) => [`${Number(f.product_id)}:${Number(f.size_id)}`, f.n]))
 }
 

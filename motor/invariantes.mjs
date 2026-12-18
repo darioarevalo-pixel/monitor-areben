@@ -11,13 +11,15 @@
  */
 
 /** Lo que cada regla necesita para poder evaluarse: si falta una tabla, la regla se OMITE y la corrida lo dice. */
-const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura' }
+const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio' }
 // 🎁 La línea de una GIFT CARD (sql/120) ⛔ mueve el libro a propósito: ⛔ falta su movimiento al venderla ni al anularla.
 const NO_ES_GIFT = `not exists (select 1 from producto gp where gp.id = l.product_id and to_jsonb(gp) ->> 'clase' = 'gift_card')`
 
 /** Una venta que mueve stock en el libro (`mueveStock` de lib/venta/armar.mjs): propia, ⛔ de prueba, ⛔ reflejada por GN. */
 // La venta de TN de después del corte ⛔ mueve: lo mueve el armado del pedido (`detalle.stock_por_armado`, Bruno 16-nov).
 const VENTA_QUE_MUEVE = `not v.prueba and v.gn_sale_id is null and coalesce(v.detalle->>'gn_sale_id', '') = '' and v.origen <> 'gn' and coalesce(v.detalle->>'stock_por_armado', '') <> 'true'`
+/** Lo que vuelve de un cambio con envío (sql/121): su movimiento es del cambio, ⛔ de una venta. Lo mira `cambio_recibido_sin_stock`. */
+const DE_CAMBIO_ENVIO = `coalesce(m.grupo, '') like 'cambio-envio:%'`
 const TIPOS_DE_VENTA = `('venta', 'cambio_entra', 'cambio_sale')`
 
 /**
@@ -86,7 +88,7 @@ export const REGLAS = [
                      when v.tipo <> 'cambio' then 'la venta ' || v.numero || ' no es un cambio'
                      else m.tipo || ' con cantidad ' || m.cantidad end as detalle
           from stock_movimiento m left join venta v on v.id::text = m.grupo
-          where m.tipo in ('cambio_entra', 'cambio_sale')
+          where m.tipo in ('cambio_entra', 'cambio_sale') and not (m.tipo = 'cambio_entra' and m.cantidad > 0 and ${DE_CAMBIO_ENVIO})
             and (v.id is null or v.tipo <> 'cambio' or (m.tipo = 'cambio_entra' and m.cantidad <= 0) or (m.tipo = 'cambio_sale' and m.cantidad >= 0))`,
   },
   {
@@ -122,7 +124,8 @@ export const REGLAS = [
           left join stock_movimiento m on m.origen = 'motor' and m.clave = v.id::text || ':' || l.id::text and m.tipo in ${TIPOS_DE_VENTA}
           where ${VENTA_QUE_MUEVE} and ${NO_ES_GIFT}
             -- Lo que la clienta se queda en un cambio con envío (sql/108) ⛔ vuelve al libro: va a gasto de post-venta.
-            and not (l.cantidad < 0 and m.id is null and coalesce(v.detalle->>'no_vuelve', '') = 'true')
+            -- Y lo que vuelve (sql/121) entra aparte, cuando se recibe: lo mira la regla de abajo.
+            and not (l.cantidad < 0 and m.id is null and 'true' in (coalesce(v.detalle->>'no_vuelve', ''), coalesce(v.detalle->>'vuelta_aparte', '')))
             and (m.id is null or m.cantidad <> -l.cantidad or m.deposito <> v.deposito or m.linea <> v.marca)`,
   },
   {
@@ -133,10 +136,25 @@ export const REGLAS = [
     sql: `select m.origen_ref as ref,
                 case when m.tipo = 'anulacion' then 'anulación y la venta no está anulada' else m.tipo || ' sin renglón de venta' end as detalle
           from stock_movimiento m
-          where m.origen = 'motor' and m.tipo in ('venta', 'cambio_entra', 'cambio_sale', 'anulacion')
+          where m.origen = 'motor' and m.tipo in ('venta', 'cambio_entra', 'cambio_sale', 'anulacion') and not (m.tipo = 'cambio_entra' and ${DE_CAMBIO_ENVIO})
             and not exists (
               select 1 from venta v join venta_linea l on l.venta_id = v.id
               where v.id::text || ':' || l.id::text = m.clave and (m.tipo <> 'anulacion' or v.estado = 'anulada'))`,
+  },
+  {
+    id: 'cambio_recibido_sin_stock',
+    titulo: 'Un cambio con envío cuyo producto volvió y no entró al stock (o entró de más)',
+    gravedad: 'falla',
+    necesita: [T.cambioEnvio],
+    // Con falla ⛔ entra (va a un ajuste); el que todavía ⛔ se recibió, tampoco.
+    sql: `with esperado as (
+            select 'cambio-envio:' || c.id as grupo, sum(l.cantidad)::int as n from cambio_envio c join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'sale'
+            where not c.prueba and to_jsonb(c)->>'recibido_estado' = 'vender' group by 1
+          ), libro as (
+            select m.grupo, sum(m.cantidad)::int as n from stock_movimiento m where m.tipo = 'cambio_entra' and ${DE_CAMBIO_ENVIO} group by 1
+          )
+          select coalesce(e.grupo, b.grupo) as ref, 'entraron ' || coalesce(b.n, 0) || ' en vez de ' || coalesce(e.n, 0) as detalle
+          from esperado e full join libro b on b.grupo = e.grupo where coalesce(e.n, 0) <> coalesce(b.n, 0)`,
   },
   {
     id: 'anulada_sin_devolver',
