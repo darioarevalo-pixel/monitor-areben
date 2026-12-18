@@ -25,6 +25,7 @@ import { pesos } from './diferencia.core.mjs'
 import { cuandoEntro, cuentaDeForma, leerPago } from './diferencia.mjs'
 import { fuentePagos, hayPlataDeCambios, REF_GIFT, soltarGift } from './pagos-fuente.mjs'
 import { leerConf } from './registrar.mjs'
+import { faltaDniParaSaldo } from './cliente.mjs'
 
 const q = async (db, sql, p = []) => (db.q ? db.q(sql, p) : (await db.query(sql, p)).rows)
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -262,7 +263,8 @@ export const pedirDevolucionCambio = (db, e) => sobre(db, e, { enviado: true, ce
 export const dejarSaldoCambio = (db, e) => sobre(db, e, { enviado: true, cerrado: true }, async (l, x) => {
   const f = l.c.plata.favor, freno = frenoDelFavor(f)
   if (freno) return freno
-  if (!l.v.cliente_id) return falla('FALTA_CLIENTE', 'La venta no tiene cliente: para dejar saldo a favor hace falta', 'cliente')
+  const sinDni = await faltaDniParaSaldo(db, l.v.cliente_id)
+  if (sinDni) return sinDni
   await moverSaldo(db, l.v, f.lista, 'cambio', x.usuario)
   await anotar(db, l, x, { que: 'saldo', monto: f.plata, monto_lista: f.lista })
   return { ok: true, monto: f.lista }

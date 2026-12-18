@@ -16,7 +16,7 @@ import { costosDe } from './costo.mjs'
 import { armarDevolucion, autorizacion, leerDevolucion, pagosDePlata, vueltaDe } from './devolucion.core.mjs'
 import { frena } from '../cuenta/cuenta.core.mjs'
 import { anularCompraDe, cuentaBloqueada, filaCompra, insertarFila } from '../cuenta/libro.mjs'
-import { guardarClienteGN } from './cliente.mjs'
+import { faltaDniParaSaldo, guardarClienteGN } from './cliente.mjs'
 import { leerCortes, stockTnManda } from '../llave-corte.mjs'
 import { fuentePagos, hayPlataDeCambios, soltarGift } from './pagos-fuente.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
@@ -480,6 +480,10 @@ export async function registrarCambio(db, e) {
     // §17: lo que queda a favor se devuelve en PLATA si el local lo eligió; si no, es saldo (como siempre). Con la llave, PIN.
     const enPlata = armada.a_favor > 0 && leida.devolucion?.forma === 'plata'
     if (armada.a_favor > 0 && !enPlata && !desestima && !armada.venta.cliente_id) return falla('FALTA_CLIENTE', `Quedan ${armada.a_favor} a favor: hace falta la clienta para guardarlos`, 'cliente')
+    if (armada.a_favor > 0 && !enPlata && !desestima) {
+      const sinDni = await faltaDniParaSaldo(db, armada.venta.cliente_id)
+      if (sinDni) return sinDni
+    }
     let dev = null, autoriza = null
     if (armada.a_favor > 0 && !desestima) {
       const a = autorizacion(armada.venta.marca, e.autoriza)
@@ -629,6 +633,10 @@ async function anularDentro(db, e) {
       const cli = await resolverCliente(db, v.empresa_id, e)
       if (cli.error) return cli.error
       clienteSaldo = cli.id
+    }
+    if (leida.devolucion.forma === 'saldo') {
+      const sinDni = await faltaDniParaSaldo(db, clienteSaldo)
+      if (sinDni) return sinDni
     }
     const lista = Number(v.total) > 0 ? (plata * Number(v.subtotal)) / Number(v.total) : 0
     dev = armarDevolucion({ devolucion: leida.devolucion, plata, lista, pagos, conf: await leerConf(db, v.marca), marca: v.marca, cliente_id: clienteSaldo })
