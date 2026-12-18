@@ -2439,7 +2439,7 @@ export default async function handler(req, res) {
       const r = await aplicarCambioTN({ body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor, pedidosParaStock })
       return res.status(r.status === 200 ? 200 : r.status || 200).json(r.status && r.status !== 200 ? { error: r.error, codigo: r.codigo, parcial: r.parcial } : r)
     }
-    // El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557): `api/_erp-cambio-envio.js`. 🔒 Está por la mitad: sólo `veCambioEnvio`.
+    // El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557): `api/_erp-cambio-envio.js`. Abierto al equipo el 18-dic (`veCambioEnvio`).
     const pidePlataCambio = req.method === 'GET' ? req.query.vista === 'cambio-envio-pagos' : ACCIONES_CAMBIO_PLATA.includes(body.accion)
     if (pidePlataCambio) {
       const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')

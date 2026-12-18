@@ -176,9 +176,9 @@ describe('el servidor', () => {
     vistos = [cambio({ estado: 'cerrado', diferencia: -2000, forma: null, eventos: [{ id: 'd', que: 'pide_plata', en: T1, monto: 2000 }] })]
     expect(await hacer('devuelta', { monto: 2000 })).toMatchObject({ status: 400, error: 'Elegí por dónde se devolvió.' })
   })
-  it('🔒 mientras lo ve sólo Bruno, la devolución ⛔ le abre la tarea a Administración', async () => {
+  it('🔒 cerrado (`abierto: false`), la devolución ⛔ le abre la tarea a Administración', async () => {
     const supabase = vi.fn()
-    await accionDelCambio({ accion: 'cambio-envio-devolver', body: { marca: 'bdi', ventaId: V, id: C, ref: 'dif-12345678' }, usuario: 'Bruno' }, { ...deps, supabase })
+    await accionDelCambio({ accion: 'cambio-envio-devolver', body: { marca: 'bdi', ventaId: V, id: C, ref: 'dif-12345678' }, usuario: 'Bruno' }, { ...deps, supabase, abierto: false })
     expect(m.pedirDevolucionCambio).toHaveBeenCalledOnce(); expect(supabase).not.toHaveBeenCalled()
   })
   it('«Pago posible»: los del monto, libres y sin descartar; con otro monto, sólo la lista', async () => {

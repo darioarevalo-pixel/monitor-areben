@@ -119,7 +119,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   // Lo guardado por usuario (la sección es sólo de navegador: `localStorage` existe; si falla, las de siempre).
   const [prefs, setPrefsState] = useState<Prefs>(() => normalizarPrefs(typeof window === 'undefined' ? null : leerPrefsDeLista('erp-ventas', usuario)))
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
-  const [ficha, setFicha] = useState<{ fila: FilaVentaLista; accion?: 'anular' | 'cambiar' | 'cobrar' } | null>(null)
+  const [ficha, setFicha] = useState<{ fila: FilaVentaLista; accion?: 'anular' | 'cambiar' | 'cobrar'; vez?: number } | null>(null)
   const [ventana, setVentana] = useState<Ventana>(null)
   // Sube con cada guardado: la ficha abierta se vuelve a leer.
   const [version, setVersion] = useState(0)
@@ -276,7 +276,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   const vendedores = useMemo(() => [...new Set((datos?.filas ?? []).map((f) => f.vendio).filter((x) => x && x !== '—' && x !== 'Tienda Nube' && x !== 'Sistema anterior'))].sort(), [datos])
   const nombrePeriodo = periodos.find(([k]) => k === periodo)?.[1] ?? ''
 
-  const abrirFicha = (fila: FilaVentaLista, accion?: 'anular' | 'cambiar' | 'cobrar') => { setVentana(null); setFicha({ fila, accion }) }
+  const abrirFicha = (fila: FilaVentaLista, accion?: 'anular' | 'cambiar' | 'cobrar') => { setVentana(null); setFicha((f) => ({ fila, accion, vez: (f?.vez ?? 0) + (accion ? 1 : 0) })) }
   // «Cambiar producto» (Bruno 13-dic): lo de Tienda Nube se cambia EN el pedido (la ficha abre su ventana); lo demás va al cambio de
   // la Caja con la venta ya cargada (antes abría la búsqueda vacía: «una ventana de cambios de no sé dónde»).
   // Una online entregada o retirada también va a la Caja (Bruno 17-dic); la de prueba abre la ficha, que dice por qué ⛔.
@@ -462,7 +462,8 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
       {ficha && (
         <FichaVenta
           // La fila RELEÍDA de la lista, ⛔ la del click: recién anulada seguía diciendo «Retirada · Cobrada» (prueba del corte, 28-oct).
-          key={ficha.fila.id} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede} conEnvio={conEnvio}
+          // `vez`: una acción del ⋯ sobre la venta que YA está abierta la vuelve a disparar (la ficha sólo la lee al montarse).
+          key={`${ficha.fila.id}:${ficha.vez ?? 0}`} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede} conEnvio={conEnvio}
           onCerrar={() => setFicha(null)} onCambio={(t) => { setAviso(t); setVersion((v) => v + 1); cargar() }}
           abrirVentana={(tipo) => abrirVentana(tipo, ficha.fila, true)} irACaja={irACaja}
           version={version}

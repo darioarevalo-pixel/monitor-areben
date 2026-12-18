@@ -1,7 +1,7 @@
 // El cambio con envío (Bruno 14/17-dic, Tablero 2557): el plazo, quién lo ve, lo que falta, y el servidor, que ⛔ confía en el navegador.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cuentaCambioEnvio, caminoInicial, estadoCambioEnvio, frenoCancelarCambio, hechosDeCambioEnvio, montoEscrito, plazoDeCambio, retiroEnElLocal, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
-import { frenoRetorno } from '../motor/venta/cambio-envio.core.mjs'
+import { cambiosEnLogistica, frenoRetorno } from '../motor/venta/cambio-envio.core.mjs'
 import { armarFila, contarVistas, ESTADO, VISTAS } from '../lib/erp/ventas-lista.core.js'
 import { permisoErpDe } from '../lib/permisos.core.js'
 
@@ -51,9 +51,9 @@ describe('el plazo (Bruno 17-dic)', () => {
 })
 
 describe('las reglas', () => {
-  it('🔒 lo ve sólo Bruno, ni siquiera otro admin', () => {
-    expect(veCambioEnvio({ name: 'Bruno Arevalo', admin: true })).toBe(true)
-    for (const p of [{ name: 'Dario Arevalo', admin: true }, { name: 'Bruno Arevalo' }, { name: 'Camila Budek' }, null]) expect(veCambioEnvio(p)).toBe(false)
+  it('🔓 abierto al equipo (Bruno 18-dic), con la salida a Logística todavía apagada', () => {
+    for (const p of [{ name: 'Bruno Arevalo', admin: true }, { name: 'Camila Budek' }]) expect(veCambioEnvio(p)).toBe(true)
+    expect(cambiosEnLogistica()).toBe(false)
   })
   it('el permiso es el de cambiar, ⛔ uno más abierto', () => {
     expect(permisoErpDe({ method: 'GET', vista: 'cambio-envio' })).toBe('cambiar')

@@ -75,7 +75,7 @@ describe('la lista', () => {
   it('vistas con su número, resumen arriba y la prueba dicha', async () => {
     await montar()
     const vistas = [...host.querySelectorAll('[role="tab"]')].map((t) => t.textContent)
-    expect(vistas).toEqual(['Todas3', 'A preparar1', 'Listas0', 'A desarmar0', 'Sin pagar0', 'Para cancelar0', 'Pendientes1', 'Pendiente de devolución0', 'Sin factura2', 'Anuladas1'])
+    expect(vistas).toEqual(['Todas3', 'A preparar1', 'Listas0', 'Cambios0', 'A desarmar0', 'Sin pagar0', 'Para cancelar0', 'Pendientes1', 'Pendiente de devolución0', 'Sin factura2', 'Anuladas1'])
     expect(todo()).toContain('$ 205.390') // vendido: 18.990 + 186.400 (la anulada ⛔)
     expect(todo()).toContain('$ 93.200') // por cobrar
     await clic(boton(/^Pendientes/))
@@ -181,10 +181,18 @@ describe('la ficha y las ventanas', () => {
       try { await montar(); await clic(filaDe('#34480')); await act(async () => {}); await hacer() } finally { Object.assign(ficha.venta, antes) }
     }
     const elBoton = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cambiar producto') as HTMLButtonElement
+    // Abierto al equipo el 18-dic (Bruno): primero pregunta «En el local» / «Con envío»; ⛔ va a la Caja sin preguntar.
+    const enElLocal = async () => {
+      const local = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('En el local'))
+      expect(local).toBeTruthy(); expect(irACaja).not.toHaveBeenCalled()
+      expect([...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Con envío'))).toBe(true)
+      await clic(local!)
+    }
     for (const estado of ['entregado', 'retirado']) {
-      it(`${estado}: abre la Caja con esa venta`, () => conVenta(online(estado), async () => {
+      it(`${estado}: pregunta dónde, y «En el local» abre la Caja con esa venta`, () => conVenta(online(estado), async () => {
         expect(elBoton().disabled).toBe(false)
         await clic(elBoton())
+        await enElLocal()
         expect(irACaja).toHaveBeenCalledWith('cambio', '34480')
       }))
     }
@@ -200,13 +208,13 @@ describe('la ficha y las ventanas', () => {
       expect(elBoton().disabled).toBe(true)
       expect(elBoton().title).toContain('Venta de prueba')
     }))
-    it('desde el ⋯ de la lista: la entregada va directo a la Caja', async () => {
-      leerListaDeVentas.mockResolvedValueOnce({ filas: [online('entregado')], desde: '2026-10-01', hasta: '2026-10-18', puede })
-      await montar()
+    it('desde el ⋯ de la lista: la entregada también pregunta dónde', () => conVenta(online('entregado'), async () => {
       await clic(boton('Más acciones de la venta #34480', filaDe('#34480')))
       await clic([...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent?.includes('Cambiar producto'))!)
+      await act(async () => {})
+      await enElLocal()
       expect(irACaja).toHaveBeenCalledWith('cambio', '34480')
-    })
+    }))
   })
 
   it('una anulada ⛔ se edita', async () => {
