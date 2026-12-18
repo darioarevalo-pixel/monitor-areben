@@ -32,6 +32,7 @@ import { cfgDeMarca } from './_recepciones-base.js'
 import { GN_BASE, GN_TOKENS, dormir } from './_gn.js'
 import { autorizarConPin } from './_erp-pin.js'
 import { conMotor } from './_motor-pg.js'
+import { cambiosEnLogistica } from '../motor/venta/cambio-envio.core.mjs'
 
 import {
   PARA_PREPARAR,
@@ -87,6 +88,23 @@ const NO_ARMADOS = `(cancelado,${SIN_ENVIAR},${PARA_PREPARAR})`
 /** Sin la columna `enviado` (falta la migración): Postgres 42703 · PostgREST PGRST204. */
 const sinColumna = (e) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /enviado/.test(String(e.message || '')))
 
+/**
+ * Los cambios con envío ENVIADOS A PREPARAR y todavía sin preparar (Bruno 18-dic): «genera una orden … descuenta de local, pero si falta para
+ * cumplir repone». Con su número («CB-1001»). Apartan la unidad igual que un pedido: `reserva`. Con la salida a Logística apagada ⛔ hay ninguno.
+ */
+async function prendasDeCambios(marca) {
+  if (!cambiosEnLogistica()) return { prendas: [], noLeidas: 0 }
+  try {
+    const r = await conMotor('zattia', 'Reposición › cambios con envío', async (pg) => ({ filas: (await pg.query(`select c.numero::int, l.sku, l.nombre, l.cantidad::int from cambio_envio c join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'entra'
+      where c.marca = $1 and c.estado = 'en_curso' and c.enviado_en is not null and c.preparado_en is null and to_jsonb(c)->>'salio_en' is null order by c.numero, l.n`, [marca])).rows }))
+    if (!r.filas) throw new Error(r.error)
+    return { prendas: r.filas.map((x) => ({ numero: `CB-${x.numero}`, sku: x.sku ?? '', nombre: x.nombre ?? '', cantidad: x.cantidad, reserva: true })), noLeidas: 0 }
+  } catch (e) {
+    console.error(`[repo-armado] cambios con envío: ${e?.message ?? e}`)
+    return { prendas: [], noLeidas: 1 }
+  }
+}
+
 export default async function handler(req, res) {
   const perfil = await exigirUsuario(req, res)
   if (!perfil) return
@@ -135,7 +153,8 @@ export default async function handler(req, res) {
         try {
           const d = await leerPedidosWeb(req.headers && req.headers['x-monitor-auth'], Date.now(), tienda)
           const prendas = d.pedidos.flatMap((p) => p.prendas.map((x) => ({ numero: p.numero, sku: x.sku, nombre: x.nombre, cantidad: x.cantidad, reserva: !!p.reserva })))
-          return res.status(200).json({ ok: true, prendas, noLeidas: d.noLeidas })
+          const c = store === 'zattia' ? await prendasDeCambios(tienda) : { prendas: [], noLeidas: 0 }
+          return res.status(200).json({ ok: true, prendas: [...prendas, ...c.prendas], noLeidas: d.noLeidas + c.noLeidas })
         } catch {
           return res.status(502).json({ error: 'No se pudieron leer los pedidos de Tienda Nube.' })
         }

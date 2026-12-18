@@ -1468,7 +1468,7 @@ export const ajustarDesdeElLocal = (b: { linea: TiendaErp; motivo: string; detal
   pedir<{ ok: true; numero: number; id: string; pendiente: boolean; responsable: string }>(post({ accion: 'ajustar-local', deposito: 'local', fuente: 'mano', ...b }), '', 'No se pudo guardar el ajuste.')
 
 // ── El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557; `api/_erp-cambio-envio.js`) ──
-type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | null; nombre: string; cantidad: number; precio: number; linea_id?: string | null }
+type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | null; nombre: string; cantidad: number; precio: number; linea_id?: string | null; /** Su renglón, y si es de más (Bruno 18-dic). */ n?: number; agregado?: boolean }
 /** A dónde va, si retiró en el local. */
 export type DestinoCambioEnvio = { calle: string; numero: string; piso?: string; depto?: string; cp: string; localidad: string; provincia: string }
 export type CambioEnvio = {
@@ -1479,6 +1479,11 @@ export type CambioEnvio = {
   seguimiento?: string | null; numero?: number | null; destino?: DestinoCambioEnvio | null; enviado_en?: string | null; preparado_en?: string | null; cerrado_en?: string | null
   /** Su plata (motor sql/107; `plataDelCambio`). ⛔ vienen de un servidor viejo. */
   forma?: FormaCambio | null; medio_pct?: number; plata?: PlataCambioEnvio; eventos?: EventoCambioEnvio[]
+  /** Lo que vuelve, las precargas y los PDF (motor sql/121). ⛔ vienen sin la migración. */
+  salio_en?: string | null; recibido_en?: string | null; recibido_deposito?: string | null; no_volvio_en?: string | null; vuelta_desde?: string | null
+  seguimiento_vuelta?: string | null; etiqueta_url?: string | null; etiqueta_vuelta_url?: string | null; precarga?: string | null; precarga_vuelta?: string | null
+  /** El saldo a favor de la clienta, si hay diferencia que cubrir. */
+  saldoFavor?: number
   /** Por dónde se puede devolver la diferencia a favor (sólo «Pendiente de devolución»). */
   devolverPor?: Array<{ id: string; nombre: string }>
 }
@@ -1487,15 +1492,17 @@ export type EventoCambioEnvio = { id: string; que: string; en: string; monto: nu
 export type PlataCambioEnvio = {
   pagado: { total: number; envio: number; diferencia: number }; devuelto: number
   diferencia: { lista: number; forma: FormaCambio | null; porcentaje: number; descuento: number; monto: number } | null
+  /** Pagado con saldo a favor o gift card, y lo que todavía pueden cubrir: a precio de lista. */
+  cubierto: number; por_cubrir: number
   falta_forma: boolean; transferencia: { envio: number; diferencia: number; monto: number }; mercado_pago: number
-  favor: { lista: number; plata: number; medio_pct: number; estado: 'a_decidir' | 'pendiente_devolucion' | 'devuelta' | 'saldo' } | null
+  favor: { lista: number; plata: number; medio_pct: number; estado: 'a_decidir' | 'pendiente_devolucion' | 'devuelta' | 'saldo' | 'desestimada' } | null
   a_devolver: number; pendiente_devolucion: number; forma_editable: boolean
-  cobros: Array<{ id: string; que: 'cobro' | 'devolucion' | 'saldo'; en: string; monto: number; monto_envio: number; monto_diferencia: number; monto_lista: number | null; forma: FormaCambio | null; mp_pago_id: string | null; comprobante: boolean; encargada: string | null }>
+  cobros: Array<{ id: string; que: 'cobro' | 'devolucion' | 'saldo'; en: string; monto: number; monto_envio: number; monto_diferencia: number; monto_lista: number | null; forma: FormaCambio | 'Saldo a favor' | 'Gift card' | null; mp_pago_id: string | null; comprobante: boolean; encargada: string | null }>
   descartados: string[]
 }
 export type ItemCambioEnvio = { variant_id: number; product_id: number; nombre: string; valores: string[]; sku: string | null; precio: number; erp: { product_id: number; size_id: number } | null; disponible: number }
 export type DatosCambioEnvio = {
-  venta: { id: string; numero: number; pedido: string }; entregada: string | null; salio: string | null; vence: string | null
+  venta: { id: string; numero: number; pedido: string; marca: string }; entregada: string | null; salio: string | null; vence: string | null
   /** Por qué ⛔ se puede (pasaron los 30 días, en camino…); null = se puede. */
   freno: string | null
   pideDireccion: boolean
@@ -1505,7 +1512,7 @@ export type DatosCambioEnvio = {
 }
 export const leerCambioEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosCambioEnvio>(null, `&vista=cambio-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
 export const crearCambioEnvio = (c: {
-  marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; destino?: DestinoCambioEnvio; ref: string; cambios: { lineaId: string; variantId: number }[]
+  marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; destino?: DestinoCambioEnvio; ref: string; cambios: { lineaId: string; variantId: number }[]; agregados?: number[]; precarga?: string; precarga_vuelta?: string
 }) => pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-crear', ...c }) }, '', 'No se pudo cambiar el producto.')
 export const cancelarCambioEnvio = (marca: MarcaErp, id: string) =>
   pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-cancelar', marca, id }) }, '', 'No se pudo cancelar el cambio.')
@@ -1513,11 +1520,15 @@ export const cancelarCambioEnvio = (marca: MarcaErp, id: string) =>
 // Su plata (parte 3; `api/_erp-cambio-envio-plata.js`). Cada guardado lleva su `ref` y devuelve el cambio como quedó.
 export const leerPagosDeCambioEnvio = (marca: MarcaErp, c: { id: string; venta_id: string }, monto?: number) =>
   pedir<{ pagos: PagoParaElegir[]; posibles: PagoParaElegir[]; sinCuenta?: boolean }>(null, `&vista=cambio-envio-pagos&marca=${marca}&ventaId=${c.venta_id}&id=${c.id}${monto ? `&monto=${monto}` : ''}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
-export type AccionCambioEnvio = { accion: 'envio'; envio: number } | { accion: 'forma'; forma: FormaCambio } | { accion: 'descartar'; pago: string } | { accion: 'devolver' } | { accion: 'saldo' }
-  | { accion: 'cobrar'; por: FormaCambio; forma?: FormaCambio; monto: number; pago?: string; encargada?: PinEncargada; nota?: string } | { accion: 'devuelta'; monto: number; cuenta?: string }
-  | { accion: 'etiqueta'; transporte: string; seguimiento: string } | { accion: 'enviar'; seguimiento: string }
+export type AccionCambioEnvio = { accion: 'envio'; envio: number; precarga?: string; precarga_vuelta?: string } | { accion: 'forma'; forma: FormaCambio } | { accion: 'descartar'; pago: string } | { accion: 'devolver' } | { accion: 'saldo' } | { accion: 'desestimar'; encargada: PinEncargada }
+  | { accion: 'cobrar'; por: FormaCambio; forma?: FormaCambio; monto: number; saldo?: number; gift?: { codigo: string; monto: number }; pago?: string; encargada?: PinEncargada; nota?: string } | { accion: 'devuelta'; monto: number; cuenta?: string }
+  | { accion: 'etiqueta'; transporte: string; seguimiento?: string; archivo?: string | null; seguimiento_vuelta?: string; archivo_vuelta?: string | null } | { accion: 'enviar'; seguimiento: string }
+  | { accion: 'recibir'; deposito: string; estado: 'vender' | 'falla' } | { accion: 'no-volvio' } | { accion: 'agregar'; variantes: string[] } | { accion: 'sacar'; n: number }
 export const accionCambioEnvio = (marca: MarcaErp, c: { id: string; venta_id: string }, ref: string, { accion, ...b }: AccionCambioEnvio) =>
   pedir<{ ok: true; ya_existia?: boolean; cambio: CambioEnvio; tarea?: { error: string } }>(post({ accion: `cambio-envio-${accion}`, marca, ventaId: c.venta_id, id: c.id, ref, ...b }), '', 'No se pudo guardar.')
+/** Lo que tiene esa gift card, para mostrarlo antes de cobrar. ⛔ escribe. */
+export const giftDeCambioEnvio = (marca: MarcaErp, c: { id: string; venta_id: string }, codigo: string) =>
+  pedir<{ ok: true; saldo: number }>(post({ accion: 'cambio-envio-gift', marca, ventaId: c.venta_id, id: c.id, ref: `gift-${crypto.randomUUID()}`, codigo }), '', 'No se pudo leer la gift card.')
 
 // ── «Cambiar producto» de un pedido de Tienda Nube (Bruno 13-dic; `api/_erp-cambio-tn.js`) ──
 export type ItemCatalogoTN = {

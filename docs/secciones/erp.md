@@ -235,7 +235,16 @@ mismo molde. ⛔ se copian en la pantalla nueva (Ajustes y Stock ya las usan).
     - La plata a favor ⛔ frena nada: el que ya salió sigue en «Cambios» como «A devolver» hasta que se resuelve.
     - La dirección del que retiró en el local va **por campos** (`leerDestino`).
     - Sin la sql/108 todo anda como antes y la etiqueta dice «Todavía no disponible.».
-  - ⛔ Falta: Zattia (5), «Falla» (6). Tests: `tests/erp-cambio-envio*.test.ts*`.
+  - 🆕 **ZATTIA, STUNNED Y LO QUE VUELVE (parte 5, Bruno 18-dic; motor sql/121, `recibirCambio` / `noVolvioCambio` / `agregarAlCambio`).** 🔒 Sigue sólo para Bruno.
+    - 🔑 **`marca` en la API es la BASE (bdi | zattia); la marca de verdad la dice la venta** (`stunned` vive en la de Zattia, con SU tienda: catálogo, orden y aviso de stock). PIN, pagos y mails usan la base; la pantalla recibe además `linea`.
+    - Retorno: BDI las tres, con «No vuelve» marcada; Zattia y Stunned «No vuelve» sólo si el envío sale más caro que el producto. La inversa, sólo Andreani (`frenoRetorno`, del motor).
+    - **La inversa sigue EN CURSO hasta «Recibir»**, pero la venta, el Físico y la plata van cuando SALE (`salio_en`). **«Vuelve primero»**: dos etiquetas, y ⛔ «Enviar a preparar» sin recibir. Recibido ⇒ «Cancelar cambio» con candado.
+    - Recibir: a dónde llegó y «Para vender» / «Con falla» (⇒ ajuste). Permiso `desarmar` (Local y Depósito). «No volvió»: sólo Administración (`registrar-devolucion`). A los 20 días, alerta «Cambio a recibir».
+    - **Saldo a favor y gift card cubren la DIFERENCIA a lista, ⛔ el envío; el −10% va sobre lo que falta.** Si cubren todo, `monto` 0 y sin pago. Gift card sólo Zattia. Mercado Pago se ve y ⛔ se elige (`conMercadoPago`). Desestimar: con PIN.
+    - Número de **precarga** (lo da el correo al cotizar): opcional, se busca en la lista, ⛔ viaja a Logística y ⛔ es el de seguimiento. El **PDF** de la etiqueta va del navegador al Blob (`etiquetas/`).
+    - Agregar productos hasta «Enviar a preparar»; se sacan mientras ⛔ se hayan cobrado.
+    - Un cambio enviado a preparar que falta en el Local sale en Reposición con su número (`docs/secciones/reposicion.md`).
+  - ⛔ Falta: «Falla» (6), «Pasar a devolución» (7). Tests: `tests/erp-cambio-envio*.test.ts*`, `tests/reposicion-cambio-envio.test.ts`.
 - 🆕 **COBRAR O DEVOLVER LA DIFERENCIA DE «CAMBIAR PRODUCTO» (Bruno 14/16-dic, Tablero 2556; maqueta v11 aprobada https://claude.ai/artifact/GnSR6WsB4oi6w1i2bJzmUS).** Piezas: cuenta y escritura en el motor (`motor/venta/diferencia.mjs` + `.core.mjs`, sql/105; 🔴 sin la tabla, todo queda como antes), servidor `api/_erp-diferencia.js` (vistas `diferencia-pagos` / `diferencia-posibles`, acciones `diferencia-*`), núcleo `lib/erp/diferencia.core.js`, pantalla `components/erp/ventas/DiferenciaVenta.tsx` (adentro de `FichaVenta`).
   - **El cambio se registra primero y la diferencia queda pendiente.** Con envío, el pedido listo dice «Espera el cobro» y Logística lo ve pendiente (`amount-due` suma la diferencia); si retira, «Se cobra al retirar». 🔑 `estadoVisto` es lo que se MUESTRA: `estadoKey` ⛔ cambia (las acciones y las pestañas miran ése).
   - **La cuenta:** lista contra lista, menos la bonificación, menos el descuento de la forma de pago (Transferencia −10%; si retira, Efectivo −15%). Cambiar la forma recalcula.

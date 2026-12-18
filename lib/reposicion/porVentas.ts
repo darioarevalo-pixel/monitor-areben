@@ -444,12 +444,21 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
 
 export type FilaVentas = { it: RepoItem; d: Decision }
 
+/**
+ * Lo que falta en el Local para un cambio con envío se lleva SIEMPRE (Bruno 18-dic: «descuenta de local, pero si falta para cumplir repone»):
+ * también de un «todo exhibido», y aunque sea la última del depósito (la reserva es para la venta online, y ésta ya está vendida).
+ */
+function conLoDeCambios(it: RepoItem, d: Decision): Decision {
+  const faltan = Math.min(it.deCambios ?? 0, Math.max(0, -it.local), Math.max(0, it.deposito))
+  return faltan > d.llevar ? { ...d, llevar: faltan, devolver: 0 } : d
+}
+
 /** Todas las decisiones, una por variante con stock, con la config de la línea. */
 export function decidirTodo(inv: RepoItem[], cfg: RepoCfg, hoy: string, linea: LineaZ = 'zattia'): FilaVentas[] {
   const cv = cfgVentas(cfg, linea)
   const bdi = linea === 'bdi'
   const ctx: Contexto = cv.minimoModelo > 0 ? { bdi, ventaModelo: ventaPorModelo(inv, cv.ventanaDias), ventaDiseno: ventaPorDiseno(inv) } : { bdi }
-  return inv.filter((it) => it.local > 0 || it.deposito > 0).map((it) => ({ it, d: decidir(it, cfg, cv, hoy, ctx) }))
+  return inv.filter((it) => it.local > 0 || it.deposito > 0).map((it) => ({ it, d: conLoDeCambios(it, decidir(it, cfg, cv, hoy, ctx)) }))
 }
 
 /**

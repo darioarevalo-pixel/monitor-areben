@@ -486,3 +486,11 @@ corte de cada línea ese reloj ⛔ se movía: la foto quedaba del día y la hora
 `npx vitest run tests/reposicion-ventas.test.ts`. Los papeles se miran **generando el PDF** (A4:
 `reposicionPDFFilas` con `compartirODescargarPDF` mockeado; rollo: `armarDevolucion` +
 `pintarDevolucion`) y abriéndolo: la geometría no la cubre ningún assert.
+
+## Cambios con envío (18-dic-2026, Bruno, Tablero 2557)
+
+«genera una orden que es el CB … descuenta de local, pero si falta para cumplir repone». Un cambio de Zattia o Stunned ENVIADO A PREPARAR y sin
+preparar entra en `action=pedidos-web` como un pedido más, con `numero: 'CB-1001'` (`prendasDeCambios`, lee la base del motor).
+- 🔑 Los números son `number | string` (`NroPedido`): el texto es siempre un cambio. Cartel «CB-1001: a la bolsa» y su etiqueta.
+- A diferencia de un pedido, va a su bolsa aunque el producto ⛔ sea Exclusivo online (`numerosDeFila`), y se lleva aunque sea la última del
+  depósito o un «todo exhibido» (`conLoDeCambios`). 🔒 Con la salida a Logística apagada ⛔ hay ninguno.

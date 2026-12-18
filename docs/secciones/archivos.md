@@ -77,3 +77,8 @@ de un jsonb, y olvidarse de una columna nueva costaría eliminar un archivo vivo
   host de todas las URLs guardadas).
 - La causa raíz de los 532 MB no es técnica: es que el contenido de canjes se archiva a mano. Mientras
   siga así, esta pantalla es el recordatorio y no la solución.
+
+## `etiquetas/` (18-dic-2026)
+
+Los PDF de las etiquetas de los cambios con envío. La dirección se guarda en la base del MOTOR, que esta pantalla ⛔ lee ⇒ la carpeta queda
+`no-verificable` y ⛔ se ofrece eliminar. Llevan nombre y dirección de la clienta: se suben con un nombre fijo y sufijo al azar.

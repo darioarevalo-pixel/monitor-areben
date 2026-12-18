@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agruparLista, avisoBolsa, numerosEnPedidos, pedidosDeLoQueSeLleva, textoPedidos, cantidadFija, descontarReservas, grupoDe, paraPedidoDe, paraPedidoFila, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos } from '@/lib/reposicion/paraPedido'
+import { agruparLista, avisoBolsa, conCambios, numerosEnPedidos, pedidosDeLoQueSeLleva, textoPedidos, cantidadFija, descontarReservas, grupoDe, paraPedidoDe, paraPedidoFila, reservadasEnPedidos, separarNegativos, soloEnDeposito, unidadesEnPedidos } from '@/lib/reposicion/paraPedido'
 import { decidir, cfgVentas } from '@/lib/reposicion/porVentas'
 import { repoCfgDefault, type RepoItem } from '@/lib/reposicion/tipos'
 import type { FilaVentas } from '@/lib/reposicion/porVentas'
@@ -66,6 +66,10 @@ describe('los grupos de la lista: Pedidos y Reposición (Bruno y Darío, 12-dic-
   it('un producto que NO es Exclusivo online con un pedido va a Reposición: se repone y el pedido se arma en el local (11-dic)', () => {
     const f = F('b', -1, 3, true)
     expect(paraPedidoFila(f, { b: 1 }, 3)).toBe(0)
+    // Lo de un cambio con envío va a su bolsa aunque ⛔ sea Exclusivo online.
+    const deCambio = F('b', -1, 3)
+    expect(paraPedidoFila(deCambio, { b: 2 }, 3, { b: [7758, 'CB-1001'] })).toBe(1)
+    expect(agruparLista([deCambio], { b: 2 }, cant, { b: [7758, 'CB-1001'] })[0].clave).toBe('pedidos')
     expect(agruparLista([f], { b: 1 }, cant)[0].clave).toBe('reposicion')
   })
   it('Exclusivo online: lo del pedido, la menor entre el negativo y los pedidos', () => {
@@ -178,5 +182,9 @@ describe('de qué pedido es cada unidad (Darío, 15-dic-2026: «se confunden de 
     expect(textoPedidos([7758, 7758, 7764])).toBe('#7758 · #7764')
     expect(avisoBolsa([7761])).toBe('Pedido #7761: a la bolsa')
     expect(avisoBolsa(undefined)).toBe('Pedido: a la bolsa')
+    // Un cambio con envío (Bruno 18-dic): su número, sin «Pedido».
+    expect(conCambios([{ vid: 'a' }, { vid: 'b' }], { a: [1, 'CB-1'], b: [2] })).toEqual([{ vid: 'a', deCambios: 1 }, { vid: 'b' }])
+    expect(avisoBolsa(['CB-1001'])).toBe('CB-1001: a la bolsa'); expect(avisoBolsa([7761, 'CB-1001'])).toBe('Pedido #7761 · CB-1001: a la bolsa')
+    expect(pedidosDeLoQueSeLleva(['CB-1001'], -1, 3)).toEqual(['CB-1001'])
   })
 })

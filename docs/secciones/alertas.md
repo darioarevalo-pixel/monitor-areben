@@ -66,6 +66,12 @@ de cada base al abrir la bandeja y en el reloj de las 16 h; ⛔ en el contador d
 (`pedido-cancelado:<tienda>:<tn_id>`); **se cierra sola** («Se corrigió») cuando ya ⛔ está en la lista. Núcleo
 `lib/alertas/pedidos-cancelados.core.js`. Se resuelve en el ERP (Desempaquetar / No encontrado), ⛔ en la bandeja.
 
+## Cambio a recibir (18-dic, Bruno)
+
+El producto de un cambio con envío que ⛔ volvió a los **20 días** (`DIAS_VUELTA`, del motor; desde `vuelta_desde`). Una por cambio
+(`cambio-a-recibir:<store>:<id>`); se cierra sola cuando se recibió, se marcó «No volvió» o se canceló. ⛔ cierra el cambio: eso es de
+Administración, en la ficha de la venta. Misma mecánica que «Venta a recibir» (`conciliar`, `lib/erp/a-recibir.core.js`).
+
 ## Oculto con stock y Publicado sin stock (9-dic, la 1ª tanda de Bruno del 28-nov)
 
 - Salen de la **copia de la tienda en la base del ERP de cada marca** (`tn_producto`, `tn_variante`, que el motor relee cada

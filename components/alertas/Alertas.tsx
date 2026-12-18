@@ -29,6 +29,8 @@ const TIPO: Record<TipoAlerta, { nombre: string; tono: 'danger' | 'warning' | 'b
   'pedido-cancelado': { nombre: 'Pedido cancelado', tono: 'warning' },
   // Bruno 12-dic: la venta anulada que espera el producto más de 7 días (Stock › Pedidos cancelados › A recibir).
   'venta-a-recibir': { nombre: 'Venta a recibir', tono: 'warning' },
+  // Bruno 18-dic: el producto de un cambio con envío que no volvió a los 20 días (la ficha de la venta: Recibir o No volvió).
+  'cambio-a-recibir': { nombre: 'Cambio a recibir', tono: 'warning' },
   // Bruno 13-dic: el cambio de productos de un pedido de TN con «Sin stock», si todavía quedan unidades en alguna ubicación.
   'alerta-stock': { nombre: 'Alerta de stock', tono: 'danger' },
 }
@@ -192,6 +194,8 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
           <>Se canceló el {fecha(a.datos.canceladoEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto empaquetado' : 'productos empaquetados'} y nadie dijo qué pasó con el paquete. Resolvelo en Areben Gestión › Stock › Pedidos cancelados.</>
         ) : a.tipo === 'venta-a-recibir' ? (
           <>Anulada el {fecha(a.datos.anuladaEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto' : 'productos'} sin recibir. Areben Gestión › Stock › Pedidos cancelados › A recibir.</>
+        ) : a.tipo === 'cambio-a-recibir' ? (
+          <>{a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto' : 'productos'} sin recibir desde el {fecha(a.datos.desde)}. Areben Gestión › Ventas › Cambios, venta #{a.datos.numero}.</>
         ) : (
           <>El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.</>
         )}

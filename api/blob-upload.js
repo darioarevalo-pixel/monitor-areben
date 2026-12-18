@@ -76,6 +76,8 @@ const PREFIJOS = new Set(['fundas', 'ingresos', 'disenos', 'manuales', 'prm', 'e
 const CARPETAS_CLIENTE = {
   piezas: { tipos: TIPOS_PIEZA, tope: 512 * 1024 * 1024 },
   ingresos: { tipos: TIPOS_MEDIA, tope: 200 * 1024 * 1024 },
+  // El PDF de la etiqueta de un cambio con envío (Bruno 18-dic): lo imprime quien prepara.
+  etiquetas: { tipos: ['application/pdf'], tope: 10 * 1024 * 1024 },
 };
 
 /**

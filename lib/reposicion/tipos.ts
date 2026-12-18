@@ -80,6 +80,8 @@ export type RepoItem = {
    * reservadas y el pedido de Renzo se quedó sin funda). `undefined` = no se leyeron los pedidos (regla vieja).
    */
   reservadoPedidos?: number
+  /** Zattia y Stunned: unidades de cambios con envío enviados a preparar (Bruno 18-dic): si faltan en el Local, se llevan siempre. */
+  deCambios?: number
   /** Categorías candidatas (GN + TN, ya filtradas). */
   cats: string[]
   /** Categoría de respaldo (la de GN). */
