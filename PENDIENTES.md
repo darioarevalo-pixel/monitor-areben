@@ -316,8 +316,9 @@ robustez) hecha en la rama `caja`; la ficha `docs/secciones/caja.md` dice cómo 
   Zattia activa en el mailer. Gift card: falta cantidad, diseño e imprenta para generar el lote.
 - 🏁 **Gift card, parte 1: «Generar lote»** (11-oct, rama `caja`): pestaña Caja ⇒ «Gift cards» (sólo admin):
   N códigos al azar con verificador, INACTIVOS, y el CSV para la imprenta. 🏁 `sql/migrate-caja-gift-card.sql` CORRIDA en Zattia
-  (11-oct, verificada leyendo el esquema). ▶️ Bruno: generar el lote y mandarlo a imprimir. ▶️ Parte 2: activar
-  y canjear en el POS (paso 0 en GN primero: producto y cuenta «Gift card»).
+  (11-oct, verificada leyendo el esquema). ▶️ Bruno: generar el lote y mandarlo a imprimir. ▶️ Parte 2 (vender, recargar y
+  pagar con ella en el POS): hecha en la rama `gift-card` (18-dic), SIN publicar; el orden para publicar está en
+  `docs/secciones/caja.md` § Gift card.
 - ▶️ **Dictado por Bruno el 12-oct (la caminata del POS).** Se hace ahora, sólo en la Caja:
   - Textos: «Ventas del turno» ⇒ «Ventas» · «Cargar salida o aporte» ⇒ «+ Salida, gasto o aporte» ·
     «Promos» ⇒ «Promociones vigentes · productos» · **feria ⇒ «Oferta»** (sólo pantalla) · «No va con

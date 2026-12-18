@@ -832,7 +832,7 @@ export const leerMovimientos = (marca: MarcaErp, desde: string, hasta: string) =
 
 // ── ERP › Ventas › Cobros (`api/_erp-cobros.js`, núcleo `lib/erp/cobros.core.js`; `cobrosDe` del motor, contrato §18) ──
 export type CobroDelMotor = {
-  id: string; origen: 'venta' | 'pago_a_cuenta' | 'devolucion' | 'cambio'; fecha: string; en: string; clase: 'plata' | 'a_cuenta' | 'saldo'
+  id: string; origen: 'venta' | 'pago_a_cuenta' | 'devolucion' | 'cambio'; fecha: string; en: string; clase: 'plata' | 'a_cuenta' | 'saldo' | 'gift'
   monto: number; medio: string | null; cuenta: { id: string; nombre: string }; cuenta_real: { id: string; nombre: string } | null
   venta: { id: string; numero: number; canal: string | null; origen: string } | null; cliente: { id: string; nombre: string } | null
   usuario: string | null; comision: number | null; acredita_el: string | null; anulado: boolean; ref: string | null; linea: string

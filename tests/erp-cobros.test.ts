@@ -25,9 +25,16 @@ describe('Areben Gestión › Cobros', () => {
   })
 
   it('cada vista cuenta lo suyo (Bruno 10-dic): lo anulado ⛔ entra en «Cobros»; lo que quedó debiendo ⛔ es de Cobros', () => {
-    expect(contarVistas(filas)).toEqual({ todos: 5, cobros: 2, devoluciones: 2, cc: 1, anulados: 1, contraentrega: 0, revisar: 0 })
+    expect(contarVistas(filas)).toEqual({ todos: 5, cobros: 2, devoluciones: 2, cc: 1, anulados: 1, contraentrega: 0, gift: 0, revisar: 0 })
     expect(filas.filter(esDeCobros).map((f) => f.id)).not.toContain('venta:4')
     expect(esDeCobros({ clase: 'saldo' })).toBe(false)
+  })
+
+  it('🎁 lo pagado con gift card va en su vista: ⛔ en «Todos» ni en el total (la plata entró al vender la tarjeta)', () => {
+    const g = armarCobro(c({ id: '9', clase: 'gift', medio: 'gift', monto: 20000 }))
+    expect(g.medioTexto).toBe('Gift card')
+    expect(contarVistas([g])).toMatchObject({ todos: 0, cobros: 0, gift: 1 })
+    expect(resumen({}, [g])).toMatchObject({ cobrado: 0, cobros: 0 })
   })
 
   it('el Origen es el de la venta, y «Pago» si es lo que un cliente paga a su cuenta corriente', () => {

@@ -680,9 +680,25 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   `GC 1234 5678 9AB`. En pantalla y en el ticket, sólo los últimos 4.
 - 🔑 **`saldo >= 0` es un CHECK de la base**: el freno del doble canje (dos canjes a la vez ⇒ el
   segundo falla), y `caja_gift_mov` tiene un canje por (tarjeta, venta) ⇒ reintentar ⛔ descuenta dos veces.
-- Falta (parte 2): activar en el POS, canjear, la venta en GN (Opción 1: producto «Gift card» al
-  venderla, descuento en pesos al canjear), el ticket y la consulta de saldo. Diseño completo:
-  `~/Documents/reunion-gerencia/2026-10-11-POS-auditoria-y-gift-card.md` § D.
+- Decisiones: `~/Documents/reunion-gerencia/2026-10-11-POS-auditoria-y-gift-card.md` § D y las del 12/14-dic (abajo).
+
+### Parte 2 — venderla, recargarla y pagar con ella (18-dic-2026, SIN publicar)
+
+- **Una sola puerta:** se escanea en el buscador del POS y `ModalGiftCard` ofrece cargarla o usarla. El número TIPEADO o pegado pide el
+  PIN de la encargada (`anotarTecla`/`fueElLector`: el lector escribe de corrido en menos de 1 s).
+- **Venderla** = un renglón del producto «Gift card» del ERP (motor `sql/120`, `clase = 'gift_card'`), mínimo $30.000, con el % de la forma
+  de pago. ⛔ Promos, ⛔ descuento a mano, ⛔ pagarla con otra gift card, ⛔ stock ni PIN de «sin stock».
+- **Pagar con ella** = la cuenta `CUENTA_GIFT` (99000001, ⛔ de GN), a lista. Tapa PRIMERO lo que está en oferta y el resto se cobra como
+  siempre, con su % sobre la diferencia. 🔑 Toda la cuenta está en `lib/caja/gift-cobro.core.js` (`filasConGift`, `cobroConGift`): ⛔ hay otra.
+- 🔑 **El saldo lo mueve la BASE** (`sql/migrate-caja-gift-uso.sql`), en la misma transacción que guarda la venta: descuenta al guardar,
+  carga cuando deja de esperar la transferencia, devuelve al cancelar o anular. Sus errores empiezan con `caja_gift: ` y salen como 409.
+- Vence a los 12 meses; recargar los renueva. La venta de una tarjeta YA USADA ⛔ se anula (`giftYaUsada` en `api/_erp.js` frena antes del motor).
+- 🔴 El código entero ⛔ sale del servidor ni va al ticket (`sinPayload`, `enmascarado`): es plata.
+- **Cierre:** lo usado ⛔ suma al total ni al efectivo (`resumen.gift`). **Cobros:** vista «Gift cards usadas». ⛔ Factura lo pagado con ella.
+- Sólo Zattia y por el ERP; ⛔ Stunned, ⛔ en Cambios, Falla ni Publicidad.
+- ⏭️ Falta decidir cómo se cuenta en «Vendido» (Inicio, Ventas): hoy suman la tarjeta al venderla Y la ropa al usarla.
+- **Para publicar, en este orden:** motor a `main` → `node scripts/traer-motor.mjs ~/areben-motor` → `sql/120` y
+  `sql/migrate-caja-gift-uso.sql` en Zattia → Monitor. Pruebas: `tests/caja-gift*.test.ts`, `scripts/probar-gift-pg.mjs`.
 
 ## Regalo y textos (13-oct-2026, Bruno)
 
