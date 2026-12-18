@@ -2,10 +2,10 @@
 // PIN simulados) y por dónde entra a Facturación y Cobros. La cuenta es del motor y tiene sus pruebas allá.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const m = vi.hoisted(() => ({ ponerEnvio: vi.fn(), ponerForma: vi.fn(), cobrarCambio: vi.fn(), conectarPagoCambio: vi.fn(), descartarPagoCambio: vi.fn(), pedirDevolucionCambio: vi.fn(), dejarSaldoCambio: vi.fn(), registrarDevolucionCambio: vi.fn() }))
+const m = vi.hoisted(() => ({ saldoDeCliente: vi.fn(async () => 0), desestimarCambio: vi.fn(), ponerEnvio: vi.fn(), ponerForma: vi.fn(), cobrarCambio: vi.fn(), conectarPagoCambio: vi.fn(), descartarPagoCambio: vi.fn(), pedirDevolucionCambio: vi.fn(), dejarSaldoCambio: vi.fn(), registrarDevolucionCambio: vi.fn() }))
 const k = vi.hoisted(() => ({ cambios: vi.fn() }))
 vi.mock('../motor/venta/cambio-envio-plata.mjs', () => m)
-const x4 = vi.hoisted(() => ({ guardarEtiqueta: vi.fn(), enviarAPreparar: vi.fn() }))
+const x4 = vi.hoisted(() => ({ guardarEtiqueta: vi.fn(), enviarAPreparar: vi.fn(), recibirCambio: vi.fn(), noVolvioCambio: vi.fn() }))
 vi.mock('../motor/venta/cambio-envio-cierre.mjs', () => x4)
 vi.mock('../motor/venta/cambio-envio.mjs', () => ({ cambiosEnvioDeVenta: k.cambios }))
 
@@ -155,6 +155,23 @@ describe('el servidor', () => {
     expect(await hacer('enviar', { seguimiento: 'CU1AR' })).toEqual({ status: 409, error: 'Todavía no disponible.', codigo: 'TODAVIA_NO' })
     expect(x4.enviarAPreparar.mock.calls[0]).toHaveLength(2) // ⛔ lo prende la pantalla
   })
+  it('el saldo y la gift card van con el cobro; si cubren todo ⛔ busca una transferencia', async () => {
+    await hacer('cobrar', { por: 'Transferencia', monto: 0, saldo: 2000 })
+    expect(m.cobrarCambio.mock.calls[0][1]).toMatchObject({ monto: 0, saldo: 2000 }); expect(m.cobrarCambio.mock.calls[0][1].pago).toBeUndefined()
+    expect(await hacer('cobrar', { por: 'Transferencia', monto: 0 })).toMatchObject({ status: 400 })
+    expect(await hacer('cobrar', { por: 'Transferencia', monto: 0, gift: { codigo: 'x', monto: 10 } })).toMatchObject({ status: 400, codigo: 'GIFT' })
+    expect(await hacer('gift', { codigo: 'x' })).toMatchObject({ status: 409 }) // sólo Zattia
+  })
+  it('recibir, «No volvió», desestimar (con PIN) y el PDF, que sólo entra si se subió acá', async () => {
+    await hacer('recibir', { deposito: 'local', estado: 'vender' })
+    expect(x4.recibirCambio.mock.calls[0][1]).toMatchObject({ id: C, deposito: 'local', estado: 'vender', usuario: 'Lorena' })
+    await hacer('no-volvio'); expect(x4.noVolvioCambio).toHaveBeenCalledOnce()
+    expect(await hacer('desestimar')).toMatchObject({ status: 400 }); expect(m.desestimarCambio).not.toHaveBeenCalled()
+    await hacer('desestimar', { encargada: { persona: 'jime', pin: '1234' } }); expect(m.desestimarCambio.mock.calls[0][1]).toMatchObject({ encargada: 'jime' })
+    expect(await hacer('etiqueta', { transporte: 'Andreani', seguimiento: 'A12345', archivo: 'https://otro.com/etiquetas/a.pdf' })).toMatchObject({ status: 400 })
+    await hacer('etiqueta', { transporte: 'Andreani', seguimiento: 'A12345', archivo: 'https://x.public.blob.vercel-storage.com/etiquetas/a.pdf' })
+    expect(x4.guardarEtiqueta.mock.calls.at(-1)![1]).toMatchObject({ archivo: 'https://x.public.blob.vercel-storage.com/etiquetas/a.pdf' }); expect(x4.guardarEtiqueta.mock.calls.at(-1)![1]).not.toHaveProperty('seguimiento_vuelta')
+  })
   it('la diferencia a favor de uno que ya salió también pide por dónde', async () => {
     vistos = [cambio({ estado: 'cerrado', diferencia: -2000, forma: null, eventos: [{ id: 'd', que: 'pide_plata', en: T1, monto: 2000 }] })]
     expect(await hacer('devuelta', { monto: 2000 })).toMatchObject({ status: 400, error: 'Elegí por dónde se devolvió.' })
@@ -178,7 +195,27 @@ describe('el servidor', () => {
     const de = (accion: string) => permisoErpDe({ method: 'POST', vista: undefined, accion })
     for (const a of ACCIONES_CAMBIO_PLATA) expect(de(a), a).not.toBe('configurar')
     expect(de('cambio-envio-cobrar')).toBe('cobrar'); expect(de('cambio-envio-enviar')).toBe('cambiar'); expect(de('cambio-envio-devuelta')).toBe('registrar-devolucion')
+    expect(de('cambio-envio-recibir')).toBe('desarmar'); expect(de('cambio-envio-no-volvio')).toBe('registrar-devolucion'); expect(de('cambio-envio-desestimar')).toBe('cobrar')
   })
+})
+
+describe('lo que vuelve (parte 5)', () => {
+  const k = (c: C1) => pasosCambioEnvio(c).map((p) => `${p.ok ? '✔' : '·'}${p.k}${p.abre ? `>${p.abre}` : ''}`)
+  it('«Vuelve primero»: ⛔ se envía a preparar sin recibir', () => {
+    const c = cambio({ camino: 'primero', eventos: [PAGADO], seguimiento: 'A12345', seguimiento_vuelta: 'B12345' })
+    expect(k(c).slice(3)).toEqual(['✔vuelta>etiqueta', '·recibido>recibir', '✔etiqueta>etiqueta', '·orden', '·preparado', '·salio'])
+    expect(botonCambioEnvio(c)).toEqual({ abre: 'recibir', t: 'Recibir', pide: 'desarmar' }); expect(estadoCambioEnvio(c)).toBe('cambio_recibido')
+    vi.stubEnv('CAMBIOS_A_LOGISTICA', 'si')
+    expect(pasosCambioEnvio(c).find((p) => p.k === 'orden')!.traba).toBe('Primero recibir el producto.')
+    expect(botonCambioEnvio(cambio({ camino: 'primero', eventos: [PAGADO], seguimiento: 'A12345', seguimiento_vuelta: 'B12345', recibido_en: T1 }))).toMatchObject({ abre: 'enviar', traba: null })
+    vi.unstubAllEnvs()
+  })
+  it('la inversa sigue hasta Recibir, ya en camino', () => {
+    const c = cambio({ camino: 'inversa', eventos: [PAGADO], seguimiento: 'A12345', enviado_en: T1 })
+    expect(k(c).slice(3)).toEqual(['✔etiqueta', '✔orden', '·preparado', '·salio', '·recibido'])
+    expect(k(cambio({ ...c, plata: undefined, salio_en: T1 })).slice(3)).toEqual(['✔etiqueta', '✔orden', '✔preparado', '✔salio', '·recibido>recibir'])
+  })
+  it('cada estado nuevo tiene su nombre en la lista', () => { for (const x of ['cambio_vuelta', 'cambio_recibido']) expect((ESTADO as Record<string, string[]>)[x]).toBeTruthy() })
 })
 
 describe('el cron', () => {

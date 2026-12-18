@@ -31,7 +31,7 @@ import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import { DondeCambia, TarjetaEnvio, VentanaEnvio } from './CambioEnvio'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
-import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
+import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
@@ -341,7 +341,9 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const masEnvio: AccionMenu[] = [
     ...cambiosVistos.filter((c) => c.plata?.favor?.estado === 'a_decidir' && puedeErp('cobrar')).flatMap((c) => [
       { key: `envio-plata-${c.id}`, label: `Devolver la plata · ${plata(c.plata!.favor!.plata)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'plata', id: c.id }) },
-      { key: `envio-saldo-${c.id}`, label: `Dejar saldo a favor · ${plata(c.plata!.favor!.lista)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'saldo', id: c.id }) }]),
+      { key: `envio-saldo-${c.id}`, label: `Dejar saldo a favor · ${plata(c.plata!.favor!.lista)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'saldo', id: c.id }) },
+      { key: `envio-desestimar-${c.id}`, label: 'Desestimar', icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'desestimar', id: c.id }) }]),
+    ...(enCambio && puedeNoVolver(enCambio) && puedeErp('registrar-devolucion') ? [{ key: 'envio-novolvio', label: 'No volvió', icono: 'envios' as const, onClick: () => setVentanaEnvio({ que: 'novolvio', id: enCambio.id }) }] : []),
     ...cambiosVistos.filter((c) => (c.plata?.pendiente_devolucion ?? 0) > 0 && puedeErp('registrar-devolucion'))
       .map((c) => ({ key: `envio-devuelta-${c.id}`, label: `Registrar devolución · ${plata(c.plata!.pendiente_devolucion)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'devuelta', id: c.id }) })),
   ]
@@ -589,8 +591,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       </div>
 
       {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onCerrar={cerrarDonde} />}
-      {queDonde === 'envio' && <VentanaEnvio marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
-      {ventanaEnvio && cambioAbierto && <VentanaPlataEnvio que={ventanaEnvio.que} marca={marca} c={cambioAbierto} ventaRef={fila.ref} cliente={fila.cliente} autoriza={puedeErp('autorizar-pin')} onCerrar={() => setVentanaEnvio(null)} onHecho={conCambio} />}
+      {queDonde === 'envio' && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
+      {ventanaEnvio && cambioAbierto && <VentanaPlataEnvio que={ventanaEnvio.que} marca={marca} linea={fila.linea} c={cambioAbierto} ventaRef={fila.ref} cliente={fila.cliente} autoriza={puedeErp('autorizar-pin')} onCerrar={() => setVentanaEnvio(null)} onHecho={conCambio} />}
       {queDif && dif && ficha && (
         <VentanaDiferencia que={queDif} marca={marca} ventaId={fila.id} ventaRef={fila.ref} cliente={fila.cliente} d={dif} deposito={v!.deposito} autoriza={puedeErp('autorizar-pin')}
           correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />

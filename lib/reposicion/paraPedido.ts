@@ -15,8 +15,12 @@
 import type { FilaVentas } from './porVentas'
 import type { RepoItem } from './tipos'
 
+/** El número del pedido de Tienda Nube, o el de un cambio con envío («CB-1001», Bruno 18-dic). */
+export type NroPedido = number | string
+const esCambio = (n: NroPedido) => typeof n === 'string'
+
 /** Una prenda de un pedido sin armar, como la manda `action=pedidos-web` de `repo-armado`. */
-export type PrendaPedido = { numero?: number; sku: string; nombre: string; cantidad: number; reserva?: boolean }
+export type PrendaPedido = { numero?: NroPedido; sku: string; nombre: string; cantidad: number; reserva?: boolean }
 
 type Variante = Pick<RepoItem, 'vid' | 'sku' | 'name' | 'size' | 'local'>
 
@@ -73,9 +77,9 @@ export function unidadesEnPedidos(todas: Variante[], prendas: PrendaPedido[]): R
 }
 
 /** `{ vid: el número de pedido de cada unidad }`, del pedido más viejo al más nuevo (así los manda el servidor). */
-export function numerosEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, number[]> {
-  const out: Record<string, number[]> = {}
-  for (const { vid, p } of cruzar(todas, prendas)) (out[vid] ||= []).push(...Array<number>(p.cantidad).fill(p.numero ?? 0))
+export function numerosEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, NroPedido[]> {
+  const out: Record<string, NroPedido[]> = {}
+  for (const { vid, p } of cruzar(todas, prendas)) (out[vid] ||= []).push(...Array<NroPedido>(p.cantidad).fill(p.numero ?? 0))
   return out
 }
 
@@ -84,15 +88,15 @@ export function numerosEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Re
  * 🔑 Lo que el Local YA tiene es de los más viejos: si a la mañana se llevó la de #7758 y después entró #7764, la que se lleva
  * ahora es de #7764, ⛔ otra vez de #7758. Sin el número de alguna ⇒ lista vacía: mejor sin número que con el de otro. Puro.
  */
-export function pedidosDeLoQueSeLleva(numeros: number[], local: number, cant: number): number[] {
+export function pedidosDeLoQueSeLleva(numeros: NroPedido[], local: number, cant: number): NroPedido[] {
   const n = paraPedidoDe(local, numeros.length, cant)
   const yaEnLocal = numeros.length - Math.min(Math.max(0, -local), numeros.length)
   const out = numeros.slice(yaEnLocal, yaEnLocal + n)
-  return out.every((x) => x > 0) ? out : []
+  return out.every((x) => esCambio(x) || Number(x) > 0) ? out : []
 }
 
 /** Los números para mostrar, sin repetir: «#7758 · #7764». */
-export const textoPedidos = (nros: number[] | undefined) => [...new Set(nros ?? [])].map((n) => `#${n}`).join(' · ')
+export const textoPedidos = (nros: NroPedido[] | undefined) => [...new Set(nros ?? [])].map((n) => (esCambio(n) ? n : `#${n}`)).join(' · ')
 
 const CLAVE_ETIQUETA = 'repo-etiqueta-pedido'
 /** ¿Sale sola la etiqueta del pedido al escanear? Se elige en la preparación y la recuerda esta compu (Bruno 16-dic-2026). */
@@ -112,7 +116,7 @@ export function guardarEtiquetaPedido(si: boolean) {
 }
 
 /** Adónde va lo del pedido, en el cartel del escaneo y en los papeles. */
-export const avisoBolsa = (nros: number[] | undefined) => (nros?.length ? `Pedido ${textoPedidos(nros)}: a la bolsa` : 'Pedido: a la bolsa')
+export const avisoBolsa = (nros: NroPedido[] | undefined) => (nros?.length ? `${nros.every(esCambio) ? '' : 'Pedido '}${textoPedidos(nros)}: a la bolsa` : 'Pedido: a la bolsa')
 
 /**
  * 🔴 **Después del corte el pedido RESERVA y el libro baja recién al ARMAR** (Bruno 16-nov, `esReservaTN` del motor). La
@@ -127,6 +131,11 @@ export function descontarReservas<T extends Pick<RepoItem, 'vid' | 'local'>>(inv
     const r = Math.max(0, reservadas[it.vid] || 0)
     return r ? { ...it, local: it.local - r } : it
   })
+}
+
+/** Cada variante sabe cuántas de sus unidades son de cambios con envío (`numeros` con «CB-…»). Puro. */
+export function conCambios<T extends Pick<RepoItem, 'vid' | 'deCambios'>>(inv: T[], numeros: Record<string, NroPedido[]>): T[] {
+  return inv.map((it) => { const n = (numeros[it.vid] ?? []).filter(esCambio).length; return n ? { ...it, deCambios: n } : it })
 }
 
 /** Las unidades RESERVADAS (pedidos sin armar de después del corte) por variante. */
@@ -190,19 +199,23 @@ export function grupoDe(paraPedido: number): ClaveGrupo {
  * 🔑 **«Pedido» es sólo de los Exclusivo online** (Bruno 11-dic-2026: «si una bikini que tiene mucho stock y se repone mucho
  * también se vendió, que no aparezca en pedidos, pq no es raro, solo se repone y luego se arma el pedido, mientras que los
  * productos exclusivo online si, pq se repone solo para cumplir el pedido»). El resto va al local y el pedido se arma allá.
+ * Lo de un CAMBIO con envío va siempre a su bolsa, sea lo que sea (Bruno 18-dic: «para pedir ese producto en el depósito … para poder
+ * armarlo»): `numeros` dice cuáles son.
  */
-export function paraPedidoFila(f: Pick<FilaVentas, 'it' | 'd'>, enPedidos: Record<string, number>, cant: number): number {
-  return f.d.modo.modo === 'online' ? paraPedidoDe(f.it.local, enPedidos[f.it.vid] || 0, cant) : 0
+export function paraPedidoFila(f: Pick<FilaVentas, 'it' | 'd'>, enPedidos: Record<string, number>, cant: number, numeros: Record<string, NroPedido[]> = {}): number {
+  return paraPedidoDe(f.it.local, f.d.modo.modo === 'online' ? enPedidos[f.it.vid] || 0 : numerosDeFila(f, numeros).length, cant)
 }
+/** Los números que van a la bolsa en ese producto: todos en los Exclusivo online; en el resto, sólo los de cambios. */
+export const numerosDeFila = (f: Pick<FilaVentas, 'it' | 'd'>, numeros: Record<string, NroPedido[]>) => (numeros[f.it.vid] ?? []).filter((n) => f.d.modo.modo === 'online' || esCambio(n))
 
 /** En Pedidos la cantidad es FIJA (Bruno 12-dic-2026: «es la unica que no se tendria que poder subir o bajar»). */
 export const cantidadFija = (grupo: ClaveGrupo | typeof GRUPO_MANUAL.clave) => grupo === 'pedidos'
 
 /** La lista partida en grupos, sin los vacíos y conservando el orden de cada uno. */
-export function agruparLista(filas: FilaVentas[], enPedidos: Record<string, number>, cantidad: (f: FilaVentas) => number) {
+export function agruparLista(filas: FilaVentas[], enPedidos: Record<string, number>, cantidad: (f: FilaVentas) => number, numeros: Record<string, NroPedido[]> = {}) {
   return GRUPOS_REPOSICION.map((g) => ({
     ...g,
-    filas: filas.filter((f) => grupoDe(paraPedidoFila(f, enPedidos, cantidad(f))) === g.clave),
+    filas: filas.filter((f) => grupoDe(paraPedidoFila(f, enPedidos, cantidad(f), numeros)) === g.clave),
   })).filter((g) => g.filas.length > 0)
 }
 

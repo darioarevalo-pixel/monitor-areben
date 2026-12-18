@@ -23,3 +23,22 @@ export async function listaPublicada(pg, tienda, indice) {
       precio: num(f.precio_promocional) > 0 ? num(f.precio_promocional) : num(f.precio), erp: erp ? { product_id: Number(erp.product_id), size_id: Number(erp.size_id) } : null }
   })
 }
+
+/** Lo que se puede mandar en un cambio con envío: lo publicado, con lo disponible entre lo que prepara y lo que repone. */
+export async function catalogoParaEnviar(pg, tienda) {
+  const { disponibleParaEnviar } = await import('../motor/venta/cambio-envio.mjs')
+  const publicado = await listaPublicada(pg, tienda, await indiceDe(pg)), hay = await disponibleParaEnviar(pg, tienda)
+  return publicado.map((i) => ({ ...i, disponible: i.erp ? Math.max(0, hay.get(`${i.erp.product_id}:${i.erp.size_id}`) ?? 0) : 0 }))
+}
+export const nombreDeItem = (x) => [x.nombre, ...x.valores].filter(Boolean).join(' · ')
+/** Los elegidos, como los pide el motor: uno por variante con su cantidad. null = alguno ⛔ está vinculado. */
+export function entranDe(items, variantes, extra = {}) {
+  const entra = new Map()
+  for (const id of variantes) {
+    const i = items.find((x) => String(x.variant_id) === String(id))
+    if (!i?.erp) return null
+    const e = entra.get(i.variant_id) ?? { product_id: i.erp.product_id, size_id: i.erp.size_id, cantidad: 0, precio: i.precio, nombre: nombreDeItem(i), ...extra }
+    e.cantidad++; entra.set(i.variant_id, e)
+  }
+  return [...entra.values()]
+}

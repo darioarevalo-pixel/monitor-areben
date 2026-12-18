@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DIAS_AVISO_VUELTA, alertasDeVueltas, atrasada, diasDesde, enArreglo, filtrarVentas, mensajeResuelto, motivoLegible,
+  DIAS_AVISO_VUELTA, alertasDeCambios, alertasDeVueltas, atrasada, diasDesde, enArreglo, filtrarVentas, mensajeResuelto, motivoLegible,
   preguntaSinEscanear, prendasDeVenta, recibidasDe, sinRecibir, textoAviso, textoPie,
 } from '@/lib/erp/a-recibir.core.js'
 import { escanear } from '@/lib/erp/desarme.core.js'
@@ -77,6 +77,15 @@ describe('A recibir (Bruno 12-dic, punto 6)', () => {
     // Una base que ⛔ se leyó ⛔ cierra nada.
     expect(alertasDeVueltas({ ventas: [], leidas: [], existentes: [viva], ahora }).cambios).toHaveLength(0)
   })
+})
+
+it('el cambio con envío avisa a los 20 días y se cierra solo cuando se recibió', () => {
+  const ahora = '2027-01-10T12:00:00Z', c = { id: 'c1', store: 'zattia', marca: 'stunned', numero: 8001, pedido: '77', cliente: null, desde: '2026-12-21T12:00:00Z', productos: 1 }
+  const p = { leidas: ['zattia'], existentes: [], ahora }
+  expect(alertasDeCambios({ ...p, cambios: [c] }).nuevas).toMatchObject([{ clave: 'cambio-a-recibir:zattia:c1', tipo: 'cambio-a-recibir', linea: 'stunned', titulo: 'Cambio de la venta #8001' }])
+  expect(alertasDeCambios({ ...p, cambios: [{ ...c, desde: '2026-12-22T12:00:00Z' }] }).nuevas).toHaveLength(0)
+  const viva = { id: 1, clave: 'cambio-a-recibir:zattia:c1', tipo: 'cambio-a-recibir', store: 'zattia', estado: 'abierta', historial: [] }
+  expect(alertasDeCambios({ ...p, cambios: [], existentes: [viva] }).cambios[0].cambios.estado).toBe('resuelta')
 })
 
 describe('ventasARecibir (la lectura)', () => {

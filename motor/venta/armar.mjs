@@ -325,7 +325,7 @@ export function armarCambioEnviado(c, conf, original, { pagos, en, origen_ref })
   const venta = {
     id: randomUUID(), empresa_id: conf.marcas[o.marca].empresa_id, marca: o.marca, tipo: 'cambio', estado: 'confirmada', origen: 'postventa', origen_ref, canal: o.canal, deposito: c.deposito,
     cliente_id: o.cliente_id ?? null, venta_original_id: o.id, subtotal: 0, total: pesos(pagos.reduce((s, p) => s + num(p.monto), 0)), prueba: o.prueba, usuario: c.usuario, ocurrida_en: new Date(en).toISOString(),
-    detalle: { envio: pesos(pagos.reduce((s, p) => s + num(p.monto_envio), 0)), cambio_envio: c.numero, ...(vuelve ? {} : { no_vuelve: true }) },
+    detalle: { envio: pesos(pagos.reduce((s, p) => s + num(p.monto_envio), 0)), cambio_envio: c.numero, ...(vuelve ? { vuelta_aparte: true } : { no_vuelve: true }) },
   }
   const lineas = []
   for (const s of c.sale) {
@@ -342,8 +342,9 @@ export function armarCambioEnviado(c, conf, original, { pagos, en, origen_ref })
     return { id: p.id, venta_id: venta.id, cuenta_cobro_id: p.cuenta_cobro_id, base: pesos(num(p.monto) + descuento), porcentaje, descuento, redondeo: 0, monto: pesos(p.monto),
       medio: p.medio, cuenta_real_id: p.cuenta_real_id, comision: p.comision == null ? null : num(p.comision), acredita_el: p.acredita_el, cobrado_en: p.cobrado_en, cerrado_por: p.usuario }
   })
-  const mueven = mueveStock(venta) ? lineas.filter((l) => l.cantidad > 0 || vuelve) : []
-  return { ok: true, venta, lineas, pagos: filas, movimientos: mueven.map((l) => movimientoDe(venta, l, l.cantidad < 0 ? 'cambio_entra' : 'cambio_sale')) }
+  // Lo que tenía la clienta ⛔ entra acá: si vuelve, lo suma quien lo RECIBE, donde llegó y cuando llegó (`recibirCambio`).
+  const mueven = mueveStock(venta) ? lineas.filter((l) => l.cantidad > 0) : []
+  return { ok: true, venta, lineas, pagos: filas, movimientos: mueven.map((l) => movimientoDe(venta, l, 'cambio_sale')) }
 }
 
 /** Lo común a los dos cambios: las nuevas, la diferencia, su cobro y los movimientos. */

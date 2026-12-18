@@ -52,7 +52,7 @@ import { ModalImprimirRepo } from './ModalImprimirRepo'
 import { BuscadorManual, ListaRepo, type GrupoLista, type ProdLista, type VarLista } from './ListaRepo'
 import { BarraRepo, ChipMarca, IconoInfo, IconoMarca, PALABRA_MARCA, Pastilla, type Marca } from './partes'
 import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion'
-import { avisoBolsa, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, textoPedidos, unidadesEnPedidos, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, conCambios, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosDeFila, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, textoPedidos, unidadesEnPedidos, type NroPedido, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
 import { cambiarCantidadesArmado, enviarAPreparar, leerHoy, leerPedidosSinArmar, pedidoDesde, prepararPedido, resolverArmado, resumenArmado, storeDeLinea, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
@@ -151,8 +151,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // 🔑 Negativo sin pedido = error de stock, ⛔ se repone (Darío, 12-nov-2026): va a «A revisar».
   const reservadas = useMemo(() => reservadasEnPedidos(inv, pedidosWeb?.prendas ?? []), [inv, pedidosWeb])
   const { inv: invCalculo, revisar } = useMemo(
-    () => (pedidosWeb ? separarNegativos(descontarReservas(inv, reservadas), enPedidos) : { inv, revisar: [] as NegativoSinPedido<(typeof inv)[number]>[] }),
-    [inv, reservadas, enPedidos, pedidosWeb],
+    () => (pedidosWeb ? separarNegativos(conCambios(descontarReservas(inv, reservadas), numeros), enPedidos) : { inv, revisar: [] as NegativoSinPedido<(typeof inv)[number]>[] }),
+    [inv, reservadas, enPedidos, numeros, pedidosWeb],
   )
   // BDI: cada variante sabe cuánto tiene en pedidos sin preparar, y el depósito guarda al menos eso (`decidir`).
   const invBdi = useMemo(() => {
@@ -225,7 +225,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const manualSinArmado = useMemo(() => filasManual(filas, agregados.llevar, calcLlevar, cfg, linea, hoy), [filas, agregados.llevar, calcLlevar, cfg, linea, hoy])
   const manualLlevar: FilaVentas[] = useMemo(() => (armLlevar ? armLlevar.pedido.filter((l) => l.manual).flatMap((l) => (filaDe.get(l.vid) ? [filaDe.get(l.vid)!] : [])) : manualSinArmado), [armLlevar, filaDe, manualSinArmado])
   const cantLlevar = (f: FilaVentas, manual = false) => (armLlevar ? (lineaArmLlevar.get(f.it.vid)?.cant ?? 0) : manual ? (agregados.llevar[f.it.vid] ?? 0) : (corregidas.llevar[f.it.vid] ?? f.d.llevar))
-  const paraPedido = (f: FilaVentas) => (armLlevar ? (lineaArmLlevar.get(f.it.vid)?.paraPedido ?? 0) : paraPedidoFila(f, enPedidos, cantLlevar(f)))
+  const paraPedido = (f: FilaVentas) => (armLlevar ? (lineaArmLlevar.get(f.it.vid)?.paraPedido ?? 0) : paraPedidoFila(f, enPedidos, cantLlevar(f), numeros))
   /** Las marcas de la variante: con la preparación abierta, las de la preparación (quedaron congeladas al abrirla). */
   const marcasLlevar = (f: FilaVentas, manual: boolean) => {
     const l = lineaArmLlevar.get(f.it.vid)
@@ -235,7 +235,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     const n = cantLlevar(f, manual)
     const pp = manual ? 0 : paraPedido(f)
     const out: { m: Marca; title: string; texto?: string }[] = []
-    const nros = textoPedidos(armLlevar ? l?.nros : pedidosDeLoQueSeLleva(numeros[f.it.vid] ?? [], f.it.local, n))
+    const nros = textoPedidos(armLlevar ? l?.nros : pedidosDeLoQueSeLleva(numerosDeFila(f, numeros), f.it.local, n))
     if (pp > 0) out.push({ m: 'pedido', ...(nros ? { texto: nros } : {}), title: `${pp} para pedido: las primeras que se escanean van a la bolsa de pedidos` })
     if (exhibir && n > pp) out.push({ m: 'exhibir', title: 'Local en 0: la primera va con alarma, etiqueta de precio y etiqueta de formas de pago' })
     if (soloAlarma && n > pp + (exhibir ? 1 : 0)) out.push({ m: 'alarma', title: 'Todas con alarma, ninguna con etiqueta de precio' })
@@ -274,7 +274,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         manualDev.map((f) => ({ f, cant: agregados.devolver[f.it.vid] || 0 })),
       ),
     )
-  const pedidoLlevar = (enPedidosAhora: Record<string, number>, numerosAhora: Record<string, number[]>) => pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado, numerosAhora)
+  const pedidoLlevar = (enPedidosAhora: Record<string, number>, numerosAhora: Record<string, NroPedido[]>) => pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado, numerosAhora)
   const pedidoActual = (s: Sentido): LineaPedido[] => abierto(s)?.pedido ?? (s === 'llevar' ? pedidoLlevar(enPedidos, numeros) : pedidoDev())
 
   // La info de Tienda Nube de la devolución: alta y precio promocional (Darío, 19-oct-2026).
@@ -419,7 +419,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const onEnviar = async (s: Sentido) => {
     if (abierto(s)) return
     let enPedidosAhora: Record<string, number> = {}
-    let numerosAhora: Record<string, number[]> = {}
+    let numerosAhora: Record<string, NroPedido[]> = {}
     if (s === 'llevar') {
       // La lista sale de los pedidos: hasta leerlos no se sabe qué negativo se lleva.
       if (leyendoPedidos) return toast.aviso('Leyendo los pedidos web. Probá de nuevo en unos segundos.')

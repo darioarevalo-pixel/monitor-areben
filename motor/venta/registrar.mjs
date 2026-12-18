@@ -18,7 +18,7 @@ import { frena } from '../cuenta/cuenta.core.mjs'
 import { anularCompraDe, cuentaBloqueada, filaCompra, insertarFila } from '../cuenta/libro.mjs'
 import { guardarClienteGN } from './cliente.mjs'
 import { leerCortes, stockTnManda } from '../llave-corte.mjs'
-import { fuentePagos, hayPlataDeCambios } from './pagos-fuente.mjs'
+import { fuentePagos, hayPlataDeCambios, soltarGift } from './pagos-fuente.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { enCambioConEnvio, hayCambioEnvio } from '../pedido/apartado.mjs'
 
@@ -274,7 +274,7 @@ export async function escribir(db, armada) {
  * Escribe los movimientos del libro y devuelve los que escribió. `stock_movimiento` tiene `id` identity y `registrado_en` por
  * defecto ⇒ se nombran las columnas.
  */
-async function insertarMovimientos(db, movimientos) {
+export async function insertarMovimientos(db, movimientos) {
   if (!movimientos.length) return movimientos
   // 🎁 La gift card ⛔ es mercadería: ni al venderla ni al anularla toca el libro (sql/120).
   const gift = await productosGift(db, movimientos.map((m) => m.product_id))
@@ -600,6 +600,9 @@ async function anularDentro(db, e) {
   if (actual && await hayCambioEnvio(db)) {
     const [d] = await q(db, `select exists (select 1 from cambio_envio c where c.venta_id = $1 and c.estado = 'en_curso' and to_jsonb(c)->>'enviado_en' is not null) as hay`, [actual.venta.id])
     if (d.hay) return falla('CAMBIO_ENVIADO', `La venta ${actual.venta.numero} tiene un cambio enviado a preparar: no se anula`)
+    // «Vuelve primero» con el viejo ya recibido (sql/121): anular lo sumaría otra vez al stock.
+    const [w] = await q(db, `select exists (select 1 from cambio_envio c where c.venta_id = $1 and c.estado = 'en_curso' and to_jsonb(c)->>'recibido_en' is not null) as hay`, [actual.venta.id])
+    if (w.hay) return falla('YA_VOLVIO', `La venta ${actual.venta.numero} tiene un cambio con el producto ya recibido: no se anula`)
   }
   const leida = leerDevolucion(e?.devolucion)
   if (leida.ok === false) return leida
@@ -658,6 +661,7 @@ async function anularDentro(db, e) {
   // Con un cambio con envío en curso (sql/106), la unidad separada se suelta con la venta: ⛔ queda apartada para nadie. Lo que la clienta
   // pagó de ese cambio queda «Pendiente de devolución» (sql/107); el saldo que dejó ya lo dio vuelta la cuenta de arriba.
   if (await hayCambioEnvio(db)) {
+    if (await hayPlataDeCambios(db)) for (const k of await q(db, `select id::text from cambio_envio where venta_id = $1 and estado = 'en_curso'`, [actual.venta.id])) await soltarGift(db, { cambio_id: k.id, usuario: armada.anulacion.usuario })
     await db.query(`update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where venta_id = $1 and estado = 'en_curso'`, [actual.venta.id, armada.anulacion.usuario])
   }
   const movimientos = await insertarMovimientos(db, vuelta === 'ya' ? armada.movimientos : [])

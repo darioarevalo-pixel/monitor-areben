@@ -411,12 +411,12 @@ export async function buildLibrePdf(cfg: { grande: boolean; copias: number; barc
 }
 
 /** La etiqueta de un pedido (5 × 2,5 cm) para la bolsa: el número enorme, el producto y el talle (Darío, 15-dic-2026). */
-export async function buildPedidoPdf(p: { numero: number; name: string; size: string }): Promise<Pdf> {
+export async function buildPedidoPdf(p: { /** El del pedido, o «CB-1001» (un cambio con envío). */ numero: number | string; name: string; size: string }): Promise<Pdf> {
   const { jsPDF } = await import('jspdf')
   const W = 50, Hh = 25, M = 2.5, ancho = W - M * 2
   const pdf = new jsPDF({ unit: 'mm', format: [W, Hh], orientation: 'landscape' })
   pdf.setTextColor(0)
-  const titulo = `PEDIDO ${p.numero}`
+  const titulo = typeof p.numero === 'string' ? p.numero : `PEDIDO ${p.numero}`
   pdf.setFont('helvetica', 'bold')
   let fs = 19
   pdf.setFontSize(fs)

@@ -28,7 +28,7 @@ import { SQL_CATALOGO, TIPOS_CATALOGO, alertasDeCatalogo, leerFilas } from '../l
 import { armarMailAlertas } from '../lib/alertas/mail.core.js'
 import { TIPOS_PAQUETE, alertasDePaquetes } from '../lib/alertas/pedidos-cancelados.core.js'
 import { pedidosCanceladosEnPaquete } from '../motor/tn/paquete.mjs'
-import { TIPOS_VUELTA, alertasDeVueltas } from '../lib/erp/a-recibir.core.js'
+import { TIPOS_CAMBIO_A_RECIBIR, TIPOS_VUELTA, alertasDeCambios, alertasDeVueltas } from '../lib/erp/a-recibir.core.js'
 import { ventasARecibir } from './_erp-stock.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 
@@ -206,14 +206,42 @@ async function sincronizarVueltas(sb) {
   if (!leidas.length) return
   const { data: existentes, error } = await sb.from('alertas').select(CAMPOS).in('tipo', Object.keys(TIPOS_VUELTA))
   if (error) throw error
-  const { nuevas, cambios } = alertasDeVueltas({ ventas, leidas, existentes: existentes || [], ahora: new Date().toISOString() })
+  await guardarAlertas(sb, alertasDeVueltas({ ventas, leidas, existentes: existentes || [], ahora: new Date().toISOString() }))
+}
+
+/** Los cambios con envío que todavía esperan el producto, en las dos bases. Sin la sql/121 ninguno tiene `vuelta_desde`. */
+const SQL_CAMBIOS_A_RECIBIR = `select c.id::text, c.marca, v.numero::int, o.numero::text as pedido, nullif(trim(coalesce(cl.nombre, '')), '') as cliente, to_jsonb(c)->>'vuelta_desde' as desde,
+    (select coalesce(sum(l.cantidad), 0)::int from cambio_envio_linea l where l.cambio_id = c.id and l.lado = 'sale') as productos
+  from cambio_envio c join venta v on v.id = c.venta_id left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text left join cliente cl on cl.id = v.cliente_id
+  where c.estado = 'en_curso' and c.camino <> 'novuelve' and to_jsonb(c)->>'vuelta_desde' is not null and to_jsonb(c)->>'recibido_en' is null and to_jsonb(c)->>'no_volvio_en' is null`
+
+/** «Cambio a recibir» (Bruno 18-dic): el producto que ⛔ volvió a los 20 días. Misma mecánica que «Venta a recibir». */
+async function sincronizarCambios(sb) {
+  const pendientes = [], leidas = []
+  for (const store of STORES) {
+    try {
+      const r = await conMotor(store, 'Alertas › cambios a recibir', async (pg) => ((await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0]?.hay ? (await pg.query(SQL_CAMBIOS_A_RECIBIR)).rows : []))
+      if (!Array.isArray(r)) continue
+      pendientes.push(...r.map((c) => ({ ...c, store })))
+      leidas.push(store)
+    } catch (e) {
+      console.error(`[alertas] cambios a recibir (${store})`, e)
+    }
+  }
+  if (!leidas.length) return
+  const { data: existentes, error } = await sb.from('alertas').select(CAMPOS).in('tipo', Object.keys(TIPOS_CAMBIO_A_RECIBIR))
+  if (error) throw error
+  await guardarAlertas(sb, alertasDeCambios({ cambios: pendientes, leidas, existentes: existentes || [], ahora: new Date().toISOString() }))
+}
+
+async function guardarAlertas(sb, { nuevas, cambios }) {
   if (nuevas.length) {
-    const { error: e1 } = await sb.from('alertas').upsert(nuevas, { onConflict: 'clave' })
-    if (e1) throw e1
+    const { error } = await sb.from('alertas').upsert(nuevas, { onConflict: 'clave' })
+    if (error) throw error
   }
   for (const c of cambios) {
-    const { error: e2 } = await sb.from('alertas').update(c.cambios).eq('id', c.id).eq('estado', c.estado)
-    if (e2) throw e2
+    const { error } = await sb.from('alertas').update(c.cambios).eq('id', c.id).eq('estado', c.estado)
+    if (error) throw error
   }
 }
 
@@ -260,6 +288,7 @@ async function relojDelMail(req, res) {
     const catalogo = await sincronizarCatalogo(sb)
     await sincronizarPaquetes(sb).catch((e) => console.error('[alertas] pedidos cancelados', e))
     await sincronizarVueltas(sb).catch((e) => console.error('[alertas] a recibir', e))
+    await sincronizarCambios(sb).catch((e) => console.error('[alertas] cambios a recibir', e))
     await sincronizar(sb)
     const { data, error } = await sb.from('alertas').select(CAMPOS).in('estado', VIVAS).limit(2000)
     if (error) throw error
@@ -306,6 +335,7 @@ export default async function handler(req, res) {
       if (vista !== 'contador') await sincronizarCatalogo(sb).catch((e) => console.error('[alertas] catálogo', e))
       if (vista !== 'contador') await sincronizarPaquetes(sb).catch((e) => console.error('[alertas] pedidos cancelados', e))
       if (vista !== 'contador') await sincronizarVueltas(sb).catch((e) => console.error('[alertas] a recibir', e))
+      if (vista !== 'contador') await sincronizarCambios(sb).catch((e) => console.error('[alertas] cambios a recibir', e))
       await sincronizar(sb)
       if (vista === 'contador') {
         const { count, error } = await sb.from('alertas').select('id', { count: 'exact', head: true }).in('estado', VIVAS)

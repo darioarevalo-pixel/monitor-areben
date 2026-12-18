@@ -16,14 +16,14 @@ const ficha = {
 const base = { clienteGn: null, gnNumero: null, gnEstado: null, clienteId: null, vendedor: null, entrega: null, facturar: null, tn: null, facturas: [], cuentas: [], ediciones: [], notas: [], nota: null, motor: null } as unknown as ExtraDeVenta
 const cambio: CambioEnvio = { id: 'c1', venta_id: 'v1', estado: 'en_curso', motivo: 'Variante', camino: 'novuelve', transporte: 'Andreani', envio: null, direccion: null, deposito: 'deposito_minorista', usuario: 'Bruno Arevalo', creado_en: '2026-12-17T12:00:00Z', cancelado_por: null, cancelado_en: null,
   sale: [{ product_id: '1', size_id: '13', sku: null, nombre: 'STAR CASE · 13', cantidad: 1, precio: 10000 }], entra: [{ product_id: '1', size_id: '15', sku: null, nombre: 'STAR CASE · 15', cantidad: 1, precio: 12000 }], diferencia: 2000 }
-const datos: DatosCambioEnvio = { venta: { id: 'v1', numero: 34390, pedido: '22790' }, entregada: '2026-12-06T18:00:00Z', salio: null, vence: null, freno: null, pideDireccion: true,
+const datos: DatosCambioEnvio = { venta: { id: 'v1', numero: 34390, pedido: '22790', marca: 'bdi' }, entregada: '2026-12-06T18:00:00Z', salio: null, vence: null, freno: null, pideDireccion: true,
   productos: [{ linea_id: 'l1', sku: 'F-13', precio: 10000, nombre: 'STAR CASE', valores: ['iPhone 13', 'Gris'], variant_id: 501 }],
   catalogo: [{ variant_id: 502, product_id: 50, nombre: 'STAR CASE', valores: ['iPhone 15', 'Gris'], sku: 'F-15', precio: 12000, erp: { product_id: 1, size_id: 15 }, disponible: 1 }, { variant_id: 503, product_id: 50, nombre: 'STAR CASE', valores: ['iPhone 16', 'Gris'], sku: 'F-16', precio: 12000, erp: { product_id: 1, size_id: 16 }, disponible: 0 }] }
 const m = vi.hoisted(() => ({ extra: null as unknown, datos: null as unknown, crear: vi.fn(), cancelar: vi.fn(), accion: vi.fn(), pagos: vi.fn(async () => ({ pagos: [] as unknown[], posibles: [] as unknown[] })) }))
 vi.mock('@/lib/erp/cliente', () => ({
   leerFichaDeVenta: async () => ficha, leerExtraDeVenta: async () => m.extra, leerCambioEnvio: async () => m.datos,
   crearCambioEnvio: (...a: unknown[]) => m.crear(...a), cancelarCambioEnvio: (...a: unknown[]) => m.cancelar(...a), leerPagosDeDiferencia: async () => ({ posibles: [] }),
-  accionCambioEnvio: (...a: unknown[]) => m.accion(...a), leerPagosDeCambioEnvio: () => m.pagos(), leerEncargadas: async () => ({ encargadas: [{ usuario: 'jime', nombre: 'Jimena' }] }),
+  accionCambioEnvio: (...a: unknown[]) => m.accion(...a), giftDeCambioEnvio: async () => ({ ok: true, saldo: 5000 }), leerPagosDeCambioEnvio: () => m.pagos(), leerEncargadas: async () => ({ encargadas: [{ usuario: 'jime', nombre: 'Jimena' }] }),
 }))
 vi.mock('@/components/SesionProvider', () => ({ useSesion: () => ({ marca: 'bdi', perfil: { name: 'Bruno Arevalo', admin: true } }) }))
 vi.mock('@/components/productos/useTnImages', () => ({ useTnImages: () => null }))
@@ -138,12 +138,75 @@ it('transferencia: UN cobro con el detalle y el pago del mismo monto ya marcado'
   await clic('Validar transferencia · $ 8.300')
   expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'cobrar', por: 'Transferencia', monto: 8300, pago: '194' })
 })
-it('con Mercado Pago elegido en la ventana, la transferencia es sólo el envío', async () => {
-  m.accion.mockResolvedValue({ ok: true, cambio: conPlata({ envio: 6500, forma: 'Mercado Pago' }) })
-  m.pagos.mockResolvedValue({ pagos: [{ ...pago, monto: 6500 }], posibles: [] })
+it('Mercado Pago se ve y ⛔ se puede elegir', async () => {
   await montar(true, { ...base, cambiosEnvio: [conPlata({ envio: 6500, forma: 'Transferencia' })] })
-  await clic('Registrar cobro'); await clic('Mercado Pago'); await clic('Validar transferencia · $ 6.500')
-  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'cobrar', por: 'Transferencia', monto: 6500, forma: 'Mercado Pago', pago: '194' })
+  await clic('Registrar cobro')
+  expect(botones('Mercado Pago')[0].disabled).toBe(true); expect(botones('Transferencia')[0].disabled).toBe(false)
+})
+it('el saldo a favor cubre la diferencia a lista y el −10% va sobre lo que falta', async () => {
+  const c = { ...conPlata({ envio: 6500, forma: 'Transferencia', diferencia: 20000 }), saldoFavor: 8000 }
+  m.accion.mockResolvedValue({ ok: true, cambio: c })
+  m.pagos.mockResolvedValue({ pagos: [{ ...pago, monto: 17300 }], posibles: [] })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  await clic('Registrar cobro')
+  expect(todo()).toContain('Gift card y saldo'); expect(botones('Validar transferencia · $ 24.500')).toHaveLength(1)
+  await clic('Saldo a favor$ 8.000')
+  expect(todo()).toContain('Saldo a favor− $ 8.000'); expect(todo()).toContain('Transferencia −10% · diferencia− $ 1.200')
+  await clic('Validar transferencia · $ 17.300')
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'cobrar', por: 'Transferencia', monto: 17300, saldo: 8000, pago: '194' })
+})
+it('si el saldo cubre todo ⛔ pide transferencia', async () => {
+  const c = { ...conPlata({ envio: 6500, forma: 'Transferencia', diferencia: 2000, eventos: [{ id: 'p', que: 'cobro', en: '2026-12-17T13:00:00Z', monto: 6500, monto_envio: 6500, monto_diferencia: 0, mp_pago_id: '9', detalle: { forma: 'Transferencia' } }] as never }), saldoFavor: 9000 }
+  m.accion.mockResolvedValue({ ok: true, cambio: c })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  await clic('Registrar cobro'); await clic('Saldo a favor$ 9.000'); await clic('Registrar cobro', true)
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'cobrar', por: 'Transferencia', monto: 0, saldo: 2000 })
+})
+const COBRADO = [{ id: 'p', que: 'cobro', en: '2026-12-17T13:00:00Z', monto: 8300, monto_envio: 6500, monto_diferencia: 1800, mp_pago_id: '9', detalle: { forma: 'Transferencia' } }] as never
+const cobrado = (x: Partial<CambioEnvio>) => conPlata({ envio: 6500, forma: 'Transferencia', eventos: COBRADO, ...x })
+it('«Vuelve primero»: las dos etiquetas, juntas o de a una', async () => {
+  const c = cobrado({ camino: 'primero' })
+  m.accion.mockResolvedValue({ ok: true, cambio: c })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  await clic('Etiqueta')
+  expect(botones('Guardar')[0].disabled).toBe(true)
+  await escribir('Código de seguimiento · vuelta', 'cu 123456'); await clic('Guardar')
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'etiqueta', transporte: 'Andreani', seguimiento_vuelta: 'CU123456' })
+})
+it('Recibir pide a dónde llegó y cómo está; recibido, «Cancelar cambio» queda con candado', async () => {
+  const c = cobrado({ camino: 'primero', seguimiento_vuelta: 'CU123456' })
+  m.accion.mockResolvedValue({ ok: true, cambio: { ...c, recibido_en: '2026-12-18T12:00:00Z' } })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  await clic('Recibir')
+  expect(todo()).toContain('¿Recibir el producto de la venta #34390?'); expect(botones('Recibir').at(-1)!.disabled).toBe(true)
+  await clic('Local'); await clic('Con falla')
+  expect(todo()).toContain('Ajuste de stockCon falla')
+  await clic('Recibir', true)
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'recibir', deposito: 'local', estado: 'falla' }); expect(onCambio).toHaveBeenCalledWith('Recibido en Local.')
+  expect(botones('Cancelar cambio')[0].disabled).toBe(true); expect(botones('Cancelar cambio')[0].title).toBe('El producto ya volvió.')
+})
+it('la inversa que ya salió: sigue en curso, con «Recibir» y «No volvió»', async () => {
+  const c = cobrado({ camino: 'inversa', seguimiento: 'A123456', enviado_en: '2026-12-18T12:00:00Z', preparado_en: '2026-12-18T13:00:00Z', salio_en: '2026-12-18T14:00:00Z' })
+  m.accion.mockResolvedValue({ ok: true, cambio: c })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  expect(todo()).toContain('En camino'); expect(botones('Recibir')).toHaveLength(1); expect(botones('Cancelar cambio')).toHaveLength(0)
+  await clic('No volvió'); await clic('No volvió', true)
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'no-volvio' })
+})
+it('agregar y sacar un producto, y desestimar con PIN', async () => {
+  const c = conPlata({ envio: 6500, diferencia: -2000, entra: [...cambio.entra, { product_id: '9', size_id: '1', sku: null, nombre: 'VIDRIO', cantidad: 1, precio: 3000, n: 2, agregado: true }] })
+  m.accion.mockResolvedValue({ ok: true, cambio: c })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  await clic('Agregar producto')
+  await act(async () => { document.querySelector<HTMLButtonElement>('.vchip:not(:disabled)')!.click() })
+  await clic('Agregar · $ 12.000')
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'agregar', variantes: ['502'] })
+  await clic('Sacar VIDRIO'); await clic('Sacar', true)
+  expect(m.accion.mock.calls[1][3]).toEqual({ accion: 'sacar', n: 2 })
+  await clic('Desestimar'); await clic('Jimena')
+  await act(async () => { const i = document.querySelector<HTMLInputElement>('input[type=password]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '1234'); i.dispatchEvent(new Event('input', { bubbles: true })) })
+  await clic('Desestimar', true)
+  expect(m.accion.mock.calls[2][3]).toEqual({ accion: 'desestimar', encargada: { persona: 'jime', pin: '1234' } })
 })
 it('a favor: devolver o dejar saldo, sin frenar el envío', async () => {
   await montar(true, { ...base, cambiosEnvio: [conPlata({ envio: 6500, diferencia: -2000, medio_pct: 10 })] })

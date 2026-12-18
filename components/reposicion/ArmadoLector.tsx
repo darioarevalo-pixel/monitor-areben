@@ -18,7 +18,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, guardarEtiquetaPedido, leerEtiquetaPedido, textoPedidos } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, guardarEtiquetaPedido, leerEtiquetaPedido, textoPedidos, type NroPedido } from '@/lib/reposicion/paraPedido'
 import { modeloDe, ordenarModelo } from '@/lib/reposicion/grupos'
 import { buildEtiquetasPdf, buildPedidoPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import {
@@ -180,7 +180,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     imprimirEtiquetaFunda(varDeLinea(l)).catch((e) => toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message))
   }
   // Lo de un pedido sale con su etiqueta al escanear, para pegarla ahí mismo (Darío, 15-dic-2026: «se confunden de bolsas»).
-  const imprimirPedido = (l: LineaPedido, numero: number) => {
+  const imprimirPedido = (l: LineaPedido, numero: NroPedido) => {
     buildPedidoPdf({ numero, name: l.name, size: talle(l.size) }).then((pdf) => imprimirPdf(pdf)).catch((e) => toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message))
   }
   const [etiquetaPedido, setEtiquetaPedido] = useState(leerEtiquetaPedido)
@@ -719,7 +719,7 @@ function numeroTransferencia(t: { tandas?: { erp?: number | string | null; trans
   return String(ultima?.transfer_id ?? t.transfer_id ?? '')
 }
 
-function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: number) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
+function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: NroPedido) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
   if (!l)
     return <div style={{ padding: space[4], border: `1px solid ${color.line}`, borderRadius: 'var(--mo-r-xl)', textAlign: 'center', color: color.mut, fontSize: font.md, background: color.surface }}>Escaneá el primer producto.</div>
   const ok = l.faltan === 0
@@ -739,8 +739,8 @@ function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extr
         {l.pedido && <div style={{ fontSize: 28, fontWeight: 800, color: color.successInk }}>{avisoBolsa(l.nro ? [l.nro] : undefined)}</div>}
         {l.nro && (
           <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap', margin: `${space[2]}px 0` }}>
-            <div role="img" aria-label={`Etiqueta de 50 × 25 del pedido #${l.nro}`} style={{ width: 200, height: 100, boxSizing: 'border-box', background: '#fff', color: '#000', border: `1px solid ${color.line2}`, borderRadius: 4, padding: '8px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', overflow: 'hidden', flex: 'none' }}>
-              <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>PEDIDO {l.nro}</div>
+            <div role="img" aria-label={`Etiqueta de 50 × 25 ${typeof l.nro === 'string' ? l.nro : `del pedido #${l.nro}`}`} style={{ width: 200, height: 100, boxSizing: 'border-box', background: '#fff', color: '#000', border: `1px solid ${color.line2}`, borderRadius: 4, padding: '8px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', overflow: 'hidden', flex: 'none' }}>
+              <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>{typeof l.nro === 'string' ? l.nro : `PEDIDO ${l.nro}`}</div>
               <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.15 }}>{l.linea.name}</div>
               <div style={{ fontSize: 13, lineHeight: 1 }}>{talle(l.linea.size)}</div>
             </div>

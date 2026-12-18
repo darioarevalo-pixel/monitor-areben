@@ -120,7 +120,9 @@ function entregaDeIncidencia(a) {
 export function cambioComoIncidencia(c) {
   return { id_externo: `C-${c.numero}`, motivo: 'fallado', caso_id: c.numero, prueba: c.prueba, detalle: `Cambio con envío · venta ${c.venta}`, cliente: c.cliente, deposito: c.deposito,
     via_ida: /andreani/i.test(c.transporte) ? 'andreani' : 'correo', destino: c.destino ? { nombre: c.cliente, dni: c.doc, telefono: c.whatsapp, ...c.destino } : null,
-    orden_tn: c.orden_tn, creado_en: c.enviado_en, actualizado_en: c.enviado_en, renglones: c.renglones ?? [] }
+    orden_tn: c.orden_tn, creado_en: c.enviado_en, actualizado_en: c.enviado_en, renglones: c.renglones ?? [],
+    // La inversa: el correo retira el viejo cuando entrega el nuevo.
+    vuelve: c.vuelve ?? [], via_vuelta: c.vuelve?.length ? 'andreani' : null, seguimiento: c.seguimiento, etiqueta_url: c.etiqueta_url }
 }
 
 const limpio = (x) => (x == null || !String(x).trim() ? null : String(x).trim())
@@ -165,6 +167,9 @@ export function incidenciaExterna(a, { sensibles = false } = {}) {
     delivery_method: entregaDeIncidencia(a),
     carrier: VIAS[a.via_ida] ?? null,
     recipient: sensibles ? destinatarioDe(a.destino) : null,
+    tracking_number: a.seguimiento ?? null,
+    // El PDF lleva nombre y domicilio: con el mismo permiso que el destinatario.
+    label_url: sensibles ? a.etiqueta_url ?? null : null,
     tiendanube_order: a.orden_tn ?? null,
     created_at: instante(a.creado_en),
     updated_at: instante(a.actualizado_en),
@@ -387,6 +392,8 @@ export const ESQUEMAS = Object.freeze({
     delivery_method: n('string', '`pickup` (retiro en el local) o `shipping`. El reemplazo de un reclamo siempre es `shipping`.', { enum: ['pickup', 'shipping', null] }),
     carrier: n('string', 'Por dónde sale, cuando ya se decidió: `correo_argentino`, `andreani`, `courier` (cadete) o `in_person`.', { enum: [...Object.values(VIAS), null] }),
     recipient: { allOf: [{ $ref: '#/components/schemas/ExtRecipient' }], nullable: true, description: 'El destinatario, para la etiqueta. Viene en `null` sin `internal_orders:sensitive`, y en los reemplazos y cambios que van a la dirección de la venta de `tiendanube_order`.' },
+    tracking_number: n('string', 'El código de seguimiento de la etiqueta con la que sale, si ya está hecha (los cambios con envío).'),
+    label_url: n('string', 'El PDF de esa etiqueta, para imprimir. Viene en `null` sin `internal_orders:sensitive` o si no se cargó.'),
     tiendanube_order: n('string', 'El número de la venta de Tienda Nube a la que refiere, cuando se conoce.'),
     created_at: s('string', 'Cuándo se creó.', { format: 'date-time' }),
     updated_at: s('string', 'Cuándo se aplicó o, si se anuló, cuándo se anuló.', { format: 'date-time' }),

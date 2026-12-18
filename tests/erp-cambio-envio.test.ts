@@ -1,6 +1,7 @@
 // El cambio con envío (Bruno 14/17-dic, Tablero 2557): el plazo, quién lo ve, lo que falta, y el servidor, que ⛔ confía en el navegador.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cuentaCambioEnvio, estadoCambioEnvio, frenoCamino, hechosDeCambioEnvio, montoEscrito, plazoDeCambio, retiroEnElLocal, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
+import { cuentaCambioEnvio, caminoInicial, estadoCambioEnvio, frenoCancelarCambio, hechosDeCambioEnvio, montoEscrito, plazoDeCambio, retiroEnElLocal, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
+import { frenoRetorno } from '../motor/venta/cambio-envio.core.mjs'
 import { armarFila, contarVistas, ESTADO, VISTAS } from '../lib/erp/ventas-lista.core.js'
 import { permisoErpDe } from '../lib/permisos.core.js'
 
@@ -30,7 +31,7 @@ const body = { marca: 'bdi', ventaId: V, motivo: 'Variante', camino: 'novuelve',
 const crear = (x = {}) => crearCambioEnvioErp({ body: { ...body, ...x }, usuario: 'Bruno Arevalo', sobre: 's' }, deps) as Promise<Record<string, never>>
 
 beforeEach(() => {
-  venta = { id: V, numero: 34390, estado: 'confirmada', tipo: 'venta', origen: 'tn', prueba: false, tienda: 'bdi', numero_tn: '22790', estado_tn: 'entregado', envio_tipo: 'ship', empaquetada_en: '2026-12-01T12:00:00Z' }
+  venta = { id: V, marca: 'bdi', numero: 34390, estado: 'confirmada', tipo: 'venta', origen: 'tn', prueba: false, tienda: 'bdi', numero_tn: '22790', estado_tn: 'entregado', envio_tipo: 'ship', empaquetada_en: '2026-12-01T12:00:00Z' }
   orden = { envio_estado: 'delivered', envio_despachado_en: '2026-12-06T18:00:00Z', envio: 'Correo Argentino' }
   h.enCurso = new Map(); h.hay = new Map([['1:15', 3]])
   h.crear.mockReset().mockResolvedValue({ ok: true, cambio: { id: 'c1' } }); h.cancelar.mockReset().mockResolvedValue({ ok: true, cambio: { id: 'c1', estado: 'cancelado' } }); h.avisar.mockReset()
@@ -63,8 +64,15 @@ describe('las reglas', () => {
     expect(retiroEnElLocal({ envioTipo: 'ship', envio: 'Andreani' })).toBe(false)
     expect(retiroEnElLocal({ envioTipo: 'pickup', envio: null })).toBe(true)
   })
-  it('en BDI sólo «No vuelve»; la diferencia y el monto escrito', () => {
-    expect(frenoCamino('bdi', 'novuelve')).toBe(''); expect(frenoCamino('bdi', 'primero')).not.toBe('')
+  it('el retorno: en BDI las tres con «No vuelve» marcada; en Zattia, «No vuelve» sólo si el envío sale más caro', () => {
+    expect(caminoInicial('bdi')).toBe('novuelve'); expect(caminoInicial('zattia')).toBeNull()
+    const sale = [{ precio: 10000, cantidad: 1 }], f = (marca: string, camino: string, envio: number | null = 6500, transporte: string | null = 'Andreani') => frenoRetorno({ marca, camino, transporte, envio, sale })
+    expect([f('bdi', 'novuelve'), f('bdi', 'primero'), f('bdi', 'inversa'), f('zattia', 'primero')]).toEqual([null, null, null, null])
+    expect(f('zattia', 'novuelve')).toMatch(/más caro/); expect(f('stunned', 'novuelve', null)).toMatch(/más caro/); expect(f('zattia', 'novuelve', 12000)).toBeNull()
+    expect(f('zattia', 'inversa', 6500, 'Correo Argentino')).toMatch(/Andreani/)
+    expect(frenoCancelarCambio({ recibido_en: 'x' })).toBe('El producto ya volvió.'); expect(frenoCancelarCambio({})).toBeNull()
+  })
+  it('la diferencia y el monto escrito', () => {
     expect(cuentaCambioEnvio([{ sale: 7990, entra: 5990 }])).toEqual({ sale: 7990, entra: 5990, diferencia: -2000 })
     expect(montoEscrito('6.500')).toBe(6500); expect(montoEscrito('')).toBeNull(); expect(montoEscrito('0')).toBeNull()
   })
@@ -75,6 +83,8 @@ describe('las reglas', () => {
     expect(texto({ envio: null, diferencia: 2000 })).toBe('Cambio · Envío pendiente')
     expect(texto({ envio: 6500, diferencia: 2000 })).toBe('Cambio · Forma de pago pendiente')
     expect(texto({ envio: 6500, diferencia: -2000 })).toBe('Cambio · A cobrar')
+    const conCodigos = fila({ envio: 1, diferencia: 0, precarga: 'AB12', numero: 1001 })
+    expect(conCodigos.busca).toContain('ab12'); expect(conCodigos.busca).toContain('cb-1001')
     expect(fila({ envio: null, diferencia: 0 }).estadoKey).toBe('entregado')
     expect(estadoCambioEnvio({ envio: null, diferencia: 0 })).toBe('cambio_envio')
     expect(VISTAS.map((v) => v[0]).indexOf('cambios')).toBe(VISTAS.map((v) => v[0]).indexOf('listas') + 1)
@@ -98,6 +108,12 @@ describe('el servidor', () => {
     expect(await crear()).toEqual({ cambio: { id: 'c1' } })
     expect(h.crear.mock.calls[0][1]).toMatchObject({ venta_id: V, usuario: 'Bruno Arevalo', destino: null, sale: [{ linea_id: L, cantidad: 1, nombre: 'STAR CASE · iPhone 13 · Gris' }], entra: [{ product_id: 1, size_id: 15, cantidad: 1, precio: 12000, nombre: 'STAR CASE · iPhone 15 · Gris' }] })
     expect(h.avisar.mock.calls[0][1]).toMatchObject({ tipo: 'stock-tn-puntual', clave: 'bdi' })
+  })
+  it('lo que se agrega va aparte, con la precarga; una de Stunned se guarda y avisa con SU marca', async () => {
+    venta = { ...venta, marca: 'stunned', tienda: 'stunned' }
+    await crear({ marca: 'zattia', agregados: [502, 502], precarga: 'AB12' })
+    expect(h.crear.mock.calls[0][1]).toMatchObject({ marca: 'stunned', precarga: 'AB12', entra: [{ cantidad: 1 }, { cantidad: 2, precio: 12000, agregado: true }] })
+    expect(h.avisar.mock.calls[0][1]).toMatchObject({ clave: 'stunned' })
   })
   it('🔴 vuelve a controlar el plazo, la entrega y la dirección', async () => {
     orden = { ...orden, envio_despachado_en: '2026-11-01T12:00:00Z' }
