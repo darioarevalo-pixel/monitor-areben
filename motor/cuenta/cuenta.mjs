@@ -202,7 +202,7 @@ export async function registrarPagoACuenta(db, e) {
     if (!conf.marcas[e.marca]) return fallo('MARCA_DESCONOCIDA', `Marca desconocida: ${e.marca}`, 'marca')
     const cuenta = cuentaDeCobro(conf, e.marca, e.cuenta)
     if (!cuenta) return fallo('CUENTA_DESCONOCIDA', `La cuenta de cobro ${e.cuenta} no es de ${e.marca}`, 'cuenta')
-    if (cuenta.medio === 'saldo' || cuenta.medio === 'cuenta') return fallo('CUENTA_DESCONOCIDA', `Un pago a cuenta entra con plata, no con «${cuenta.nombre}»`, 'cuenta')
+    if (cuenta.medio === 'saldo' || cuenta.medio === 'cuenta' || cuenta.medio === 'gift') return fallo('CUENTA_DESCONOCIDA', `Un pago a cuenta entra con plata, no con «${cuenta.nombre}»`, 'cuenta')
     // El CHEQUE (sql/079, Bruno 10-nov): baja la deuda al recibirlo y queda en cartera, ⛔ cuenta real (se elige al depositarlo).
     const esCheque = cuenta.medio === 'cheque'
     let cheque = null

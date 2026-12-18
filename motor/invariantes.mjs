@@ -11,7 +11,9 @@
  */
 
 /** Lo que cada regla necesita para poder evaluarse: si falta una tabla, la regla se OMITE y la corrida lo dice. */
-const T = { venta: 'venta', linea: 'venta_linea', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura' }
+const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura' }
+// 🎁 La línea de una GIFT CARD (sql/120) ⛔ mueve el libro a propósito: ⛔ falta su movimiento al venderla ni al anularla.
+const NO_ES_GIFT = `not exists (select 1 from producto gp where gp.id = l.product_id and to_jsonb(gp) ->> 'clase' = 'gift_card')`
 
 /** Una venta que mueve stock en el libro (`mueveStock` de lib/venta/armar.mjs): propia, ⛔ de prueba, ⛔ reflejada por GN. */
 // La venta de TN de después del corte ⛔ mueve: lo mueve el armado del pedido (`detalle.stock_por_armado`, Bruno 16-nov).
@@ -111,14 +113,14 @@ export const REGLAS = [
     id: 'venta_sin_movimiento',
     titulo: 'Una venta propia que no está en el libro (o con otra cantidad, depósito o marca)',
     gravedad: 'falla',
-    necesita: [T.venta, T.linea],
+    necesita: [T.venta, T.linea, T.producto],
     sql: `select 'venta ' || v.numero || ' (' || v.marca || ') renglón ' || l.n as ref,
                 case when m.id is null then 'falta el movimiento'
                      when m.cantidad <> -l.cantidad then 'cantidad ' || m.cantidad || ' en vez de ' || -l.cantidad
                      else 'depósito/marca distintos: ' || m.linea || ' ' || m.deposito || ' en vez de ' || v.marca || ' ' || v.deposito end as detalle
           from venta v join venta_linea l on l.venta_id = v.id
           left join stock_movimiento m on m.origen = 'motor' and m.clave = v.id::text || ':' || l.id::text and m.tipo in ${TIPOS_DE_VENTA}
-          where ${VENTA_QUE_MUEVE}
+          where ${VENTA_QUE_MUEVE} and ${NO_ES_GIFT}
             -- Lo que la clienta se queda en un cambio con envío (sql/108) ⛔ vuelve al libro: va a gasto de post-venta.
             and not (l.cantidad < 0 and m.id is null and coalesce(v.detalle->>'no_vuelve', '') = 'true')
             and (m.id is null or m.cantidad <> -l.cantidad or m.deposito <> v.deposito or m.linea <> v.marca)`,
@@ -140,10 +142,10 @@ export const REGLAS = [
     id: 'anulada_sin_devolver',
     titulo: 'Una venta anulada cuya prenda no volvió al libro (y no está esperando que la confirmen)',
     gravedad: 'falla',
-    necesita: [T.venta, T.linea, T.anulacion, T.pendiente],
+    necesita: [T.venta, T.linea, T.anulacion, T.pendiente, T.producto],
     sql: `select 'venta ' || v.numero || ' (' || v.marca || ') renglón ' || l.n as ref, 'anulada y sin el movimiento que devuelve ' || l.cantidad as detalle
           from venta v join venta_linea l on l.venta_id = v.id join venta_anulacion a on a.venta_id = v.id
-          where v.estado = 'anulada' and ${VENTA_QUE_MUEVE}
+          where v.estado = 'anulada' and ${VENTA_QUE_MUEVE} and ${NO_ES_GIFT}
             and not exists (select 1 from venta_vuelta_pendiente p where p.venta_id = v.id)
             and not exists (select 1 from stock_movimiento m
                             where m.origen = 'motor' and m.tipo = 'anulacion' and m.origen_ref = v.id::text || ':' || l.id::text || ':anulacion'

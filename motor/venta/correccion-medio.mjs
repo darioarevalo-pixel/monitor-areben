@@ -24,7 +24,7 @@ const UUID = /^[0-9a-f-]{36}$/i
 const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 /** Los medios en que entra plata. `saldo`, `cuenta` y `entrega` ⛔ son un cobro que se corrige acá: tienen su propio libro. */
 export const MEDIOS_COBRO = ['efectivo', 'transferencia', 'debito', 'credito', 'mp', 'pagonube']
-const NO_ES_PLATA = ['saldo', 'cuenta', 'entrega']
+const NO_ES_PLATA = ['saldo', 'cuenta', 'entrega', 'gift']
 
 /** Los pagos de la venta tal como VALEN hoy (con su última corrección), con el medio de su cuenta de cobro. */
 export async function pagosVigentes(db, ventaId) {
@@ -96,7 +96,7 @@ async function dentro(db, e, motivo, usuario) {
   if (e.pago_id != null) {
     p = pagos.find((x) => x.id === String(e.pago_id).toLowerCase())
     if (!p) return falla('NO_ENCONTRADA', 'Ese pago no es de la venta', 'pago_id')
-    if (p.monto <= 0 || NO_ES_PLATA.includes(p.cuenta_medio)) return falla('NO_ES_COBRO', 'Ese pago no es plata que entró: saldo a favor, cuenta corriente y contraentrega tienen su propio libro', 'pago_id')
+    if (p.monto <= 0 || NO_ES_PLATA.includes(p.cuenta_medio)) return falla('NO_ES_COBRO', 'Ese pago no es plata que entró: saldo a favor, cuenta corriente, contraentrega y gift card tienen su propio libro', 'pago_id')
   } else {
     if (!cobros.length) return falla('SIN_COBRO', `La venta ${v.numero} no tiene un cobro en plata que corregir`)
     if (cobros.length > 1) return falla('PAGO_AMBIGUO', `La venta ${v.numero} tiene ${cobros.length} cobros: decí cuál (pago_id)`, 'pago_id')

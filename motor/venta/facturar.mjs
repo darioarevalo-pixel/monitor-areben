@@ -47,7 +47,7 @@ export async function cobrosPropios(db, mes) {
        from venta v
        join ${PAGOS} p on p.venta_id = v.id
        join cuenta_cobro c on c.id = p.cuenta_cobro_id
-      where to_char(${EN} ${AR}, 'YYYY-MM') = $1 and c.medio <> 'entrega'
+      where to_char(${EN} ${AR}, 'YYYY-MM') = $1 and c.medio not in ('entrega', 'gift')
       order by ${EN}, v.id, p.id`,
     [mes],
   )

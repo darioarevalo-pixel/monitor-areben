@@ -22,7 +22,7 @@ const pesos = (x) => Math.round(Number(x) * 100) / 100
 const UUID = /^[0-9a-f-]{36}$/i
 /** Por dónde entró la plata ⇒ el medio de la cuenta que se usa si la pantalla ⛔ elige una. */
 const COMO = { cadete: 'efectivo', local: 'transferencia' }
-const NO_ES_PLATA = ['saldo', 'cuenta', 'entrega']
+const NO_ES_PLATA = ['saldo', 'cuenta', 'entrega', 'gift']
 /** Bruno (20-oct): el cadete trae EFECTIVO; si la clienta le transfiere al local, es «Transferencia CG». */
 const PREFERIDA = { cadete: 'Efectivo', local: 'Transferencia CG' }
 

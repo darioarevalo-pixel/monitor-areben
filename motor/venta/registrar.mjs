@@ -24,6 +24,20 @@ import { enCambioConEnvio, hayCambioEnvio } from '../pedido/apartado.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
 
+/**
+ * 🎁 Los productos GIFT CARD (sql/120, `producto.clase = 'gift_card'`) entre esos ids: ⛔ mueven el libro, ⛔ llevan costo ni
+ * frenan por stock, ⛔ entran en un cambio. `to_jsonb(p)->>'clase'`: una base sin la 120 ⛔ tiene la columna (⇒ ninguno).
+ * @param {import('pg').ClientBase} db @param {Array<number|string>} ids
+ */
+export async function productosGift(db, ids) {
+  const lista = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+  if (!lista.length) return new Set()
+  // Una base sin catálogo (antes de la 012) ⛔ tiene gift cards.
+  if (!(await q(db, `select to_regclass('producto') is not null as hay`))[0].hay) return new Set()
+  const filas = await q(db, `select id from producto p where p.id = any($1::bigint[]) and to_jsonb(p) ->> 'clase' = 'gift_card'`, [lista])
+  return new Set(filas.map((r) => Number(r.id)))
+}
+
 /** Una transacción: `fn` devuelve el resultado; si es `{ ok: false }`, se vuelve atrás. */
 async function enTransaccion(db, fn) {
   await db.query('begin')
@@ -256,12 +270,20 @@ export async function escribir(db, armada) {
   return venta
 }
 
-/** `stock_movimiento` tiene `id` identity y `registrado_en` por defecto ⇒ se nombran las columnas. */
+/**
+ * Escribe los movimientos del libro y devuelve los que escribió. `stock_movimiento` tiene `id` identity y `registrado_en` por
+ * defecto ⇒ se nombran las columnas.
+ */
 async function insertarMovimientos(db, movimientos) {
-  if (!movimientos.length) return
+  if (!movimientos.length) return movimientos
+  // 🎁 La gift card ⛔ es mercadería: ni al venderla ni al anularla toca el libro (sql/120).
+  const gift = await productosGift(db, movimientos.map((m) => m.product_id))
+  if (gift.size) movimientos = movimientos.filter((m) => !gift.has(Number(m.product_id)))
+  if (!movimientos.length) return movimientos
   await db.query(`insert into stock_movimiento (linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle)
     select linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle
     from jsonb_populate_recordset(null::stock_movimiento, $1::jsonb)`, [JSON.stringify(movimientos)])
+  return movimientos
 }
 
 /** Dos llamadas a la vez con la misma clave: la segunda choca con el `unique` ⇒ se lee la primera. */
@@ -300,8 +322,12 @@ async function registrarDentro(db, e, unidades) {
   const sinCuenta = await chequearCuenta(db, armada, e)
   if (sinCuenta) return sinCuenta
   const avisos = []
-  await ponerCosto(db, armada.lineas, avisos)
-  await avisarStock(db, armada.venta, armada.lineas, avisos)
+  // 🎁 La gift card (sql/120): ⛔ costo, ⛔ libro, ⛔ freno por stock.
+  const gift = await productosGift(db, armada.lineas.map((l) => l.product_id))
+  const prendas = gift.size ? armada.lineas.filter((l) => !gift.has(Number(l.product_id))) : armada.lineas
+  if (gift.size) armada.movimientos = armada.movimientos.filter((m) => !gift.has(Number(m.product_id)))
+  await ponerCosto(db, prendas, avisos)
+  await avisarStock(db, armada.venta, prendas, avisos)
   const sinStock = frenarSinStock(armada, avisos, e)
   if (sinStock) return sinStock
   const venta = await escribir(db, armada)
@@ -419,6 +445,10 @@ export async function registrarCambio(db, e) {
     if (enCurso) return enCurso
     const armada = armarCambio(e, conf, original, { yaDevueltas, origenes })
     if (!armada.ok) return armada
+    // 🎁 La gift card ⛔ se cambia ni se devuelve, y ⛔ se vende dentro de un cambio (sql/120): se vende en una venta de la Caja.
+    if ((await productosGift(db, armada.lineas.map((l) => l.product_id))).size) {
+      return falla('GIFT_EN_CAMBIO', 'La gift card no se cambia ni se devuelve, y no se vende dentro de un cambio', 'lineas')
+    }
     // 14-nov (Bruno): lo que queda a favor se puede DESESTIMAR (la clienta deja los $200): ⛔ se guarda saldo ni se pide la
     // clienta, pero SIEMPRE con el PIN de la encargada (con la llave o sin ella) y queda en `detalle.saldo_desestimado`.
     const desestima = e?.devolucion != null && typeof e.devolucion === 'object' && !Array.isArray(e.devolucion) && e.devolucion.forma === 'desestima'
@@ -630,8 +660,7 @@ async function anularDentro(db, e) {
   if (await hayCambioEnvio(db)) {
     await db.query(`update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where venta_id = $1 and estado = 'en_curso'`, [actual.venta.id, armada.anulacion.usuario])
   }
-  const movimientos = vuelta === 'ya' ? armada.movimientos : []
-  await insertarMovimientos(db, movimientos)
+  const movimientos = await insertarMovimientos(db, vuelta === 'ya' ? armada.movimientos : [])
   const quien = { usuario: armada.anulacion.usuario, autoriza, en: armada.anulacion.anulada_en }
   if (dev) await insertarDevolucion(db, v, dev.filas, quien)
   if (dev?.forma === 'saldo' && dev.monto > 0) await insertar(db, 'saldo_favor_movimiento', [movSaldo({ ...v, cliente_id: clienteSaldo }, dev.monto, 'devolucion', quien.usuario)])
@@ -659,9 +688,8 @@ export async function confirmarVuelta(db, e) {
     if (a.volvio) return falla('YA_VOLVIO', `Las prendas de la venta ${actual.venta.numero} ya volvieron`, 'venta_id')
     const en = new Date().toISOString()
     await insertar(db, 'venta_vuelta', [{ venta_id: e.venta_id, usuario: e.usuario.trim(), vuelta_en: en }])
-    const movimientos = movimientosDeAnulacion(actual.venta, actual.lineas, en, { corte: stockTnManda(actual.venta.marca, await leerCortes(db)) })
-      .map((m) => ({ ...m, detalle: { ...m.detalle, venta_numero: actual.venta.numero, vuelta: a.vuelta } }))
-    await insertarMovimientos(db, movimientos)
+    const movimientos = await insertarMovimientos(db, movimientosDeAnulacion(actual.venta, actual.lineas, en, { corte: stockTnManda(actual.venta.marca, await leerCortes(db)) })
+      .map((m) => ({ ...m, detalle: { ...m.detalle, venta_numero: actual.venta.numero, vuelta: a.vuelta } })))
     return { ok: true, venta: { id: actual.venta.id, numero: actual.venta.numero }, vuelta: a.vuelta, movimientos: movimientos.length }
   })
 }
@@ -724,9 +752,8 @@ export async function resolverVuelta(db, e) {
     }
     await insertar(db, 'venta_vuelta', [{ venta_id: v.id, usuario, vuelta_en: en, deposito: vuelven.length ? deposito : null,
       detalle: { recibidas: vuelven.map((l) => ({ linea_id: String(l.id), cantidad: l.cantidad })), no_volvio: noVolvieron.map((l) => ({ linea_id: String(l.id), cantidad: l.cantidad })), motivo: motivo || null, ajuste } }])
-    const movimientos = movimientosDeAnulacion({ ...v, deposito }, vuelven, en, { corte: stockTnManda(v.marca, await leerCortes(db)) })
-      .map((m) => ({ ...m, detalle: { ...m.detalle, venta_numero: v.numero, vuelta: a.vuelta } }))
-    await insertarMovimientos(db, movimientos)
+    const movimientos = await insertarMovimientos(db, movimientosDeAnulacion({ ...v, deposito }, vuelven, en, { corte: stockTnManda(v.marca, await leerCortes(db)) })
+      .map((m) => ({ ...m, detalle: { ...m.detalle, venta_numero: v.numero, vuelta: a.vuelta } })))
     return { ok: true, venta: { id: v.id, numero: v.numero }, vuelta: a.vuelta, movimientos: movimientos.length,
       recibidas: vuelven.reduce((s, l) => s + l.cantidad, 0), no_volvieron: noVolvieron.reduce((s, l) => s + l.cantidad, 0), ajuste }
   })

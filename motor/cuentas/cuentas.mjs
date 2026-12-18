@@ -18,6 +18,8 @@ export function medioDeCuenta(c) {
   if (c.medio === 'entrega') return 'entrega'
   // «Cheque» (sql/079): entra a cartera ⇒ ⛔ ruta ni cuenta real al recibirlo (se elige al depositarlo).
   if (c.medio === 'cheque') return 'cheque'
+  // «Gift card» (sql/120): ⛔ es plata que entra (entró al VENDER la tarjeta) ⇒ ⛔ ruta ni cuenta real, ⛔ se factura.
+  if (c.medio === 'gift') return 'gift'
   if (c.medio !== 'otro') return null
   const nombre = String(c.nombre ?? '')
   if (/pago ?nube/i.test(nombre)) return 'pagonube'

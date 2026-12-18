@@ -77,6 +77,12 @@ function validarPagos(pagos, conf, marca, total, { base = null, comisionConocida
     // El cheque entra por «Cobrar» (un pago a cuenta, sql/079), ⛔ como pago de una venta.
     if (cuenta.medio === 'cheque') return { error: fallo('CUENTA_DESCONOCIDA', 'El cheque se carga desde «Cobrar», como un pago a la cuenta del cliente', `pagos[${i}].cuenta`) }
     if (cuenta.medio === 'saldo') usa_saldo += f.monto
+    // 🎁 La gift card (sql/120): lo que se descuenta de la tarjeta, exacto (⛔ % ni redondeo: la prenda va a lista). La tarjeta y
+    // su saldo los cuida el monitor (`caja_gift_card`); acá sólo el pago.
+    if (cuenta.medio === 'gift') {
+      if (!(f.monto > 0)) return { error: fallo('ENTRADA_INVALIDA', 'Lo que se paga con gift card es un monto mayor a 0', `pagos[${i}].monto`) }
+      if (f.descuento !== 0 || f.redondeo !== 0) return { error: fallo('ENTRADA_INVALIDA', 'La gift card paga a lista: sin descuento ni redondeo', `pagos[${i}].monto`) }
+    }
     if (cuenta.medio === 'cuenta') {
       if (!(f.monto > 0)) return { error: fallo('ENTRADA_INVALIDA', 'Lo que queda a cuenta es un monto mayor a 0', `pagos[${i}].monto`) }
       usa_cuenta += f.monto

@@ -9,7 +9,7 @@
  *   venta original al lado). Cerrado, sale de ahí y entra por `venta_pago`.
  *
  * Cada renglón trae `clase`: `plata` (entró o salió plata) · `a_cuenta` (quedó debiendo: ⛔ es plata) · `saldo` (pagó con
- * saldo a favor: ⛔ es plata). Los totales cuentan sólo `plata`; la pantalla decide si muestra las otras.
+ * saldo a favor: ⛔ es plata) · `gift` (pagó con gift card, sql/120: la plata entró al venderla). Los totales cuentan sólo `plata`; la pantalla decide si muestra las otras.
  * Lo anulado ⛔ se borra: queda con `anulado: true` (la venta anulada, el pago a cuenta dado vuelta).
  */
 import { medioDeCuenta } from '../cuentas/cuentas.mjs'
@@ -22,7 +22,7 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/
 const AR = `at time zone 'America/Argentina/Buenos_Aires'`
 export const MAX_DIAS = 93
 
-const claseDe = (medio) => (medio === 'cuenta' ? 'a_cuenta' : medio === 'saldo' ? 'saldo' : 'plata')
+const claseDe = (medio) => (medio === 'cuenta' ? 'a_cuenta' : medio === 'saldo' ? 'saldo' : medio === 'gift' ? 'gift' : 'plata')
 
 /**
  * @param {{ empresa_id: string, marca: string, desde: string, hasta: string, prueba?: boolean }} e — `desde`/`hasta`
