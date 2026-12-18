@@ -23,7 +23,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { autorizarConPin } from './_erp-pin.js'
-import { catalogoParaEnviar, entranDe } from './_erp-catalogo-tn.js'
+import { catalogoDe, entranDe } from './_erp-catalogo-tn.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { pathnameDeBlob } from './_blob.js'
 import { mailComprobante, pagoLibre, pagosDesde, porDondeDevolver, tomadosDesde } from './_erp-diferencia.js'
@@ -188,7 +188,7 @@ const PEDIDOS = {
   async 'cambio-envio-agregar'({ marca, body, l, escribir }, deps) {
     const variantes = Array.isArray(body.variantes) ? body.variantes.slice(0, 30).map(String) : []
     if (!variantes.length || !variantes.every((x) => /^\d{1,18}$/.test(x))) return mal('Faltan los productos.')
-    const items = await deps.conMotor(marca, 'Cambio con envío · catálogo', async (db) => ({ lista: await catalogoParaEnviar(db, l.venta.marca) }))
+    const items = await deps.conMotor(marca, 'Cambio con envío · catálogo', async (db) => ({ lista: await catalogoDe(db, l.venta.marca) }))
     if (items.status) return items
     const entra = entranDe(items.lista, variantes)
     if (!entra) return mal('Ese producto no está vinculado en Areben Gestión.', 409)

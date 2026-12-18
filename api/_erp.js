@@ -2455,9 +2455,9 @@ export default async function handler(req, res) {
       const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
       if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
       if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
-      const sobre = String(req.headers['x-monitor-auth'] || ''), usuario = perfil.name
-      const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || ''), sobre }, { conMotor })
-        : body.accion === 'cambio-envio-crear' ? await crearCambioEnvioErp({ body, usuario, sobre }, { conMotor }) : await cancelarCambioEnvioErp({ body, usuario }, { conMotor })
+      const usuario = perfil.name
+      const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || '') }, { conMotor })
+        : body.accion === 'cambio-envio-crear' ? await crearCambioEnvioErp({ body, usuario }, { conMotor }) : await cancelarCambioEnvioErp({ body, usuario }, { conMotor })
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
