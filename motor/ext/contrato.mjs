@@ -116,6 +116,13 @@ function entregaDeIncidencia(a) {
   return null
 }
 
+/** Un cambio con envío enviado a preparar (sql/108), en la forma que lee `incidenciaExterna`: un reemplazo, con su propio número. */
+export function cambioComoIncidencia(c) {
+  return { id_externo: `C-${c.numero}`, motivo: 'fallado', caso_id: c.numero, prueba: c.prueba, detalle: `Cambio con envío · venta ${c.venta}`, cliente: c.cliente, deposito: c.deposito,
+    via_ida: /andreani/i.test(c.transporte) ? 'andreani' : 'correo', destino: c.destino ? { nombre: c.cliente, dni: c.doc, telefono: c.whatsapp, ...c.destino } : null,
+    orden_tn: c.orden_tn, creado_en: c.enviado_en, actualizado_en: c.enviado_en, renglones: c.renglones ?? [] }
+}
+
 const limpio = (x) => (x == null || !String(x).trim() ? null : String(x).trim())
 const nombreCompleto = (d) => limpio([limpio(d?.nombre), limpio(d?.apellido)].filter(Boolean).join(' '))
 
@@ -146,7 +153,7 @@ export function incidenciaExterna(a, { sensibles = false } = {}) {
   })
   const vuelve = (a.vuelve ?? []).filter((l) => Number(l.cantidad) > 0)
   return {
-    id: `A-${a.numero}`,
+    id: a.id_externo ?? `A-${a.numero}`,
     code: codigoDe(tipo, a.caso_id),
     is_test: a.prueba === true,
     reason: RAZON_DE_MOTIVO[a.motivo],
@@ -368,8 +375,8 @@ export const ESQUEMAS = Object.freeze({
     delivery_type: n('string', '`home` (a domicilio) o `branch` (a sucursal del correo). `null` sin domicilio.', { enum: ['home', 'branch', null] }),
   }),
   ExtInternalOrder: cerrado('Una incidencia que pasa por el depósito. El stock ya salió al crearse. Si el canje o el reclamo se anula, sale con `status: cancelled` y deja de haber que prepararla.', {
-    id: s('string', 'Estable, con la forma `A-90` (el número del ajuste de stock). No se puede repetir con el `id` numérico de un mayorista. Para imprimir y escanear, `code`.'),
-    code: n('string', 'El código del caso, el que usa la gente y muestra el monitor: `CJ-0090` un canje, `CB-0051` un cambio o reemplazo. Único en el negocio. `null` solo si el ajuste no tiene caso (no debería pasar).', { pattern: '^(CJ|CB)-\\d{4,}$', examples: ['CJ-0090', 'CB-0051'] }),
+    id: s('string', 'Estable, con la forma `A-90` (el número del ajuste de stock) o `C-1001` (un cambio con envío). No se puede repetir con el `id` numérico de un mayorista. Para imprimir y escanear, `code`.'),
+    code: n('string', 'El código del caso, el que usa la gente y muestra el monitor: `CJ-0090` un canje, `CB-0051` un cambio o reemplazo (los cambios con envío, desde `CB-1001`). Único en el negocio. `null` solo si el ajuste no tiene caso (no debería pasar).', { pattern: '^(CJ|CB)-\\d{4,}$', examples: ['CJ-0090', 'CB-0051'] }),
     is_test: s('boolean', '`true`: es de antes del corte del negocio, cuando la venta todavía sale de Gestión Nube. Sirve para probar: no hay que prepararla.'),
     reason: s('string', '`canje` o `replacement` (el cambio o reemplazo de un reclamo).', { enum: Object.values(RAZON_DE_MOTIVO) }),
     status: s('string', '`active` o `cancelled`. Una anulación mueve `updated_at`.', { enum: ['active', 'cancelled'] }),
@@ -379,7 +386,7 @@ export const ESQUEMAS = Object.freeze({
     warehouse: s('string', 'Depósito del que sale. Con `store` (el local), la entrega el mostrador: no pasa por el depósito.'),
     delivery_method: n('string', '`pickup` (retiro en el local) o `shipping`. El reemplazo de un reclamo siempre es `shipping`.', { enum: ['pickup', 'shipping', null] }),
     carrier: n('string', 'Por dónde sale, cuando ya se decidió: `correo_argentino`, `andreani`, `courier` (cadete) o `in_person`.', { enum: [...Object.values(VIAS), null] }),
-    recipient: { allOf: [{ $ref: '#/components/schemas/ExtRecipient' }], nullable: true, description: 'El destinatario, para la etiqueta. Viene en `null` sin `internal_orders:sensitive`, y en los reemplazos: va a la dirección de la venta de `tiendanube_order`.' },
+    recipient: { allOf: [{ $ref: '#/components/schemas/ExtRecipient' }], nullable: true, description: 'El destinatario, para la etiqueta. Viene en `null` sin `internal_orders:sensitive`, y en los reemplazos y cambios que van a la dirección de la venta de `tiendanube_order`.' },
     tiendanube_order: n('string', 'El número de la venta de Tienda Nube a la que refiere, cuando se conoce.'),
     created_at: s('string', 'Cuándo se creó.', { format: 'date-time' }),
     updated_at: s('string', 'Cuándo se aplicó o, si se anuló, cuándo se anuló.', { format: 'date-time' }),

@@ -44,6 +44,7 @@ const todo = () => document.body.textContent ?? ''
 const botones = (t: string) => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === t || b.getAttribute('aria-label') === t)
 const clic = async (t: string, ultimo = false) => { const b = botones(t); expect(b.length, `botón «${t}»`).toBeGreaterThan(0); await act(async () => { (ultimo ? b.at(-1)! : b[0]).click() }); await act(async () => {}) }
 const escribir = async (etiqueta: string, v: string) => { const i = document.querySelector<HTMLInputElement>(`input[aria-label="${etiqueta}"]`)!; await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })) }) }
+const direccion = async () => { for (const [k, v] of [['Calle', 'San Luis'], ['Número', '1500'], ['Código postal', '2000'], ['Localidad', 'Rosario'], ['Provincia', 'Santa Fe']]) await escribir(k, v) }
 
 it('🔒 quien ⛔ lo ve: directo a la Caja, sin pregunta', async () => {
   await montar(false, base)
@@ -70,13 +71,14 @@ it('«Con envío»: producto, motivo, transporte y dirección ⇒ recién ahí s
   expect(todo()).not.toContain('Falla')
   await clic('Variante'); await clic('Andreani')
   expect(document.querySelector<HTMLButtonElement>('button.b.p.ancho')!.disabled).toBe(true) // falta la dirección
-  await escribir('Dirección', 'San Luis 1500, Rosario, 2000'); await escribir('Envío', '6500')
+  await direccion(); await escribir('Envío', '6500')
   expect(todo()).toContain('$ 8.500') // 2.000 de diferencia + 6.500 de envío
   await act(async () => { document.querySelector<HTMLButtonElement>('button.b.p.ancho')!.click() })
   expect(m.crear).not.toHaveBeenCalled()
-  expect(todo()).toContain('Reservado · Depósito minorista1 u.')
+  expect(todo()).toContain('San Luis 1500, Rosario (2000), Santa Fe')
+  expect(todo()).toContain('Reservado · Depósito minorista1 u.'); expect(todo()).toContain('Gasto de post-ventaal costo')
   await clic('Cambiar producto', true)
-  expect(m.crear.mock.calls[0][0]).toMatchObject({ marca: 'bdi', ventaId: 'v1', motivo: 'Variante', camino: 'novuelve', transporte: 'Andreani', envio: 6500, direccion: 'San Luis 1500, Rosario, 2000', cambios: [{ lineaId: 'l1', variantId: 502 }] })
+  expect(m.crear.mock.calls[0][0]).toMatchObject({ marca: 'bdi', ventaId: 'v1', motivo: 'Variante', camino: 'novuelve', transporte: 'Andreani', envio: 6500, destino: { calle: 'San Luis', numero: '1500', cp: '2000', localidad: 'Rosario', provincia: 'Santa Fe' }, cambios: [{ lineaId: 'l1', variantId: 502 }] })
   expect(onCambio).toHaveBeenCalledWith('Venta #34390 cambiada.')
 })
 it('pasado el plazo lo dice y ⛔ deja elegir', async () => {
@@ -105,7 +107,7 @@ it('⚡ recién cambiado, la ficha ya muestra la tarjeta: ⛔ espera a releer la
   await montar(true)
   await clic('Cambiar producto'); await clic('Con envío'); await clic('Cambiar STAR CASE')
   await act(async () => { document.querySelector<HTMLButtonElement>('.vchip')!.click() })
-  await clic('Variante'); await clic('Andreani'); await escribir('Dirección', 'San Luis 1500, Rosario, 2000')
+  await clic('Variante'); await clic('Andreani'); await direccion()
   await act(async () => { document.querySelector<HTMLButtonElement>('button.b.p.ancho')!.click() })
   await clic('Cambiar producto', true)
   expect(todo()).toContain('Cambio · No vuelve'); expect(botones('Cambiar producto')).toHaveLength(0)
@@ -154,4 +156,36 @@ it('cancelado con plata: queda a la vista hasta devolverla', async () => {
   await clic('Registrar devolución'); await clic('Registrar devolución · $ 8.300')
   expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'devuelta', monto: 8300 })
   expect(todo()).not.toContain('Cambio cancelado · ')
+})
+
+// ── La etiqueta, «Enviar a preparar» y el cierre (parte 4) ──
+const PAGADO = [{ id: 'p', que: 'cobro', en: '2026-12-17T13:00:00Z', monto: 8300, monto_envio: 6500, monto_diferencia: 1800, mp_pago_id: '9', detalle: { forma: 'Transferencia' } }] as unknown as CambioEnvio['eventos']
+const pagado = (x: Partial<CambioEnvio> = {}) => conPlata({ envio: 6500, forma: 'Transferencia', eventos: PAGADO, ...x })
+it('cobrado: «Etiqueta» guarda el transporte y el código, y recién ahí aparece «Enviar a preparar», con candado', async () => {
+  m.accion.mockResolvedValue({ ok: true, cambio: pagado({ transporte: 'Correo Argentino', seguimiento: 'CU123456789AR' }) })
+  await montar(true, { ...base, cambiosEnvio: [pagado()] })
+  await clic('Etiqueta')
+  expect(todo()).toContain('Etiqueta · venta #34390'); expect(botones('Guardar')[0].disabled).toBe(true)
+  await clic('Correo Argentino'); await escribir('Código de seguimiento', 'cu 123 456 789 ar'); await clic('Guardar')
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'etiqueta', transporte: 'Correo Argentino', seguimiento: 'CU123456789AR' })
+  expect(onCambio).toHaveBeenCalledWith('Etiqueta guardada.')
+  const b = botones('Enviar a preparar')[0]
+  expect([b.disabled, b.title]).toEqual([true, 'Todavía no disponible.']); expect(todo()).toContain('CU123456789AR')
+})
+it('con la salida prendida: «Enviar a preparar» pregunta con la etiqueta a la vista; enviado ⛔ se cancela', async () => {
+  vi.stubEnv('CAMBIOS_A_LOGISTICA', 'si')
+  const c = pagado({ seguimiento: 'CU123456789AR' })
+  m.accion.mockResolvedValue({ ok: true, cambio: { ...c, enviado_en: '2026-12-18T12:00:00Z', numero: 1001 } })
+  await montar(true, { ...base, cambiosEnvio: [c] })
+  await clic('Enviar a preparar')
+  expect(m.accion).not.toHaveBeenCalled(); expect(todo()).toContain('¿Enviar a preparar el pedido de la venta #34390?'); expect(todo()).toContain('Código de seguimientoCU123456789AR')
+  await clic('Enviar a preparar', true)
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'enviar', seguimiento: 'CU123456789AR' })
+  expect(onCambio).toHaveBeenCalledWith('Pedido enviado a preparar en Depósito minorista.')
+  expect(todo()).toContain('A preparar · Depósito minorista'); expect(botones('Cancelar cambio')).toHaveLength(0)
+  vi.unstubAllEnvs()
+})
+it('ya salió: «Cambio cerrado», y lo que quedó a favor se sigue devolviendo', async () => {
+  await montar(true, { ...base, cambiosEnvio: [pagado({ estado: 'cerrado', seguimiento: 'X1', enviado_en: '2026-12-18T12:00:00Z', diferencia: -2000, forma: null })] })
+  expect(todo()).toContain('Cambio cerrado'); expect(botones('Devolver la plata · $ 2.000')).toHaveLength(1); expect(botones('Cancelar cambio')).toHaveLength(0); expect(botones('Cambiar producto')).toHaveLength(1)
 })

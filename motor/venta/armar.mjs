@@ -308,6 +308,38 @@ export function armarCambio(e, conf, original, { ahora = new Date(), yaDevueltas
   return cerrarCambio(e, conf, venta, lineas)
 }
 
+/**
+ * El CAMBIO CON ENVÍO que salió (sql/108), como venta tipo `cambio`. ⛔ pasa por `cerrarCambio`: ya está cobrado, y el envío va en el mismo pago
+ * que la diferencia. Como en un pedido de Tienda Nube: `subtotal` los productos (a lista), `total` lo cobrado con el envío, `detalle.envio` el envío.
+ * @param {any} c el cambio (`unCambio`) @param {Conf} conf @param {{ venta: any, lineas: any[] }} original
+ * @param {{ pagos: any[], en: string|Date, origen_ref: string }} x `pagos`: las filas `cobro` de `cambio_envio_pago`. Quien vende es quien cargó el cambio
+ */
+export function armarCambioEnviado(c, conf, original, { pagos, en, origen_ref }) {
+  const o = original.venta, vuelve = c.camino !== 'novuelve'
+  const venta = {
+    id: randomUUID(), empresa_id: conf.marcas[o.marca].empresa_id, marca: o.marca, tipo: 'cambio', estado: 'confirmada', origen: 'postventa', origen_ref, canal: o.canal, deposito: c.deposito,
+    cliente_id: o.cliente_id ?? null, venta_original_id: o.id, subtotal: 0, total: pesos(pagos.reduce((s, p) => s + num(p.monto), 0)), prueba: o.prueba, usuario: c.usuario, ocurrida_en: new Date(en).toISOString(),
+    detalle: { envio: pesos(pagos.reduce((s, p) => s + num(p.monto_envio), 0)), cambio_envio: c.numero, ...(vuelve ? {} : { no_vuelve: true }) },
+  }
+  const lineas = []
+  for (const s of c.sale) {
+    const l = original.lineas.find((x) => x.id === s.linea_id)
+    if (!l) return fallo('NO_ENCONTRADA', 'Un producto del cambio ya no está en la venta', 'sale')
+    if (num(s.cantidad) + (num(l.cambiado) || 0) > l.cantidad) return fallo('DEVUELVE_DE_MAS', `${s.nombre} ya se cambió`, 'sale')
+    lineas.push(filaDeLinea(venta.id, { ...l, cantidad: s.cantidad, importe: pesos(s.precio * s.cantidad) }, lineas.length + 1, -1, { linea_origen_id: l.id, costo_unitario: l.costo_unitario ?? null, costo_fuente: l.costo_fuente ?? null }))
+  }
+  for (const x of c.entra) lineas.push(filaDeLinea(venta.id, { ...x, importe: pesos(x.precio * x.cantidad) }, lineas.length + 1, 1))
+  venta.subtotal = pesos(lineas.reduce((s, l) => s + l.importe, 0))
+  // El descuento de la forma de pago es SÓLO de la diferencia: lo pagado por ella es el 90% de su lista.
+  const filas = pagos.map((p) => {
+    const porcentaje = p.detalle?.forma === 'Transferencia' && num(p.monto_diferencia) > 0 ? 10 : 0, descuento = porcentaje ? pesos(num(p.monto_diferencia) / 0.9 - num(p.monto_diferencia)) : 0
+    return { id: p.id, venta_id: venta.id, cuenta_cobro_id: p.cuenta_cobro_id, base: pesos(num(p.monto) + descuento), porcentaje, descuento, redondeo: 0, monto: pesos(p.monto),
+      medio: p.medio, cuenta_real_id: p.cuenta_real_id, comision: p.comision == null ? null : num(p.comision), acredita_el: p.acredita_el, cobrado_en: p.cobrado_en, cerrado_por: p.usuario }
+  })
+  const mueven = mueveStock(venta) ? lineas.filter((l) => l.cantidad > 0 || vuelve) : []
+  return { ok: true, venta, lineas, pagos: filas, movimientos: mueven.map((l) => movimientoDe(venta, l, l.cantidad < 0 ? 'cambio_entra' : 'cambio_sale')) }
+}
+
 /** Lo común a los dos cambios: las nuevas, la diferencia, su cobro y los movimientos. */
 function cerrarCambio(e, conf, venta, lineas) {
   for (const l of e.nuevas || []) lineas.push(filaDeLinea(venta.id, l, lineas.length + 1, 1))

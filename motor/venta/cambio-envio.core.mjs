@@ -24,6 +24,40 @@ export function diferenciaConForma(lista, forma) {
   return { porcentaje, descuento, monto: pesos(num(lista) - descuento) }
 }
 
+/** El `origen_ref` (origen `postventa`) de la venta en que termina un cambio con envío. */
+export const VENTA_DE_CAMBIO = 'cambio-envio:'
+/**
+ * 🔒 ¿Los cambios con envío SALEN a Logística? Apagado hasta el sí de Bruno y que Logística avise cuándo salen (mail a Ger, 18-dic): con esto en
+ * `false`, «Enviar a preparar» ⛔ envía y `GET /internal-orders` ⛔ los muestra. `CAMBIOS_A_LOGISTICA=si` es sólo para las pruebas.
+ */
+export const CAMBIOS_EN_LOGISTICA = false
+export const cambiosEnLogistica = (env = globalThis.process?.env) => CAMBIOS_EN_LOGISTICA || env?.CAMBIOS_A_LOGISTICA === 'si'
+
+/** El código de la etiqueta, sin espacios y en mayúsculas; null si ⛔ parece uno. */
+export function leerSeguimiento(v) {
+  const t = String(v ?? '').replace(/\s+/g, '').toUpperCase()
+  return /^[A-Z0-9-]{6,40}$/.test(t) && /\d/.test(t) ? t : null
+}
+/** Por qué todavía ⛔ va la etiqueta, o null. Lo que quedó a favor ⛔ la frena (Bruno 14-dic). */
+export function frenoEtiqueta(c) {
+  const p = c.plata
+  return c.envio == null || p.falta_forma || p.transferencia.monto > 0 || p.mercado_pago > 0 ? 'Primero el cobro.' : null
+}
+/** Por qué todavía ⛔ se envía a preparar, o null. */
+export const frenoEnviar = (c) => frenoEtiqueta(c) ?? (!c.seguimiento ? 'Primero la etiqueta.' : c.direccion && !c.destino ? 'Falta la dirección.' : null)
+
+/** Los campos de la dirección a la que se manda, sólo si retiró en el local. */
+const CAMPOS_DESTINO = ['calle', 'numero', 'piso', 'depto', 'cp', 'localidad', 'provincia']
+const PEDIDOS_DESTINO = { calle: 'la calle', numero: 'el número', cp: 'el código postal', localidad: 'la localidad', provincia: 'la provincia' }
+/** @returns {{ ok: true, destino: Record<string, string>, texto: string } | { ok: false, falta: string, campo: string }} */
+export function leerDestino(d) {
+  const destino = {}
+  for (const k of CAMPOS_DESTINO) { const t = String(d?.[k] ?? '').trim().replace(/\s+/g, ' ').slice(0, 80); if (t) destino[k] = t }
+  for (const [campo, falta] of Object.entries(PEDIDOS_DESTINO)) if (!destino[campo]) return { ok: false, falta, campo }
+  const { calle, numero, piso, depto, cp, localidad, provincia } = destino
+  return { ok: true, destino, texto: [`${calle} ${numero}`, piso && `piso ${piso}`, depto && `depto ${depto}`, `${localidad} (${cp})`, provincia].filter(Boolean).join(', ') }
+}
+
 /**
  * Cómo está la plata de un cambio. Puro.
  * @param {{ estado: string, envio?: number|null, forma?: string|null, diferencia: number, medio_pct?: number, eventos?: any[] }} c
