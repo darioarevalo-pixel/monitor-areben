@@ -9,6 +9,8 @@
  *   POST { accion: 'cambio-envio-descartar', …, pago }                                  «No es este»
  *   POST { accion: 'cambio-envio-devolver' | 'cambio-envio-saldo', … }                  la diferencia a favor
  *   POST { accion: 'cambio-envio-devuelta', …, cuenta?, monto }                         Administración ya la devolvió
+ *   POST { accion: 'cambio-envio-etiqueta', …, transporte, seguimiento }                  la etiqueta (parte 4; se corrige hasta enviar)
+ *   POST { accion: 'cambio-envio-enviar', …, seguimiento }                                «Enviar a preparar»: lo ve Logística, ⛔ vuelve atrás
  *
  * La cuenta y lo que se escribe son del motor (`motor/venta/cambio-envio-plata.mjs`, sql/107). Acá, lo mismo que en la diferencia de un
  * pedido (`api/_erp-diferencia.js`): el pago se vuelve a leer de Mercado Pago y a chequear contra lo que tomó CUALQUIER venta de CUALQUIER
@@ -22,6 +24,7 @@ import { CAMBIO_ENVIO_ABIERTO, esperaPagoCambio, plataDe } from '../lib/erp/camb
 import { pagosParaElegir, posiblesDe } from '../lib/erp/diferencia.core.js'
 
 const motorPlata = () => import('../motor/venta/cambio-envio-plata.mjs')
+const motorCierre = () => import('../motor/venta/cambio-envio-cierre.mjs')
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const iso = (x) => new Date(x).toISOString()
@@ -30,8 +33,7 @@ const iso = (x) => new Date(x).toISOString()
 export async function cambiosParaLaFicha(db, ventaId) {
   const { cambiosEnvioDeVenta } = await import('../motor/venta/cambio-envio.mjs')
   const cambios = await cambiosEnvioDeVenta(db, ventaId)
-  const favor = cambios.find((c) => c.estado === 'en_curso' && c.plata?.favor?.estado === 'pendiente_devolucion')
-  if (favor) favor.devolverPor = await porDondeDevolver(db, ventaId, favor.plata.favor.medio_pct > 0)
+  for (const c of cambios) if (c.estado !== 'cancelado' && c.plata?.favor?.estado === 'pendiente_devolucion') c.devolverPor = await porDondeDevolver(db, ventaId, c.plata.favor.medio_pct > 0)
   return cambios
 }
 
@@ -127,11 +129,17 @@ const PEDIDOS = {
     return escribir('dejarSaldoCambio')
   },
   async 'cambio-envio-devuelta'({ body, l, escribir }, deps) {
-    const favor = l.c.estado === 'en_curso'
+    const favor = l.c.estado !== 'cancelado'
     if (favor && plataDe(l.c).pendiente_devolucion > 0 && !l.c.devolverPor?.some((c) => c.id === String(body.cuenta))) return mal('Elegí por dónde se devolvió.')
     // Lo de un cambio cancelado vuelve por donde entró cada cobro: ⛔ se elige.
     const r = await escribir('registrarDevolucionCambio', { monto: Number(body.monto), ...(favor ? { cuenta: String(body.cuenta) } : {}) })
     return r.ok ? conTarea(r, await cerrarTareaCambioEnvio({ ventaId: body.ventaId }, deps)) : r
+  },
+  async 'cambio-envio-etiqueta'({ body, escribir }) {
+    return escribir('guardarEtiqueta', { transporte: String(body.transporte || ''), seguimiento: String(body.seguimiento || '') }, motorCierre)
+  },
+  async 'cambio-envio-enviar'({ body, escribir }) {
+    return escribir('enviarAPreparar', { seguimiento: String(body.seguimiento || '') }, motorCierre)
   },
 }
 export const ACCIONES_CAMBIO_PLATA = Object.keys(PEDIDOS)
@@ -144,8 +152,8 @@ export async function accionDelCambio({ accion, body, usuario }, deps) {
   if (!PEDIDOS[accion]) return mal('Acción desconocida')
   const l = await leer({ marca, ventaId: b.ventaId, id: b.id }, deps)
   if (l.status) return l
-  const escribir = async (que, x = {}) => {
-    const motor = await motorPlata()
+  const escribir = async (que, x = {}, de = motorPlata) => {
+    const motor = await de()
     return deps.conMotor(marca, 'Cambio con envío · guardar', async (db) => {
       const r = await motor[que](db, { id: l.c.id, marca, usuario, ref, ...x })
       // La ficha se actualiza con esto, ⛔ espera a releer todo: va igual que como la lee.
@@ -166,7 +174,7 @@ export async function cambiosEsperandoPago({ marca }, deps) {
       const { rows: [{ hay }] } = await db.query(`select to_regclass('cambio_envio_pago') is not null as hay`)
       if (!hay) return []
       const { cambiosEnvioDeVenta } = await import('../motor/venta/cambio-envio.mjs')
-      const ventas = (await db.query(`select distinct c.venta_id::text as id, v.numero::text as numero from cambio_envio c join venta v on v.id = c.venta_id where not c.prueba and c.estado in ('en_curso', 'cancelado')
+      const ventas = (await db.query(`select distinct c.venta_id::text as id, v.numero::text as numero from cambio_envio c join venta v on v.id = c.venta_id where not c.prueba and c.estado in ('en_curso', 'cancelado', 'cerrado')
         and greatest(c.creado_en, (select max(p.en) from cambio_envio_pago p where p.cambio_id = c.id)) > now() - interval '2 days'`)).rows
       const out = []
       for (const v of ventas) for (const c of await cambiosEnvioDeVenta(db, v.id)) {

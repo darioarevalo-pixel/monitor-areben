@@ -11,6 +11,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { aLaListaDeLaCaja, armarAnulacion, armarCambio, armarVenta, esCambioSuelto, movimientosDeAnulacion, mueveStock } from './armar.mjs'
+import { VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
 import { costosDe } from './costo.mjs'
 import { armarDevolucion, autorizacion, leerDevolucion, pagosDePlata, vueltaDe } from './devolucion.core.mjs'
 import { frena } from '../cuenta/cuenta.core.mjs'
@@ -75,7 +76,7 @@ const respuestaYaExistia = (v) => ({ ok: true, venta: { id: v.id, numero: Number
 const conflicto = (e) => ({ ok: false, error: { codigo: 'CONFLICTO_IDEMPOTENCIA', mensaje: `Ya entró otra venta con ${e.origen} ${e.origen_ref} y es distinta: no se pisa`, campo: 'origen_ref' } })
 
 /** El costo vigente de cada prenda (`costosDe`: lo cargado en el ERP, si no el espejo de GN), que es POR PRODUCTO. */
-async function ponerCosto(db, lineas, avisos) {
+export async function ponerCosto(db, lineas, avisos) {
   const ids = [...new Set(lineas.filter((l) => l.costo_fuente == null).map((l) => l.product_id))]
   if (!ids.length) return
   const costos = await costosDe(db, ids)
@@ -237,13 +238,13 @@ export function idDeGN(detalle) {
   return Number.isSafeInteger(n) && n > 0 ? n : null
 }
 
-async function insertar(db, tabla, filas) {
+export async function insertar(db, tabla, filas) {
   if (!filas.length) return
   await db.query(`insert into ${tabla} select * from jsonb_populate_recordset(null::${tabla}, $1::jsonb)`, [JSON.stringify(filas)])
 }
 
 /** Escribe la venta armada: número, cabecera, líneas, pagos y movimientos. */
-async function escribir(db, armada) {
+export async function escribir(db, armada) {
   const [n] = await q(db, `insert into venta_numero (marca, ultimo) values ($1, 1)
     on conflict (marca) do update set ultimo = venta_numero.ultimo + 1 returning ultimo`, [armada.venta.marca])
   const venta = { ...armada.venta, numero: Number(n.ultimo), registrada_en: new Date().toISOString(), gn_sale_id: idDeGN(armada.venta.detalle) }
@@ -313,7 +314,7 @@ async function registrarDentro(db, e, unidades) {
 }
 
 /** La venta con sus líneas (y cuánto de cada una ya se devolvió en cambios), bloqueada para la transacción. */
-async function leerParaCambiar(db, ventaId) {
+export async function leerParaCambiar(db, ventaId) {
   const [venta] = await q(db, 'select * from venta where id = $1 for update', [ventaId])
   if (!venta) return null
   const lineas = await q(db, `select l.*, coalesce((select -sum(d.cantidad) from venta_linea d join venta c on c.id = d.venta_id
@@ -564,6 +565,12 @@ const resumenDevolucion = (dev) => (dev ? { forma: dev.forma, monto: dev.monto, 
 /** El cuerpo de `anularVenta`, dentro de una transacción que abrió otro. */
 async function anularDentro(db, e) {
   const actual = await leerParaCambiar(db, e?.venta_id)
+  // El cambio con envío que ya está en camino (sql/108) ⛔ se deshace anulando: ni su venta, ni la original con el pedido ya enviado a preparar.
+  if (actual?.venta.origen === 'postventa' && String(actual.venta.origen_ref).startsWith(VENTA_DE_CAMBIO)) return falla('CAMBIO_ENVIADO', 'El cambio ya salió: no se anula')
+  if (actual && await hayCambioEnvio(db)) {
+    const [d] = await q(db, `select exists (select 1 from cambio_envio c where c.venta_id = $1 and c.estado = 'en_curso' and to_jsonb(c)->>'enviado_en' is not null) as hay`, [actual.venta.id])
+    if (d.hay) return falla('CAMBIO_ENVIADO', `La venta ${actual.venta.numero} tiene un cambio enviado a preparar: no se anula`)
+  }
   const leida = leerDevolucion(e?.devolucion)
   if (leida.ok === false) return leida
   // Con el libro mandando en la marca (su corte, `lib/llave-corte.mjs`), GN ya ⛔ devuelve la prenda: la anulación de una venta

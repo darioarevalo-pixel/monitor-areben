@@ -6,18 +6,21 @@
  *   · `VentanaEnvio`    Productos · Motivo · Retorno · Envío · Diferencia, y la confirmación
  *   · `TarjetaEnvio`    el cambio en curso en la ficha de la venta, con «Cancelar cambio»
  * Las reglas: `lib/erp/cambio-envio.core.js`; lo que guarda y vuelve a controlar: `api/_erp-cambio-envio.js`. La plata: `CambioEnvioPlata.tsx`.
- * Por partes: hoy ⛔ etiqueta y ⛔ manda a preparar.
+ * La etiqueta y «Enviar a preparar» son ventanas de `CambioEnvioPlata.tsx` (parte 4).
  */
 import { useEffect, useRef, useState } from 'react'
-import { crearCambioEnvio, leerCambioEnvio, type CambioEnvio, type DatosCambioEnvio, type ItemCambioEnvio, type MarcaErp } from '@/lib/erp/cliente'
+import { crearCambioEnvio, leerCambioEnvio, type CambioEnvio, type DatosCambioEnvio, type DestinoCambioEnvio, type ItemCambioEnvio, type MarcaErp } from '@/lib/erp/cliente'
 import { CAMINOS, MOTIVOS_CAMBIO_ENVIO, TRANSPORTES, cuentaCambioEnvio, frenoCamino, montoEscrito, pasosCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
+import { leerDestino } from '@/motor/venta/cambio-envio.core.mjs'
 import type { QuePlata } from './CambioEnvioPlata'
 import { agrupar, Capa, ChipsVar, Cu, Dot, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 
 type Camino = keyof typeof CAMINOS
 const ICONO_MOTIVO: Record<string, string> = { Variante: 'etiqueta', 'No le gustó': 'pide', Otro: 'puntos' }
 const DETALLE_CAMINO: Record<Camino, [string, string]> = { inversa: ['Retira al entregar', 'retorno'], primero: ['Se revisa y sale el nuevo', 'reloj'], novuelve: ['Se queda el producto', 'regalo'] }
+/** La dirección, por campos: así la pide la etiqueta. [campo, nombre, ancho de 6] */
+const CAMPOS_DIRECCION: [keyof DestinoCambioEnvio, string, number][] = [['calle', 'Calle', 4], ['numero', 'Número', 2], ['piso', 'Piso', 2], ['depto', 'Depto', 2], ['cp', 'Código postal', 2], ['localidad', 'Localidad', 3], ['provincia', 'Provincia', 3]]
 /** «06/12», en la hora de la Argentina. */
 const diaCorto = (x: string) => new Date(Date.parse(x) - 3 * 3_600_000).toISOString().slice(5, 10).split('-').reverse().join('/')
 const conVariante = (x: { nombre: string; valores: string[] }) => [x.nombre, ...x.valores].filter(Boolean).join(' · ')
@@ -55,7 +58,7 @@ export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { 
   const [motivo, setMotivo] = useState('')
   const [transporte, setTransporte] = useState('')
   const [envioTxt, setEnvioTxt] = useState('')
-  const [direccion, setDireccion] = useState('')
+  const [destino, setDestino] = useState<Required<DestinoCambioEnvio>>({ calle: '', numero: '', piso: '', depto: '', cp: '', localidad: '', provincia: '' })
   const [confirmando, setConfirmando] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const ref = useRef<string | null>(null)
@@ -76,7 +79,8 @@ export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { 
   const envio = montoEscrito(envioTxt)
   // BDI en un cambio: sólo «No vuelve», elegido solo (Bruno 14-dic).
   const camino: Camino = 'novuelve'
-  const p1 = cambian.length > 0, p2 = p1 && !!motivo, p3 = p2 && !!transporte && (!d.pideDireccion || direccion.trim().length >= 8), p4 = p3 && envio != null
+  const dir = leerDestino(destino) as { ok: boolean; texto?: string }
+  const p1 = cambian.length > 0, p2 = p1 && !!motivo, p3 = p2 && !!transporte && (!d.pideDireccion || dir.ok), p4 = p3 && envio != null
   const paso = (n: number, t: string, ok: boolean, antes: boolean) => <span className={`paso ${ok ? 'ya' : antes ? 'ahora' : ''}`}><span className="o">{ok ? <I k="check" c="ic14" /> : n}</span>{t}</span>
   const flecha = <span className="flecha"><I k="flecha" c="ic14" /></span>
   const palabras = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -94,7 +98,7 @@ export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { 
     setGuardando(true)
     setError(null)
     try {
-      const r = await crearCambioEnvio({ marca, ventaId, motivo, camino, transporte, envio, direccion: direccion.trim(), ref: ref.current, cambios: cambian.map((r) => ({ lineaId: r.p.linea_id, variantId: r.x.variant_id })) })
+      const r = await crearCambioEnvio({ marca, ventaId, motivo, camino, transporte, envio, ...(d.pideDireccion ? { destino } : {}), ref: ref.current, cambios: cambian.map((r) => ({ lineaId: r.p.linea_id, variantId: r.x.variant_id })) })
       onHecho(`Venta ${ventaRef} cambiada.`, r.cambio)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cambiar el producto.')
@@ -154,7 +158,8 @@ export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { 
             <span className="lbl" style={{ margin: '4px 0 0' }}>Envío</span>
             <div className="campo monto">$<input inputMode="numeric" aria-label="Envío" placeholder="Opcional" value={envio == null ? '' : envio.toLocaleString('es-AR')} onChange={(e) => setEnvioTxt(e.target.value)} /></div>
             {d.pideDireccion && <><span className="lbl" style={{ margin: '4px 0 0' }}>Dirección</span>
-              <div className="campo monto"><I k="casa" /><input aria-label="Dirección" autoComplete="off" maxLength={300} placeholder="Calle, número, localidad y código postal" value={direccion} onChange={(e) => setDireccion(e.target.value)} /></div></>}
+              <div role="group" aria-label="Dirección" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 8 }}>{CAMPOS_DIRECCION.map(([k, t, ancho]) => (
+                <div key={k} className="campo monto" style={{ gridColumn: `span ${ancho}`, minWidth: 0 }}><input aria-label={t} placeholder={t} autoComplete="off" maxLength={80} style={{ minWidth: 0, width: '100%' }} value={destino[k]} onChange={(e) => setDestino((x) => ({ ...x, [k]: e.target.value }))} /></div>))}</div></>}
           </section>}
         </div>
         <div className="panel" style={{ gap: 14 }}>
@@ -172,11 +177,12 @@ export function VentanaEnvio({ marca, ventaId, ventaRef, onCerrar, onHecho }: { 
           pie={<><button type="button" className="b" onClick={() => setConfirmando(false)}>Volver</button><button type="button" className="b p" onClick={() => void guardar()}><I k="cambio" c="ic16" />Cambiar producto</button></>}>
           {cambian.map((r) => <div key={r.i} className="rq"><span className="pill t-ro" style={{ textDecoration: 'line-through' }}>{conVariante(r.p)}</span><I k="flecha" c="ic14" /><span className="pill t-ok">{conVariante(r.x)}</span></div>)}
           <div className="rq"><span className="pill t-ne">{motivo}</span><span className="pill t-br"><I k="regalo" />{CAMINOS[camino]}</span><span className="pill t-ne"><I k="camion" />{transporte} · {envio == null ? 'envío —' : plata(envio)}</span></div>
-          {d.pideDireccion && <div className="rq"><I k="casa" c="ic16" />{direccion.trim()}</div>}
+          {d.pideDireccion && <div className="rq"><I k="casa" c="ic16" />{dir.texto}</div>}
           <div className="cuentas" style={{ marginTop: 6 }}>
             {cobrar(c.diferencia, envio) > 0 && <div className="r" style={{ color: 'var(--mo-warning-ink)', fontWeight: 700 }}><span>A cobrar</span><span className="num">{plata(cobrar(c.diferencia, envio))}</span></div>}
             {c.diferencia < 0 && <div className="r" style={{ color: 'var(--mo-info)', fontWeight: 700 }}><span>A favor</span><span className="num">{plata(-c.diferencia)}</span></div>}
             <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Reservado · Depósito minorista</span><span>{cambian.length} u.</span></div>
+            <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Gasto de post-venta</span><span>al costo</span></div>
           </div>
         </Dialogo>
       )}
@@ -195,7 +201,7 @@ function Saldo({ diferencia, envio }: { diferencia: number; envio: number | null
   </>
 }
 
-type Paso = { k: string; t: string; ok: boolean; monto?: number | null; abre: Extract<QuePlata, string> | null }
+type Paso = { k: string; t: string; ok: boolean; traba?: string; monto?: number | null; abre: Extract<QuePlata, string> | null }
 /** Los pasos se tocan: abre la ventana de cada uno, y lo hecho se corrige (Bruno 14-dic: «se pueda ir viendo cada paso y se pueda ir editando»). */
 export function TarjetaEnvio({ c, trabajando, puede, abrir, onCancelar, children }: { c: CambioEnvio; trabajando: boolean; puede: (verbo: 'cambiar' | 'cobrar') => boolean; abrir: (q: QuePlata) => void; onCancelar: (() => void) | null; children?: React.ReactNode }) {
   const cancelado = c.estado === 'cancelado'
@@ -204,13 +210,13 @@ export function TarjetaEnvio({ c, trabajando, puede, abrir, onCancelar, children
   const nombre = (x: CambioEnvio['sale'][number]) => (x.cantidad > 1 ? `${x.nombre} × ${x.cantidad}` : x.nombre)
   const paso = (p: Paso, i: number) => {
     const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`
-    const dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}{p.ok && p.monto != null ? ` · ${plata(p.monto)}` : ''}</>
-    if (!p.abre || !puede(p.abre === 'envio' || p.abre === 'forma' ? 'cambiar' : 'cobrar')) return <span className={clase}>{dentro}</span>
+    const dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : p.traba && i === ahora ? <I k="candado" c="ic14" /> : i + 1}</span>{p.t}{p.ok && p.monto != null ? ` · ${plata(p.monto)}` : ''}</>
+    if (!p.abre || !puede(p.abre === 'cobro' || p.abre === 'cobromp' ? 'cobrar' : 'cambiar')) return <span className={clase} title={p.traba}>{dentro}</span>
     return <button type="button" className={`${clase} toca`} title={p.ok ? 'Editar' : undefined} disabled={trabajando} onClick={() => abrir(p.abre!)}>{dentro}{p.ok && <I k="lapiz" c="ic14" />}</button>
   }
   return (
     <section className="seg-c" aria-label="Cambio con envío">
-      <div className="top"><Cu k="cambio" tono="br" tam="s" /><div style={{ minWidth: 0 }}><b>{cancelado ? 'Cambio cancelado' : `Cambio · ${CAMINOS[c.camino]}`}</b><div className="w">{[c.motivo, c.transporte, c.direccion].filter(Boolean).join(' · ')}</div></div>
+      <div className="top"><Cu k="cambio" tono="br" tam="s" /><div style={{ minWidth: 0 }}><b>{cancelado ? 'Cambio cancelado' : c.estado === 'cerrado' ? 'Cambio cerrado' : `Cambio · ${CAMINOS[c.camino]}`}</b><div className="w">{[c.motivo, c.transporte, c.seguimiento, c.direccion].filter(Boolean).join(' · ')}</div></div>
         {onCancelar && <button type="button" className="b" style={{ marginLeft: 'auto' }} disabled={trabajando} onClick={onCancelar}><I k="x" c="ic16" />Cancelar cambio</button>}</div>
       {pasos.length > 0 && <div className="trk">{pasos.map((p, i) => <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}{paso(p, i)}</span>)}</div>}
       <div className="adx">{c.sale.map((x, i) => <span key={`s${i}`} className="pill t-ro" style={{ textDecoration: 'line-through' }}>{nombre(x)}</span>)}<span style={{ color: 'var(--mo-mut2)' }}><I k="flecha" c="ic14" /></span>{c.entra.map((x, i) => <span key={`e${i}`} className="pill t-ok">{nombre(x)}</span>)}</div>

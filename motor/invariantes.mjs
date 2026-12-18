@@ -119,6 +119,8 @@ export const REGLAS = [
           from venta v join venta_linea l on l.venta_id = v.id
           left join stock_movimiento m on m.origen = 'motor' and m.clave = v.id::text || ':' || l.id::text and m.tipo in ${TIPOS_DE_VENTA}
           where ${VENTA_QUE_MUEVE}
+            -- Lo que la clienta se queda en un cambio con envío (sql/108) ⛔ vuelve al libro: va a gasto de post-venta.
+            and not (l.cantidad < 0 and m.id is null and coalesce(v.detalle->>'no_vuelve', '') = 'true')
             and (m.id is null or m.cantidad <> -l.cantidad or m.deposito <> v.deposito or m.linea <> v.marca)`,
   },
   {

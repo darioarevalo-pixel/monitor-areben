@@ -1469,10 +1469,14 @@ export const ajustarDesdeElLocal = (b: { linea: TiendaErp; motivo: string; detal
 
 // ── El cambio CON ENVÍO (Bruno 17-dic, Tablero 2557; `api/_erp-cambio-envio.js`) ──
 type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | null; nombre: string; cantidad: number; precio: number; linea_id?: string | null }
+/** A dónde va, si retiró en el local. */
+export type DestinoCambioEnvio = { calle: string; numero: string; piso?: string; depto?: string; cp: string; localidad: string; provincia: string }
 export type CambioEnvio = {
   id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero'; transporte: string
   envio: number | null; direccion: string | null; deposito: string; usuario: string; creado_en: string; cancelado_por: string | null; cancelado_en: string | null
   sale: LineaCambioEnvio[]; entra: LineaCambioEnvio[]; diferencia: number
+  /** La etiqueta, «Enviar a preparar» y la salida (motor sql/108). ⛔ vienen sin la migración. */
+  seguimiento?: string | null; numero?: number | null; destino?: DestinoCambioEnvio | null; enviado_en?: string | null; preparado_en?: string | null; cerrado_en?: string | null
   /** Su plata (motor sql/107; `plataDelCambio`). ⛔ vienen de un servidor viejo. */
   forma?: FormaCambio | null; medio_pct?: number; plata?: PlataCambioEnvio; eventos?: EventoCambioEnvio[]
   /** Por dónde se puede devolver la diferencia a favor (sólo «Pendiente de devolución»). */
@@ -1501,7 +1505,7 @@ export type DatosCambioEnvio = {
 }
 export const leerCambioEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosCambioEnvio>(null, `&vista=cambio-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
 export const crearCambioEnvio = (c: {
-  marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; direccion: string; ref: string; cambios: { lineaId: string; variantId: number }[]
+  marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; destino?: DestinoCambioEnvio; ref: string; cambios: { lineaId: string; variantId: number }[]
 }) => pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-crear', ...c }) }, '', 'No se pudo cambiar el producto.')
 export const cancelarCambioEnvio = (marca: MarcaErp, id: string) =>
   pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-cancelar', marca, id }) }, '', 'No se pudo cancelar el cambio.')
@@ -1511,6 +1515,7 @@ export const leerPagosDeCambioEnvio = (marca: MarcaErp, c: { id: string; venta_i
   pedir<{ pagos: PagoParaElegir[]; posibles: PagoParaElegir[]; sinCuenta?: boolean }>(null, `&vista=cambio-envio-pagos&marca=${marca}&ventaId=${c.venta_id}&id=${c.id}${monto ? `&monto=${monto}` : ''}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
 export type AccionCambioEnvio = { accion: 'envio'; envio: number } | { accion: 'forma'; forma: FormaCambio } | { accion: 'descartar'; pago: string } | { accion: 'devolver' } | { accion: 'saldo' }
   | { accion: 'cobrar'; por: FormaCambio; forma?: FormaCambio; monto: number; pago?: string; encargada?: PinEncargada; nota?: string } | { accion: 'devuelta'; monto: number; cuenta?: string }
+  | { accion: 'etiqueta'; transporte: string; seguimiento: string } | { accion: 'enviar'; seguimiento: string }
 export const accionCambioEnvio = (marca: MarcaErp, c: { id: string; venta_id: string }, ref: string, { accion, ...b }: AccionCambioEnvio) =>
   pedir<{ ok: true; ya_existia?: boolean; cambio: CambioEnvio; tarea?: { error: string } }>(post({ accion: `cambio-envio-${accion}`, marca, ventaId: c.venta_id, id: c.id, ref, ...b }), '', 'No se pudo guardar.')
 

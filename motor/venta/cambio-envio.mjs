@@ -2,7 +2,7 @@
  * EL CAMBIO CON ENVÍO (Bruno 14/17-dic, Tablero 2557; sql/106): la clienta ya tiene el producto y se le manda otro.
  *
  * Esta es la PRECARGA (parte 2 de 8): separa la unidad nueva y deja dicho qué se cambia. La plata la lleva `cambio-envio-plata.mjs` (parte 3,
- * sql/107). ⛔ Manda a Logística, ⛔ mueve el libro y ⛔ escribe el gasto de post-venta de lo que no vuelve: eso es de la parte 4.
+ * sql/107); la etiqueta, el envío a Logística y el cierre —ahí se mueve el libro y se escribe el gasto—, `cambio-envio-cierre.mjs` (parte 4, sql/108).
  *
  * 🔑 La unidad se APARTA como la del pedido mayorista: `apartadoPorCambiosDe` la resta del Disponible, de lo que se publica en Tienda Nube
  * y de lo que ve el catálogo mayorista. Cancelar la suelta sin escribir nada en el libro.
@@ -14,7 +14,7 @@ import { hayCambioEnvio } from '../pedido/apartado.mjs'
 import { cargarEnBolsas, reservadoOnlineDe } from '../tn/armado.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
 import { soltarPlata } from './cambio-envio-plata.mjs'
-import { plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
+import { leerDestino, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
 
 /** Por marca, los caminos habilitados. BDI: ⛔ vuelve (Bruno 14-dic). Zattia entra en la parte 5. */
 export const CAMINOS_DE = { bdi: ['novuelve'] }
@@ -30,7 +30,7 @@ const pesos = (x) => Math.round(Number(x) * 100) / 100
 const texto = (x) => String(x ?? '').trim()
 const entero = (x) => Number.isSafeInteger(Number(x)) && Number(x) > 0
 
-async function enTransaccion(db, fn) {
+export async function enTransaccion(db, fn) {
   await db.query('begin')
   try {
     const r = await fn()
@@ -59,7 +59,7 @@ export async function disponibleParaEnviar(db, marca) {
 }
 
 /**
- * Guarda la precarga y separa la unidad. `e`: `{ ref, marca, venta_id, motivo, camino, transporte, envio?, direccion?, usuario, detalle?,
+ * Guarda la precarga y separa la unidad. `e`: `{ ref, marca, venta_id, motivo, camino, transporte, envio?, destino?, usuario, detalle?,
  * sale: [{ linea_id, cantidad, nombre }], entra: [{ product_id, size_id, cantidad, precio, nombre }] }`. El plazo de 30 días lo controla
  * el monitor (la fecha de entrega sale de Tienda Nube en vivo) y queda en `detalle`.
  * @param {import('pg').ClientBase} db
@@ -75,6 +75,8 @@ export async function crearCambioEnvio(db, e) {
   if (!TRANSPORTES.includes(e.transporte)) return falla('ENTRADA_INVALIDA', 'Falta el transporte', 'transporte')
   const envio = e.envio == null || e.envio === '' ? null : pesos(e.envio)
   if (envio != null && !(envio > 0 && envio < 10_000_000)) return falla('ENTRADA_INVALIDA', 'El envío no es un monto válido', 'envio')
+  const d = e.destino == null ? null : leerDestino(e.destino)
+  if (d?.ok === false) return falla('ENTRADA_INVALIDA', `Falta ${d.falta}`, `destino.${d.campo}`)
   const sale = Array.isArray(e.sale) ? e.sale : [], entra = Array.isArray(e.entra) ? e.entra : []
   if (!sale.length || !entra.length || sale.length > MAX_LINEAS || entra.length > MAX_LINEAS) return falla('ENTRADA_INVALIDA', 'Faltan los productos', 'sale')
   if (!sale.every((s) => UUID.test(texto(s?.linea_id)) && entero(s.cantidad) && texto(s.nombre))) return falla('ENTRADA_INVALIDA', 'Un producto que cambia está incompleto', 'sale')
@@ -127,7 +129,9 @@ export async function crearCambioEnvio(db, e) {
     const id = randomUUID()
     await q(db, `insert into cambio_envio (id, empresa_id, marca, venta_id, motivo, camino, transporte, envio, direccion, deposito, detalle, ref, prueba, usuario)
       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
-    [id, v.empresa_id, marca, v.id, e.motivo, e.camino, e.transporte, envio, texto(e.direccion) || null, DEPOSITO_ONLINE[marca], e.detalle ? JSON.stringify(e.detalle) : null, ref, v.prueba, usuario])
+    [id, v.empresa_id, marca, v.id, e.motivo, e.camino, e.transporte, envio, d?.texto ?? (texto(e.direccion) || null), DEPOSITO_ONLINE[marca], e.detalle ? JSON.stringify(e.detalle) : null, ref, v.prueba, usuario])
+    // `destino` es de la 108: sin ella queda la dirección escrita en `direccion`.
+    if (d && await tieneDestino(db)) await q(db, 'update cambio_envio set destino = $2::jsonb where id = $1', [id, JSON.stringify(d.destino)])
     await q(db, `insert into cambio_envio_linea (cambio_id, n, lado, venta_linea_id, product_id, size_id, sku, barcode, nombre, cantidad, precio)
       select $1, n, lado, venta_linea_id, product_id, size_id, sku, barcode, nombre, cantidad, precio
       from jsonb_to_recordset($2::jsonb) as x(n int, lado text, venta_linea_id uuid, product_id bigint, size_id bigint, sku text, barcode text, nombre text, cantidad int, precio numeric)`, [id, JSON.stringify(filas)])
@@ -135,10 +139,12 @@ export async function crearCambioEnvio(db, e) {
   })
 }
 
+const tieneDestino = async (db) => (await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'cambio_envio' and column_name = 'destino') as hay`))[0].hay
+
 /**
  * Cancela el que está en curso: la unidad vuelve a Disponible y el producto se puede cambiar de nuevo. Cancelar dos veces da lo mismo.
  * 🔑 Con plata adentro (Bruno 17-dic) queda «Pendiente de devolución» por TODO (`cambio.plata.a_devolver`); si la diferencia a favor ya se
- * devolvió o ya se usó el saldo ⛔ se cancela.
+ * devolvió o ya se usó el saldo ⛔ se cancela. Enviado a preparar, tampoco: ⛔ vuelve atrás.
  */
 export async function cancelarCambioEnvio(db, { id, marca, usuario }) {
   const quien = texto(usuario)
@@ -148,10 +154,11 @@ export async function cancelarCambioEnvio(db, { id, marca, usuario }) {
   return enTransaccion(db, async () => {
     // Primero la VENTA y después el cambio: el mismo orden que crear, cobrar y anular (⛔ se traban entre sí).
     await q(db, 'select 1 from venta where id = (select venta_id from cambio_envio where id = $1) for update', [id])
-    const [c] = await q(db, 'select id::text, estado from cambio_envio where id = $1 and marca = $2 for update', [id, marca])
+    const [c] = await q(db, `select id::text, estado, to_jsonb(c)->>'enviado_en' as enviado_en from cambio_envio c where id = $1 and marca = $2 for update`, [id, marca])
     if (!c) return falla('NO_ENCONTRADA', 'Ese cambio no existe')
     if (c.estado === 'cerrado') return falla('CERRADO', 'El cambio ya se cerró')
     if (c.estado === 'cancelado') return { ok: true, ya_existia: true, cambio: await unCambio(db, c.id) }
+    if (c.enviado_en) return falla('ENVIADO', 'El pedido ya se envió a preparar')
     const plata = await soltarPlata(db, { cambio_id: c.id, usuario: quien })
     if (!plata.ok) return plata
     await q(db, `update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where id = $1`, [c.id, quien])
@@ -159,9 +166,12 @@ export async function cancelarCambioEnvio(db, { id, marca, usuario }) {
   })
 }
 
-// `forma` sale por `to_jsonb`: en una base sin la 107 la columna ⛔ está y da null (el código llega antes que la migración).
+// `forma` y lo de la 108 salen por `to_jsonb`: en una base sin la 107 o la 108 la columna ⛔ está y da null (el código llega antes que la migración).
 const SQL_CAMBIOS = `select c.id::text, c.venta_id::text, c.marca, c.estado, c.motivo, c.camino, c.transporte, c.envio::float, c.direccion, c.deposito, c.detalle, c.usuario,
     c.creado_en, c.cancelado_por, c.cancelado_en, to_jsonb(c)->>'forma' as forma,
+    (to_jsonb(c)->>'numero')::int as numero, to_jsonb(c)->>'seguimiento' as seguimiento, nullif(to_jsonb(c)->'destino', 'null') as destino, to_jsonb(c)->>'enviado_por' as enviado_por,
+    (to_jsonb(c)->>'enviado_en')::timestamptz as enviado_en, (to_jsonb(c)->>'preparado_en')::timestamptz as preparado_en, (to_jsonb(c)->>'cerrado_en')::timestamptz as cerrado_en,
+    to_jsonb(c)->>'venta_cambio_id' as venta_cambio_id,
     (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'linea_id', l.venta_linea_id, 'product_id', l.product_id::text, 'size_id', l.size_id::text, 'sku', l.sku,
       'nombre', l.nombre, 'cantidad', l.cantidad, 'precio', l.precio::float) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
   from cambio_envio c`

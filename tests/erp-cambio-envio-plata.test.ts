@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({ ponerEnvio: vi.fn(), ponerForma: vi.fn(), cobrarCambio: vi.fn(), conectarPagoCambio: vi.fn(), descartarPagoCambio: vi.fn(), pedirDevolucionCambio: vi.fn(), dejarSaldoCambio: vi.fn(), registrarDevolucionCambio: vi.fn() }))
 const k = vi.hoisted(() => ({ cambios: vi.fn() }))
 vi.mock('../motor/venta/cambio-envio-plata.mjs', () => m)
+const x4 = vi.hoisted(() => ({ guardarEtiqueta: vi.fn(), enviarAPreparar: vi.fn() }))
+vi.mock('../motor/venta/cambio-envio-cierre.mjs', () => x4)
 vi.mock('../motor/venta/cambio-envio.mjs', () => ({ cambiosEnvioDeVenta: k.cambios }))
 
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, cambiosEsperandoPago, pagosDelCambio } from '../api/_erp-cambio-envio-plata.js'
@@ -28,7 +30,9 @@ const cambio = (x: Ev = {}) => {
 }
 type C1 = ReturnType<typeof cambio>
 const pasos = (c: C1) => pasosCambioEnvio(c).map((p) => `${p.ok ? '✔' : '·'}${p.t}${p.abre ? `>${p.abre}` : ''}`)
-const FALTA = ['·Etiqueta pendiente', '·A enviar a preparar']
+const FALTA = ['·Etiqueta pendiente', '·A enviar a preparar', '·A preparar', '·Lista']
+
+const PAGADO = cobro({ monto: 8300, monto_envio: 6500, monto_diferencia: 1800, mp_pago_id: '9' })
 
 describe('los pasos', () => {
   it('⛔ se cobra sin el envío ni la forma: el paso abre lo que falta primero', () => {
@@ -40,8 +44,33 @@ describe('los pasos', () => {
   it('por transferencia es UN cobro: envío + diferencia con el 10%', () => {
     expect(botonCambioEnvio(cambio())).toMatchObject({ abre: 'cobro', pide: 'cobrar', pill: 'A cobrar · $ 8.300' })
     const ya = cambio({ eventos: [cobro({ monto: 8300, monto_envio: 6500, monto_diferencia: 1800, mp_pago_id: '9' })] })
-    expect(pasos(ya)).toEqual(['✔Envío>envio', '✔Transferencia', '✔Cobro', ...FALTA])
-    expect(botonCambioEnvio(ya)).toBeNull(); expect(estadoCambioEnvio(ya)).toBe('cambio_etiqueta')
+    expect(pasos(ya)).toEqual(['✔Envío>envio', '✔Transferencia', '✔Cobro', '·Etiqueta pendiente>etiqueta', ...FALTA.slice(1)])
+    expect(botonCambioEnvio(ya)).toEqual({ abre: 'etiqueta', t: 'Etiqueta', pide: 'cambiar' }); expect(estadoCambioEnvio(ya)).toBe('cambio_etiqueta')
+  })
+  it('🔒 con la etiqueta, «Enviar a preparar» queda con candado mientras la salida a Logística está apagada', () => {
+    const c = cambio({ seguimiento: 'CU1AR', eventos: [PAGADO] })
+    expect(pasos(c).slice(3)).toEqual(['✔Etiqueta>etiqueta', ...FALTA.slice(1)])
+    expect(pasosCambioEnvio(c).find((p) => p.k === 'orden')!.traba).toBe('Todavía no disponible.')
+    expect(pasosCambioEnvio(cambio({ eventos: [PAGADO] })).find((p) => p.k === 'orden')!.traba).toBe('Primero la etiqueta.')
+    expect(botonCambioEnvio(c)).toMatchObject({ t: 'Enviar a preparar', traba: 'Todavía no disponible.', ubicacion: true })
+    vi.stubEnv('CAMBIOS_A_LOGISTICA', 'si')
+    expect(botonCambioEnvio(c)).toMatchObject({ abre: 'enviar', traba: null }); expect(pasos(c)[4]).toBe('·A enviar a preparar>enviar')
+    vi.unstubAllEnvs()
+  })
+  it('enviado ⛔ se edita nada; después manda Logística', () => {
+    const c = cambio({ seguimiento: 'CU1AR', enviado_en: T1, eventos: [PAGADO] })
+    expect(pasos(c)).toEqual(['✔Envío', '✔Transferencia', '✔Cobro', '✔Etiqueta', '✔Enviado a preparar', '·A preparar', '·Lista'])
+    expect(botonCambioEnvio(c)).toEqual({ pill: 'A preparar', ubicacion: true }); expect(estadoCambioEnvio(c)).toBe('cambio_preparado')
+    expect(botonCambioEnvio({ ...c, preparado_en: T1 })).toEqual({ pill: 'Lista', ubicacion: true }); expect(estadoCambioEnvio({ ...c, preparado_en: T1 })).toBe('cambio_salio')
+    const fin = cambio({ estado: 'cerrado', seguimiento: 'CU1AR', enviado_en: T1, eventos: [PAGADO] })
+    expect(pasos(fin).slice(-2)).toEqual(['✔Preparado', '✔En camino']); expect(botonCambioEnvio(fin)).toBeNull()
+  })
+  it('el historial de la salida, ⛔ con el costo', () => {
+    const ev = (que: string, detalle: Ev) => ({ id: que, que, en: T1, usuario: 'Sofi', detalle })
+    const h = hechosDeCambioEnvio([cambio({ estado: 'cerrado', seguimiento: 'CU2AR', eventos: [ev('etiqueta', { antes: { transporte: 'Andreani', seguimiento: null }, despues: { transporte: 'Andreani', seguimiento: 'CU1AR' } }), ev('etiqueta', { antes: { transporte: 'Andreani', seguimiento: 'CU1AR' }, despues: { transporte: 'Correo Argentino', seguimiento: 'CU2AR' } }),
+      ev('enviado', { numero: 1001, deposito: 'deposito_minorista' }), ev('preparado', { en: T1 }), ev('cerrado', { en: T1, venta: 34900, gasto_ajuste: 77 })] })], { plata, deposito: () => 'Depósito minorista' })
+    expect(h.slice(2).map((x: { titulo: string }) => x.titulo)).toEqual(['Etiqueta · Andreani', 'Etiqueta · Andreani → Correo Argentino', 'Enviado a preparar · Depósito minorista', 'Preparado · Depósito minorista', 'En camino', 'Gasto de post-venta · al costo', 'Cambio cerrado'])
+    expect(h[3].detalle).toBe('CU1AR → CU2AR · Sofi'); expect(h.at(-1)!.detalle).toBe('Venta #34900')
   })
   it('por Mercado Pago, aparte y a lista', () => {
     expect(pasos(cambio({ forma: 'Mercado Pago' }))).toEqual(['✔Envío>envio', '✔Mercado Pago>forma', '·A cobrar>cobro', '·A cobrar · Mercado Pago>cobromp', ...FALTA])
@@ -78,7 +107,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vistos = [cambio()]; pagos = [pagoMp('9', 8300)]; tomados = new Map()
   k.cambios.mockImplementation(async () => vistos)
-  for (const f of Object.values(m)) f.mockResolvedValue({ ok: true, cobrado: 8300, cambio: vistos[0] })
+  for (const f of [...Object.values(m), ...Object.values(x4)]) f.mockResolvedValue({ ok: true, cobrado: 8300, cambio: vistos[0] })
 })
 
 describe('el servidor', () => {
@@ -119,6 +148,17 @@ describe('el servidor', () => {
     vistos = [cambio({ estado: 'cancelado', eventos: [cobro({ monto: 8300, monto_envio: 6500, monto_diferencia: 1800, mp_pago_id: '9' })] })]
     expect(await hacer('devuelta', { monto: 8300 })).toMatchObject({ ok: true })
   })
+  it('la etiqueta y «Enviar a preparar» van al motor; su «Todavía no disponible» llega tal cual', async () => {
+    expect(await hacer('etiqueta', { transporte: 'Andreani', seguimiento: 'cu 1 ar' })).toMatchObject({ ok: true, cambio: { id: C } })
+    expect(x4.guardarEtiqueta.mock.calls[0][1]).toMatchObject({ id: C, marca: 'bdi', usuario: 'Lorena', transporte: 'Andreani', seguimiento: 'cu 1 ar' })
+    x4.enviarAPreparar.mockResolvedValue({ ok: false, error: { codigo: 'TODAVIA_NO', mensaje: 'Todavía no disponible.' } })
+    expect(await hacer('enviar', { seguimiento: 'CU1AR' })).toEqual({ status: 409, error: 'Todavía no disponible.', codigo: 'TODAVIA_NO' })
+    expect(x4.enviarAPreparar.mock.calls[0]).toHaveLength(2) // ⛔ lo prende la pantalla
+  })
+  it('la diferencia a favor de uno que ya salió también pide por dónde', async () => {
+    vistos = [cambio({ estado: 'cerrado', diferencia: -2000, forma: null, eventos: [{ id: 'd', que: 'pide_plata', en: T1, monto: 2000 }] })]
+    expect(await hacer('devuelta', { monto: 2000 })).toMatchObject({ status: 400, error: 'Elegí por dónde se devolvió.' })
+  })
   it('🔒 mientras lo ve sólo Bruno, la devolución ⛔ le abre la tarea a Administración', async () => {
     const supabase = vi.fn()
     await accionDelCambio({ accion: 'cambio-envio-devolver', body: { marca: 'bdi', ventaId: V, id: C, ref: 'dif-12345678' }, usuario: 'Bruno' }, { ...deps, supabase })
@@ -137,7 +177,7 @@ describe('el servidor', () => {
   it('cada acción tiene su permiso', () => {
     const de = (accion: string) => permisoErpDe({ method: 'POST', vista: undefined, accion })
     for (const a of ACCIONES_CAMBIO_PLATA) expect(de(a), a).not.toBe('configurar')
-    expect(de('cambio-envio-cobrar')).toBe('cobrar'); expect(de('cambio-envio-devuelta')).toBe('registrar-devolucion')
+    expect(de('cambio-envio-cobrar')).toBe('cobrar'); expect(de('cambio-envio-enviar')).toBe('cambiar'); expect(de('cambio-envio-devuelta')).toBe('registrar-devolucion')
   })
 })
 
@@ -157,7 +197,7 @@ describe('el cron', () => {
 
 describe('la lista', () => {
   const venta = { kind: 'venta', id: V, numero: 34390, linea: 'bdi', tipo: 'venta', estado: 'confirmada', origen: 'tn', tnEstado: 'entregado', total: 10000, usuario: 'tienda-nube', ocurridaEn: T0, pagos: [{ medio: 'mp', monto: 10000 }] }
-  it('cada paso tiene su nombre en la lista', () => { for (const c of [cambio({ envio: null }), cambio({ forma: null }), cambio(), cambio({ forma: 'Mercado Pago', eventos: [cobro({ monto: 6500, monto_envio: 6500, monto_diferencia: 0 })] })]) expect(ESTADO).toHaveProperty(estadoCambioEnvio(c)) })
+  it('cada paso tiene su nombre en la lista', () => { for (const c of [cambio({ envio: null }), cambio({ forma: null }), cambio(), cambio({ forma: 'Mercado Pago', eventos: [cobro({ monto: 6500, monto_envio: 6500, monto_diferencia: 0 })] }), cambio({ eventos: [PAGADO] }), cambio({ seguimiento: 'X1', eventos: [PAGADO] }), cambio({ seguimiento: 'X1', enviado_en: T1, eventos: [PAGADO] }), cambio({ seguimiento: 'X1', enviado_en: T1, preparado_en: T1, eventos: [PAGADO] }), cambio({ estado: 'cerrado', seguimiento: 'X1', enviado_en: T1, diferencia: -2000, forma: null, eventos: [PAGADO] })]) expect(ESTADO).toHaveProperty(estadoCambioEnvio(c)) })
   it('cancelado con plata: «Pendiente de devolución», también con la venta anulada, y ⛔ queda en «Cambios»', () => {
     const f = armarFila({ ...venta, cambioEnvio: { estado: 'cancelado', aDevolver: 8300 } })
     expect(f.cobroKey).toBe('a_devolver'); expect(COBRO.a_devolver[1]).toBe('Pendiente de devolución'); expect(f.cambioEnvio).toBeUndefined(); expect(f.estadoVisto).toBe('entregado')
@@ -173,6 +213,18 @@ describe('la lista', () => {
   })
 })
 
+it('la lista: el que ya salió sigue sólo si le queda plata a favor; sin la sql/108, igual que antes', async () => {
+  const L2 = [{ lado: 'sale', cantidad: 1, precio: 10000 }, { lado: 'entra', cantidad: 1, precio: 8000 }]
+  const base = (sin108: boolean) => ({ from: () => { let cols = '', estado = ''; const q: Ev = { select: (c: string) => { cols = c; return q }, eq: (c: string, v: string) => { if (c === 'estado') estado = v; return q }, order: () => q, limit: async () => {
+    if (sin108 && cols.includes('seguimiento')) return { data: null, error: { code: '42703', message: 'x' } }
+    if (estado === 'en_curso') return { error: null, data: [{ venta_id: 'a', estado, envio: 6500, forma: null, cambio_envio_linea: L2, cambio_envio_pago: [] }] }
+    if (estado === 'cancelado') return { error: null, data: [] }
+    return { error: null, data: [{ venta_id: 'b', estado, envio: 6500, cambio_envio_linea: L2, cambio_envio_pago: [] }, { venta_id: 'c', estado, envio: 6500, cambio_envio_linea: L2, cambio_envio_pago: [{ que: 'saldo', monto: 2000, en: T1 }] }, { venta_id: 'a', estado, envio: 1, cambio_envio_linea: L2, cambio_envio_pago: [] }] }
+  } }; return q } })
+  const r = await cambiosEnvioEnCurso(base(false))
+  expect([...r.keys()].sort()).toEqual(['a', 'b']); expect(r.get('a').estado).toBe('en_curso'); expect(estadoCambioEnvio(r.get('b'))).toBe('cambio_devolver')
+  expect((await cambiosEnvioEnCurso(base(true))).get('a')).toMatchObject({ envio: 6500, seguimiento: null })
+})
 it('Facturación: la plata del cambio entra con su clave propia y sólo como tope', () => {
   const r = cobrosDeVentasErp('bdi', { propios: [], fichas: [], pagos: [], sinPlata: [], cambios: [{ marca: 'bdi', cambio_id: C, venta_numero: 34390, fecha: '2026-12-17', cuenta: 'Transferencia AREBEN', monto: 8300 }] })
   expect(r.cobros).toEqual([{ marca: 'bdi', venta_id: `cambio:${C}`, fecha: '2026-12-17', cuenta: 'Transferencia AREBEN', monto: 8300 }])
