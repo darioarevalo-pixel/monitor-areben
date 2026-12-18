@@ -46,6 +46,8 @@ export type VistaCliente =
       medio: string | null
       /** 🎁 Lo que paga con gift card (ausente sin ella): `total` es lo que falta. */
       gift?: number
+      /** 💳 Lo que paga con saldo a favor (ausente sin él): `total` es lo que falta. */
+      saldoFavor?: number
       total: number
       /** El mail que está en el POS (lo escribió la cajera o la clienta). */
       email: string
@@ -75,6 +77,7 @@ export function vistaParaCliente(a: {
   cobro: { total: number; pagos: { descuento: number; redondeo: number }[] } | null
   medio: string | null
   gift?: number
+  saldoFavor?: number
   email: string
   ultima: { numero: number | null; email: string | null } | null
 }): VistaCliente {
@@ -95,7 +98,8 @@ export function vistaParaCliente(a: {
     redondeo: a.cobro ? centavos(a.cobro.pagos.reduce((s, p) => s + p.redondeo, 0)) : 0,
     medio: a.cobro ? a.medio : null,
     ...(a.gift ? { gift: a.gift } : {}),
-    total: centavos((a.cobro ? a.cobro.total : aPagar) - (a.gift ?? 0)),
+    ...(a.saldoFavor ? { saldoFavor: a.saldoFavor } : {}),
+    total: centavos((a.cobro ? a.cobro.total : aPagar) - (a.gift ?? 0) - (a.saldoFavor ?? 0)),
     email: a.email,
   }
 }

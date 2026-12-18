@@ -1,8 +1,9 @@
 'use client'
 
 /**
- * Caja · la gift card ESCANEADA (Darío, 13-dic). Una sola puerta: se escanea en el buscador de siempre y según cómo está la tarjeta se
- * ofrece cargarla (sin vender o recarga) o usarla en esta compra. También sirve para decirle a la clienta cuánto saldo tiene.
+ * Caja · la gift card ESCANEADA en el buscador (Darío, 13-dic): según cómo está la tarjeta se ofrece cargarla (sin vender o recarga). También
+ * sirve para decirle a la clienta cuánto saldo tiene. 🔑 USARLA ⛔ es de acá (Bruno 18-dic): es una forma de pago del cobro, «Gift card o
+ * DNI» (`GiftODni.tsx`).
  * La plata la calcula `gift-cobro.core.js` y el saldo lo cuida la base: acá ⛔ se decide nada.
  */
 
@@ -21,12 +22,10 @@ const QUE_PASA: Partial<Record<GiftLeida['estado'], string>> = {
   vencida: 'Está vencida: no se puede usar ni recargar.',
 }
 
-export function ModalGiftCard({ gift, usarBloqueado, cargarBloqueado, onUsar, onCargar, onCerrar }: {
+export function ModalGiftCard({ gift, cargarBloqueado, onCargar, onCerrar }: {
   gift: GiftLeida
-  /** Por qué ⛔ se puede usar o cargar en esta venta (ya hay una al revés, descuento a mano…), o null. */
-  usarBloqueado: string | null
+  /** Por qué ⛔ se puede cargar en esta venta (ya se paga con una, descuento a mano…), o null. */
   cargarBloqueado: string | null
-  onUsar: () => void
   onCargar: (monto: number) => void
   onCerrar: () => void
 }) {
@@ -38,7 +37,6 @@ export function ModalGiftCard({ gift, usarBloqueado, cargarBloqueado, onUsar, on
   const monto = aNumero(texto)
   const mal = monto == null ? null : errorDeMonto(monto)
   const listo = cargable && cargando && monto != null && !mal && !cargarBloqueado
-  const bloqueo = cargando ? cargarBloqueado : usarBloqueado
   return (
     <Modal
       abierto
@@ -48,7 +46,6 @@ export function ModalGiftCard({ gift, usarBloqueado, cargarBloqueado, onUsar, on
         <>
           <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
           {conSaldo && !cargando && <Button variant="outline" onClick={() => setCargando(true)}>Recargar</Button>}
-          {conSaldo && !cargando && <Button tone="brand" variant="solid" disabled={!!usarBloqueado} onClick={onUsar}>Usar en esta compra</Button>}
           {cargable && cargando && <Button tone="brand" variant="solid" disabled={!listo} onClick={() => onCargar(monto as number)}>Agregar a la venta</Button>}
         </>
       }
@@ -76,7 +73,7 @@ export function ModalGiftCard({ gift, usarBloqueado, cargarBloqueado, onUsar, on
             {mal && <Notice tone="warning">{mal}</Notice>}
           </div>
         )}
-        {cargable && bloqueo && <Notice tone="warning">{bloqueo}</Notice>}
+        {cargable && cargando && cargarBloqueado && <Notice tone="warning">{cargarBloqueado}</Notice>}
       </div>
     </Modal>
   )

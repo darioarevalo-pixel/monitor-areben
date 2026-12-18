@@ -13,6 +13,7 @@ import { configPg } from '../lib/pg.core.js'
 import { SQL_STOCK_VARIANTE_LIBRO, stockDeVarianteLibro } from '../lib/stunned/inventario-erp.core.js'
 import { marcaDeVentaErp } from '../lib/caja/corte-caja.core.js'
 import { prendasQueFaltan } from '../lib/caja/pin-venta.core.js'
+import { CUENTA_SALDO } from '../lib/caja/core.core.js'
 
 const PG_DE_STORE = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
 /** El motor tiene que contestar rápido: la cajera está esperando el ticket. Lo que no entra, lo sube el repaso. */
@@ -202,7 +203,14 @@ export async function registrarEnErp(store, venta, { reglas }) {
     return { ok: false, error: String((e && e.message) || e), reintentable: false };
   }
   const r = await conMotor(store, async (db, registrarVenta) => {
-    const out = await registrarVenta(db, entradaDelMotorErp(venta, { marca, reglas }));
+    const entrada = entradaDelMotorErp(venta, { marca, reglas });
+    // 💳 El saldo a favor: en el motor su cuenta ⛔ tiene número, va por uuid (como el cambio en `cambiarVentaPropia`).
+    if (entrada.pagos.some((p) => p.cuenta === CUENTA_SALDO)) {
+      const [cs] = (await db.query(`select id from cuenta_cobro where marca = $1 and medio = 'saldo'`, [String(marca)])).rows;
+      if (!cs) return { ok: false, error: `Falta la cuenta «Saldo a favor» de ${marca} en Areben Gestión.`, reintentable: false };
+      entrada.pagos = entrada.pagos.map((p) => (p.cuenta === CUENTA_SALDO ? { ...p, cuenta: cs.id } : p));
+    }
+    const out = await registrarVenta(db, entrada);
     if (out.ok && !out.ya_existia) await notaDeLaCaja(db, out.venta?.id, venta);
     if (out.ok && !out.ya_existia) await cuentaRealDeLaCaja(db, out.venta?.id, venta);
     return out.ok ? { ok: true, numero: Number(out.venta?.numero) || null } : { ok: false, error: `${out.error.codigo}: ${out.error.mensaje}`, reintentable: out.error.codigo !== 'CONFLICTO_IDEMPOTENCIA' };
