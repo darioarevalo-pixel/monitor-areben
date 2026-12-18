@@ -36,8 +36,8 @@ export function Etiqueta(p: PropsPlata) {
   }
   // Lo que se escribió tiene que ser un código; un PDF va siempre con el suyo.
   const mal = (txt: string, codigo: string | null, url: string | null) => (txt.trim() ? !codigo : !!url)
-  const borro = (!!c.seguimiento && !ida.trim()) || (conVuelta && !!c.seguimiento_vuelta && !vuelta.trim())
-  const traba = subiendo > 0 || borro || mal(ida, cod.ida, pdf) || (conVuelta && mal(vuelta, cod.vuelta, pdfVuelta)) || !(cod.ida || cod.vuelta) || (!Object.keys(cambio).length && transporte === c.transporte)
+  const vacio = (!!c.seguimiento && !ida.trim()) || (conVuelta && !!c.seguimiento_vuelta && !vuelta.trim())
+  const traba = subiendo > 0 || vacio || mal(ida, cod.ida, pdf) || (conVuelta && mal(vuelta, cod.vuelta, pdfVuelta)) || !(cod.ida || cod.vuelta) || (!Object.keys(cambio).length && transporte === c.transporte)
   const campo = (t: string, txt: string, poner: (x: string) => void, primero: boolean, etiqueta: string, url: string | null, ponerUrl: (u: string | null) => void) => (
     <div><span className="lbl">{t}</span><div className="campo monto"><I k="etiqueta" /><input autoFocus={primero} autoComplete="off" aria-label={t} maxLength={60} value={txt} onChange={(e) => poner(e.target.value)} /></div>
       <PdfEtiqueta nombre={etiqueta} url={url} poner={ponerUrl} ocupado={ocupado} /></div>
