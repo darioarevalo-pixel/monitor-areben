@@ -7,7 +7,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
-import { MODOS_OFERTA, NOMBRE_MEDIO, msjOferta, ofertaDe } from '@/lib/caja/core.core.js'
+import { CUENTA_GIFT, MODOS_OFERTA, NOMBRE_MEDIO, msjOferta, ofertaDe } from '@/lib/caja/core.core.js'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { porFormaDePago } from '@/lib/caja/cierre.core.js'
 import { MARCA_CAJA, storeCaja } from '@/lib/caja/marca'
@@ -796,6 +796,7 @@ export function VariosPagos({
  * grande debajo de una línea punteada. Los números son los de `cobro()`: acá ⛔ se calcula nada.
  */
 export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVenta: number; total: number; pagos: { cuenta: number; porcentaje: number; descuento: number; redondeo: number; monto: number }[] }; nombreCuenta: (id: number) => string }) {
+  const conGift = c.pagos.filter((p) => p.cuenta === CUENTA_GIFT).reduce((s, p) => s + p.monto, 0)
   const linea = (izq: string, der: string, tinta: string = color.ink2) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], fontSize: font.md, color: tinta }}>
       <span>{izq}</span>
@@ -813,9 +814,12 @@ export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVent
           {p.redondeo < 0 && linea('Redondeo', `−${plata(-p.redondeo)}`, color.mut)}
         </div>
       ))}
+      {/* 🎁 Con gift card, el número grande es lo que hay que COBRAR ahora. */}
+      {conGift > 0 && linea('Total', plata(c.total))}
+      {conGift > 0 && linea('Gift card', `−${plata(conGift)}`, color.successInk)}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[2], borderTop: `1px dashed ${color.line2}` }}>
-        <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>Total</span>
-        <strong style={{ fontSize: 32, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{plata(c.total)}</strong>
+        <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>{conGift > 0 ? 'A cobrar' : 'Total'}</span>
+        <strong style={{ fontSize: 32, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{plata(Math.round((c.total - conGift) * 100) / 100)}</strong>
       </div>
     </div>
   )

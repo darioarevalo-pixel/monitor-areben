@@ -309,8 +309,12 @@ export type Resultado = { venta: Venta; reintentable?: boolean }
 
 /** La gift card escaneada (`estadoGift`), con el producto del ERP con que se vende. */
 export type GiftLeida = { fin: string; estado: 'inactiva' | 'pendiente' | 'activa' | 'anulada' | 'vencida' | 'agotada'; saldo: number; vence: string | null }
-export const leerGiftCard = (codigo: string) =>
-  get<{ gift: GiftLeida; producto: { product_id: number; size_id: number } }>(`action=gift&codigo=${encodeURIComponent(codigo)}`, 'No se pudo leer la gift card.')
+type GiftConProducto = { gift: GiftLeida; producto: { product_id: number; size_id: number } }
+/** Escaneada: directo. Tipeada: con la encargada y su PIN. */
+export const leerGiftCard = (codigo: string, encargada?: { persona: string; pin: string }) =>
+  encargada
+    ? post<GiftConProducto>({ action: 'gift', codigo, encargada }, 'No se pudo leer la gift card.')
+    : get<GiftConProducto>(`action=gift&codigo=${encodeURIComponent(codigo)}`, 'No se pudo leer la gift card.')
 
 export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')

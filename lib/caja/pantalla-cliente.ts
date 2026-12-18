@@ -44,6 +44,8 @@ export type VistaCliente =
       redondeo: number
       /** «Efectivo», «Transferencia»…: con una sola forma de pago elegida; `null` si todavía no o son varias. */
       medio: string | null
+      /** 🎁 Lo que paga con gift card (ausente sin ella): `total` es lo que falta. */
+      gift?: number
       total: number
       /** El mail que está en el POS (lo escribió la cajera o la clienta). */
       email: string
@@ -72,6 +74,7 @@ export function vistaParaCliente(a: {
   aPagar: number | null
   cobro: { total: number; pagos: { descuento: number; redondeo: number }[] } | null
   medio: string | null
+  gift?: number
   email: string
   ultima: { numero: number | null; email: string | null } | null
 }): VistaCliente {
@@ -91,7 +94,8 @@ export function vistaParaCliente(a: {
     descuentoMedio: a.cobro ? centavos(a.cobro.pagos.reduce((s, p) => s + p.descuento, 0)) : 0,
     redondeo: a.cobro ? centavos(a.cobro.pagos.reduce((s, p) => s + p.redondeo, 0)) : 0,
     medio: a.cobro ? a.medio : null,
-    total: a.cobro ? a.cobro.total : aPagar,
+    ...(a.gift ? { gift: a.gift } : {}),
+    total: centavos((a.cobro ? a.cobro.total : aPagar) - (a.gift ?? 0)),
     email: a.email,
   }
 }

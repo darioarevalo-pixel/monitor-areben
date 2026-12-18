@@ -241,8 +241,14 @@ function Compra({ v }: { v: Extract<VistaCliente, { estado: 'compra' }> }) {
               </span>
             </div>
           )}
+          {!!v.gift && (
+            <div style={{ ...par, color: color.successInk }}>
+              <span>Gift card</span>
+              <span>−{plata(v.gift)}</span>
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[1] }}>
-            <span style={{ fontWeight: weight.heavy }}>Total</span>
+            <span style={{ fontWeight: weight.heavy }}>{v.gift ? 'A pagar' : 'Total'}</span>
             <strong style={{ fontSize: 'clamp(36px, 5.4vw, 72px)', letterSpacing: '-0.03em', lineHeight: 1 }}>{plata(v.total)}</strong>
           </div>
           {v.medio && (

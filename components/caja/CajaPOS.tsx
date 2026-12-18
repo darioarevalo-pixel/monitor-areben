@@ -109,7 +109,7 @@ import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
 import { useCambio } from '@/components/caja/useCambio'
 import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
-import { ModalSinStock } from '@/components/caja/ModalSinStock'
+import { ModalPinEncargada, ModalSinStock } from '@/components/caja/ModalSinStock'
 import { FacturarVenta } from '@/components/caja/FacturarVenta'
 import { ModalRegalo, type RegaloAviso } from '@/components/caja/ModalRegalo'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
@@ -757,9 +757,34 @@ function POS() {
 
   // 🎁 La gift card entra por el buscador de siempre: se escanea y se abre su ventana (cargar o usar).
   const [giftLeida, setGiftLeida] = useState<{ codigo: string; gift: GiftLeida; producto: { product_id: number; size_id: number } } | null>(null)
-  async function escanearGift(codigo: string) {
+  // El lector escribe los 13 símbolos de corrido; una persona tarda segundos y lo pegado entra de una vez.
+  const teclas = useRef({ desde: 0, hasta: 0, n: 0 })
+  const anotarTecla = (texto: string) => {
+    const ahora = performance.now(), t = teclas.current
+    teclas.current = texto.length <= 1 ? { desde: ahora, hasta: ahora, n: 1 } : { desde: t.n ? t.desde : ahora, hasta: ahora, n: t.n + 1 }
+  }
+  const fueElLector = (texto: string) => {
+    const { desde, hasta, n } = teclas.current
+    teclas.current = { desde: 0, hasta: 0, n: 0 }
+    return n >= texto.length && hasta - desde < 1000
+  }
+  const [giftTipeada, setGiftTipeada] = useState<{ codigo: string; error: string | null; enviando: boolean } | null>(null)
+  async function autorizarGift(encargada: { persona: string; pin: string }) {
+    if (!giftTipeada) return
+    const { codigo } = giftTipeada
+    setGiftTipeada({ codigo, error: null, enviando: true })
+    try {
+      const r = await leerGiftCard(codigo, encargada)
+      setGiftTipeada(null)
+      setGiftLeida({ codigo, ...r })
+    } catch (e) {
+      setGiftTipeada({ codigo, error: (e as Error).message, enviando: false })
+    }
+  }
+  async function escanearGift(codigo: string, escaneado: boolean) {
     if (enCambio || enFalla || enPublicidad) throw new Error('La gift card se carga o se usa en una venta común.')
     if (bor.renglones.some((r) => r.gift === codigo) || (bor.gift ?? []).some((g) => g.codigo === codigo)) throw new Error('Esa gift card ya está en la venta.')
+    if (!escaneado) return setGiftTipeada({ codigo, error: null, enviando: false })
     const r = await leerGiftCard(codigo)
     avisar('mira')
     setGiftLeida({ codigo, ...r })
@@ -784,6 +809,7 @@ function POS() {
   async function escanear(texto: string, elegida?: Variante) {
     const c = texto.trim()
     if (!c && !elegida) return
+    const escaneado = fueElLector(c)
     prepararSonido()
     vuelta.current++
     setCodigo('')
@@ -791,7 +817,7 @@ function POS() {
     setCandidatos(null)
     setBuscando((n) => n + 1)
     try {
-      if (!elegida && storeCaja() === 'zattia' && pareceGift(c)) return await escanearGift(normalizarCodigo(c))
+      if (!elegida && storeCaja() === 'zattia' && pareceGift(c)) return await escanearGift(normalizarCodigo(c), escaneado)
       const r = await (elegida ? elegirVariante(elegida) : buscarProducto(c))
       if ('candidatos' in r) {
         setCandidatos({ lista: r.candidatos, mas: r.mas ?? 0 })
@@ -1004,6 +1030,8 @@ function POS() {
     }
   })()
   const c = elCobro.c
+  /** Lo que la cajera cobra AHORA: el total menos lo que pagó la gift card. */
+  const aCobrar = Math.round(((c?.total ?? 0) - usadoGift) * 100) / 100
   // Los pagos que eligió la cajera: los de las gift cards van adelante.
   const pagosC = c?.pagos.slice(giftPagos.length) ?? null
   const pedidos = elCobro.pedidos
@@ -1027,6 +1055,7 @@ function POS() {
       filas: filas ? grupos.map(({ indices }) => ({ importe: importeDe(indices) ?? 0 })) : null,
       aPagar,
       cobro: c,
+      gift: usadoGift,
       medio: !varios && pagos[0]?.medio ? NOMBRE_MEDIO[pagos[0].medio] : null,
       email: bor.email,
       ultima: ultima ? { numero: numeroDeLaVenta(ultima.venta), email: ultima.venta.email } : null,
@@ -1545,6 +1574,11 @@ pendientes
             </Modal>
           )}
 
+          {giftTipeada && (
+            <ModalPinEncargada boton="Autorizar" error={giftTipeada.error} enviando={giftTipeada.enviando} onAutorizar={(e) => { void autorizarGift(e) }} onCerrar={() => { setGiftTipeada(null); enfocar() }}>
+              El número de la gift card se escribió a mano. Con la tarjeta en la mano, escaneala; si el lector no la lee, autoriza la encargada.
+            </ModalPinEncargada>
+          )}
           {giftLeida && (
             <ModalGiftCard
               gift={giftLeida.gift}
@@ -1583,7 +1617,7 @@ pendientes
                   </Button>
 )}
                   <Button size="lg" tone="success" variant="solid" disabled={!puedeConfirmar} loading={enviando} onClick={() => { void confirmar() }} iconLeft={<Icono nombre="check" />}>
-                    {porTransferencia ? 'Validar transferencia' : 'Finalizar venta'} {c ? plata(c.total) : ''}
+                    {porTransferencia ? 'Validar transferencia' : 'Finalizar venta'} {c ? plata(aCobrar) : ''}
                   </Button>
                 </>
               }
@@ -1832,7 +1866,10 @@ pendientes
                   ref={scanRef}
                   autoFocus
                   value={codigo}
-                  onChange={(e) => setCodigo(e.target.value)}
+                  onChange={(e) => {
+                    anotarTecla(e.target.value)
+                    setCodigo(e.target.value)
+                  }}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return
                     e.preventDefault()
@@ -2091,7 +2128,7 @@ pendientes
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: font.sm, color: color.mut }}>{prendas === 0 ? 'Sin productos' : prendas === 1 ? '1 producto' : `${prendas} productos`}</div>
               <div style={{ fontSize: font['2xl'], fontWeight: weight.heavy, color: color.brand, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
-                {enFalla || bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(c.total) : aPagar != null ? plata(aPagar) : '—'}
+                {enFalla || bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(aCobrar) : aPagarC != null ? plata(aPagarC) : '—'}
               </div>
             </div>
             {enFalla ? (
@@ -2315,7 +2352,7 @@ pendientes
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[2], borderTop: `1px dashed ${color.line2}` }}>
                   <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>TOTAL</span>
                   <span style={{ fontSize: 36, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.brand, fontVariantNumeric: 'tabular-nums' }}>
-                    {bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(c.total) : aPagar != null ? plata(aPagar) : '—'}
+                    {bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(aCobrar) : aPagarC != null ? plata(aPagarC) : '—'}
                   </span>
                 </div>
                 {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? 'Si se lleva más, se cobra la diferencia.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}

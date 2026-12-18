@@ -51,6 +51,7 @@
 //   POST ?recurso=caja  { action: 'gift-lote', cantidad, nota? } → sólo admin: genera N tarjetas INACTIVAS (W6,
 //        sql/migrate-caja-gift-card.sql); el código lo arma `lib/caja/gift.core.js` con `crypto.randomInt`
 //   GET  ?recurso=caja&action=gift&codigo=… → la tarjeta escaneada: { gift: { fin, estado, saldo, vence }, producto } (parte 2)
+//   POST ?recurso=caja  { action: 'gift', codigo, encargada: { persona, pin } } → lo mismo, con el número TIPEADO
 //        En `confirmar`: el renglón de la que se vende lleva `gift: <código>`; con las que se paga, `giftPagos: [{ codigo, monto }]`.
 //   POST ?recurso=caja  { action: 'promos', promos }       → sólo admin: la lista entera de promos (W5), en `caja_config.reglas.promos`
 //   POST ?recurso=caja  { action: 'arqueo', id, contado, nota?, corregir? } → sólo admin: el ARQUEO del sobre de una caja
@@ -597,6 +598,19 @@ export default async function handler(req, res) {
     return ventas.map((v) => (con.includes(v) ? { ...v, gift_tarjetas: de(v.id) } : v))
   }
 
+  /** La tarjeta: qué es y qué saldo tiene. El control que vale es el de la base al guardar la venta. */
+  async function responderGift(texto) {
+    const codigo = normalizarCodigo(texto)
+    if (!esCodigo(codigo)) return res.status(400).json({ error: 'El número de la gift card está mal leído: escaneala de nuevo.' })
+    const { data, error } = await sb.from('caja_gift_card').select('codigo, estado, saldo, vence_en').eq('store', store).eq('codigo', codigo).maybeSingle()
+    if (faltaGift(error)) return res.status(409).json({ error: 'Las gift cards todavía no están habilitadas.' })
+    if (error) throw new Error(error.message)
+    if (!data) return res.status(404).json({ error: 'Esa gift card no existe.' })
+    const producto = await productoGift(store)
+    if (producto.error) return res.status(409).json({ error: producto.error })
+    return res.status(200).json({ gift: { fin: enmascarado(codigo), estado: estadoGift(data, fechaLocal(new Date())), saldo: Number(data.saldo) || 0, vence: data.vence_en }, producto })
+  }
+
   const enviar = async (fila) => {
     const out = await mandar(fila)
     const limpia = out.venta ? sinPayload(out.venta) : out.venta
@@ -946,18 +960,7 @@ export default async function handler(req, res) {
         if (!data) return res.status(404).json({ error: 'No hay ninguna caja con ese código.' })
         return res.status(200).json({ turno: data, sobre: sobreEsperado(data, billetesDe()), billetes: billetesDelSobre(data, billetesDe()) })
       }
-      if (accion === 'gift') {
-        // La tarjeta escaneada: qué es y qué saldo tiene. El control que vale es el de la base al guardar la venta.
-        const codigo = normalizarCodigo(req.query.codigo)
-        if (!esCodigo(codigo)) return res.status(400).json({ error: 'El número de la gift card está mal leído: escaneala de nuevo.' })
-        const { data, error } = await sb.from('caja_gift_card').select('codigo, estado, saldo, vence_en').eq('store', store).eq('codigo', codigo).maybeSingle()
-        if (faltaGift(error)) return res.status(409).json({ error: 'Las gift cards todavía no están habilitadas.' })
-        if (error) throw new Error(error.message)
-        if (!data) return res.status(404).json({ error: 'Esa gift card no existe.' })
-        const producto = await productoGift(store)
-        if (producto.error) return res.status(409).json({ error: producto.error })
-        return res.status(200).json({ gift: { fin: enmascarado(codigo), estado: estadoGift(data, fechaLocal(new Date())), saldo: Number(data.saldo) || 0, vence: data.vence_en }, producto })
-      }
+      if (accion === 'gift') return responderGift(req.query.codigo)
 
       if (accion === 'gift-lotes' || accion === 'gift-lote') {
         if (!esAdmin(perfil)) return res.status(403).json({ error: 'Los lotes de gift cards los ve un admin.' })
@@ -1078,6 +1081,12 @@ export default async function handler(req, res) {
         if (error && /ticket_logo/.test(error.message || '')) return res.status(409).json({ error: `Falta correr sql/migrate-caja-logo.sql en la base de ${marca.nombre}.` })
         if (error) throw new Error(error.message)
         return res.status(200).json(logosDeFila(fila))
+      }
+      if (accion === 'gift') {
+        // El número TIPEADO (el lector no la lee) pide el PIN de la encargada: escaneada es que la tarjeta está en la mano.
+        const a = await autorizarPinDeVenta(store, b.encargada && b.encargada.persona, b.encargada && b.encargada.pin)
+        if (a.error) return res.status(a.status).json({ error: a.error })
+        return responderGift(b.codigo)
       }
       if (accion === 'gift-lote') {
         // 🏁 W6 (Bruno, 11-oct): la tarjeta es FÍSICA ⇒ los códigos nacen acá, INACTIVOS, y van a la imprenta.

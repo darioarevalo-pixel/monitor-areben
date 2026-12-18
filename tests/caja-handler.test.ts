@@ -2972,5 +2972,10 @@ describe('caja · gift card', () => {
     const r = await correr(req('GET', { action: 'gift', codigo: 'gc 1111 1111 11h' }))
     expect(r.body).toEqual({ gift: { fin: '····111H', estado: 'activa', saldo: 12000, vence: '2999-01-01' }, producto: { product_id: 900, size_id: 901 } })
     expect((await correr(req('GET', { action: 'gift', codigo: B }))).code).toBe(404)
+    // Tipeada: con el PIN de la encargada; sin él ⛔ se dice nada de la tarjeta.
+    const tipeada = { action: 'gift', codigo: A, encargada: { persona: 'lorena', pin: '1234' } }
+    expect((await correr(req('POST', {}, tipeada))).body?.gift).toMatchObject({ saldo: 12000 })
+    autorizarPinDeVenta.mockResolvedValueOnce({ status: 403, error: 'PIN incorrecto.' })
+    expect((await correr(req('POST', {}, tipeada))).body).toEqual({ error: 'PIN incorrecto.' })
   })
 })

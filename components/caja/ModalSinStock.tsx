@@ -10,8 +10,24 @@ import { storeCaja } from '@/lib/caja/marca'
  * «Autoriza la encargada» al vender lo que el ERP da sin stock (`lib/caja/pin-venta.core.js`): la prenda está en la mano, así que
  * la venta sale con su PIN y queda para contar. Si no, «Volver» y se saca la prenda del pedido.
  */
-export function ModalSinStock({ faltan, error, enviando, onCerrar, onAutorizar }: {
-  faltan: PrendaSinStock[]
+export function ModalSinStock({ faltan, ...resto }: { faltan: PrendaSinStock[] } & Omit<Parameters<typeof ModalPinEncargada>[0], 'children' | 'boton'>) {
+  return (
+    <ModalPinEncargada {...resto} boton="Autorizar y cobrar">
+      El sistema dice que no hay stock de:
+      <ul style={{ margin: `${space[1]}px 0 0`, paddingLeft: space[4] }}>
+        {faltan.map((f) => (
+          <li key={`${f.product_id}:${f.size_id}`}>{f.nombre || 'Producto'}{f.talle ? ` · ${f.talle}` : ''} (hay {Math.max(0, f.hay)}, se lleva {f.pide})</li>
+        ))}
+      </ul>
+      Si el producto está acá, la encargada autoriza y queda para contar.
+    </ModalPinEncargada>
+  )
+}
+
+/** Quién autoriza y su PIN. Lo usan vender sin stock y la gift card con el número TIPEADO (Darío, 13-dic). */
+export function ModalPinEncargada({ children, boton, error, enviando, onCerrar, onAutorizar }: {
+  children: React.ReactNode
+  boton: string
   error: string | null
   enviando: boolean
   onCerrar: () => void
@@ -32,19 +48,11 @@ export function ModalSinStock({ faltan, error, enviando, onCerrar, onAutorizar }
       pie={
         <>
           <Button variant="outline" onClick={onCerrar}>Volver</Button>
-          <Button variant="solid" tone="brand" disabled={falta} loading={enviando} onClick={autorizar}>Autorizar y cobrar</Button>
+          <Button variant="solid" tone="brand" disabled={falta} loading={enviando} onClick={autorizar}>{boton}</Button>
         </>
       }>
       <form onSubmit={(ev) => { ev.preventDefault(); autorizar() }} style={{ display: 'grid', gap: space[3] }}>
-        <div style={{ color: color.mut }}>
-          El sistema dice que no hay stock de:
-          <ul style={{ margin: `${space[1]}px 0 0`, paddingLeft: space[4] }}>
-            {faltan.map((f) => (
-              <li key={`${f.product_id}:${f.size_id}`}>{f.nombre || 'Producto'}{f.talle ? ` · ${f.talle}` : ''} (hay {Math.max(0, f.hay)}, se lleva {f.pide})</li>
-            ))}
-          </ul>
-          Si el producto está acá, la encargada autoriza y queda para contar.
-        </div>
+        <div style={{ color: color.mut }}>{children}</div>
         <Field label="Encargada">
           {personas && personas.length > 0
             ? <Select value={persona} onChange={(ev) => setPersona(ev.target.value)}><option value="">Elegir…</option>{personas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nombre}</option>)}</Select>
