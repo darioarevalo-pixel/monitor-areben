@@ -233,6 +233,8 @@ export type ResumenTurno = {
   aMano?: { ventas: number } & AMano
   /** 🎁 Gift cards del turno: lo usado ⛔ está en `total`; lo cargado sí, por su forma de pago. */
   gift?: { usadas: number; usado: number; vendidas: number; cargado: number }
+  /** 💳 Lo pagado con saldo a favor: ⛔ suma al total. */
+  saldoFavor?: { usos: number; usado: number }
   /** Todas las líneas de esta Caja ya estaban en el ERP al abrirla (BDI desde su corte): GN ⛔ cuenta. Un resumen guardado
    *  antes ⛔ lo trae. */
   soloErp?: boolean
@@ -316,7 +318,11 @@ export const leerGiftCard = (codigo: string, encargada?: { persona: string; pin:
     ? post<GiftConProducto>({ action: 'gift', codigo, encargada }, 'No se pudo leer la gift card.')
     : get<GiftConProducto>(`action=gift&codigo=${encodeURIComponent(codigo)}`, 'No se pudo leer la gift card.')
 
-export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
+/** 💳 El saldo a favor de una clienta por DNI (Bruno 18-dic, «Gift card o DNI»). `cliente` null = ninguna ficha con ese DNI. */
+export const leerSaldoCaja = (doc: string) =>
+  get<{ cliente: { nombre: string } | null; saldo: number }>(`action=saldo&doc=${encodeURIComponent(doc)}`, 'No se pudo leer el saldo a favor.')
+
+export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; saldoPago?: { doc: string; monto: number }; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
 
 /** Un pago de MP que puede ser el de la venta. ⛔ Trae datos de quien pagó. */

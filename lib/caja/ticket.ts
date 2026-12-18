@@ -43,7 +43,7 @@ import { talleVisible } from './ticket-mail.core.js'
 import { MARCA_CAJA } from './marca'
 import { armarSobre, billetesDe } from './conteo.core.js'
 import { sobreEsperado } from './arqueo.core.js'
-import { CUENTA_GIFT, codigoCaja } from './core.core.js'
+import { CUENTA_GIFT, CUENTA_SALDO, codigoCaja } from './core.core.js'
 import { esStunned } from '../lineas.core.js'
 import { renglonesParaMostrar } from './conjuntos.core.js'
 import { numeroDeLaVenta, type Config, type GiftDeVenta, type Venta } from './cliente'
@@ -291,8 +291,10 @@ export function armarTicket(
   }
   // 🎁 Lo pagado con la tarjeta, debajo del TOTAL; y lo que la clienta tiene que saber de su saldo.
   const conGift = t.pagos.filter((p) => p.cuenta === CUENTA_GIFT).reduce((s, p) => s + p.monto, 0)
+  const conSaldo = t.pagos.filter((p) => p.cuenta === CUENTA_SALDO).reduce((s, p) => s + p.monto, 0)
   if (conGift > 0) par('Pagado con gift card', plata(conGift), 9)
-  if (conGift > 0 && t.total - conGift > 0.004) par('Pagado con otra forma', plata(t.total - conGift), 9)
+  if (conSaldo > 0) par('Pagado con saldo a favor', plata(conSaldo), 9)
+  if (conGift + conSaldo > 0 && t.total - conGift - conSaldo > 0.004) par('Pagado con otra forma', plata(t.total - conGift - conSaldo), 9)
   regla()
 
   for (const g of t.giftCards ?? []) {
@@ -468,6 +470,7 @@ export type DatosCierre = {
     total: number
     ventas: number
     gift?: { usadas: number; usado: number; vendidas: number; cargado: number }
+    saldoFavor?: { usos: number; usado: number }
     efectivo: { fondo: number; cobrado: number; deEspera?: number; cobradoGN: number; cobradoERP?: number; cobradoCambios?: number; aportes?: number; salidas: number; esperado: number }
     diferencia?: number
   } | null
@@ -505,6 +508,7 @@ export function armarTicketCierre(t: DatosCierre, ahoraMs: number, partir: Medid
     par('Total vendido', plata(r.total), 10, true)
     if (r.gift?.vendidas) par(`Gift cards cargadas (${r.gift.vendidas})`, plata(r.gift.cargado), 9)
     if (r.gift?.usadas) par(`Pagado con gift card (${r.gift.usadas})`, plata(r.gift.usado), 9)
+    if (r.saldoFavor?.usos) par(`Pagado con saldo a favor (${r.saldoFavor.usos})`, plata(r.saldoFavor.usado), 9)
     regla()
 
     const e = r.efectivo

@@ -57,9 +57,11 @@ import { palabrasDeBusqueda } from '@/lib/caja/buscar.core.js'
 import { avisoDeRenglon, stockSinReservasWeb } from '@/lib/caja/pedidos-web.core.js'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { aplicarPromos } from '@/lib/caja/promos.core.js'
-import { cobroConGift, filasConGift, leerGift, promosSinGift, repartirUso } from '@/lib/caja/gift-cobro.core.js'
+import { cobroConGift, filasConGift, leerGift, leerSaldo, promosSinGift, repartirUso } from '@/lib/caja/gift-cobro.core.js'
 import { normalizarCodigo, pareceGift } from '@/lib/caja/gift.core.js'
 import { ModalGiftCard } from '@/components/caja/ModalGiftCard'
+import { AvisoTarjeta, BotonGiftODni, type UsoDeSaldo } from '@/components/caja/GiftODni'
+import { useLector } from '@/lib/caja/lector'
 import { conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { registrarRespuesta, repetida } from '@/lib/caja/repetida.core.js'
 import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
@@ -152,7 +154,8 @@ import { ESTILO_MEDIO,
 /** `falla`: el pedido está en el estado «Falla» (Bruno, 25-nov): viaja con el carrito para que, al recargar, ⛔ vuelva como una venta. */
 /** `publicidad`: el estado «Publicidad» (Bruno, 25-nov), con la persona y lo que tiene a favor tal como lo escribió la cajera. */
 type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null; /** Los regalos que la clienta dijo que ⛔ quiere (Bruno 8-dic, la tote): el aviso ⛔ se vuelve a abrir en esta venta. */ regaloNo?: string[]; /** 🎁 Las gift cards con que paga, en el orden en que se escanearon. */ gift?: GiftUsada[] }
-type GiftUsada = { codigo: string; fin: string; saldo: number; vence: string | null }
+/** 🎁 Una gift card o 💳 un saldo a favor por DNI (`doc`) con que se paga («Gift card o DNI» del cobro). */
+type GiftUsada = UsoDeSaldo
 
 /** V4: el borrador es de la marca de la pestaña (`storeCaja`). */
 const claveCarrito = () => `caja:borrador:${storeCaja()}`
@@ -758,16 +761,10 @@ function POS() {
   // 🎁 La gift card entra por el buscador de siempre: se escanea y se abre su ventana (cargar o usar).
   const [giftLeida, setGiftLeida] = useState<{ codigo: string; gift: GiftLeida; producto: { product_id: number; size_id: number } } | null>(null)
   // El lector escribe los 13 símbolos de corrido; una persona tarda segundos y lo pegado entra de una vez.
-  const teclas = useRef({ desde: 0, hasta: 0, n: 0 })
-  const anotarTecla = (texto: string) => {
-    const ahora = performance.now(), t = teclas.current
-    teclas.current = texto.length <= 1 ? { desde: ahora, hasta: ahora, n: 1 } : { desde: t.n ? t.desde : ahora, hasta: ahora, n: t.n + 1 }
-  }
-  const fueElLector = (texto: string) => {
-    const { desde, hasta, n } = teclas.current
-    teclas.current = { desde: 0, hasta: 0, n: 0 }
-    return n >= texto.length && hasta - desde < 1000
-  }
+  const { anotarTecla, fueElLector } = useLector()
+  // 🎁 Las tarjetas de la venta recién cobrada: «Recibile la tarjeta» / «Devolvele la tarjeta», de a una. Con transferencia, cuando llega.
+  const [avisoTarjetas, setAvisoTarjetas] = useState<{ fin: string; restante: number }[]>([])
+  const tarjetasEnEspera = useRef(new Map<string, { fin: string; restante: number }[]>())
   const [giftTipeada, setGiftTipeada] = useState<{ codigo: string; error: string | null; enviando: boolean } | null>(null)
   async function autorizarGift(encargada: { persona: string; pin: string }) {
     if (!giftTipeada) return
@@ -798,13 +795,7 @@ function POS() {
     setGiftLeida(null)
     enfocar()
   }
-  function usarGift() {
-    if (!giftLeida) return
-    const { codigo, gift } = giftLeida
-    setBor((b) => ({ ...b, gift: [...(b.gift ?? []), { codigo, fin: gift.fin, saldo: gift.saldo, vence: gift.vence }] }))
-    setGiftLeida(null)
-    enfocar()
-  }
+
 
   async function escanear(texto: string, elegida?: Variante) {
     const c = texto.trim()
@@ -926,10 +917,14 @@ function POS() {
     }
   })()
   // 🎁 Lo que tapan las gift cards: de acá para abajo, las formas de pago cobran SÓLO la diferencia (la MISMA cuenta que el servidor).
-  const giftPagos = aPagar != null && bor.gift?.length ? repartirUso(bor.gift, aPagar).filter((x) => x.monto > 0) : []
-  const usadoGift = Math.round(giftPagos.reduce((s, x) => s + x.monto, 0) * 100) / 100
+  // 💳 El saldo a favor por DNI va en la MISMA lista, en el orden en que se agregó: tapa igual que una tarjeta (Bruno 18-dic).
+  const usos = aPagar != null && bor.gift?.length ? repartirUso(bor.gift, aPagar).filter((x) => x.monto > 0) : []
+  const docDe = (codigo: string) => bor.gift?.find((g) => g.codigo === codigo)?.doc
+  const giftPagos = usos.filter((x) => !docDe(x.codigo))
+  const saldoPago = (() => { const u = usos.find((x) => docDe(x.codigo)); return u ? { doc: docDe(u.codigo) as string, monto: u.monto } : null })()
+  const usadoGift = Math.round(usos.reduce((s, x) => s + x.monto, 0) * 100) / 100
   const restoGift = (() => {
-    if (!filas || !reglas || !giftPagos.length) return null
+    if (!filas || !reglas || !usos.length) return null
     try {
       return filasConGift({ filas, usado: usadoGift, reglas, descuentoVenta })
     } catch {
@@ -1012,7 +1007,9 @@ function POS() {
     try {
       const rg = reglas
       leerGift({ items, usadas: giftPagos, conDescuento: descuentoManual != null })
-      if (restoGift?.cubre) return { c: cobroConGift({ filas, canjes: giftPagos, resto: restoGift, pagos: [], reglas: rg }), pedidos: [], error: null }
+      leerSaldo({ items, saldo: saldoPago })
+      const saldo = saldoPago?.monto ?? 0
+      if (restoGift?.cubre) return { c: cobroConGift({ filas, canjes: giftPagos, saldo, resto: restoGift, pagos: [], reglas: rg }), pedidos: [], error: null }
       if (pagos.some((p) => p.medio == null)) return { c: null, pedidos: [], error: null }
       // Un solo pago: el armado de la forma de pago (con la traba de feria). Varios: lo que repartió la cajera.
       const conBase = (lista: PagoUI[], a: (medio: Medio, monto: number) => number | null) => lista.map((p) => ({ medio: p.medio as Medio, base: a(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }))
@@ -1024,7 +1021,7 @@ function POS() {
             const cuenta = cuentaDe(p.medio as Medio, rg)
             return i === pagos.length - 1 ? { cuenta } : { cuenta, base: aBase(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }
           })
-      return { c: restoGift ? cobroConGift({ filas, canjes: giftPagos, resto: restoGift, pagos: pedidos, reglas: rg }) : cobro({ filas, pagos: pedidos, reglas: rg, descuentoVenta }), pedidos, error: null }
+      return { c: restoGift ? cobroConGift({ filas, canjes: giftPagos, saldo, resto: restoGift, pagos: pedidos, reglas: rg }) : cobro({ filas, pagos: pedidos, reglas: rg, descuentoVenta }), pedidos, error: null }
     } catch (e) {
       return { c: null, pedidos: [], error: (e as Error).message }
     }
@@ -1033,7 +1030,7 @@ function POS() {
   /** Lo que la cajera cobra AHORA: el total menos lo que pagó la gift card. */
   const aCobrar = Math.round(((c?.total ?? 0) - usadoGift) * 100) / 100
   // Los pagos que eligió la cajera: los de las gift cards van adelante.
-  const pagosC = c?.pagos.slice(giftPagos.length) ?? null
+  const pagosC = c?.pagos.slice(usos.length) ?? null
   const pedidos = elCobro.pedidos
   const faltaContestar = preguntaCuotas && seisCuotas == null
 
@@ -1055,7 +1052,8 @@ function POS() {
       filas: filas ? grupos.map(({ indices }) => ({ importe: importeDe(indices) ?? 0 })) : null,
       aPagar,
       cobro: c,
-      gift: usadoGift,
+      gift: Math.round((usadoGift - (saldoPago?.monto ?? 0)) * 100) / 100,
+      saldoFavor: saldoPago?.monto ?? 0,
       medio: !varios && pagos[0]?.medio ? NOMBRE_MEDIO[pagos[0].medio] : null,
       email: bor.email,
       ultima: ultima ? { numero: numeroDeLaVenta(ultima.venta), email: ultima.venta.email } : null,
@@ -1091,6 +1089,8 @@ function POS() {
   function llegoTransferencia(venta: Venta) {
     const ticket = ticketGuardado(venta)
     const regalo = regalos.current.delete(venta.id)
+    const tarjetas = tarjetasEnEspera.current.get(venta.id)
+    if (tarjetas) { tarjetasEnEspera.current.delete(venta.id); setAvisoTarjetas(tarjetas) }
     setUltima({ venta, ticket, regalo })
     avisar(ventaLlego(venta) ? 'ok' : 'ojo')
     imprimir(ticket, ahora(), regalo ? 'regalo' : 'ticket').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))
@@ -1155,6 +1155,8 @@ function POS() {
     const id = yaSeCobroAca(bor.id) ? nuevoId() : bor.id
     setBor((b) => (b.enviado && b.id === id ? b : { ...b, id, enviado: true }))
     const conRegalo = regalo
+    // 🎁 Al terminar (Bruno 18-dic): qué hacer con cada tarjeta, con el saldo que le queda (lo usado lo descontó la base al guardar).
+    const tarjetasUsadas = (bor.gift ?? []).filter((g) => !g.doc).map((g) => ({ fin: g.fin, restante: Math.round((g.saldo - (giftPagos.find((x) => x.codigo === g.codigo)?.monto ?? 0)) * 100) / 100 }))
     let ventanaPin = false
     try {
       const r = await confirmarVenta({
@@ -1163,6 +1165,7 @@ function POS() {
         items: bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name, sku: r.variante.sku ?? null, linea: esStunnedVariante(r.variante) ? 'stunned' : 'zattia', foto: r.foto, precioLista: r.precioLista ?? null, repetida: r.repetida ?? null })),
         pagos: publicidadCubre ? [] : pedidos,
         ...(giftPagos.length ? { giftPagos } : {}),
+        ...(saldoPago ? { saldoPago } : {}),
         total: publicidadCubre ? 0 : (c?.total ?? 0),
         descuentoVenta: enPublicidad ? null : descuentoManual,
         publicidad: enPublicidad && bor.publicidad && aFavorN != null ? (canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }) : null,
@@ -1172,6 +1175,10 @@ function POS() {
         ...(encargada ? { encargada } : {}),
       })
       anotarCobrada(r.venta.id)
+      if (tarjetasUsadas.length) {
+        if (r.venta.estado === 'esperando_pago') tarjetasEnEspera.current.set(r.venta.id, tarjetasUsadas)
+        else setAvisoTarjetas(tarjetasUsadas)
+      }
       setSinStock(null)
       // La venta quedó guardada (en GN, pendiente o esperando la transferencia): el carrito se cierra y nace otro id.
       setBor({ id: nuevoId(), renglones: [], email: '', descuentoVenta: null })
@@ -1579,12 +1586,11 @@ pendientes
               El número de la gift card se escribió a mano. Con la tarjeta en la mano, escaneala; si el lector no la lee, autoriza la encargada.
             </ModalPinEncargada>
           )}
+          {avisoTarjetas[0] && <AvisoTarjeta tarjeta={avisoTarjetas[0]} onCerrar={() => { setAvisoTarjetas((l) => l.slice(1)); enfocar() }} />}
           {giftLeida && (
             <ModalGiftCard
               gift={giftLeida.gift}
-              usarBloqueado={bor.renglones.some((r) => r.gift) ? 'Una gift card no se paga con otra gift card.' : null}
-              cargarBloqueado={bor.gift?.length ? 'Una gift card no se paga con otra gift card.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
-              onUsar={usarGift}
+              cargarBloqueado={bor.gift?.some((g) => !g.doc) ? 'Una gift card no se paga con otra gift card.' : bor.gift?.length ? 'Una gift card no se paga con saldo a favor.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
               onCargar={cargarGift}
               onCerrar={() => {
                 setGiftLeida(null)
@@ -1696,14 +1702,14 @@ pendientes
                   {(bor.gift ?? []).map((g) => (
                     <div key={g.codigo} style={{ display: 'flex', alignItems: 'center', gap: space[2], background: color.successBg, borderRadius: radius.md, padding: `${space[2]}px ${space[3]}px`, fontSize: font.md, color: color.ink }}>
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <b>Gift card {g.fin}</b>
+                        <b>{g.doc ? `Saldo a favor · ${g.nombre}` : `Gift card ${g.fin}`}</b>
                         <span style={{ color: color.mut, fontSize: font.sm }}> · saldo {plata(g.saldo)}</span>
                       </span>
-                      <b style={{ fontVariantNumeric: 'tabular-nums' }}>−{plata(giftPagos.find((x) => x.codigo === g.codigo)?.monto ?? 0)}</b>
+                      <b style={{ fontVariantNumeric: 'tabular-nums' }}>−{plata(usos.find((x) => x.codigo === g.codigo)?.monto ?? 0)}</b>
                       <Button size="sm" variant="ghost" onClick={() => setBor((b) => ({ ...b, gift: (b.gift ?? []).filter((x) => x.codigo !== g.codigo) }))}>Sacar</Button>
                     </div>
                   ))}
-                  {giftPagos.length > 0 && <Notice tone={giftCubre ? 'success' : 'warning'}>{giftCubre ? 'La gift card cubre toda la compra.' : `Falta pagar ${plata(aPagarC ?? 0)}: elegí con qué.`}</Notice>}
+                  {usos.length > 0 && <Notice tone={giftCubre ? 'success' : 'warning'}>{giftCubre ? `${giftPagos.length ? 'La gift card' : 'El saldo a favor'} cubre toda la compra.` : `Falta pagar ${plata(aPagarC ?? 0)}: elegí con qué.`}</Notice>}
                   {giftCubre ? null : sinMedios ? (
                     <Notice tone="danger">Formas de pago sin cargar: correr sql/migrate-caja-medios.sql.</Notice>
                   ) : (
@@ -1783,6 +1789,10 @@ pendientes
                           </button>
                         )
                       })}
+                      {/* 🎁 Bruno 18-dic: usar la gift card o el saldo a favor es una forma de pago más, «Gift card o DNI». */}
+                      {storeCaja() === 'zattia' && !enCambio && !enFalla && !enPublicidad && (
+                        <BotonGiftODni yaUsadas={(bor.gift ?? []).map((g) => g.codigo)} onUsar={(u) => setBor((b) => ({ ...b, gift: [...(b.gift ?? []), u] }))} />
+                      )}
                     </div>
                     {varios &&
                       (repartoOferta ? (

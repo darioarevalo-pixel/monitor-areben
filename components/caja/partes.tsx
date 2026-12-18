@@ -7,7 +7,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
-import { CUENTA_GIFT, MODOS_OFERTA, NOMBRE_MEDIO, msjOferta, ofertaDe } from '@/lib/caja/core.core.js'
+import { CUENTA_GIFT, CUENTA_SALDO, MODOS_OFERTA, NOMBRE_MEDIO, msjOferta, ofertaDe } from '@/lib/caja/core.core.js'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { porFormaDePago } from '@/lib/caja/cierre.core.js'
 import { MARCA_CAJA, storeCaja } from '@/lib/caja/marca'
@@ -796,7 +796,9 @@ export function VariosPagos({
  * grande debajo de una línea punteada. Los números son los de `cobro()`: acá ⛔ se calcula nada.
  */
 export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVenta: number; total: number; pagos: { cuenta: number; porcentaje: number; descuento: number; redondeo: number; monto: number }[] }; nombreCuenta: (id: number) => string }) {
-  const conGift = c.pagos.filter((p) => p.cuenta === CUENTA_GIFT).reduce((s, p) => s + p.monto, 0)
+  const deGift = c.pagos.filter((p) => p.cuenta === CUENTA_GIFT).reduce((s, p) => s + p.monto, 0)
+  const deSaldo = c.pagos.filter((p) => p.cuenta === CUENTA_SALDO).reduce((s, p) => s + p.monto, 0)
+  const conGift = deGift + deSaldo
   const linea = (izq: string, der: string, tinta: string = color.ink2) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], fontSize: font.md, color: tinta }}>
       <span>{izq}</span>
@@ -816,7 +818,8 @@ export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVent
       ))}
       {/* 🎁 Con gift card, el número grande es lo que hay que COBRAR ahora. */}
       {conGift > 0 && linea('Total', plata(c.total))}
-      {conGift > 0 && linea('Gift card', `−${plata(conGift)}`, color.successInk)}
+      {deGift > 0 && linea('Gift card', `−${plata(deGift)}`, color.successInk)}
+      {deSaldo > 0 && linea('Saldo a favor', `−${plata(deSaldo)}`, color.successInk)}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[2], borderTop: `1px dashed ${color.line2}` }}>
         <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>{conGift > 0 ? 'A cobrar' : 'Total'}</span>
         <strong style={{ fontSize: 32, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{plata(Math.round((c.total - conGift) * 100) / 100)}</strong>
@@ -2031,6 +2034,7 @@ export function ResumenTurnoDatos({
           {[r.gift.vendidas > 0 && `Gift cards cargadas: ${r.gift.vendidas} por ${plata(r.gift.cargado)}`, r.gift.usadas > 0 && `Pagado con gift card: ${plata(r.gift.usado)} (no suma al total)`].filter(Boolean).join(' · ')}
         </span>
       )}
+      {r.saldoFavor && <span style={{ fontSize: font.sm, color: color.mut }}>Pagado con saldo a favor: {plata(r.saldoFavor.usado)} (no suma al total)</span>}
       <div>
         <Button size="sm" variant="ghost" onClick={() => setVerDetalle(!verDetalle)}>
           {verDetalle ? 'Ocultar detalle' : 'Ver detalle'}

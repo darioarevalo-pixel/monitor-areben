@@ -53,6 +53,8 @@
 //   GET  ?recurso=caja&action=gift&codigo=… → la tarjeta escaneada: { gift: { fin, estado, saldo, vence }, producto } (parte 2)
 //   POST ?recurso=caja  { action: 'gift', codigo, encargada: { persona, pin } } → lo mismo, con el número TIPEADO
 //        En `confirmar`: el renglón de la que se vende lleva `gift: <código>`; con las que se paga, `giftPagos: [{ codigo, monto }]`.
+//   GET  ?recurso=caja&action=saldo&doc=…   → 💳 el saldo a favor de la clienta por DNI (Bruno 18-dic, «Gift card o DNI»): { cliente, saldo }
+//        En `confirmar`: `saldoPago: { doc, monto }`. Lo vuelve a mirar el motor al registrar la venta (`SALDO_INSUFICIENTE`).
 //   POST ?recurso=caja  { action: 'promos', promos }       → sólo admin: la lista entera de promos (W5), en `caja_config.reglas.promos`
 //   POST ?recurso=caja  { action: 'arqueo', id, contado, nota?, corregir? } → sólo admin: el ARQUEO del sobre de una caja
 //        cerrada (`lib/caja/arqueo.core.js`): llegó bien (⇒ Lista) o con diferencia (nota obligatoria). ⛔ Toca el cierre.
@@ -134,8 +136,9 @@ import { canjeParaCobrar, canjesParaElPos, entregarCanjeEnPos } from './_caja-ca
 /** «Publicidad con saldo»: cuántos días para atrás se miran. */
 const DIAS_PUBLICIDAD = 120
 import { MAX_LOTE, csvDeLote, enmascarado, esCodigo, estadoGift, generarCodigos, normalizarCodigo } from '../lib/caja/gift.core.js'
-import { cobroConGift, errorDeGift, filasConGift, leerGift, promosSinGift } from '../lib/caja/gift-cobro.core.js'
-import { CUENTA_GIFT } from '../lib/caja/core.core.js'
+import { cobroConGift, errorDeGift, filasConGift, leerGift, leerSaldo, promosSinGift } from '../lib/caja/gift-cobro.core.js'
+import { CUENTA_GIFT, CUENTA_SALDO } from '../lib/caja/core.core.js'
+import { saldoDeClienta } from './_erp.js'
 
 // 🔑 La marca es CONFIGURACIÓN (rediseño, fase 5 + V4): el nombre, el local, el depósito, el modo Local,
 // los tokens de GN y la siembra de las formas de pago salen de `lib/caja/marcas.core.js`. Zattia y BDI
@@ -961,6 +964,12 @@ export default async function handler(req, res) {
         return res.status(200).json({ turno: data, sobre: sobreEsperado(data, billetesDe()), billetes: billetesDelSobre(data, billetesDe()) })
       }
       if (accion === 'gift') return responderGift(req.query.codigo)
+      if (accion === 'saldo') {
+        // 💳 El saldo a favor es del libro REAL de la marca (la Caja vende al ERP desde el corte): ⛔ el de prueba.
+        if (store !== 'zattia') return res.status(400).json({ error: 'El saldo a favor en el cobro es de Zattia.' })
+        const r = await saldoDeClienta({ marca: store, doc: req.query.doc, prueba: false })
+        return res.status(r.status || 200).json(r.status ? { error: r.error === 'Documento inválido' ? 'El DNI va con 7 u 8 números.' : r.error } : r)
+      }
 
       if (accion === 'gift-lotes' || accion === 'gift-lote') {
         if (!esAdmin(perfil)) return res.status(403).json({ error: 'Los lotes de gift cards los ve un admin.' })
@@ -1462,7 +1471,9 @@ export default async function handler(req, res) {
           const guardada = previa.data.payload && previa.data.payload.gift
           const firma = (xs) => JSON.stringify((xs || []).map((x) => `${normalizarCodigo(x.codigo)}:${Number(x.monto)}`).sort())
           const mismasGift = firma(guardada && guardada.canjes) === firma(b.giftPagos) && firma(guardada && guardada.ventas) === firma((Array.isArray(b.items) ? b.items : []).filter((it) => it && it.gift).map((it) => ({ codigo: it.gift, monto: it.precio })))
-          if (!mismasGift || !mismaVenta({ ...previa.data, pagos: previa.data.pagos.filter((p) => Number(p.cuenta) !== CUENTA_GIFT) }, b)) {
+          const firmaSaldo = (s) => (s && s.doc ? `${String(s.doc).replace(/\D/g, '')}:${Number(s.monto)}` : '')
+          const mismoSaldo = firmaSaldo(previa.data.payload && previa.data.payload.saldo) === firmaSaldo(b.saldoPago)
+          if (!mismasGift || !mismoSaldo || !mismaVenta({ ...previa.data, pagos: previa.data.pagos.filter((p) => Number(p.cuenta) !== CUENTA_GIFT && Number(p.cuenta) !== CUENTA_SALDO) }, b)) {
             const v = previa.data
             const cual = v.gn_number ? `#${v.gn_number}` : `provisoria ${String(v.id).slice(0, 8).toUpperCase()}`
             return res.status(409).json({ error: `Con este número ya se cobró la venta ${cual} por ${pesos(v.total)}, con otro pedido. Si el pedido de ahora es otro, cobralo como venta nueva.`, yaCobrada: true, venta: sinPayload(v) })
@@ -1478,10 +1489,21 @@ export default async function handler(req, res) {
         if (!puedeUsarPOS(turno, perfil)) return res.status(403).json({ error: `La caja la abrió ${turno.abierto_por || 'otra cuenta'}: sólo esa cuenta puede cobrar.`, otraCuenta: true })
         const reglas = await reglasDeHoy((await leerConfig()).reglas)
         let filas, c, payload, espera, conPromo, descuentoVenta, publicidad, publicidadCubre = false
-        let gift = null
+        let gift = null, saldoUso = null
         try {
           gift = leerGift({ items: b.items, usadas: b.giftPagos, conDescuento: b.descuentoVenta != null || b.publicidad != null })
           if (gift && gift.canjes.length && b.publicidad != null) throw new Error('Con publicidad no se usa una gift card.')
+          // 💳 El saldo a favor por DNI (Bruno 18-dic): se mira ACÁ (la cajera lo vio hace un rato) y lo vuelve a exigir el motor al registrar.
+          saldoUso = leerSaldo({ items: b.items, saldo: b.saldoPago })
+          if (saldoUso && b.publicidad != null) throw new Error('Con publicidad no se usa saldo a favor.')
+          if (saldoUso) {
+            if (store !== 'zattia') throw new Error('El saldo a favor en el cobro es de Zattia.')
+            const s = await saldoDeClienta({ marca: store, doc: saldoUso.doc, prueba: false })
+            if (s.status) return res.status(s.status === 400 ? 400 : 503).json({ error: `${s.error}. La venta NO se guardó.` })
+            if (!s.cliente) throw new Error(`Ninguna clienta con el DNI ${saldoUso.doc}.`)
+            if (s.saldo + 0.004 < saldoUso.monto) return res.status(409).json({ error: `${s.cliente.nombre} tiene ${pesos(s.saldo)} a favor: sacá el saldo y volvé a buscarlo.` })
+            saldoUso = { ...saldoUso, nombre: s.cliente.nombre }
+          }
           if (gift && gift.ventas.length) {
             const g = await productoGift(store)
             if (g.error) return res.status(503).json({ error: `${g.error} La venta NO se guardó.` })
@@ -1533,7 +1555,8 @@ export default async function handler(req, res) {
           const aManoVenta = b.descuentoVenta == null ? null : { tipo: b.descuentoVenta.tipo, valor: b.descuentoVenta.valor }
           descuentoVenta = publicidad ? null : aManoVenta ?? (conPromo.venta ? { tipo: 'pesos', valor: conPromo.venta.pesos, sinFeria: true } : null)
           // 🎁 Con gift card, la diferencia se exige y se cobra sobre lo que la tarjeta ⛔ tapó (`gift-cobro.core.js`).
-          const resto = gift && gift.canjes.length ? filasConGift({ filas, usado: centavosJs(gift.canjes.reduce((s, x) => s + x.monto, 0)), reglas, descuentoVenta }) : null
+          const usado = centavosJs((gift ? gift.canjes.reduce((s, x) => s + x.monto, 0) : 0) + (saldoUso ? saldoUso.monto : 0))
+          const resto = usado > 0 ? filasConGift({ filas, usado, reglas, descuentoVenta }) : null
           const aCobrar = resto ? resto.filas : filas
           const giftCubre = !!resto && resto.cubre
           if (reglas.medios && !publicidadCubre && !giftCubre) exigirFeria({ filas: aCobrar, pagos: b.pagos || [], reglas })
@@ -1543,11 +1566,11 @@ export default async function handler(req, res) {
             const usaPromo = (b.pagos || []).some((p) => Number(p && p.cuenta) === reglas.medios.credito.promo)
             exigirCuentas({ filas: aCobrar, pagos: b.pagos || [], reglas, descuentoVenta: resto ? resto.descuentoVenta : publicidad ? descuentoDePublicidad(publicidad, filas.reduce((t, f) => t + f.importe, 0)) : descuentoVenta, promoCreditoHoy: usaPromo ? await promoCreditoHoy() : false })
           }
-          c = resto ? cobroConGift({ filas, canjes: gift.canjes, resto, pagos: b.pagos || [], reglas }) : publicidad ? cobroConPublicidad({ filas, pagos: b.pagos || [], reglas, publicidad }) : cobro({ filas, pagos: b.pagos, reglas, descuentoVenta })
+          c = resto ? cobroConGift({ filas, canjes: gift ? gift.canjes : [], saldo: saldoUso ? saldoUso.monto : 0, resto, pagos: b.pagos || [], reglas }) : publicidad ? cobroConPublicidad({ filas, pagos: b.pagos || [], reglas, publicidad }) : cobro({ filas, pagos: b.pagos, reglas, descuentoVenta })
           espera = montoAEsperar(c.pagos, reglas)
           // Con todo a favor ⛔ hay pagos y GN ⛔ toma una venta sin pagos: ésa va SÓLO al ERP (se frena abajo si fuera a GN). `payload` es NOT NULL.
           // Con gift card, la venta va SÓLO al ERP (se frena abajo): el payload guarda las tarjetas, ⛔ la venta de GN.
-          payload = gift ? { gift } : publicidadCubre ? { publicidad: true } : armarVentaGN({ filas, pagos: c.pagos, modoLocal: marca.modoLocal, integrationId: id, fecha: fechaLocal(new Date()), email, cajera: perfil.name || null })
+          payload = gift || saldoUso ? { ...(gift ? { gift } : {}), ...(saldoUso ? { saldo: saldoUso } : {}) } : publicidadCubre ? { publicidad: true } : armarVentaGN({ filas, pagos: c.pagos, modoLocal: marca.modoLocal, integrationId: id, fecha: fechaLocal(new Date()), email, cajera: perfil.name || null })
         } catch (e) {
           return res.status(400).json({ error: e.message })
         }
@@ -1595,6 +1618,7 @@ export default async function handler(req, res) {
         }
         if (aDonde.error) return res.status(400).json({ error: aDonde.error, mixto: true })
         if (gift && (aDonde.destino !== 'erp' || aDonde.marca !== store)) return res.status(400).json({ error: 'La gift card es de Zattia: los productos de Stunned se cobran aparte.' })
+        if (saldoUso && (aDonde.destino !== 'erp' || aDonde.marca !== store)) return res.status(400).json({ error: 'El saldo a favor es de Zattia: los productos de Stunned se cobran aparte.' })
         if (publicidadCubre && aDonde.destino !== 'erp') return res.status(400).json({ error: 'Lo que tiene a favor cubre toda la compra: eso se registra sólo en Areben Gestión, y esta marca todavía vende por Gestión Nube.' })
         // Lo que va a GN sin su token ⛔ se guarda: la venta quedaría cobrada y sin salir.
         if (aDonde.destino !== 'erp' && !token) return res.status(500).json({ error: FALTA_TOKEN_GN })

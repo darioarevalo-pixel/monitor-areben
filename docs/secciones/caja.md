@@ -700,6 +700,21 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 - **Para publicar, en este orden:** motor a `main` → `node scripts/traer-motor.mjs ~/areben-motor` → `sql/120` y
   `sql/migrate-caja-gift-uso.sql` en Zattia → Monitor. Pruebas: `tests/caja-gift*.test.ts`, `scripts/probar-gift-pg.mjs`.
 
+### Parte 3 — «Gift card o DNI» en el cobro (Bruno 18-dic-2026, rama `gift-cobro`)
+
+- 🏁 **Usar la tarjeta ⛔ es del buscador**: el buscador sólo VENDE, recarga y muestra el saldo (`ModalGiftCard`, ⛔ «Usar en esta compra»).
+  Usarla es una FORMA DE PAGO más del cobro, la tarjeta **«Gift card o DNI»** (`components/caja/GiftODni.tsx`): busca por número de tarjeta
+  o por DNI, muestra saldo y vencimiento, y «Usar». Tipeado (⛔ escaneado) ⇒ encargada y PIN (`useLector`, `lib/caja/lector.ts`, el MISMO
+  del buscador).
+- 💳 **El saldo a favor por DNI sale JUNTO con la gift card** y paga igual: a lista, tapa primero la oferta (`cobroConGift({ saldo })`). Cuenta
+  `CUENTA_SALDO` (99000002, ⛔ de GN): `registrarEnErp` la traduce al uuid de la cuenta «Saldo a favor» del motor y la venta lleva
+  `cliente: { doc }` (`payload.saldo`). El saldo es del libro REAL (`saldoDeClienta`, `prueba: false`); `confirmar` lo mira y el motor lo
+  vuelve a exigir al registrar (`SALDO_INSUFICIENTE`, con la ficha bloqueada). ⛔ Compra una gift card (`leerSaldo`), ⛔ con publicidad.
+  Lo usado ⛔ suma al total ni al efectivo del cierre (`resumen.saldoFavor`).
+- Al terminar, **`AvisoTarjeta`** por cada tarjeta: sin saldo ⇒ «Tarjeta sin saldo · Recibile la tarjeta ····XXXX»; con saldo ⇒ «Saldo
+  restante $X · Devolvele la tarjeta ····XXXX». Con transferencia, cuando llega.
+- 🔑 **DNI obligatorio para DEJAR saldo a favor** (motor `faltaDniParaSaldo`, `FALTA_DNI`): cambio, anulación, diferencia y cambio con envío.
+
 ## Regalo y textos (13-oct-2026, Bruno)
 
 - 🎁 **«Regalo»** en el pie del cobro: imprime el ticket + el **ticket de cambio** en **DOS órdenes de
