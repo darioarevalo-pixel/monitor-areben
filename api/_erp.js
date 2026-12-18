@@ -117,7 +117,8 @@ import { NO_SIN_PAGAR, STATUS_POR_COBRAR, armarPedidosSinPagar, cobradosEnGN } f
 import { ARMADO, DEVUELTA } from '../motor/venta/pago-tn.mjs'
 import { aLaListaDeLaCaja } from '../motor/venta/armar.mjs'
 import { esEntregadoSinCobrarTN } from '../motor/venta/pago-tn.mjs'
-import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, sinCostos } from '../lib/erp/precio.core.js'
+import { TRABAJO_PRECIO } from '../lib/liquidacion/erp.core.js'
+import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, planDePrecio, sinCostos } from '../lib/erp/precio.core.js'
 import { configPg } from '../lib/pg.core.js'
 import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
@@ -2012,6 +2013,8 @@ export async function precioDeProducto({ marca, producto, costos }) {
  * §13): una fila nueva `fuente = 'carga'` que manda sobre las copias de GN y TN. 🔴 Mientras GN vive, ⛔ cambia lo que
  * cobra la Caja ni lo que muestra TN: queda en el ERP. La marca del motor es la LÍNEA del producto (Stunned adentro de la
  * base de Zattia, por el SKU).
+ * 🔑 Online y Oferta son lo que muestra Tienda Nube (#c79b8036, 16-dic): al guardarlos se AVISA el envío (`precio-tn`, la cola del
+ * motor, cada minuto), ⛔ se espera a la corrida de GitHub; y qué pasa con la Oferta lo dice `planDePrecio`.
  */
 export async function cargarPrecioCosto({ marca, body, usuario }, deps = {}) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
@@ -2023,19 +2026,58 @@ export async function cargarPrecioCosto({ marca, body, usuario }, deps = {}) {
   if (!inv.data.length) return { status: 404, error: 'El producto no existe.' }
   const linea = lineaDelProducto(marca, inv.data.map((x) => x.sku))
   const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conMotor(marca, 'Cargar precios', fn)
-  return correr(async (db) => {
+  const guardado = await correr(async (db) => {
     const { cargarPrecio, cargarCosto } = await import('../motor/venta/precio.mjs')
     const comun = { marca: linea, product_id: Number(c.producto), vigente_desde: c.desde, usuario: usuario || 'admin', motivo: c.motivo }
-    const r = c.que === 'precio'
-      ? await cargarPrecio(db, { ...comun, lista: c.lista, precio: c.monto })
-      : await cargarCosto(db, { ...comun, costo: c.monto, proveedor: c.proveedor, proveedor_id: c.proveedorId })
+    let r, plan = null
+    if (c.que === 'precio' && ['online', 'oferta'].includes(c.lista)) {
+      // Los dos precios en la MISMA transacción: ⛔ queda el Online nuevo con la Oferta vieja a medias.
+      await db.query('begin')
+      try {
+        const { rows } = await db.query(`select lista, precio, fuente from precio_lista where marca = $1 and product_id = $2 and lista in ('online', 'oferta')`, [linea, Number(c.producto)])
+        const antes = Object.fromEntries(rows.map((f) => [f.lista, f]))
+        plan = planDePrecio({ lista: c.lista, online: antes.online?.precio, oferta: antes.oferta?.precio, fuente: antes.oferta?.fuente, nuevo: c.monto, decision: c.decision })
+        if (plan.error || plan.falta) {
+          await db.query('rollback')
+          return { status: 409, error: plan.error ?? 'El producto está en oferta: elegí qué hacer con ella.' }
+        }
+        r = await cargarPrecio(db, { ...comun, lista: c.lista, precio: c.monto })
+        if (r.ok && plan.cargaOferta != null) {
+          const o = await cargarPrecio(db, { ...comun, lista: 'oferta', precio: plan.cargaOferta, motivo: plan.cargaOferta === c.monto ? 'Sin oferta: igual al precio Online' : c.motivo })
+          if (!o.ok) r = o
+        }
+        await db.query(r.ok ? 'commit' : 'rollback')
+      } catch (e) {
+        await db.query('rollback').catch(() => {})
+        throw e
+      }
+    } else {
+      r = c.que === 'precio'
+        ? await cargarPrecio(db, { ...comun, lista: c.lista, precio: c.monto })
+        : await cargarCosto(db, { ...comun, costo: c.monto, proveedor: c.proveedor, proveedor_id: c.proveedorId })
+    }
     if (!r.ok) return { status: 409, error: r.error.mensaje }
     // Sin «desde» tiene que valer YA: si lo vigente ⛔ es lo recién cargado, se dice (⛔ «cargado» callado).
     const fila = r.precio ?? r.costo, v = r.vigente
     const esLaMisma = v && v.fuente === 'carga' && Number(v[c.que]) === Number(fila[c.que]) && Date.parse(v.vigente_desde) === Date.parse(fila.vigente_desde)
     const aviso = !c.desde && !esLaMisma ? 'Guardado, pero sigue valiendo el precio anterior: revisá el historial.' : null
-    return { ok: true, futuro: !!c.desde, aviso }
+    return { ok: true, futuro: !!c.desde, aviso, vende: plan?.vende ?? null }
   })
+  // Con fecha futura ⛔ hay nada para mandar hoy: ese día lo toma la corrida del motor.
+  if (!guardado.ok || guardado.futuro || c.que !== 'precio' || !['online', 'oferta'].includes(c.lista)) return guardado
+  // 🔴 El precio YA quedó guardado: si el aviso falla ⛔ se contesta un error (se cargaría dos veces), se dice que va a tardar.
+  const avisado = await (deps.avisarTienda ?? avisarPrecioTienda)(linea, usuario).catch((e) => { console.error('[erp] avisar el precio a Tienda Nube:', e?.message); return false })
+  return avisado ? guardado : { ...guardado, aviso: [guardado.aviso, 'El precio puede tardar unas horas en llegar a Tienda Nube.'].filter(Boolean).join(' ') }
+}
+
+/** Deja el envío de precio de esa tienda en la cola del motor (vive en la base de BDI). Dos avisos seguidos son UNO. */
+async function avisarPrecioTienda(linea, usuario) {
+  const r = await conMotor('bdi', 'Avisar el precio', async (db) => {
+    const { avisar } = await import('../motor/evento.mjs')
+    await avisar(db, { tipo: TRABAJO_PRECIO, clave: linea, origen: `precio:${usuario || 'monitor'}`.slice(0, 60) })
+    return { ok: true }
+  })
+  return r?.ok === true
 }
 
 /**

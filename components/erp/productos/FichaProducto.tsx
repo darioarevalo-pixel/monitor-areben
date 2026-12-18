@@ -18,7 +18,7 @@ import { DatoFicha, DatosFicha, FichaCostado, Historial, type HechoHistorial, ty
 import { usePantallaAngosta } from '@/lib/movil'
 import { ChipEstado, cuandoCorto } from '@/components/ui/PiezasLista'
 import { editarProductoErp, leerHistorialDeEdicion, leerPrecioDeProducto, soltarPrecio, type FilaPrecio, type HechoEdicion, type FilaProducto, type MarcaErp, type PrecioDeProducto } from '@/lib/erp/cliente'
-import { NOMBRE_FUENTE } from '@/lib/erp/precio.core.js'
+import { hayOferta, NOMBRE_FUENTE } from '@/lib/erp/precio.core.js'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { DEPOSITOS } from '@/lib/erp/stock-lista.core.js'
@@ -205,9 +205,13 @@ export function FichaProducto({ marca, producto, fila, cargarAbierto, onCerrar, 
                 {['Lista', 'Areben Gestión', 'Tienda Nube', ...(configura ? [''] : [])].map(encabezado)}
                 {[
                   ...f.listas.map((l) => {
+                    // Bruno 16-dic: «si no hay promo, solo tiene que estar el de lista» ⇒ una Oferta igual al Online (la que deja una
+                    // campaña sacada) ⛔ se muestra como precio, y lo que la copia dice «Igual a Online».
+                    const sinOferta = !hayOferta(f.listas.find((x) => x.lista === 'online')?.precio, f.listas.find((x) => x.lista === 'oferta')?.precio)
+                    if (l.lista === 'oferta' && sinOferta) return { k: 'precio:oferta', nombre: l.nombre, valor: null, tn: f.tn?.promocional ?? undefined, detalle: 'Sin oferta', l: { ...l, puedeSoltar: false } }
                     const tn = l.lista === 'online' ? f.tn?.precio : l.lista === 'local' || l.lista === 'oferta' ? f.tn?.cobra : null
                     // Darío 20-nov: una lista que copia a otra lo dice («Igual a Online»); la cargada a mano, con su fecha y «Igualar a …».
-                    const detalle = l.deLista ? `Igual a ${nombreLista(l.deLista)}` : l.fuente ? `${FUENTE[l.fuente] ?? l.fuente}${l.desde ? ` · ${cuandoCorto(l.desde)}` : ''}` : 'Sin precio'
+                    const detalle = l.deLista ? `Igual a ${nombreLista(l.deLista === 'oferta' && sinOferta ? 'online' : l.deLista)}` : l.fuente ? `${FUENTE[l.fuente] ?? l.fuente}${l.desde ? ` · ${cuandoCorto(l.desde)}` : ''}` : 'Sin precio'
                     return { k: `precio:${l.lista}`, nombre: l.nombre, valor: l.precio, tn: l.lista === 'mayorista' ? undefined : tn, detalle, l }
                   }),
                   // Sin `costos` el servidor ⛔ manda el costo: la fila ⛔ se dibuja (⛔ un «Sin costo» que mienta).
