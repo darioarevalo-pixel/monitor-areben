@@ -92,6 +92,16 @@ export async function cuentasRealesDeCaja(store) {
   return r;
 }
 
+/** El producto «Gift card» del ERP (motor sql/120: `producto.clase = 'gift_card'`), para el renglón de la que se vende. ⛔ Lanza. */
+export async function productoGift(store) {
+  const r = await conMotor(store, async (db) => {
+    const { rows } = await db.query(`select p.id::text as product_id, v.size_id::text from producto p join variante v on v.product_id = p.id
+      where p.marca = $1 and to_jsonb(p) ->> 'clase' = 'gift_card' order by p.id limit 1`, [store])
+    return rows[0] ? { product_id: Number(rows[0].product_id), size_id: Number(rows[0].size_id) } : { error: 'Las gift cards todavía no están habilitadas.' }
+  })
+  return r.sinConexion ? { error: 'Areben Gestión no está conectado.' } : r
+}
+
 async function anotarCada(db, registrarVenta, ventas) {
   const r = { anotadas: 0, yaEstaban: 0, fallidas: [] }
   for (const v of ventas) {

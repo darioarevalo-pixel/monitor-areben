@@ -43,10 +43,10 @@ import { talleVisible } from './ticket-mail.core.js'
 import { MARCA_CAJA } from './marca'
 import { armarSobre, billetesDe } from './conteo.core.js'
 import { sobreEsperado } from './arqueo.core.js'
-import { codigoCaja } from './core.core.js'
+import { CUENTA_GIFT, codigoCaja } from './core.core.js'
 import { esStunned } from '../lineas.core.js'
 import { renglonesParaMostrar } from './conjuntos.core.js'
-import { numeroDeLaVenta, type Config, type Venta } from './cliente'
+import { numeroDeLaVenta, type Config, type GiftDeVenta, type Venta } from './cliente'
 
 /** `importe` es lo que queda después del descuento a mano de esa prenda (si lo hubo). */
 /** `promos`: las que le tocaron (W5): el descuento del renglón sale con su nombre, ⛔ «Descuento». */
@@ -66,6 +66,8 @@ export type DatosTicket = {
    *  SE LLEVA (⛔ «-1» ni montos en negativo) y el final como un ticket: «Subtotal» (la diferencia, a lista), los descuentos de
    *  la forma de pago sobre la diferencia y «TOTAL» —los dos, porque de ahí se ve si hay diferencia (23:15)—. */
   cambio?: { origen: string; aFavor: number; saldo: number | null; saldoUsado: number }
+  /** 🎁 Las gift cards de la venta: cuánto se cargó o se usó, el saldo y hasta cuándo valen. */
+  giftCards?: GiftDeVenta[]
   /** El id de la venta en la Caja (uuid): de ahí sale el número provisorio. */
   id: string
   renglones: RenglonTicket[]
@@ -110,6 +112,7 @@ export function ticketDeVenta(venta: Venta, config: Pick<Config, 'politica_cambi
       promos: r.promos ?? null,
       stunned: esStunned(r.sku),
     })),
+    giftCards: venta.gift_tarjetas ?? [],
     subtotal: venta.subtotal,
     pagos: venta.pagos,
     total: venta.total,
@@ -286,7 +289,24 @@ export function armarTicket(
     if (t.cambio.aFavor > 0) par('Queda a favor', plata(t.cambio.aFavor), 9)
     if (t.cambio.aFavor > 0 && t.cambio.saldo != null && Math.abs(t.cambio.saldo - t.cambio.aFavor) > 0.004) par('Saldo a favor total', plata(t.cambio.saldo), 9)
   }
+  // 🎁 Lo pagado con la tarjeta, debajo del TOTAL; y lo que la clienta tiene que saber de su saldo.
+  const conGift = t.pagos.filter((p) => p.cuenta === CUENTA_GIFT).reduce((s, p) => s + p.monto, 0)
+  if (conGift > 0) par('Pagado con gift card', plata(conGift), 9)
+  if (conGift > 0 && t.total - conGift > 0.004) par('Pagado con otra forma', plata(t.total - conGift), 9)
   regla()
+
+  for (const g of t.giftCards ?? []) {
+    escribir(`GIFT CARD ${g.fin}`, 10, true)
+    l.y += 0.6
+    par(g.que === 'cargada' ? 'Carga' : 'Usado', plata(g.monto), 9)
+    par('Saldo', plata(g.saldo), 11, true)
+    if (g.vence) escribir(`Válida hasta el ${g.vence.split('-').reverse().join('/')}`, 9, false)
+    if (g.que === 'cargada') {
+      escribir('Conservá la tarjeta: sin ella no podés usar tu saldo.', 9, false)
+      escribir('Se usa en el local, a precio de lista: no suma descuentos por forma de pago. No se cambia por dinero.', 9, false)
+    }
+    regla()
+  }
 
   if (t.politica) {
     escribir(t.politica, 9, false)
@@ -447,6 +467,7 @@ export type DatosCierre = {
   resumen?: {
     total: number
     ventas: number
+    gift?: { usadas: number; usado: number; vendidas: number; cargado: number }
     efectivo: { fondo: number; cobrado: number; deEspera?: number; cobradoGN: number; cobradoERP?: number; cobradoCambios?: number; aportes?: number; salidas: number; esperado: number }
     diferencia?: number
   } | null
@@ -482,6 +503,8 @@ export function armarTicketCierre(t: DatosCierre, ahoraMs: number, partir: Medid
     l.y += 0.6
     for (const f of t.formas ?? []) par(`${f.nombre} (${f.cobros})`, plata(f.monto), 9)
     par('Total vendido', plata(r.total), 10, true)
+    if (r.gift?.vendidas) par(`Gift cards cargadas (${r.gift.vendidas})`, plata(r.gift.cargado), 9)
+    if (r.gift?.usadas) par(`Pagado con gift card (${r.gift.usadas})`, plata(r.gift.usado), 9)
     regla()
 
     const e = r.efectivo

@@ -32,6 +32,9 @@ const base = {
   // W6: las gift cards (`null` = falta la migración).
   giftLotes: [] as Fila[] | null,
   giftCards: [] as Fila[],
+  giftMovs: [] as Fila[],
+  /** Lo que contesta el trigger del saldo (sql/migrate-caja-gift-uso.sql; probado contra Postgres en scripts/probar-gift-pg.mjs). */
+  giftError: null as string | null,
   // `caja_venta_mp` (sql/migrate-caja-cobros.sql): los pagos de una venta completada sumando cobros.
   ventaMp: [] as Fila[],
   giftChoques: 0,
@@ -78,7 +81,7 @@ function consulta(tabla: string) {
       // `caja_turno.deposito` tiene default 'local' en la base (sql/migrate-caja-turno-deposito.sql): el mock lo pone igual.
       : tabla === 'caja_turno' ? (base.turnos.forEach((t) => { t.deposito ??= 'local' }), base.turnos) : tabla === 'caja_turno_mov' ? base.movs
       : tabla === 'agenda_promos' ? base.agenda : tabla === 'liquidacion_items' ? base.liqItems : tabla === 'liquidaciones' ? base.liqCampanias
-      : tabla === 'caja_gift_lote' ? base.giftLotes ?? [] : tabla === 'caja_venta_mp' ? base.ventaMp : tabla === 'caja_gift_card' ? base.giftCards : tabla === 'venta' ? base.erpVentas ?? [] : tabla === 'venta_pago_vigente' ? base.erpPagos ?? [] : tabla === 'cuenta_cobro' ? base.erpCuentas ?? [] : tabla === 'gasto_oficina' ? base.oficina : tabla === 'productos' ? base.productos : base.inventario
+      : tabla === 'caja_gift_lote' ? base.giftLotes ?? [] : tabla === 'caja_venta_mp' ? base.ventaMp : tabla === 'caja_gift_card' ? base.giftCards : tabla === 'caja_gift_mov' ? base.giftMovs : tabla === 'venta' ? base.erpVentas ?? [] : tabla === 'venta_pago_vigente' ? base.erpPagos ?? [] : tabla === 'cuenta_cobro' ? base.erpCuentas ?? [] : tabla === 'gasto_oficina' ? base.oficina : tabla === 'productos' ? base.productos : base.inventario
     return todas.filter((f) => filtros.every((p) => p(f)))
   }
   const ejecutar = () => {
@@ -153,6 +156,7 @@ function consulta(tabla: string) {
     }
     if (accion.tipo === 'insert') {
       const f = accion.fila
+      if (f.gift && base.giftError) return { data: null, error: { code: 'P0001', message: base.giftError } }
       if (base.ventas.has(String(f.id))) return { data: null, error: { code: '23505', message: 'duplicate key' } }
       base.ventas.set(String(f.id), { intentos: 0, creada_en: new Date().toISOString(), ...f })
       return { data: [base.ventas.get(String(f.id))], error: null }
@@ -237,7 +241,7 @@ const cuentasRealesDeCaja = vi.fn(async (..._a: unknown[]) => ({ cuentas: [
   { id: 'real-dario', titular: 'dario', nombre: 'Caja de Ahorro', banco: 'Mercado Pago', activa: true },
   { id: 'real-terceros', titular: 'tercero', nombre: 'Terceros', banco: null, activa: true },
 ] }) as { cuentas: Fila[] } | { error: string })
-vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja, cuentasRealesDeCaja }))
+vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja, cuentasRealesDeCaja, productoGift: async () => ({ product_id: 900, size_id: 901 }) }))
 // El canje de bikinis (2-dic): Canjes vive en la base maestra; acá, el canje que pone el test y quién lo entregó.
 const canjePos = { canje: null as null | { persona: string; bikinis: number } | { error: string } }
 const canjeParaCobrar = vi.fn(async (..._a: unknown[]) => canjePos.canje)
@@ -339,7 +343,7 @@ beforeEach(async () => {
   base.turnos = [{ id: TURNO_ID, store: 'zattia', fondo: 50000, abierto_en: '2026-10-04T12:00:00.000Z', cerrado_en: null, abierto_por: 'cajera', abierto_por_usuario: 'cajera' }]; base.movs = []
   mailer.posts = []; delete process.env.MAILER_URL; delete process.env.MAILER_TICKET_KEY
   gn.posts = []; gn.gets = []; gn.authInventario = []; gn.authPosts = []; gn.respuestaPost = { status: 201, body: { data: { id: 1600001, number: 30100 } } }; gn.delDia = { data: [] }; gn.creadas = []; base.agenda = [];
-  base.giftLotes = []; base.giftCards = []; base.giftChoques = 0; base.ventaMp = []
+  base.giftLotes = []; base.giftCards = []; base.giftChoques = 0; base.giftMovs = []; base.giftError = null; base.ventaMp = []
   // Bruno, 11-oct: la cuenta de MP del test asienta en Transferencia (13015, Areben Comercial).
   base.config = { store: 'zattia', reglas: { ...REGLAS_INICIALES, transferenciaPorMp: { [CUENTA_MP]: 13015 } }, politica_cambio: null }; base.alCerrar = null; base.antesDeInsertar = null; base.sinArqueo = false; base.sinGasto = false
   base.oficina = []; base.sinRevision = false; dash.posts = []; dash.respuesta = { status: 200, body: { gasto_id: 'g-dash-1' } }
@@ -2889,5 +2893,84 @@ describe('caja · gastos de la oficina y la revisión', () => {
     conSesion(LOCAL)
     expect((await correr(req('POST', {}, { action: 'salida', monto: 100, categoria: 'otro', motivo: 'x' }))).code).toBe(200)
     expect((await correr(req('POST', {}, { action: 'anular-mov', id: MOV, motivo: 'error' }))).code).toBe(200)
+  })
+})
+
+// 🎁 Gift card, parte 2 (Darío y Bruno, 12/14-dic): vender, usar y que el saldo lo cuide la base.
+describe('caja · gift card', () => {
+  const A = 'GC1111111111H', B = 'GC22222222222' // inventados, con su verificador
+  const cortada = () => { conSesion(CAJERA); corte.cortes = { zattia: '2026-11-23T03:00:00Z' } }
+  const tarjeta = (precio: number, gift = A) => ({ product_id: 900, size_id: 901, cantidad: 1, precio, gift })
+  const ropa = (precio: number) => ({ product_id: 7, size_id: 8, cantidad: 1, precio, sku: 'ZA-1' })
+  const cobrar = (x: Fila) => correr(req('POST', {}, { action: 'confirmar', id: ID, pagaCon: null, ...x }))
+
+  it('VENDERLA: $100.000 en efectivo con 15 % se pagan $85.000 y se cargan $100.000; el código ⛔ vuelve al navegador', async () => {
+    cortada()
+    base.giftMovs = [{ codigo: A, venta_id: ID, tipo: 'activacion', monto: 100000, saldo_despues: 100000 }]
+    base.giftCards = [{ codigo: A, store: 'zattia', vence_en: '2027-12-18' }]
+    const r = await cobrar({ items: [tarjeta(100000)], pagos: [{ cuenta: 12921 }], total: 85000 })
+    expect(r.body?.error).toBeUndefined()
+    const f = base.ventas.get(ID)!
+    expect(f).toMatchObject({ destino: 'erp', total: 85000, gift: { ventas: [{ codigo: A, monto: 100000 }], canjes: [] } })
+    expect((f.renglones as Fila[])[0]).toMatchObject({ nombre: 'Gift card', talle: '····111H', gift: '····111H' })
+    expect(JSON.stringify(r.body)).not.toContain(A)
+    expect((r.body?.venta as Fila).gift_tarjetas).toEqual([{ fin: '····111H', que: 'cargada', monto: 100000, saldo: 100000, vence: '2027-12-18' }])
+    expect(faltanEnElLibro.mock.calls.every((c) => (c[3] as Fila[]).length === 0)).toBe(true) // ⛔ pide PIN por «sin stock»
+    expect(gn.posts).toHaveLength(0)
+  })
+
+  it('USARLA: $20.000 de $30.000 a lista, y el 15 % de efectivo sólo sobre los $10.000 que faltan', async () => {
+    cortada()
+    const x = { items: [ropa(30000)], giftPagos: [{ codigo: A, monto: 20000 }], pagos: [{ cuenta: 12921 }], total: 28500 }
+    const r = await cobrar(x)
+    expect(r.body?.error).toBeUndefined()
+    const pagos = base.ventas.get(ID)!.pagos as Fila[]
+    expect(pagos.map((p) => [p.cuenta, p.base, p.descuento, p.monto])).toEqual([[99000001, 20000, 0, 20000], [12921, 10000, 1500, 8500]])
+    expect(pagos[0]).toMatchObject({ nombre: 'Gift card', gift: '····111H' })
+    // Reintento de la pantalla: la misma venta. Con OTRA tarjeta ⛔ es un reintento.
+    expect((await cobrar(x)).code).toBe(200)
+    expect((await cobrar({ ...x, giftPagos: [{ codigo: B, monto: 20000 }] })).body?.yaCobrada).toBe(true)
+  })
+
+  it('cubre todo: sin otra forma de pago; el resto por transferencia espera sólo la diferencia', async () => {
+    cortada()
+    expect((await cobrar({ items: [ropa(25490)], giftPagos: [{ codigo: A, monto: 25490 }], pagos: [], total: 25490 })).code).toBe(200)
+    expect(base.ventas.get(ID)).toMatchObject({ espera_monto: null, total: 25490 })
+    base.ventas = new Map()
+    const r = await cobrar({ items: [ropa(30000)], giftPagos: [{ codigo: A, monto: 20000 }], pagos: [{ cuenta: 13015 }], total: 29000 })
+    expect(r.body?.error).toBeUndefined()
+    expect(base.ventas.get(ID)).toMatchObject({ estado: 'esperando_pago', espera_monto: 9000 })
+  })
+
+  it('la base dice que no (saldo, vencida): 409 con sus palabras y ⛔ queda nada', async () => {
+    cortada()
+    base.giftError = 'caja_gift: La gift card ····111H tiene $5000.'
+    const r = await cobrar({ items: [ropa(30000)], giftPagos: [{ codigo: A, monto: 30000 }], pagos: [], total: 30000 })
+    expect([r.code, r.body?.error]).toEqual([409, 'La gift card ····111H tiene $5.000.'])
+    expect(base.ventas.size).toBe(0)
+    expect(registrarEnErp).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Fila, RegExp]>([
+    ['menos del mínimo', { items: [tarjeta(29999)], pagos: [{ cuenta: 12921 }], total: 25500 }, /mínimo es \$30\.000/],
+    ['pagada con otra gift card', { items: [tarjeta(30000)], giftPagos: [{ codigo: B, monto: 30000 }], pagos: [], total: 30000 }, /no se paga con otra/],
+    ['con descuento a mano', { items: [tarjeta(30000)], descuentoVenta: { tipo: 'pct', valor: 10 }, pagos: [{ cuenta: 12921 }], total: 23000 }, /descuento a mano/],
+    ['un código mal leído', { items: [ropa(30000)], giftPagos: [{ codigo: 'GC11111111119', monto: 30000 }], pagos: [], total: 30000 }, /mal leído/],
+    ['usa más de lo que hay que pagar', { items: [ropa(30000)], giftPagos: [{ codigo: A, monto: 30001 }], pagos: [], total: 30001 }, /pasa lo que hay que pagar/],
+    ['la tarjeta con precio de otra cosa', { items: [{ ...tarjeta(30000), product_id: 7 }], pagos: [{ cuenta: 12921 }], total: 25500 }, /Recargá la Caja/],
+  ])('⛔ %s', async (_n, x, error) => {
+    cortada()
+    const r = await cobrar(x)
+    expect(r.code).toBe(400)
+    expect(String(r.body?.error)).toMatch(error)
+    expect(base.ventas.size).toBe(0)
+  })
+
+  it('leer la tarjeta: saldo y estado, ⛔ el código; una que ⛔ existe, 404', async () => {
+    cortada()
+    base.giftCards = [{ codigo: A, store: 'zattia', estado: 'activa', saldo: 12000, vence_en: '2999-01-01' }]
+    const r = await correr(req('GET', { action: 'gift', codigo: 'gc 1111 1111 11h' }))
+    expect(r.body).toEqual({ gift: { fin: '····111H', estado: 'activa', saldo: 12000, vence: '2999-01-01' }, producto: { product_id: 900, size_id: 901 } })
+    expect((await correr(req('GET', { action: 'gift', codigo: B }))).code).toBe(404)
   })
 })

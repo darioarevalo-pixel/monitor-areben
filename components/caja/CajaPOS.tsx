@@ -57,6 +57,9 @@ import { palabrasDeBusqueda } from '@/lib/caja/buscar.core.js'
 import { avisoDeRenglon, stockSinReservasWeb } from '@/lib/caja/pedidos-web.core.js'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { aplicarPromos } from '@/lib/caja/promos.core.js'
+import { cobroConGift, filasConGift, leerGift, promosSinGift, repartirUso } from '@/lib/caja/gift-cobro.core.js'
+import { normalizarCodigo, pareceGift } from '@/lib/caja/gift.core.js'
+import { ModalGiftCard } from '@/components/caja/ModalGiftCard'
 import { conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { registrarRespuesta, repetida } from '@/lib/caja/repetida.core.js'
 import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
@@ -73,6 +76,8 @@ import {
   confirmarVenta,
   elegirVariante,
   leerConfig,
+  leerGiftCard,
+  type GiftLeida,
   leerPendientes,
   leerTurno,
   leerPedidosWeb,
@@ -116,6 +121,7 @@ import { ESTILO_MEDIO,
   CampoRebaja,
   EsperaTransferencia,
   FilaRenglon,
+  FilaGiftCard,
   ElegirVariante,
   GrillaProductos,
   ListaPrendas,
@@ -145,7 +151,8 @@ import { ESTILO_MEDIO,
  */
 /** `falla`: el pedido está en el estado «Falla» (Bruno, 25-nov): viaja con el carrito para que, al recargar, ⛔ vuelva como una venta. */
 /** `publicidad`: el estado «Publicidad» (Bruno, 25-nov), con la persona y lo que tiene a favor tal como lo escribió la cajera. */
-type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null; /** Los regalos que la clienta dijo que ⛔ quiere (Bruno 8-dic, la tote): el aviso ⛔ se vuelve a abrir en esta venta. */ regaloNo?: string[] }
+type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null; /** Los regalos que la clienta dijo que ⛔ quiere (Bruno 8-dic, la tote): el aviso ⛔ se vuelve a abrir en esta venta. */ regaloNo?: string[]; /** 🎁 Las gift cards con que paga, en el orden en que se escanearon. */ gift?: GiftUsada[] }
+type GiftUsada = { codigo: string; fin: string; saldo: number; vence: string | null }
 
 /** V4: el borrador es de la marca de la pestaña (`storeCaja`). */
 const claveCarrito = () => `caja:borrador:${storeCaja()}`
@@ -185,7 +192,7 @@ const ahora = () => Date.now()
 function leerBorrador(): Borrador {
   try {
     const d = JSON.parse(localStorage.getItem(claveCarrito()) || 'null') as Borrador | null
-    if (d && typeof d.id === 'string' && Array.isArray(d.renglones)) return { id: yaSeCobroAca(d.id) ? nuevoId() : d.id, renglones: d.renglones, email: d.email || '', descuentoVenta: d.descuentoVenta ?? null, enviado: d.enviado === true && !yaSeCobroAca(d.id), falla: d.falla === true, publicidad: d.publicidad && typeof d.publicidad === 'object' ? { persona: String(d.publicidad.persona ?? ''), aFavor: String(d.publicidad.aFavor ?? ''), canje: d.publicidad.canje && typeof d.publicidad.canje === 'object' && Number.isInteger(d.publicidad.canje.id) ? d.publicidad.canje : null } : null }
+    if (d && typeof d.id === 'string' && Array.isArray(d.renglones)) return { id: yaSeCobroAca(d.id) ? nuevoId() : d.id, renglones: d.renglones, email: d.email || '', descuentoVenta: d.descuentoVenta ?? null, enviado: d.enviado === true && !yaSeCobroAca(d.id), falla: d.falla === true, publicidad: d.publicidad && typeof d.publicidad === 'object' ? { persona: String(d.publicidad.persona ?? ''), aFavor: String(d.publicidad.aFavor ?? ''), canje: d.publicidad.canje && typeof d.publicidad.canje === 'object' && Number.isInteger(d.publicidad.canje.id) ? d.publicidad.canje : null } : null, gift: Array.isArray(d.gift) ? d.gift : [] }
   } catch {
     /* sin localStorage: el carrito vive en memoria */
   }
@@ -748,6 +755,32 @@ function POS() {
     }
   }
 
+  // 🎁 La gift card entra por el buscador de siempre: se escanea y se abre su ventana (cargar o usar).
+  const [giftLeida, setGiftLeida] = useState<{ codigo: string; gift: GiftLeida; producto: { product_id: number; size_id: number } } | null>(null)
+  async function escanearGift(codigo: string) {
+    if (enCambio || enFalla || enPublicidad) throw new Error('La gift card se carga o se usa en una venta común.')
+    if (bor.renglones.some((r) => r.gift === codigo) || (bor.gift ?? []).some((g) => g.codigo === codigo)) throw new Error('Esa gift card ya está en la venta.')
+    const r = await leerGiftCard(codigo)
+    avisar('mira')
+    setGiftLeida({ codigo, ...r })
+  }
+  function cargarGift(monto: number) {
+    if (!giftLeida) return
+    const { codigo, gift, producto } = giftLeida
+    const variante: Variante = { ...producto, product_name: 'Gift card', size_name: gift.fin, sku: 'GIFTCARD', barcode: null }
+    const stock = { local: 1, deposito: 0, fuente: 'erp' } as Stock
+    setBor((b) => ({ ...b, renglones: [...b.renglones, { variante, stock, cantidad: 1, precio: monto, precioLista: monto, fueraDeTn: false, foto: null, rebaja: null, gift: codigo }] }))
+    setGiftLeida(null)
+    enfocar()
+  }
+  function usarGift() {
+    if (!giftLeida) return
+    const { codigo, gift } = giftLeida
+    setBor((b) => ({ ...b, gift: [...(b.gift ?? []), { codigo, fin: gift.fin, saldo: gift.saldo, vence: gift.vence }] }))
+    setGiftLeida(null)
+    enfocar()
+  }
+
   async function escanear(texto: string, elegida?: Variante) {
     const c = texto.trim()
     if (!c && !elegida) return
@@ -758,6 +791,7 @@ function POS() {
     setCandidatos(null)
     setBuscando((n) => n + 1)
     try {
+      if (!elegida && storeCaja() === 'zattia' && pareceGift(c)) return await escanearGift(normalizarCodigo(c))
       const r = await (elegida ? elegirVariante(elegida) : buscarProducto(c))
       if ('candidatos' in r) {
         setCandidatos({ lista: r.candidatos, mas: r.mas ?? 0 })
@@ -815,19 +849,19 @@ function POS() {
   // Lo que viaja al servidor: el descuento A MANO y las categorías de Tienda Nube; la promo la aplica él.
   // y la LÍNEA (Stunned, por el SKU, como el precio): con reglas comerciales, cobra con las de su línea.
   // Con su OFERTA (Stunned en oferta en su tienda, 26-oct): paga el % de la oferta de la línea (`PCT_OFERTA_DE_LINEA`).
-  const items = bor.renglones.map((r) => ({ product_id: r.variante.product_id, size_id: r.variante.size_id, cantidad: r.cantidad, precio: r.precio ?? 0, rebaja: r.rebaja ?? null, categorias: categoriasDe(r.variante.product_id, r.variante.sku), ...(r.conjunto ? { conjunto: r.conjunto } : {}), ...(esStunnedVariante(r.variante) ? { linea: 'stunned', ...(precioDeProducto(r.variante.product_id, r.variante.sku)?.oferta ? { oferta: true } : {}) } : {}) }))
+  const items = bor.renglones.map((r) => ({ product_id: r.variante.product_id, size_id: r.variante.size_id, cantidad: r.cantidad, precio: r.precio ?? 0, rebaja: r.rebaja ?? null, categorias: categoriasDe(r.variante.product_id, r.variante.sku), ...(r.conjunto ? { conjunto: r.conjunto } : {}), ...(esStunnedVariante(r.variante) ? { linea: 'stunned', ...(precioDeProducto(r.variante.product_id, r.variante.sku)?.oferta ? { oferta: true } : {}) } : {}), ...(r.gift ? { gift: r.gift } : {}) }))
   // 🔑 W5: las promos, con el MISMO núcleo que el servidor (`aplicarPromos`). La de compra la
   // reemplaza el descuento a mano a la venta (Bruno, 5-oct).
   const conPromo = (() => {
     try {
-      return aplicarPromos({ items, promos: reglas?.promos, feriaIds: idsDeFeria(reglas), hoy: hoyIso() })
+      return promosSinGift(items, (prendas) => aplicarPromos({ items: prendas, promos: reglas?.promos, feriaIds: idsDeFeria(reglas), hoy: hoyIso() }))
     } catch {
       return { items, venta: null, aplicadas: [], regalos: [] }
     }
   })()
   // 🎁 El regalo por compra mayor a (Bruno 8-dic, la tote): la compra llega, ⛔ hay uno en el pedido y la clienta ⛔ dijo que no.
   // Al tocar «Continuar al cobro» se abre el aviso «¿Cuál le gusta?» (para que ⛔ se olviden de darlo).
-  const regaloPendiente: RegaloAviso | null = enFalla ? null : (conPromo.regalos.find((g) => g.gana && !g.enTicket && !(bor.regaloNo ?? []).includes(g.id)) ?? null)
+  const regaloPendiente: RegaloAviso | null = enFalla ? null : (conPromo.regalos.find((g: { id: string; gana: boolean; enTicket: boolean }) => g.gana && !g.enTicket && !(bor.regaloNo ?? []).includes(g.id)) ?? null)
   const [eligiendoRegalo, setEligiendoRegalo] = useState<RegaloAviso | null>(null)
   const descuentoManual = bor.descuentoVenta ?? null
   const armado = (() => {
@@ -865,21 +899,36 @@ function POS() {
       return null
     }
   })()
+  // 🎁 Lo que tapan las gift cards: de acá para abajo, las formas de pago cobran SÓLO la diferencia (la MISMA cuenta que el servidor).
+  const giftPagos = aPagar != null && bor.gift?.length ? repartirUso(bor.gift, aPagar).filter((x) => x.monto > 0) : []
+  const usadoGift = Math.round(giftPagos.reduce((s, x) => s + x.monto, 0) * 100) / 100
+  const restoGift = (() => {
+    if (!filas || !reglas || !giftPagos.length) return null
+    try {
+      return filasConGift({ filas, usado: usadoGift, reglas, descuentoVenta })
+    } catch {
+      return null
+    }
+  })()
+  const giftCubre = !!restoGift?.cubre
+  const filasC = restoGift ? restoGift.filas : filas
+  const descuentoC = restoGift ? restoGift.descuentoVenta : descuentoVenta
+  const aPagarC = aPagar != null ? Math.round((aPagar - usadoGift) * 100) / 100 : null
   const sinMedios = !!reglas && !reglas.medios
-  const hayCredito = pagos.some((p) => p.medio === 'credito')
-  const preguntaCuotas = hayCredito && !!reglas?.medios && aPagar != null && aPagar > reglas.medios.credito.minSeisCuotas
+  const hayCredito = !giftCubre && pagos.some((p) => p.medio === 'credito')
+  const preguntaCuotas = hayCredito && !!reglas?.medios && aPagarC != null && aPagarC > reglas.medios.credito.minSeisCuotas
   const respuestas = { promoCreditoHoy: promoCredito.length > 0, esDelBanco: true, seisCuotas: seisCuotas === true }
-  const cuentaDe = (medio: Medio, rg: Reglas) => cuentaDeMedio(medio, { reglas: rg, total: aPagar ?? 0, ...respuestas })
+  const cuentaDe = (medio: Medio, rg: Reglas) => cuentaDeMedio(medio, { reglas: rg, total: aPagarC ?? 0, ...respuestas })
   // 🔑 Productos de feria trabados (Bruno, 5-oct): la MISMA regla que exige el servidor (`exigirFeria`).
   const feriaIds = useMemo(() => idsDeFeria(reglas), [reglas])
-  const hayFeria = !!filas && subtotalDeFeria(filas, reglas) > 0
+  const hayFeria = !!filasC && subtotalDeFeria(filasC, reglas) > 0
   // 🔑 «Varios pagos» con oferta (Bruno, 13-oct): ⛔ se traba. Si alguna forma de pago cobra la oferta APARTE
   // (a su cuenta de oferta), son DOS repartos —la oferta y el resto— y la oferta se puede partir entre esas
   // formas de pago (`pagosDeVarios`; el servidor lo vuelve a exigir con `exigirFeria`).
   const mediosAparte = hayFeria && reglas ? mediosOfertaAparte(reglas) : []
   const repartoOferta = mediosAparte.length > 0
-  const subFeria = filas ? subtotalDeFeria(filas, reglas) : 0
-  const hayResto = !!filas && subFeria < subtotal(filas)
+  const subFeria = filasC ? subtotalDeFeria(filasC, reglas) : 0
+  const hayResto = !!filasC && subFeria < subtotal(filasC)
   const mediosConOferta = hayFeria ? MEDIOS.filter((md) => ofertaDe(reglas)[md] !== 'no') : MEDIOS
   const pagosOferta = pagos.filter((p) => p.oferta)
   const pagosResto = pagos.filter((p) => !p.oferta)
@@ -895,15 +944,15 @@ function POS() {
     if (varios) setPagos(variosIniciales(null))
   }
   /** Los pagos de UNA forma de pago: con prendas de feria, la parte de feria va a su cuenta. */
-  const pagosDe = (medio: Medio, rg: Reglas) => (filas ? pagosDeMedio(medio, { filas, reglas: rg, total: aPagar ?? 0, ...respuestas }) : [{ cuenta: cuentaDe(medio, rg) }])
+  const pagosDe = (medio: Medio, rg: Reglas) => (filasC ? pagosDeMedio(medio, { filas: filasC, reglas: rg, total: aPagarC ?? 0, ...respuestas }) : [{ cuenta: cuentaDe(medio, rg) }])
 
   /** El total de cada forma de pago pagando todo con ella: lo que muestran las tarjetas. */
   const totalPorMedio = (() => {
     const m: Partial<Record<Medio, number>> = {}
-    if (!filas || !reglas?.medios) return m
+    if (!filasC?.length || !reglas?.medios) return m
     for (const medio of MEDIOS) {
       try {
-        m[medio] = cobro({ filas, pagos: pagosDe(medio, reglas), reglas, descuentoVenta }).total
+        m[medio] = cobro({ filas: filasC, pagos: pagosDe(medio, reglas), reglas, descuentoVenta: descuentoC }).total
       } catch {
         /* sin regla: la tarjeta muestra — */
       }
@@ -913,9 +962,9 @@ function POS() {
 
   /** En el reparto de la oferta: lo que paga con una forma de pago ⇒ la parte de la oferta, a su cuenta de oferta. */
   const aBaseOferta = (medio: Medio, monto: number): number | null => {
-    if (!filas || !reglas?.medios) return null
+    if (!filasC || !reglas?.medios) return null
     try {
-      return baseParaMonto({ filas, reglas, descuentoVenta, cuenta: cuentaDeOferta(medio, reglas), monto })
+      return baseParaMonto({ filas: filasC, reglas, descuentoVenta: descuentoC, cuenta: cuentaDeOferta(medio, reglas), monto })
     } catch {
       return null
     }
@@ -923,9 +972,9 @@ function POS() {
 
   /** «Varios pagos»: lo que paga con una forma de pago ⇒ la parte del subtotal que reparte `cobro()`. */
   const aBase = (medio: Medio, monto: number): number | null => {
-    if (!filas || !reglas?.medios) return null
+    if (!filasC || !reglas?.medios) return null
     try {
-      return baseParaMonto({ filas, reglas, descuentoVenta, cuenta: cuentaDe(medio, reglas), monto })
+      return baseParaMonto({ filas: filasC, reglas, descuentoVenta: descuentoC, cuenta: cuentaDe(medio, reglas), monto })
     } catch {
       return null
     }
@@ -933,25 +982,30 @@ function POS() {
 
   const elCobro = (() => {
     if (armado.error) return { c: null, pedidos: [], error: armado.error }
-    if (!filas || !reglas?.medios || pagos.some((p) => p.medio == null)) return { c: null, pedidos: [], error: null as string | null }
+    if (!filas || !filasC || !reglas?.medios) return { c: null, pedidos: [], error: null as string | null }
     try {
       const rg = reglas
+      leerGift({ items, usadas: giftPagos, conDescuento: descuentoManual != null })
+      if (restoGift?.cubre) return { c: cobroConGift({ filas, canjes: giftPagos, resto: restoGift, pagos: [], reglas: rg }), pedidos: [], error: null }
+      if (pagos.some((p) => p.medio == null)) return { c: null, pedidos: [], error: null }
       // Un solo pago: el armado de la forma de pago (con la traba de feria). Varios: lo que repartió la cajera.
       const conBase = (lista: PagoUI[], a: (medio: Medio, monto: number) => number | null) => lista.map((p) => ({ medio: p.medio as Medio, base: a(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }))
       const pedidos = !varios
         ? pagosDe(pagos[0].medio as Medio, rg)
         : repartoOferta
-          ? pagosDeVarios({ filas, reglas: rg, total: aPagar ?? 0, ...respuestas, oferta: conBase(pagosOferta, aBaseOferta), resto: conBase(pagosResto, aBase) })
+          ? pagosDeVarios({ filas: filasC, reglas: rg, total: aPagarC ?? 0, ...respuestas, oferta: conBase(pagosOferta, aBaseOferta), resto: conBase(pagosResto, aBase) })
           : pagos.map((p, i) => {
             const cuenta = cuentaDe(p.medio as Medio, rg)
             return i === pagos.length - 1 ? { cuenta } : { cuenta, base: aBase(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }
           })
-      return { c: cobro({ filas, pagos: pedidos, reglas: rg, descuentoVenta }), pedidos, error: null }
+      return { c: restoGift ? cobroConGift({ filas, canjes: giftPagos, resto: restoGift, pagos: pedidos, reglas: rg }) : cobro({ filas, pagos: pedidos, reglas: rg, descuentoVenta }), pedidos, error: null }
     } catch (e) {
       return { c: null, pedidos: [], error: (e as Error).message }
     }
   })()
   const c = elCobro.c
+  // Los pagos que eligió la cajera: los de las gift cards van adelante.
+  const pagosC = c?.pagos.slice(giftPagos.length) ?? null
   const pedidos = elCobro.pedidos
   const faltaContestar = preguntaCuotas && seisCuotas == null
 
@@ -996,7 +1050,7 @@ function POS() {
     return () => window.removeEventListener('storage', oir)
   }, [])
   // Con transferencia la venta ⛔ se finaliza al apretar: espera el pago (paso «Validar transferencia»).
-  const porTransferencia = pagos.some((p) => p.medio === 'transferencia')
+  const porTransferencia = !giftCubre && pagos.some((p) => p.medio === 'transferencia')
   const puedeConfirmar = !!turno && !!c && !enviando && emailOk && !faltaContestar && (vuelto == null || vuelto >= 0)
 
   /** El ticket de una venta ya guardada (la que esperaba la transferencia): el carrito ya ⛔ está. */
@@ -1025,6 +1079,8 @@ function POS() {
     if (bor.renglones.length) throw new Error('Hay otra venta en el carrito: cobrala o sacá sus productos antes de cambiar la forma de pago.')
     const guardados = venta.renglones ?? []
     if (!guardados.length) throw new Error('La venta no tiene los productos guardados: cancelala y escaneá de nuevo.')
+    if (guardados.some((g) => g.gift)) throw new Error('La venta carga una gift card: cancelala y escaneá la tarjeta de nuevo.')
+    const conGift = venta.pagos.filter((p) => p.gift).reduce((s, p) => s + p.monto, 0)
     // Primero las prendas, después cancelar: si una ⛔ se puede traer, la venta sigue esperando.
     const leidas = await Promise.all(
       guardados.map(async (g) => {
@@ -1043,10 +1099,10 @@ function POS() {
     limpiarCobro()
     setValidando(null)
     setEnCobro(true)
-    const aparte = venta.total - (venta.espera_monto ?? venta.total)
+    const aparte = Math.round((venta.total - (venta.espera_monto ?? venta.total) - (venta.espera_monto != null ? conGift : 0)) * 100) / 100
     setAviso({
       tono: 'warning',
-      texto: `La venta ${numeroProvisorio(venta.id)} se canceló y sus productos volvieron al carrito: elegí la forma de pago nueva.${aparte > 0 ? ` Ya se cobraron ${plata(aparte)} aparte: tenelo en cuenta al cobrar.` : ''}${venta.a_mano?.venta || venta.a_mano?.prendas ? ' Los descuentos a mano hay que cargarlos de nuevo.' : ''}`,
+      texto: `La venta ${numeroProvisorio(venta.id)} se canceló y sus productos volvieron al carrito: elegí la forma de pago nueva.${aparte > 0 ? ` Ya se cobraron ${plata(aparte)} aparte: tenelo en cuenta al cobrar.` : ''}${conGift > 0 ? ' El saldo volvió a la gift card: escaneala de nuevo.' : ''}${venta.a_mano?.venta || venta.a_mano?.prendas ? ' Los descuentos a mano hay que cargarlos de nuevo.' : ''}`,
     })
     refrescarPendientes()
     refrescarTurno()
@@ -1077,6 +1133,7 @@ function POS() {
         // El nombre, el talle y la foto van para el ticket por mail; la plata ⛔ los mira.
         items: bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name, sku: r.variante.sku ?? null, linea: esStunnedVariante(r.variante) ? 'stunned' : 'zattia', foto: r.foto, precioLista: r.precioLista ?? null, repetida: r.repetida ?? null })),
         pagos: publicidadCubre ? [] : pedidos,
+        ...(giftPagos.length ? { giftPagos } : {}),
         total: publicidadCubre ? 0 : (c?.total ?? 0),
         descuentoVenta: enPublicidad ? null : descuentoManual,
         publicidad: enPublicidad && bor.publicidad && aFavorN != null ? (canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }) : null,
@@ -1279,7 +1336,7 @@ function POS() {
     if (!(await preguntar({ titulo: 'Vaciar pedido', mensaje: `Se ${prendas === 1 ? 'saca el producto' : `sacan los ${prendas} productos`} del pedido. No se cobró nada.`, ok: 'Vaciar pedido', tono: 'warning' }))) return
     // 🔑 A1: el id se renueva sólo si ⛔ se mandó nada con él. Si se mandó y la respuesta se perdió, la
     // venta puede estar cobrada: con el mismo id, el pedido nuevo da 409 y se ve cuál era.
-    setBor((b) => ({ ...b, id: b.enviado ? b.id : nuevoId(), renglones: [], email: '', descuentoVenta: null }))
+    setBor((b) => ({ ...b, id: b.enviado ? b.id : nuevoId(), renglones: [], email: '', descuentoVenta: null, gift: [] }))
     limpiarCobro()
     setEnCobro(false)
     enfocar()
@@ -1488,6 +1545,19 @@ pendientes
             </Modal>
           )}
 
+          {giftLeida && (
+            <ModalGiftCard
+              gift={giftLeida.gift}
+              usarBloqueado={bor.renglones.some((r) => r.gift) ? 'Una gift card no se paga con otra gift card.' : null}
+              cargarBloqueado={bor.gift?.length ? 'Una gift card no se paga con otra gift card.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
+              onUsar={usarGift}
+              onCargar={cargarGift}
+              onCerrar={() => {
+                setGiftLeida(null)
+                enfocar()
+              }}
+            />
+          )}
           {mostrarCobro && (
             <Modal
               abierto
@@ -1541,7 +1611,7 @@ pendientes
                       const r = bor.renglones[indices[0]]
                       const imp = importeDe(indices)
                       return (
-                        <div key={bikini ? `k${bikini.variant_id}` : claveDe(r.variante)} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
+                        <div key={bikini ? `k${bikini.variant_id}` : r.gift ?? claveDe(r.variante)} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontWeight: weight.semibold, color: color.ink, textTransform: 'uppercase' }}>
                               {bikini ? bikini.nombre ?? r.variante.product_name : r.variante.product_name} {!bikini && feriaIds.has(Number(r.variante.product_id)) && <Badge tone="warning">Oferta</Badge>}
@@ -1589,7 +1659,18 @@ pendientes
                       </Button>
                     )}
                   </div>
-                  {sinMedios ? (
+                  {(bor.gift ?? []).map((g) => (
+                    <div key={g.codigo} style={{ display: 'flex', alignItems: 'center', gap: space[2], background: color.successBg, borderRadius: radius.md, padding: `${space[2]}px ${space[3]}px`, fontSize: font.md, color: color.ink }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <b>Gift card {g.fin}</b>
+                        <span style={{ color: color.mut, fontSize: font.sm }}> · saldo {plata(g.saldo)}</span>
+                      </span>
+                      <b style={{ fontVariantNumeric: 'tabular-nums' }}>−{plata(giftPagos.find((x) => x.codigo === g.codigo)?.monto ?? 0)}</b>
+                      <Button size="sm" variant="ghost" onClick={() => setBor((b) => ({ ...b, gift: (b.gift ?? []).filter((x) => x.codigo !== g.codigo) }))}>Sacar</Button>
+                    </div>
+                  ))}
+                  {giftPagos.length > 0 && <Notice tone={giftCubre ? 'success' : 'warning'}>{giftCubre ? 'La gift card cubre toda la compra.' : `Falta pagar ${plata(aPagarC ?? 0)}: elegí con qué.`}</Notice>}
+                  {giftCubre ? null : sinMedios ? (
                     <Notice tone="danger">Formas de pago sin cargar: correr sql/migrate-caja-medios.sql.</Notice>
                   ) : (
                     // Con «Varios pagos» las cuatro tarjetas siguen a la vista, apagadas (prototipo del 6-oct):
@@ -1676,7 +1757,7 @@ pendientes
                             titulo="La oferta"
                             pagos={pagosOferta}
                             setPagos={(p) => setPagos([...p, ...pagosResto])}
-                            montos={c?.pagos.slice(0, pagosOferta.length).map((p) => p.monto) ?? null}
+                            montos={pagosC?.slice(0, pagosOferta.length).map((p) => p.monto) ?? null}
                             subtotal={subFeria}
                             aBase={aBaseOferta}
                             medios={mediosAparte}
@@ -1687,8 +1768,8 @@ pendientes
                               titulo="El resto"
                               pagos={pagosResto}
                               setPagos={(p) => setPagos([...pagosOferta, ...p])}
-                              montos={c?.pagos.slice(pagosOferta.length).map((p) => p.monto) ?? null}
-                              subtotal={subtotalFilas != null ? Math.round((subtotalFilas - subFeria) * 100) / 100 : null}
+                              montos={pagosC?.slice(pagosOferta.length).map((p) => p.monto) ?? null}
+                              subtotal={filasC ? Math.round((subtotal(filasC) - subFeria) * 100) / 100 : null}
                               aBase={aBase}
                               medios={MEDIOS}
                               minimo={1}
@@ -1696,7 +1777,7 @@ pendientes
                           )}
                         </>
                       ) : (
-                        <VariosPagos pagos={pagos} setPagos={setPagos} montos={c?.pagos.map((p) => p.monto) ?? null} subtotal={subtotalFilas} aBase={aBase} medios={mediosConOferta} />
+                        <VariosPagos pagos={pagos} setPagos={setPagos} montos={pagosC?.map((p) => p.monto) ?? null} subtotal={filasC ? subtotal(filasC) : null} aBase={aBase} medios={mediosConOferta} />
                       ))}
                     </div>
                   )}
@@ -1862,6 +1943,7 @@ pendientes
                   }
                   const i = indices[0]
                   const r = bor.renglones[i]
+                  if (r.gift) return <FilaGiftCard key={r.gift} r={r} onSacar={() => sacarRenglon(i)} />
                   return (
                   <FilaRenglon
                     key={claveDe(r.variante)}
@@ -1880,6 +1962,11 @@ pendientes
                   />
                   )
                 })
+              )}
+              {giftPagos.length > 0 && !enCobro && (
+                <div style={{ marginTop: space[2] }}>
+                  <Notice tone="success">Paga con gift card {plata(usadoGift)}. {giftCubre ? 'Cubre toda la compra.' : `Falta pagar ${plata(aPagarC ?? 0)}.`}</Notice>
+                </div>
               )}
     </>
   )

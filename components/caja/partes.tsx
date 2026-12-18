@@ -64,7 +64,7 @@ import { ConfirmDetalle, useConfirmar } from '@/components/ui/Confirm'
 
 
 /** Un renglón del pedido. `precioLista`: el de la etiqueta al escanear (B5: si la cajera lo cambia, queda a la vista). */
-export type Renglon = { variante: Variante; stock: Stock; cantidad: number; precio: number | null; fueraDeTn: boolean; foto: string | null; rebaja?: Rebaja | null; precioLista?: number | null; /** Qué contestó la cajera cuando se escaneó de nuevo (14-oct, `repetida.core.js`). */ repetida?: { si: number; no: number; en: string[] } | null; /** Falla del POS (25-nov): ya está en el ledger de Post-venta y falta descontar ⇒ el reintento ⛔ la carga de nuevo. */ fallaId?: number | null; fallaBarcode?: string | null; /** La parte de una bikini (Bruno 22-nov, `lib/caja/conjuntos.core.js`): las partes van juntas y su precio es el de TN. */ conjunto?: { variant_id: number; n: number; nombre: string } | null }
+export type Renglon = { variante: Variante; stock: Stock; cantidad: number; precio: number | null; fueraDeTn: boolean; foto: string | null; rebaja?: Rebaja | null; precioLista?: number | null; /** Qué contestó la cajera cuando se escaneó de nuevo (14-oct, `repetida.core.js`). */ repetida?: { si: number; no: number; en: string[] } | null; /** Falla del POS (25-nov): ya está en el ledger de Post-venta y falta descontar ⇒ el reintento ⛔ la carga de nuevo. */ fallaId?: number | null; fallaBarcode?: string | null; /** La parte de una bikini (Bruno 22-nov, `lib/caja/conjuntos.core.js`): las partes van juntas y su precio es el de TN. */ conjunto?: { variant_id: number; n: number; nombre: string } | null; /** 🎁 El código de la gift card que se carga con este renglón (`precio` = el monto). */ gift?: string }
 /** La cajera elige la FORMA de pago; la cuenta de GN la resuelve `cuentaDeMedio` (Bruno, 4-oct). `base`: con «Varios pagos», lo que PAGA con ella (texto). */
 /** `oferta`: el pago es del reparto de la OFERTA (varios pagos con productos en oferta, 13-oct); van primero. */
 export type PagoUI = { medio: Medio | null; base: string; oferta?: boolean }
@@ -84,6 +84,21 @@ export const ESTILO_MEDIO: Record<Medio, { icono: 'efectivo' | 'transferencia' |
 /** Las cuatro formas de pago que ve la cajera, en el orden del mostrador. */
 export const MEDIOS: Medio[] = ['efectivo', 'transferencia', 'debito', 'credito']
 export const claveDe = (v: Variante) => `${v.product_id}_${v.size_id}`
+/** El renglón de una gift card: ⛔ tiene cantidad, precio ni descuento para tocar; se saca y se escanea de nuevo. */
+export function FilaGiftCard({ r, onSacar }: { r: Renglon; onSacar: () => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: space[2], padding: `${space[3]}px 0`, borderTop: `1px solid ${color.line}` }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: weight.semibold, color: color.ink }}>Gift card</div>
+        <div style={{ fontSize: font.sm, color: color.mut }}>{r.variante.size_name}</div>
+      </div>
+      <b style={{ color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{plata(r.precio ?? 0)}</b>
+      <button type="button" className="caja-sacar" onClick={onSacar} aria-label={`Eliminar la gift card ${r.variante.size_name}`} title="Eliminar" style={{ height: 40, width: 40, display: 'grid', placeItems: 'center', border: 0, background: 'transparent', borderRadius: radius.md, color: color.mut2, cursor: 'pointer' }}>
+        <Icono nombre="cruz" size={16} />
+      </button>
+    </div>
+  )
+}
 /** La clave del RENGLÓN: la parte de una bikini es su propio renglón (corpiño S de la S/M y de la S/L son dos). */
 export const claveDeRenglon = (r: Pick<Renglon, 'variante' | 'conjunto'>) => (r.conjunto ? `${claveDe(r.variante)}_k${r.conjunto.variant_id}` : claveDe(r.variante))
 
@@ -2006,6 +2021,11 @@ export function ResumenTurnoDatos({
             </tbody>
           </table>
         </div>
+      )}
+      {r.gift && (
+        <span style={{ fontSize: font.sm, color: color.mut }}>
+          {[r.gift.vendidas > 0 && `Gift cards cargadas: ${r.gift.vendidas} por ${plata(r.gift.cargado)}`, r.gift.usadas > 0 && `Pagado con gift card: ${plata(r.gift.usado)} (no suma al total)`].filter(Boolean).join(' · ')}
+        </span>
       )}
       <div>
         <Button size="sm" variant="ghost" onClick={() => setVerDetalle(!verDetalle)}>

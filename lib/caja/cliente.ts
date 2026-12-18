@@ -69,9 +69,12 @@ export type Resolucion = { tipo: 'a_mano' | 'descartada'; por: string | null; en
 export type PublicidadGuardada = { persona: string; a_favor: number; usado: number; sobra: number; canje_id?: number; bikinis?: number | null; lleva?: number | null }
 export type AMano = { venta: number; prendas: number; precios: number; publicidad?: PublicidadGuardada }
 /** Un renglón como quedó guardado: con lo que necesita el ticket. */
-export type RenglonGuardado = { product_id: number; size_id: number; cantidad: number; precio: number; importe?: number; nombre: string | null; talle: string | null; /** Para el logo de la marca (12-oct); las ventas anteriores ⛔ lo tienen. */ sku?: string | null; promos?: string[]; /** B5: el de la etiqueta, si la cajera lo cambió. */ precio_lista?: number; /** 14-oct: qué contestó la cajera al escanearla de nuevo. */ repetida?: { si: number; no: number; en: string[] } }
-export type PagoGuardado = { cuenta: number; base: number; rebaja?: number; porcentaje: number; descuento: number; redondeo: number; monto: number }
+export type RenglonGuardado = { product_id: number; size_id: number; cantidad: number; precio: number; importe?: number; nombre: string | null; talle: string | null; /** Para el logo de la marca (12-oct); las ventas anteriores ⛔ lo tienen. */ sku?: string | null; promos?: string[]; /** B5: el de la etiqueta, si la cajera lo cambió. */ precio_lista?: number; /** 14-oct: qué contestó la cajera al escanearla de nuevo. */ repetida?: { si: number; no: number; en: string[] }; /** 🎁 La gift card que se vendió en este renglón: «····9ABC». */ gift?: string }
+export type PagoGuardado = { cuenta: number; base: number; rebaja?: number; porcentaje: number; descuento: number; redondeo: number; monto: number; /** 🎁 Con qué gift card: «····9ABC». */ gift?: string }
+/** Una gift card de la venta, para el ticket. `saldo`: el que le quedó. */
+export type GiftDeVenta = { fin: string; que: 'cargada' | 'usada'; monto: number; saldo: number; vence: string | null }
 export type Venta = {
+  gift_tarjetas?: GiftDeVenta[]
   id: string
   estado: EstadoVenta
   pagos: PagoGuardado[]
@@ -228,6 +231,8 @@ export type ResumenTurno = {
   anuladasGN?: { id: string; estado?: string; total: number; creada_en: string; gn_number: number | null; erp_numero?: number | null }[] | null
   /** B5: lo hecho a mano en el turno. */
   aMano?: { ventas: number } & AMano
+  /** 🎁 Gift cards del turno: lo usado ⛔ está en `total`; lo cargado sí, por su forma de pago. */
+  gift?: { usadas: number; usado: number; vendidas: number; cargado: number }
   /** Todas las líneas de esta Caja ya estaban en el ERP al abrirla (BDI desde su corte): GN ⛔ cuenta. Un resumen guardado
    *  antes ⛔ lo trae. */
   soloErp?: boolean
@@ -296,13 +301,18 @@ export type PedidosWeb = { pedidos: PedidoWeb[]; porSku: Record<string, Array<{ 
 export const leerPedidosWeb = () => get<PedidosWeb>('action=pedidos-web', 'No se pudieron leer los pedidos web.')
 
 /** `rebaja` es SÓLO la de la cajera: la promo la aplica el servidor (con `categorias`, las de Tienda Nube). */
-export type ItemConfirmar = { product_id: number; size_id: number; cantidad: number; precio: number; rebaja?: Rebaja | null; categorias?: string[]; nombre?: string; talle?: string; foto?: string | null; /** B5: el de la etiqueta (para mostrar si la cajera lo cambió). */ precioLista?: number | null }
+export type ItemConfirmar = { product_id: number; size_id: number; cantidad: number; precio: number; rebaja?: Rebaja | null; categorias?: string[]; nombre?: string; talle?: string; foto?: string | null; /** 🎁 El código de la gift card que se vende en este renglón. */ gift?: string; /** B5: el de la etiqueta (para mostrar si la cajera lo cambió). */ precioLista?: number | null }
 export type PagoConfirmar = { cuenta: number; base?: number }
 
 /** `reintentable` sólo importa si la venta quedó en `error`. */
 export type Resultado = { venta: Venta; reintentable?: boolean }
 
-export const confirmarVenta = (v: { id: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
+/** La gift card escaneada (`estadoGift`), con el producto del ERP con que se vende. */
+export type GiftLeida = { fin: string; estado: 'inactiva' | 'pendiente' | 'activa' | 'anulada' | 'vencida' | 'agotada'; saldo: number; vence: string | null }
+export const leerGiftCard = (codigo: string) =>
+  get<{ gift: GiftLeida; producto: { product_id: number; size_id: number } }>(`action=gift&codigo=${encodeURIComponent(codigo)}`, 'No se pudo leer la gift card.')
+
+export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
 
 /** Un pago de MP que puede ser el de la venta. ⛔ Trae datos de quien pagó. */

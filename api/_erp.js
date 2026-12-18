@@ -1027,12 +1027,36 @@ async function conMotor(marca, que, fn) {
 
 const errorDelMotor = (r) => ({ status: r.error.codigo === 'NO_ENCONTRADA' ? 404 : 409, error: textoDelMotor(r.error) })
 
+/**
+ * ¿La venta cargó una gift card a la que ya ⛔ le queda ese saldo? Devuelve qué decir, o null. Sólo mira las ventas con el producto
+ * «Gift card»; si es una y ⛔ se puede leer la tarjeta, frena.
+ */
+async function giftYaUsada(db, marca, ventaId) {
+  const v = (await db.query(`select v.origen_ref from venta v where v.id = $1 and v.origen = 'caja'
+    and exists (select 1 from venta_linea l join producto p on p.id = l.product_id where l.venta_id = v.id and to_jsonb(p) ->> 'clase' = 'gift_card')`, [ventaId])).rows[0]
+  if (!v) return null
+  const { url, key } = cfgDeMarca(marca)
+  const sb = createClient(url, key)
+  const NO_SE_PUDO = 'No se pudo leer el saldo de la gift card: la venta NO se anuló. Probá de nuevo.'
+  const fila = await sb.from('caja_venta').select('gift').eq('id', String(v.origen_ref)).maybeSingle()
+  if (fila.error || !fila.data) return NO_SE_PUDO
+  const cargadas = (fila.data.gift && fila.data.gift.ventas) || []
+  const t = await sb.from('caja_gift_card').select('codigo, saldo').in('codigo', cargadas.map((x) => x.codigo))
+  if (t.error) return NO_SE_PUDO
+  const saldo = new Map((t.data || []).map((x) => [x.codigo, Number(x.saldo) || 0]))
+  const mal = cargadas.find((x) => (saldo.get(x.codigo) ?? 0) < Number(x.monto))
+  return mal ? `La gift card ····${String(mal.codigo).slice(-4)} ya se usó: le quedan $${(saldo.get(mal.codigo) ?? 0).toLocaleString('es-AR')}. No se puede anular su venta.` : null
+}
+
 /** Anula una venta propia con motivo (sólo admin: lo chequea el handler). La plata vuelve a los mismos pagos. */
 export async function anularVentaPropia({ marca, body, usuario }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   const a = leerAnular(body)
   if (a.error) return { status: 400, error: a.error }
   return conMotor(marca, 'Anular', async (db, { anularVenta }) => {
+    // 🎁 La venta de una gift card que ya se usó ⛔ se anula: se devolvería plata de un saldo gastado. Va ANTES del motor.
+    const usada = await giftYaUsada(db, marca, a.ventaId)
+    if (usada) return { status: 409, error: usada }
     // §17: la devolución SIEMPRE va (plata o saldo); el PIN (`DEVOLUCION_CON_PIN`) está apagado ⇒ ⛔ se manda `autoriza`.
     const r = await anularVenta(db, { venta_id: a.ventaId, motivo: a.motivo, usuario, devolucion: a.devolucion, ...(a.cliente ? { cliente: a.cliente } : {}) })
     if (!r.ok) return errorDelMotor(r)
