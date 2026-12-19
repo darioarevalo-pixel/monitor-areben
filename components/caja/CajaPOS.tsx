@@ -62,10 +62,10 @@ import { normalizarCodigo, pareceGift } from '@/lib/caja/gift.core.js'
 import { ModalGiftCard } from '@/components/caja/ModalGiftCard'
 import { AvisoTarjeta, BotonGiftODni, type UsoDeSaldo } from '@/components/caja/GiftODni'
 import { useLector } from '@/lib/caja/lector'
-import { conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
+import { conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, renglonesParaMostrar, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { registrarRespuesta, repetida } from '@/lib/caja/repetida.core.js'
 import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
-import { imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
+import { imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
 import { claveMail, claveVista, leerMail, vistaParaCliente } from '@/lib/caja/pantalla-cliente'
 import { mailOk } from '@/lib/caja/mail'
 import { useEsMovil } from '@/lib/caja/movil'
@@ -114,6 +114,7 @@ import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
 import { ModalPinEncargada, ModalSinStock } from '@/components/caja/ModalSinStock'
 import { FacturarVenta } from '@/components/caja/FacturarVenta'
 import { ModalRegalo, type RegaloAviso } from '@/components/caja/ModalRegalo'
+import { RepartoRegalo, VentanaImprimir } from '@/components/caja/TicketsRegalo'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, color, font, radius, shadow, space, weight } from '@/components/ui'
 import { useConfirmar } from '@/components/ui/Confirm'
@@ -228,7 +229,7 @@ function POS() {
   const movil = useEsMovil()
   const [grilla, setGrilla] = useState<HTMLDivElement | null>(null)
   const [menuMovil, setMenuMovil] = useState(false)
-  const imprimir: typeof imprimirTicket = (t, ms, que) => (movil ? Promise.resolve() : imprimirTicket(t, ms, que))
+  const imprimir: typeof imprimirTicket = (t, ms, que, reparto) => (movil ? Promise.resolve() : imprimirTicket(t, ms, que, reparto))
   const promos = useAgenda((st) => st.promos)
   const { datos, actualizar: actualizarDatos, origen: origenDatos } = useDatosMonitor()
   // 🔑 «Actualizar productos» (Bruno, 14-nov): un producto dado de alta en GN hoy ⛔ tenía precio hasta que
@@ -305,7 +306,10 @@ function POS() {
   // 🎁 Regalo (Bruno, 13-oct): sale el ticket + el de cambio. La transferencia imprime al llegar ⇒ se
   // recuerda qué ventas en espera eran regalo.
   const [regalo, setRegalo] = useState(false)
-  const regalos = useRef(new Set<string>())
+  const regalos = useRef(new Map<string, number[]>())
+  // En qué ticket de cambio va cada unidad (Bruno, 19-dic). `firma` = el pedido para el que se eligió: si cambia, vuelve a «todo en uno».
+  const [repartoElegido, setRepartoElegido] = useState<{ firma: string; valor: number[] } | null>(null)
+  const [eligiendoTicket, setEligiendoTicket] = useState<{ ticket: DatosTicket; soloRegalo: boolean } | null>(null)
   const [codigo, setCodigo] = useState('')
   // Cuántas búsquedas hay en vuelo. 🔴 El campo ⛔ se deshabilita mientras busca: el lector tipea el
   // código siguiente enseguida, y con el campo bloqueado ese escaneo se PERDÍA (visto en prod, 4-oct).
@@ -867,6 +871,11 @@ function POS() {
   // y la LÍNEA (Stunned, por el SKU, como el precio): con reglas comerciales, cobra con las de su línea.
   // Con su OFERTA (Stunned en oferta en su tienda, 26-oct): paga el % de la oferta de la línea (`PCT_OFERTA_DE_LINEA`).
   const items = bor.renglones.map((r) => ({ product_id: r.variante.product_id, size_id: r.variante.size_id, cantidad: r.cantidad, precio: r.precio ?? 0, rebaja: r.rebaja ?? null, categorias: categoriasDe(r.variante.product_id, r.variante.sku), ...(r.conjunto ? { conjunto: r.conjunto } : {}), ...(esStunnedVariante(r.variante) ? { linea: 'stunned', ...(precioDeProducto(r.variante.product_id, r.variante.sku)?.oferta ? { oferta: true } : {}) } : {}), ...(r.gift ? { gift: r.gift } : {}) }))
+  // 🎁 Lo que va a decir el ticket (cada bikini en una línea), para repartir los regalos ANTES de cobrar: así salen solos, también con transferencia.
+  const renglonesRegalo = renglonesParaMostrar(bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name })))
+    .map((r) => ({ nombre: r.nombre ?? '', talle: r.talle, cantidad: r.cantidad }))
+  const firmaRegalo = JSON.stringify(renglonesRegalo)
+  const repartoRegalo = repartoElegido?.firma === firmaRegalo ? repartoElegido.valor : unidadesDeRegalo(renglonesRegalo).map(() => 1)
   // 🔑 W5: las promos, con el MISMO núcleo que el servidor (`aplicarPromos`). La de compra la
   // reemplaza el descuento a mano a la venta (Bruno, 5-oct).
   const conPromo = (() => {
@@ -1085,15 +1094,26 @@ function POS() {
     return ticketDeVenta(venta, config, nombreCuenta)
   }
 
+  /** «Ticket de cambio»: con una unidad sale derecho; con más, se elige cuál va en cada ticket. */
+  function ticketCambio(t: DatosTicket) {
+    if (unidadesDeRegalo(t.renglones).length > 1) {
+      setVerVentas(false)
+      setEligiendoTicket({ ticket: t, soloRegalo: true })
+      return
+    }
+    imprimir(t, ahora(), 'cambio').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket de cambio: ${(e as Error).message}` }))
+  }
+
   /** Llegó la transferencia y la venta salió a GN: recién ahora el ticket. */
   function llegoTransferencia(venta: Venta) {
     const ticket = ticketGuardado(venta)
+    const reparto = regalos.current.get(venta.id)
     const regalo = regalos.current.delete(venta.id)
     const tarjetas = tarjetasEnEspera.current.get(venta.id)
     if (tarjetas) { tarjetasEnEspera.current.delete(venta.id); setAvisoTarjetas(tarjetas) }
     setUltima({ venta, ticket, regalo })
     avisar(ventaLlego(venta) ? 'ok' : 'ojo')
-    imprimir(ticket, ahora(), regalo ? 'regalo' : 'ticket').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))
+    imprimir(ticket, ahora(), regalo ? 'regalo' : 'ticket', reparto).catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))
     refrescarPendientes()
     refrescarTurno()
   }
@@ -1144,6 +1164,7 @@ function POS() {
     setVarios(false)
     setPagaCon('')
     setRegalo(false)
+    setRepartoElegido(null)
   }
 
   async function confirmar(encargada?: { persona: string; pin: string }) {
@@ -1155,6 +1176,7 @@ function POS() {
     const id = yaSeCobroAca(bor.id) ? nuevoId() : bor.id
     setBor((b) => (b.enviado && b.id === id ? b : { ...b, id, enviado: true }))
     const conRegalo = regalo
+    const reparto = repartoRegalo
     // 🎁 Al terminar (Bruno 18-dic): qué hacer con cada tarjeta, con el saldo que le queda (lo usado lo descontó la base al guardar).
     const tarjetasUsadas = (bor.gift ?? []).filter((g) => !g.doc).map((g) => ({ fin: g.fin, restante: Math.round((g.saldo - (giftPagos.find((x) => x.codigo === g.codigo)?.monto ?? 0)) * 100) / 100 }))
     let ventanaPin = false
@@ -1190,7 +1212,7 @@ function POS() {
         // ⛔ ticket todavía: sale cuando llega la transferencia. El cobro pasa al paso «Validar
         // transferencia»; «Seguir vendiendo» la deja en el cartel ámbar de arriba.
         setUltima(null)
-        if (conRegalo) regalos.current.add(r.venta.id)
+        if (conRegalo) regalos.current.set(r.venta.id, reparto)
         setValidando(r.venta)
         refrescarPendientes()
         refrescarTurno()
@@ -1201,7 +1223,7 @@ function POS() {
       setGnSenal(ventaLlego(r.venta) ? { ok: true, que: 'la última venta llegó' } : { ok: false, que: `la última venta quedó pendiente${r.venta.ultimo_error ? ` (${r.venta.ultimo_error})` : ''}` })
       setUltima({ venta: r.venta, ticket, regalo: conRegalo })
       avisar(ventaLlego(r.venta) ? 'ok' : 'ojo')
-      imprimir(ticket, ahora(), conRegalo ? 'regalo' : 'ticket').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))
+      imprimir(ticket, ahora(), conRegalo ? 'regalo' : 'ticket', reparto).catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))
       refrescarPendientes()
       refrescarTurno()
     } catch (e) {
@@ -1434,7 +1456,7 @@ pendientes
               cambio={ultima.cambio}
               onReimprimir={movil ? undefined : () => imprimir(ultima.ticket, ahora())}
               onFacturar={puedeFacturar ? () => setFacturando(ultima.venta) : undefined}
-              onTicketCambio={movil ? undefined : () => imprimir(ultima.ticket, ahora(), 'cambio').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket de cambio: ${(e as Error).message}` }))}
+              onTicketCambio={movil ? undefined : () => ticketCambio(ultima.ticket)}
               onOtra={() => {
                 setUltima(null)
                 enfocar()
@@ -1444,13 +1466,22 @@ pendientes
   const modalesTurnoJSX = (
     <>
       {facturando && <FacturarVenta store={storeCaja() as MarcaErp} venta={facturando} onCerrar={() => setFacturando(null)} />}
+      {eligiendoTicket && (
+        <VentanaImprimir
+          titulo={eligiendoTicket.soloRegalo ? 'Ticket de cambio' : `Imprimir · Venta ${eligiendoTicket.ticket.numero != null ? `#${eligiendoTicket.ticket.numero}` : numeroProvisorio(eligiendoTicket.ticket.id)}`}
+          opciones={eligiendoTicket.soloRegalo ? ['regalo'] : undefined}
+          ticket={eligiendoTicket.ticket}
+          onImprimir={(que, reparto) => imprimirSegun(que, eligiendoTicket.ticket, reparto, `venta-${eligiendoTicket.ticket.numero ?? numeroProvisorio(eligiendoTicket.ticket.id)}.pdf`)}
+          onCerrar={() => { setEligiendoTicket(null); enfocar() }}
+        />
+      )}
       {verVentas && (
         <VentasDelTurno
           nombreCuenta={nombreCuenta}
           onCerrar={() => setVerVentas(false)}
           onFacturar={puedeFacturar ? (v) => { setVerVentas(false); setFacturando(v) } : undefined}
-          onReimprimir={movil ? undefined : (v) => imprimir(ticketGuardado(v), ahora()).catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))}
-          onTicketCambio={movil ? undefined : (v) => imprimir(ticketGuardado(v), ahora(), 'cambio').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket de cambio: ${(e as Error).message}` }))}
+          onImprimir={movil ? undefined : (v) => { setVerVentas(false); setEligiendoTicket({ ticket: ticketGuardado(v), soloRegalo: false }) }}
+          onTicketCambio={movil ? undefined : (v) => ticketCambio(ticketGuardado(v))}
         />
       )}
 
@@ -1665,6 +1696,7 @@ pendientes
                       )
                     })}
                   </div>
+                  {regalo && !movil && <RepartoRegalo titulo renglones={renglonesRegalo} valor={repartoRegalo} onCambio={(valor) => setRepartoElegido({ firma: firmaRegalo, valor })} />}
                   <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: space[2] }}>
                     {c ? (
                       <ResumenCobro c={c} nombreCuenta={nombreCuenta} />

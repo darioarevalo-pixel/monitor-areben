@@ -26,7 +26,8 @@ import { Button, Notice, color, font, space, weight } from '@/components/ui'
 import { DeteccionTransferencias, IrA, LogoDelTicket, Pendientes, PoliticaCambio, ProductosFeria, TransferenciasEnEspera, TurnoCaja, UltimosTurnos, VentasDelTurno, diaAr } from '@/components/caja/partes'
 import { VistaTicket } from '@/components/caja/VistaTicket'
 import { PublicidadConSaldo } from '@/components/caja/partesPublicidad'
-import { imprimirTicket, ticketDeVenta } from '@/lib/caja/ticket'
+import { imprimirTicket, ticketDeVenta, unidadesDeRegalo, type DatosTicket } from '@/lib/caja/ticket'
+import { VentanaImprimir } from '@/components/caja/TicketsRegalo'
 import { PromosCaja } from '@/components/caja/PromosCaja'
 import { PromosFormaDePago } from '@/components/caja/PromosFormaDePago'
 import { GiftCards } from '@/components/caja/GiftCards'
@@ -88,6 +89,7 @@ function CajaDeMarca({ store }: { store: string }) {
 
   // Ventas del turno, venta por venta (Bruno, 11-oct): el abierto (sin id) o uno de «Últimos turnos».
   const [verVentas, setVerVentas] = useState<{ turnoId?: string; titulo: string } | null>(null)
+  const [eligiendoTicket, setEligiendoTicket] = useState<DatosTicket | null>(null)
 
   if (errCarga) return <Notice tone="danger">{errCarga}</Notice>
   const esMio = !!turno && puedeUsarPOS(turno, perfil)
@@ -155,13 +157,18 @@ function CajaDeMarca({ store }: { store: string }) {
         {/* «Publicidad con saldo» (Bruno, 25-nov): lo que le sobró a favor a alguien en una venta con publicidad. */}
         <PublicidadConSaldo />
         <UltimosTurnos ultimos={ultimosTurnos} onVerVentas={(t) => setVerVentas({ turnoId: t.id, titulo: `Ventas de la caja del ${diaAr(t.abierto_en)}${t.abierto_por ? ` · ${t.abierto_por}` : ''}` })} />
+        {eligiendoTicket && <VentanaImprimir titulo="Ticket de cambio" opciones={['regalo']} ticket={eligiendoTicket} onImprimir={(_, reparto) => imprimirTicket(eligiendoTicket, Date.now(), 'cambio', reparto)} onCerrar={() => setEligiendoTicket(null)} />}
         {verVentas && (
           <VentasDelTurno
             turnoId={verVentas.turnoId}
             titulo={verVentas.titulo}
             nombreCuenta={(id) => nombreParaTicket(id, config?.reglas ?? null)}
             // El ticket de cambio también desde la pestaña (Bruno, 19-oct: la cajera buscaba ahí el de un regalo). Reimprimir, ⛔ (11-oct).
-            onTicketCambio={(v) => imprimirTicket(ticketDeVenta(v, config, (id) => nombreParaTicket(id, config?.reglas ?? null)), Date.now(), 'cambio').catch((e) => setErrTurno(`No se pudo imprimir el ticket de cambio: ${(e as Error).message}`))}
+            onTicketCambio={(v) => {
+              const t = ticketDeVenta(v, config, (id) => nombreParaTicket(id, config?.reglas ?? null))
+              if (unidadesDeRegalo(t.renglones).length > 1) { setVerVentas(null); setEligiendoTicket(t); return }
+              imprimirTicket(t, Date.now(), 'cambio').catch((e) => setErrTurno(`No se pudo imprimir el ticket de cambio: ${(e as Error).message}`))
+            }}
             onCerrar={() => setVerVentas(null)}
           />
         )}

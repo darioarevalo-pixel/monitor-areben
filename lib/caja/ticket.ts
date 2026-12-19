@@ -382,6 +382,26 @@ export function ticketDeCambio(c: ComprobanteCambio, extra: Pick<DatosTicket, 'n
   }
 }
 
+/** Las unidades que pueden ir de regalo, una por fila (2 iguales pueden ser para dos personas). ⛔ Lo que volvió en un cambio. */
+export function unidadesDeRegalo<R extends Pick<RenglonTicket, 'nombre' | 'talle' | 'cantidad'>>(renglones: R[]): { renglon: number; nombre: string; talle: string | null }[] {
+  return renglones.flatMap((r, renglon) => (r.cantidad > 0 ? Array.from({ length: r.cantidad }, () => ({ renglon, nombre: r.nombre, talle: talleVisible(r.talle) || null })) : []))
+}
+
+/**
+ * Un ticket de cambio por regalo (Bruno, 19-dic). `reparto[i]` = en qué ticket va la unidad `i` de `unidadesDeRegalo`
+ * (0 = sin ticket). Sin reparto, o si ⛔ coincide con las unidades, uno con todo: ⛔ se pierde un producto callado.
+ */
+export function ticketsDeRegalo(t: DatosTicket, reparto?: number[] | null): DatosTicket[] {
+  const unidades = unidadesDeRegalo(t.renglones)
+  if (!reparto || reparto.length !== unidades.length) return [t]
+  return [...new Set(reparto)].filter((n) => n > 0).sort((a, b) => a - b).map((n) => ({
+    ...t,
+    renglones: t.renglones
+      .map((r, i) => ({ ...r, cantidad: unidades.filter((u, k) => u.renglon === i && reparto[k] === n).length }))
+      .filter((r) => r.cantidad > 0),
+  }))
+}
+
 /** Los logos del ticket (las únicas imágenes): JPEG o PNG según el data URL. */
 const pintarImagen = (pdf: { addImage: (src: string, tipo: string, x: number, y: number, w: number, h: number) => void }, op: OpImagen) => {
   if (op.k !== 'img') return false
@@ -405,20 +425,29 @@ export async function bajarTicketPdf(t: DatosTicket, ahoraMs: number, archivo: s
  * 🔴 **El regalo son DOS órdenes de impresión** (Bruno, 13-oct): como dos páginas de un PDF salían en el
  * MISMO papel, y el de cambio va en la bolsa. Cada uno en su iframe, el de cambio un poco después para
  * que salgan en orden.
+ * `reparto`: un ticket de cambio por regalo (`ticketsDeRegalo`), cada uno cuando terminó el anterior.
  */
-export async function imprimirTicket(t: DatosTicket, ahoraMs: number, que: 'ticket' | 'regalo' | 'cambio' = 'ticket') {
+export async function imprimirTicket(t: DatosTicket, ahoraMs: number, que: 'ticket' | 'regalo' | 'cambio' = 'ticket', reparto?: number[] | null) {
   const rollo = await abrirRollo()
   const mandar = (pagina: { ops: (OpBase | OpImagen)[]; alto: number }, marco?: string) => imprimirPdf(
     rollo.documento<OpImagen>([pagina], pintarImagen),
     marco,
   )
   if (que !== 'cambio') mandar(armarTicket(t, ahoraMs, rollo.medir))
-  if (que === 'cambio') mandar(armarTicketCambio(t, ahoraMs, rollo.medir))
-  if (que === 'regalo') {
-    const cambio = armarTicketCambio(t, ahoraMs, rollo.medir)
-    void finDeImpresion(() => document.hasFocus()).then(() => mandar(cambio, 'caja-print-cambio'))
-  }
+  if (que === 'ticket') return
+  const cambios = ticketsDeRegalo(t, reparto).map((x) => armarTicketCambio(x, ahoraMs, rollo.medir))
+  if (que === 'cambio' && cambios.length) mandar(cambios.shift()!)
+  void (async () => {
+    for (const [i, cambio] of cambios.entries()) {
+      await finDeImpresion(() => document.hasFocus())
+      mandar(cambio, `caja-print-cambio${i || ''}`)
+    }
+  })()
 }
+
+/** Lo elegido en la ventana «Imprimir»: PDF, ticket, o un ticket de cambio por regalo. */
+export const imprimirSegun = (que: 'pdf' | 'ticket' | 'regalo', t: DatosTicket, reparto: number[], archivo: string) =>
+  que === 'pdf' ? bajarTicketPdf(t, Date.now(), archivo) : que === 'ticket' ? imprimirTicket(t, Date.now()) : imprimirTicket(t, Date.now(), 'cambio', reparto)
 
 /**
  * 🔴 El de cambio del regalo sale cuando TERMINA la impresión del primero (Bruno, 19-oct: «en GN se imprimía

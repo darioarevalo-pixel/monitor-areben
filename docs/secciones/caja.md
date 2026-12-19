@@ -723,6 +723,12 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   1,5 s después (`imprimirTicket`, `armarTicketCambio`, `lib/caja/ticket.ts`): logo, número, fecha, prendas con talle y la política;
   ⛔ un solo precio. Con transferencia sale al llegar el pago (`regalos`, en memoria del POS: recargar la
   página en la espera lo pierde ⇒ queda «Ticket de cambio» en Última venta y en Ventas).
+- 🎁 **Un ticket de cambio POR REGALO** (Bruno, 19-dic: 3 regalos en una compra). Con «Regalo» prendido y más de una unidad, el cobro
+  muestra en qué ticket va cada una (`RepartoRegalo`, `components/caja/TicketsRegalo.tsx`): «Todo en un ticket» (como siempre, arranca
+  así), «Un ticket por producto», o a mano; «Sin ticket» la deja afuera. Se elige ANTES de cobrar ⇒ salen solos, también cuando llega
+  la transferencia. La bikini es UNA unidad. «Ticket de cambio» (última venta, Ventas, pestaña Caja) pregunta lo mismo si hay más de
+  una unidad; la impresora de «Ventas» de la Caja abre la MISMA ventana que
+  Areben Gestión (`VentanaImprimir`: PDF · Ticket · Ticket de regalo repartido). La cuenta: `unidadesDeRegalo` / `ticketsDeRegalo`.
 - El redondeo se llama **«Redondeo»** suba o baje (⛔ «Recargo por redondeo») en el ticket, el cobro y la
   pantalla de la clienta. El paso de la transferencia vuelve a ser **«Validar transferencia»**.
 

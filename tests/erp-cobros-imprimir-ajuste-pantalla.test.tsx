@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Las pantallas del diseño aprobado el 2-dic (https://claude.ai/artifact/8T5ZqiB4ivD4XJjgF2vgsr): el modal «Cobros» de un
- * PEDIDO sin pagar (con «Retira en el local · sin envío»), el modal «Imprimir» (PDF · Ticket · Ticket de regalo con tilde
- * por prenda) y el recuadro «Ajustar» con «+ Positivo / − Negativo» y, en el Local, Responsable + PIN.
+ * PEDIDO sin pagar (con «Retira en el local · sin envío»), el modal «Imprimir» (PDF · Ticket · Ticket de regalo repartido
+ * en tickets) y el recuadro «Ajustar» con «+ Positivo / − Negativo» y, en el Local, Responsable + PIN.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
@@ -25,9 +25,8 @@ vi.mock('@/lib/erp/cliente', () => ({
   leerHistorialDePrenda: async () => ({ filas: [], depositos: [{ deposito: 'local', nombre: 'Local', saldo: 3, movimientos: 1 }, { deposito: 'deposito', nombre: 'Depósito', saldo: 5, movimientos: 1 }], total: 8, prenda: { nombre: 'Remera', talleNombre: 'M', sku: 'Z-REM-M', barcode: null } }),
   crearAjuste: vi.fn(), aprobarAjuste: vi.fn(), crearTransferenciaDoc: vi.fn(), armarTransferenciaDoc: vi.fn(), enviarTransferenciaDoc: vi.fn(),
 }))
-const imprimirTicket = vi.fn(async () => {})
-const bajarTicketPdf = vi.fn(async () => {})
-vi.mock('@/lib/caja/ticket', () => ({ imprimirTicket, bajarTicketPdf }))
+const imprimirSegun = vi.fn(async () => {})
+vi.mock('@/lib/caja/ticket', async (orig) => ({ ...(await orig<object>()), imprimirSegun }))
 vi.mock('@/lib/erp/ticket-erp', () => ({
   datosDeVentaErp: async () => ({ numero: 51, id: 'v9', renglones: [
     { nombre: 'REMERA S-MAIL BLACK', talle: 'XL', cantidad: 1, precio: 20740, importe: 20740 },
@@ -88,27 +87,27 @@ describe('Cobros de un pedido sin pagar', () => {
 
 describe('Imprimir', () => {
   const venta = { kind: 'venta', id: 'v9', numero: 51, ref: '#51', tipo: 'venta' } as unknown as FilaVentaLista
-  it('Ticket de regalo: va SÓLO lo tildado, como ticket de cambio', async () => {
+  it('Ticket de regalo: se reparte en tickets y lo que va «Sin ticket» ⛔ sale', async () => {
     const { ModalImprimir } = await import('@/components/erp/ventas/ModalImprimir')
     await montar(<ModalImprimir marca="zattia" fila={venta} onCerrar={() => {}} />)
     expect(todo()).toContain('Imprimir · Venta #51')
     const radios = [...document.querySelectorAll('input[type="radio"]')] as HTMLInputElement[]
     await clic(radios[2])
-    const tildes = [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]
-    expect(tildes.map((t) => t.checked)).toEqual([true, true])
-    await clic(tildes[1])
+    const tickets = [...document.querySelectorAll('select')] as HTMLSelectElement[]
+    expect(tickets.map((t) => t.value)).toEqual(['1', '1'])
+    await elegir(tickets[1], '0')
     await clic(boton(/^Imprimir$/))
-    expect(imprimirTicket).toHaveBeenCalledWith(expect.objectContaining({ renglones: [expect.objectContaining({ nombre: 'REMERA S-MAIL BLACK' })] }), expect.any(Number), 'cambio')
+    expect(imprimirSegun).toHaveBeenCalledWith('regalo', expect.objectContaining({ numero: 51 }), [1, 0], 'venta-51.pdf')
   })
 
   it('PDF baja el MISMO ticket como archivo; Ticket va a la térmica', async () => {
     const { ModalImprimir } = await import('@/components/erp/ventas/ModalImprimir')
     await montar(<ModalImprimir marca="zattia" fila={venta} onCerrar={() => {}} />)
     await clic(boton(/^Imprimir$/))
-    expect(imprimirTicket).toHaveBeenCalledWith(expect.objectContaining({ numero: 51 }), expect.any(Number))
+    expect(imprimirSegun).toHaveBeenCalledWith('ticket', expect.objectContaining({ numero: 51 }), [1, 1], 'venta-51.pdf')
     await clic((document.querySelectorAll('input[type="radio"]')[0]))
     await clic(boton(/^Bajar PDF$/))
-    expect(bajarTicketPdf).toHaveBeenCalledWith(expect.objectContaining({ numero: 51 }), expect.any(Number), 'venta-51.pdf')
+    expect(imprimirSegun).toHaveBeenLastCalledWith('pdf', expect.objectContaining({ numero: 51 }), [1, 1], 'venta-51.pdf')
   })
 })
 

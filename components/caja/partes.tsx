@@ -1042,7 +1042,7 @@ function Anuladas({ donde, lista }: { donde: string; lista: NonNullable<ResumenT
 const numeroDeVenta = (v: Venta) => (numeroDeLaVenta(v) != null ? `#${numeroDeLaVenta(v)}` : `Provisoria ${numeroProvisorio(v.id)}`)
 
 /** El resumen de una venta (Bruno, 12-oct): qué se llevó, cómo pagó y quién la cobró, para identificarla rápido. */
-function ResumenVenta({ venta: v, nombreCuenta, onVolver, onReimprimir, onTicketCambio, onFacturar }: { venta: Venta; nombreCuenta: (id: number) => string; onVolver: () => void; onReimprimir?: () => void; onTicketCambio?: () => void; onFacturar?: () => void }) {
+function ResumenVenta({ venta: v, nombreCuenta, onVolver, onImprimir, onTicketCambio, onFacturar }: { venta: Venta; nombreCuenta: (id: number) => string; onVolver: () => void; onImprimir?: () => void; onTicketCambio?: () => void; onFacturar?: () => void }) {
   const e = estadoDeVenta(v)
   const marcas = marcasDe(v)
   const fila: React.CSSProperties = { display: 'flex', gap: space[3], justifyContent: 'space-between', fontSize: font.base }
@@ -1057,9 +1057,9 @@ function ResumenVenta({ venta: v, nombreCuenta, onVolver, onReimprimir, onTicket
           {numeroDeVenta(v)} · {hora(v.creada_en)}
         </b>
         <Badge tone={e.tono}>{e.texto}</Badge>
-        {onReimprimir && (
-          <Button size="sm" variant="outline" onClick={onReimprimir} title="Reimprimir ticket">
-            <Icono nombre="impresora" size={16} /> Reimprimir
+        {onImprimir && (
+          <Button size="sm" variant="outline" onClick={onImprimir} title="Imprimir">
+            <Icono nombre="impresora" size={16} /> Imprimir
           </Button>
         )}
         {onFacturar && (
@@ -1121,16 +1121,16 @@ function ResumenVenta({ venta: v, nombreCuenta, onVolver, onReimprimir, onTicket
 }
 
 /**
- * B1 (auditoría, 11-oct): las ventas del turno, de la más nueva a la más vieja, con «Reimprimir».
+ * B1 (auditoría, 11-oct): las ventas del turno, de la más nueva a la más vieja, con «Imprimir».
  * Antes sólo quedaba la última, en memoria. La que espera la transferencia o se canceló ⛔ tiene ticket.
  * 🔑 También en la PESTAÑA (Bruno, 11-oct): el turno abierto y cada uno de «Últimos turnos» (`turnoId`),
- * sin «Reimprimir» —el ticket se arma en el POS, con la impresora del local—.
- * Bruno, 12-oct: «Reimprimir» es la impresora, las PROVISORIAS (sin número de GN) van en su sección abajo, y
+ * sin «Imprimir» —el ticket se arma en el POS, con la impresora del local—.
+ * Bruno, 12-oct: «Imprimir» es la impresora, las PROVISORIAS (sin número de GN) van en su sección abajo, y
  * el ojo abre el resumen de la venta (en el mismo modal: dos modales apilados cerrarían juntos con Escape).
  */
 const CLAVE_PROVISORIAS = 'caja:ventas:provisorias-abiertas'
 
-export function VentasDelTurno({ nombreCuenta, onReimprimir, onTicketCambio, onFacturar, onCerrar, turnoId, titulo = 'Ventas' }: { nombreCuenta: (id: number) => string; /** Sin él, ⛔ hay «Reimprimir». */ onReimprimir?: (v: Venta) => void; /** «Facturar» en las ventas que están en Areben Gestión (Bruno, 22-nov); sin él, ⛔ está. */ onFacturar?: (v: Venta) => void; /** El ticket de cambio solo (regalo); sin él, ⛔ está. */ onTicketCambio?: (v: Venta) => void; onCerrar: () => void; /** Sin él, el turno abierto. */ turnoId?: string; titulo?: string }) {
+export function VentasDelTurno({ nombreCuenta, onImprimir, onTicketCambio, onFacturar, onCerrar, turnoId, titulo = 'Ventas' }: { nombreCuenta: (id: number) => string; /** Sin él, ⛔ hay «Imprimir». */ onImprimir?: (v: Venta) => void; /** «Facturar» en las ventas que están en Areben Gestión (Bruno, 22-nov); sin él, ⛔ está. */ onFacturar?: (v: Venta) => void; /** El ticket de cambio solo (regalo); sin él, ⛔ está. */ onTicketCambio?: (v: Venta) => void; onCerrar: () => void; /** Sin él, el turno abierto. */ turnoId?: string; titulo?: string }) {
   const [ventas, setVentas] = useState<Venta[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [viendo, setViendo] = useState<Venta | null>(null)
@@ -1203,8 +1203,8 @@ export function VentasDelTurno({ nombreCuenta, onReimprimir, onTicketCambio, onF
                   <Button size="sm" variant="ghost" aria-label="Ver la venta" title="Ver la venta" onClick={() => setViendo(v)}>
                     <Icono nombre="tn-visibilidad" size={16} />
                   </Button>
-                  {onReimprimir && conTicket(v) && (
-                    <Button size="sm" variant="ghost" aria-label="Reimprimir ticket" title="Reimprimir ticket" onClick={() => onReimprimir(v)}>
+                  {onImprimir && conTicket(v) && (
+                    <Button size="sm" variant="ghost" aria-label="Imprimir" title="Imprimir" onClick={() => onImprimir(v)}>
                       <Icono nombre="impresora" size={16} />
                     </Button>
                   )}
@@ -1232,7 +1232,7 @@ export function VentasDelTurno({ nombreCuenta, onReimprimir, onTicketCambio, onF
           venta={viendo}
           nombreCuenta={nombreCuenta}
           onVolver={() => setViendo(null)}
-          onReimprimir={onReimprimir && conTicket(viendo) ? () => onReimprimir(viendo) : undefined}
+          onImprimir={onImprimir && conTicket(viendo) ? () => onImprimir(viendo) : undefined}
           onTicketCambio={onTicketCambio && conTicket(viendo) ? () => onTicketCambio(viendo) : undefined}
           onFacturar={onFacturar && viendo.estado === 'en_erp' ? () => onFacturar(viendo) : undefined}
         />
