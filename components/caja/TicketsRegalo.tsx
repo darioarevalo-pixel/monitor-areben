@@ -12,13 +12,14 @@ import { ticketsDeRegalo, unidadesDeRegalo, type DatosTicket, type RenglonTicket
 
 type RenglonRegalo = Pick<RenglonTicket, 'nombre' | 'talle' | 'cantidad'>
 
-export function RepartoRegalo({ renglones, valor, onCambio }: { renglones: RenglonRegalo[]; valor: number[]; onCambio: (v: number[]) => void }) {
+export function RepartoRegalo({ renglones, valor, onCambio, titulo = false }: { /** En el cobro, para separarlo del resumen. */ titulo?: boolean; renglones: RenglonRegalo[]; valor: number[]; onCambio: (v: number[]) => void }) {
   const unidades = unidadesDeRegalo(renglones)
   if (unidades.length < 2) return null
   const juntos = valor.every((n) => n === 1)
   const separados = valor.every((n, i) => n === i + 1)
   return (
     <div role="group" aria-label="Tickets de cambio" style={{ display: 'grid', gap: space[2] }}>
+      {titulo && <b style={{ fontSize: font.base, color: color.ink }}>Tickets de cambio</b>}
       <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
         <Button size="sm" variant={juntos ? 'soft' : 'outline'} tone={juntos ? 'brand' : 'neutral'} aria-pressed={juntos} onClick={() => onCambio(unidades.map(() => 1))}>Todo en un ticket</Button>
         <Button size="sm" variant={separados ? 'soft' : 'outline'} tone={separados ? 'brand' : 'neutral'} aria-pressed={separados} onClick={() => onCambio(unidades.map((_, i) => i + 1))}>Un ticket por producto</Button>

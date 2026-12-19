@@ -1688,7 +1688,7 @@ pendientes
                       )
                     })}
                   </div>
-                  {regalo && !movil && <RepartoRegalo renglones={renglonesRegalo} valor={repartoRegalo} onCambio={(valor) => setRepartoElegido({ firma: firmaRegalo, valor })} />}
+                  {regalo && !movil && <RepartoRegalo titulo renglones={renglonesRegalo} valor={repartoRegalo} onCambio={(valor) => setRepartoElegido({ firma: firmaRegalo, valor })} />}
                   <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: space[2] }}>
                     {c ? (
                       <ResumenCobro c={c} nombreCuenta={nombreCuenta} />
