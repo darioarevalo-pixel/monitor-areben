@@ -40,7 +40,8 @@
  * ámbar, que pregunta cada 5 s; con duda (dos pagos, dos ventas iguales) elige la cajera.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useSesion } from '@/components/SesionProvider'
 import type { Marca } from '@/lib/nav.datos'
 import { useDatosMonitor } from '@/components/fundas/useDatosMonitor'
@@ -62,7 +63,7 @@ import { normalizarCodigo, pareceGift } from '@/lib/caja/gift.core.js'
 import { ModalGiftCard } from '@/components/caja/ModalGiftCard'
 import { AvisoTarjeta, BotonGiftODni, type UsoDeSaldo } from '@/components/caja/GiftODni'
 import { useLector } from '@/lib/caja/lector'
-import { conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, renglonesParaMostrar, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
+import { bikiniDePartes, conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, renglonesParaMostrar, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { registrarRespuesta, repetida } from '@/lib/caja/repetida.core.js'
 import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
 import { imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
@@ -101,7 +102,8 @@ import {
   numeroDeLaVenta,
   puestoCaja,
 } from '@/lib/caja/cliente'
-import { BandaCambio, ModalCobroCambio, ModalEncargada, ModalVentaOriginal, PedidoCambio, PreguntaBikiniCambio } from '@/components/caja/partesCambio'
+import { BandaCambio, ModalCobroCambio, ModalEncargada, ModalVentaOriginal, PedidoCambio } from '@/components/caja/partesCambio'
+import { VentanaBikini, VentanaCambio, type Escaner } from '@/components/caja/VentanaBikini'
 import { BandaFalla, PedidoFalla, RenglonesFalla } from '@/components/caja/partesFalla'
 import { useAltoDeArriba } from '@/components/caja/useAltoDeArriba'
 import { BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
@@ -156,6 +158,8 @@ import { ESTILO_MEDIO,
 /** `publicidad`: el estado «Publicidad» (Bruno, 25-nov), con la persona y lo que tiene a favor tal como lo escribió la cajera. */
 type Borrador = { id: string; renglones: Renglon[]; email: string; /** La nota de la venta (Bruno 7-dic): queda en la ficha del ERP. */ nota?: string; descuentoVenta?: Rebaja | null; enviado?: boolean; falla?: boolean; publicidad?: PublicidadUI | null; /** Los regalos que la clienta dijo que ⛔ quiere (Bruno 8-dic, la tote): el aviso ⛔ se vuelve a abrir en esta venta. */ regaloNo?: string[]; /** 🎁 Las gift cards con que paga, en el orden en que se escanearon. */ gift?: GiftUsada[] }
 /** 🎁 Una gift card o 💳 un saldo a favor por DNI (`doc`) con que se paga («Gift card o DNI» del cobro). */
+/** 🩱 La primera parte de una bikini, que espera la otra. */
+type ParteEscaneada = { variante: Variante; stock: Stock; opciones: ConjuntoCaja[] }
 type GiftUsada = UsoDeSaldo
 
 /** V4: el borrador es de la marca de la pestaña (`storeCaja`). */
@@ -280,7 +284,10 @@ function POS() {
     cantidades.current = new Map(bor.renglones.map((r) => [claveDe(r.variante), r.cantidad]))
   }, [bor.renglones])
   // 🩱 La parte de una bikini escaneada: se pide la otra (Bruno 22-nov: ⛔ se venden sueltas).
-  const [otraParte, setOtraParte] = useState<{ variante: Variante; stock: Stock; opciones: ConjuntoCaja[] } | null>(null)
+  const [otraParte, setOtraParte] = useState<ParteEscaneada | null>(null)
+  // 🔴 AL INSTANTE (19-dic): las dos partes escaneadas seguidas se buscan a la vez, y la segunda llegaba con la pantalla sin pintar ⇒
+  // reemplazaba a la primera, callada. Ésta es la que manda; el estado sólo dibuja la ventana.
+  const parteEsperando = useRef<ParteEscaneada | null>(null)
   const [pidiendoParte, setPidiendoParte] = useState(false)
   const [pregunta, setPregunta] = useState<{ variante: Variante; stock: Stock; enPedido: number; quedaria: number; superaStock: boolean } | null>(null)
   // Se lee del aparato al montar, adentro de un async: `localStorage` ⛔ existe en el render del servidor.
@@ -330,7 +337,8 @@ function POS() {
   const [pendientes, setPendientes] = useState<Venta[]>([])
   const scanRef = useRef<HTMLInputElement>(null)
 
-  const enfocar = () => setTimeout(() => scanRef.current?.focus(), 0)
+  // Con la ventana de la bikini abierta, el lector escribe en SU campo.
+  const enfocar = () => setTimeout(() => (document.querySelector<HTMLElement>('[data-parte]') ?? scanRef.current)?.focus(), 0)
 
   // 🔑 Desde 2 caracteres con alguna LETRA (Bruno, 5-oct: «que no sea necesario apretar Enter»): el
   // lector tipea números y ⛔ tiene que abrir la lista.
@@ -499,6 +507,9 @@ function POS() {
     categoriasDe: (id) => precioDeProducto(id)?.categorias ?? [],
     promoCreditoHoy: promoCredito.length > 0,
   })
+  // El cambio como está pintado AHORA: dos escaneos seguidos llegan con la función de la pantalla de antes (`llego`).
+  const cambioVivo = useRef(cambio)
+  useLayoutEffect(() => { cambioVivo.current = cambio })
   const [enCambio, setEnCambio] = useState(false)
   const [pasoCambio, setPasoCambio] = useState<1 | 2>(1)
   const [verVentaOriginal, setVerVentaOriginal] = useState(false)
@@ -683,7 +694,15 @@ function POS() {
     // En el modo «Cambios» la prenda va a la devolución (paso 1) o a lo que se lleva (paso 2), ⛔ al pedido de venta.
     if (enCambio) {
       try {
-        const r = pasoCambio === 1 ? (cambio.devolverPrenda(variante), 'ok') : cambio.sumarNueva(variante, stock)
+        // Se pinta en el momento: la otra parte de la bikini puede venir atrás y tiene que encontrar la ventana.
+        const r = flushSync(() => {
+          const c = cambioVivo.current
+          const parte = c.llegoOtraParte(variante, stock)
+          if (parte) return parte
+          if (pasoCambio === 2) return c.sumarNueva(variante, stock)
+          c.devolverPrenda(variante)
+          return 'ok'
+        })
         cambio.setError(null)
         setAviso(null)
         // Lo que se lleva avisa «Última» como la venta (Bruno 30-nov); la bikini avisa al elegir la otra parte (`alQuedarUltima`).
@@ -698,10 +717,22 @@ function POS() {
     }
     // 🩱 Una parte de bikini ⛔ va sola al pedido: se elige la otra parte (el talle) y entran las dos atadas.
     // En «Falla» sí va sola (Bruno 8-dic: «la realidad es que puede anotarse una falla de una sola parte»): la falla es por prenda.
+    // Con una esperando, ésta es la otra: entra con su talle real (Bruno 19-dic), ⛔ se elige en una lista.
+    const primera = enFalla ? null : parteEsperando.current
+    if (primera) {
+      try {
+        void elegirBikini(bikiniDePartes(primera.opciones, primera.variante, variante), { variante, stock })
+      } catch (e) {
+        avisar('no')
+        setAviso({ tono: 'danger', texto: (e as Error).message })
+      }
+      return
+    }
     const opciones = enFalla ? [] : conjuntosConPieza(config?.conjuntos, variante.product_id, variante.size_id)
     if (opciones.length) {
       avisar('mira')
-      setOtraParte({ variante, stock, opciones })
+      parteEsperando.current = { variante, stock, opciones }
+      setOtraParte(parteEsperando.current)
       return
     }
     const rep = repetida({ enPedido: cantidades.current.get(claveDe(variante)) ?? 0, local: stock.local })
@@ -723,22 +754,25 @@ function POS() {
 
   /**
    * 🩱 La bikini elegida entra al pedido: un renglón por parte, al precio de su parte (el de TN de la bikini repartido por costo, lo
-   * arma el servidor), atados por `conjunto`. Trae el stock de las otras partes; la escaneada ya lo tiene.
+   * arma el servidor), atados por `conjunto`. Lo escaneado ya trae su stock (`segunda`: la otra parte); la elegida a mano se lee.
    */
-  async function elegirBikini(c: ConjuntoCaja) {
-    const ya = otraParte
+  async function elegirBikini(c: ConjuntoCaja, segunda?: { variante: Variante; stock: Stock }) {
+    const ya = parteEsperando.current
     if (!ya) return
+    // Se suelta ACÁ: lo próximo que llegue ya es de otra bikini.
+    parteEsperando.current = null
     setPidiendoParte(true)
     try {
       const partes = await Promise.all(
         c.piezas.map(async (pz) => {
           if (pz.product_id === ya.variante.product_id && pz.size_id === ya.variante.size_id) return { pz, variante: ya.variante, stock: ya.stock }
+          if (segunda) return { pz, ...segunda }
           const r = await elegirVariante({ product_id: pz.product_id, size_id: pz.size_id, product_name: pz.nombre ?? '', size_name: '', sku: null, barcode: null })
           if ('candidatos' in r) throw new Error(`No se encontró la otra parte de ${c.nombre}.`)
           return { pz, variante: r.variante, stock: r.stock }
         }),
       )
-      setOtraParte(null)
+      setOtraParte((p) => (p === ya ? null : p))
       setBor((b) => {
         const rs = b.renglones.slice()
         for (const { pz, variante, stock } of partes) {
@@ -754,6 +788,8 @@ function POS() {
       if (ultima) avisar('ojo', 'Última')
       else avisar('ok')
     } catch (e) {
+      // Sigue faltando: la ventana queda abierta y vuelve a esperar la otra parte.
+      parteEsperando.current ??= ya
       avisar('no')
       setAviso({ tono: 'danger', texto: (e as Error).message })
     } finally {
@@ -815,6 +851,7 @@ function POS() {
       if (!elegida && storeCaja() === 'zattia' && pareceGift(c)) return await escanearGift(normalizarCodigo(c), escaneado)
       const r = await (elegida ? elegirVariante(elegida) : buscarProducto(c))
       if ('candidatos' in r) {
+        if (parteEsperando.current || cambioVivo.current.preguntaBikini) throw new Error('Ese código es de varios productos.')
         setCandidatos({ lista: r.candidatos, mas: r.mas ?? 0 })
         avisar('mira')
       } else llego(r.variante, r.stock)
@@ -827,6 +864,11 @@ function POS() {
     }
   }
 
+  /** El lector dentro de la ventana de la bikini: el MISMO campo y la misma búsqueda del POS, así ⛔ se pierde lo que entra mientras abre. */
+  const escaner: Escaner = {
+    codigo, escribir: (t) => { anotarTecla(t); setCodigo(t) }, entrar: () => { void escanear(codigo) }, buscando: buscando > 0,
+    error: aviso?.tono === 'danger' ? aviso.texto : null, fotoDe,
+  }
   async function elegirCandidato(v: Variante) {
     setCandidatos(null)
     setEligiendo(null)
@@ -1541,25 +1583,8 @@ pendientes
             />
           )}
           {otraParte && (
-            <Modal abierto onCerrar={() => { setOtraParte(null); enfocar() }} titulo="Es parte de una bikini">
-              <div style={{ display: 'grid', gap: space[3] }}>
-                <div style={{ fontSize: font.lg, fontWeight: weight.semibold }}>
-                  {otraParte.variante.product_name} · {otraParte.variante.size_name}
-                </div>
-                <div>Se vende con la otra parte. Elegí el talle de la otra parte:</div>
-                <div style={{ display: 'grid', gap: space[2] }}>
-                  {otraParte.opciones.map((c, i) => {
-                    const otras = c.piezas.filter((pz) => !(pz.product_id === otraParte.variante.product_id && pz.size_id === otraParte.variante.size_id))
-                    return (
-                      <Button key={c.variant_id} variant={i === 0 ? 'solid' : 'outline'} tone="brand" disabled={pidiendoParte} onClick={() => void elegirBikini(c)} {...(i === 0 ? { 'data-foco': true } : {})}>
-                        {otras.map((pz) => pz.nombre ?? 'Otra parte').join(' + ')} · {plata(c.precio)}
-                      </Button>
-                    )
-                  })}
-                </div>
-                <div style={{ color: color.mut, fontSize: font.sm }}>{otraParte.opciones[0].nombre}: el precio es el de la bikini en Tienda Nube.</div>
-              </div>
-            </Modal>
+            <VentanaBikini e={escaner} escaneada={otraParte.variante} opciones={otraParte.opciones} ocupado={pidiendoParte} onElegir={(c) => void elegirBikini(c)}
+              onCerrar={() => { parteEsperando.current = null; setAviso(null); setOtraParte(null); enfocar() }} />
           )}
 
           {/* 🔴 La prenda repetida (Bruno, 14-oct): el foco y el Enter van a «No» — el lector que disparó dos
@@ -2060,7 +2085,7 @@ pendientes
         />
       )}
       {cobrandoCambio && <ModalCobroCambio c={cambio} onCerrar={() => setCobrandoCambio(false)} />}
-      <PreguntaBikiniCambio c={cambio} onListo={enfocar} />
+      <VentanaCambio c={cambio} e={{ ...escaner, error: escaner.error ?? cambio.error }} onListo={() => { setAviso(null); enfocar() }} />
     </>
   )
 

@@ -114,3 +114,33 @@ describe('🩱 el cambio de una bikini: lo que se lleva', () => {
     expect(registrarCambio).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('🩱 vuelve otro talle que el del ticket (Bruno 19-dic): entra al stock el que volvió', () => {
+  const vuelve = (devueltas: Fila[], items: It[] = []) => cambiarVentaPropia({ marca: 'zattia', usuario: 'Cajera', body: { id: id(), ventaId: VENTA, devueltas, items, pagos: [] } }) as Promise<{ status?: number; error?: string; ok?: boolean }>
+  const corpino = (volvio?: unknown) => ({ lineaId: LINEAS[0].id, cantidad: 1, ...(volvio != null ? { volvio } : {}) })
+  const bombacha = { lineaId: LINEAS[1].id, cantidad: 1 }
+
+  it('el ticket dice S y vuelve M ⇒ al motor va la línea vendida con el talle que volvió; igual al ticket, como siempre', async () => {
+    expect(await vuelve([corpino(2), bombacha])).toMatchObject({ ok: true })
+    expect(registrarCambio.mock.calls[0][1].devueltas).toEqual([{ linea_id: LINEAS[0].id, cantidad: 1, volvio: { size_id: 2, sku: null } }, { linea_id: LINEAS[1].id, cantidad: 1 }])
+    expect(await vuelve([corpino(), bombacha])).toMatchObject({ ok: true })
+    expect(registrarCambio.mock.calls[1][1].devueltas).toEqual([{ linea_id: LINEAS[0].id, cantidad: 1 }, { linea_id: LINEAS[1].id, cantidad: 1 }])
+  })
+
+  it('un talle que esa parte ⛔ tiene, o basura: ⛔ se registra', async () => {
+    expect(await vuelve([corpino(9), bombacha])).toMatchObject({ status: 400, error: expect.stringMatching(/Ese talle no es/) })
+    expect(await vuelve([corpino('x'), bombacha])).toMatchObject({ status: 400 })
+    expect(registrarCambio).not.toHaveBeenCalled()
+  })
+
+  it('una parte sola: sale otro talle que el que VOLVIÓ (vuelve M ⇒ S sí, M no)', async () => {
+    expect(await vuelve([corpino(2)], [suelta(100, 1)])).toMatchObject({ ok: true })
+    expect(await vuelve([corpino(2)], [suelta(100, 2)])).toMatchObject({ status: 400, error: expect.stringMatching(/Sola se lleva sólo/) })
+  })
+
+  it('sin poder leer las bikinis ⛔ se acepta otro talle (503)', async () => {
+    kits = 'roto'
+    expect(await vuelve([corpino(2), bombacha])).toMatchObject({ status: 503 })
+    expect(registrarCambio).not.toHaveBeenCalled()
+  })
+})

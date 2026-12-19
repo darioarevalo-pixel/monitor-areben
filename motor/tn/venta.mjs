@@ -71,7 +71,11 @@ export function cuentaDeGateway(tienda, gateway, cuentas) {
   const activas = cuentas.filter((c) => c.activa !== false)
   if (quiere.nombre) return activas.find((c) => c.nombre === quiere.nombre) ?? null
   const delMedio = activas.filter((c) => c.medio === quiere.medio && c.nombre.trim().toLowerCase() === quiere.medio)
-  return delMedio.length === 1 ? delMedio[0] : null
+  if (delMedio.length === 1) return delMedio[0]
+  // 🔑 BDI ⛔ tiene una «Transferencia» a secas: lo que Logística o Envíos cobran por transferencia va a la del POS (Bruno 19-dic,
+  // #22926). Sólo el medio exacto: el «Efectivo/Transferencia» de los pedidos viejos de TN ⛔ dice cuál fue.
+  if (tienda === 'bdi' && !delMedio.length && /^transferencia$/i.test(String(gateway).trim())) return activas.find((c) => c.nombre === 'Transferencia AREBEN') ?? null
+  return null
 }
 
 /**

@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { TIPOS_PAGO, cobroReal } from '../cuentas/cuentas.mjs'
-import { conjuntoIncompleto } from './conjuntos.mjs'
+import { conjuntoIncompleto, conjuntosDe } from './conjuntos.mjs'
 
 export { conjuntoIncompleto }
 
@@ -266,6 +266,24 @@ export function aLaListaDeLaCaja(lineas, renglones) {
 }
 
 /**
+ * 🔑 Bruno 19-dic, las bikinis: «entra lo que dice el escaneado». Una devuelta puede traer `volvio: { size_id, sku?, barcode? }`, el talle que
+ * volvió de verdad: la línea del cambio —y el stock que entra— son de ESE talle; la plata y lo ya cambiado siguen por la línea vendida.
+ * Devuelve la línea con el talle que volvió, o el error. `venta`: sólo para una parte de una bikini de ESA venta (null: ⛔ se sabe, GN).
+ */
+function conElTalleQueVolvio(l, volvio, venta, campo) {
+  if (volvio == null) return { linea: l }
+  const size_id = num(volvio.size_id)
+  if (!(Number.isInteger(size_id) && size_id > 0)) return { error: fallo('ENTRADA_INVALIDA', 'Falta el talle que volvió', campo) }
+  if (size_id === num(l.size_id)) return { linea: l }
+  if (venta && !conjuntosDe(venta).some((c) => (c.piezas || []).some((pz) => num(pz.product_id) === num(l.product_id) && num(pz.size_id) === num(l.size_id)))) {
+    return { error: fallo('ENTRADA_INVALIDA', 'Sólo la parte de una bikini puede volver en otro talle que el vendido', campo) }
+  }
+  return { linea: { ...l, size_id, sku: volvio.sku ?? null, barcode: volvio.barcode ?? null } }
+}
+/** Suma a `talles` (línea ⇒ talles que volvieron) lo que volvió de esa línea. */
+const anotarTalle = (talles, id, size_id, cantidad) => talles.set(id, [...(talles.get(id) ?? []), { size_id: num(size_id), cantidad }])
+
+/**
  * El cambio: UNA venta de tipo `cambio` con las devueltas en negativo (al precio que se PAGARON) y las
  * nuevas en positivo. `original` = `{ venta, lineas }` como están en la base, con `cambiado` por línea
  * (lo ya devuelto en cambios anteriores).
@@ -293,7 +311,7 @@ export function armarCambio(e, conf, original, { ahora = new Date(), yaDevueltas
     usuario: e.usuario.trim(), ocurrida_en: new Date(e.ocurrida_en ?? ahora).toISOString(), detalle: e.detalle ?? {},
   }
   const porId = new Map(original.lineas.map((l) => [l.id, l]))
-  const devueltasPorLinea = new Map()
+  const devueltasPorLinea = new Map(), talles = new Map()
   const lineas = []
   for (const [i, d] of e.devueltas.entries()) {
     const l = porId.get(d && d.linea_id)
@@ -303,13 +321,16 @@ export function armarCambio(e, conf, original, { ahora = new Date(), yaDevueltas
     const ya = (devueltasPorLinea.get(l.id) || 0) + cant
     if (ya + (num(l.cambiado) || 0) > l.cantidad) return fallo('DEVUELVE_DE_MAS', `Se vendieron ${l.cantidad} y ya se cambiaron ${num(l.cambiado) || 0}`, `devueltas[${i}].cantidad`)
     devueltasPorLinea.set(l.id, ya)
+    const v = conElTalleQueVolvio(l, d.volvio, o, `devueltas[${i}].volvio`)
+    if (v.error) return v.error
+    anotarTalle(talles, l.id, v.linea.size_id, cant)
     // Al precio que se PAGÓ: el importe de la línea prorrateado por unidad, ⛔ el de hoy.
     const unitario = pesos(l.importe / l.cantidad)
-    lineas.push(filaDeLinea(venta.id, { ...l, cantidad: cant, importe: unitario * cant }, lineas.length + 1, -1, {
+    lineas.push(filaDeLinea(venta.id, { ...v.linea, cantidad: cant, importe: unitario * cant }, lineas.length + 1, -1, {
       linea_origen_id: l.id, costo_unitario: l.costo_unitario ?? null, costo_fuente: l.costo_fuente ?? null,
     }))
   }
-  const incompleto = conjuntoIncompleto(o, original.lineas, devueltasPorLinea, e.nuevas || [])
+  const incompleto = conjuntoIncompleto(o, original.lineas, devueltasPorLinea, e.nuevas || [], talles)
   if (incompleto) return fallo('CONJUNTO_INCOMPLETO', incompleto, 'devueltas')
   return cerrarCambio(e, conf, venta, lineas)
 }
@@ -384,7 +405,7 @@ export function esCambioSuelto(e) {
 function devueltasDeVentas(e, origenes) {
   const porLinea = new Map()
   for (const o of origenes.values()) for (const l of o.lineas) porLinea.set(l.id, { l, o })
-  const pedidas = new Map()
+  const pedidas = new Map(), talles = new Map()
   const usadas = new Map()
   const devueltas = []
   for (const [i, d] of e.devueltas.entries()) {
@@ -401,15 +422,18 @@ function devueltasDeVentas(e, origenes) {
     if (ya + (num(x.l.cambiado) || 0) > x.l.cantidad) return { error: fallo('DEVUELVE_DE_MAS', `De la venta ${v.numero} se vendieron ${x.l.cantidad} y ya se cambiaron ${num(x.l.cambiado) || 0}`, `devueltas[${i}].cantidad`) }
     pedidas.set(x.l.id, ya)
     usadas.set(v.id, x.o)
+    const t = conElTalleQueVolvio(x.l, d.volvio, v, `devueltas[${i}].volvio`)
+    if (t.error) return { error: t.error }
+    anotarTalle(talles, x.l.id, t.linea.size_id, cant)
     // Al precio que se PAGÓ, como el cambio de una venta: el importe de la línea por unidad.
     devueltas.push({
-      product_id: x.l.product_id, size_id: x.l.size_id, sku: x.l.sku ?? null, barcode: x.l.barcode ?? null, cantidad: cant,
+      product_id: x.l.product_id, size_id: t.linea.size_id, sku: t.linea.sku ?? null, barcode: t.linea.barcode ?? null, cantidad: cant,
       precio: pesos(x.l.importe / x.l.cantidad), linea_origen_id: x.l.id, costo_unitario: x.l.costo_unitario ?? null, costo_fuente: x.l.costo_fuente ?? null,
     })
   }
   // 🩱 Cada bikini se mira contra SU venta (la regla del cambio de una venta).
   for (const o of usadas.values()) {
-    const incompleto = conjuntoIncompleto(o.venta, o.lineas, pedidas, e.nuevas || [])
+    const incompleto = conjuntoIncompleto(o.venta, o.lineas, pedidas, e.nuevas || [], talles)
     if (incompleto) return { error: fallo('CONJUNTO_INCOMPLETO', incompleto, 'devueltas') }
   }
   return { devueltas, ventas: [...usadas.values()].map((o) => ({ id: o.venta.id, numero: o.venta.numero ?? null })) }
@@ -445,9 +469,20 @@ function armarCambioSuelto(e, conf, { ahora, yaDevueltas, origenes = new Map() }
       if (pedidas.get(k) + ya > compradas) return fallo('DEVUELVE_DE_MAS', `Se vendieron ${compradas} y ya se cambiaron ${ya}`, `devueltas[${i}].cantidad`)
     }
   }
+  // Lo controlado arriba es el talle VENDIDO; lo que se escribe es el que volvió. Una venta de GN ⛔ tiene línea acá: la diferencia queda
+  // anotada en `cambio_de.otro_talle`, de donde la lee el conteo de lo ya cambiado (`devueltasDeGN`).
+  const otro_talle = []
+  for (const [i, d] of devueltas.entries()) {
+    if (d.linea_origen_id != null || d.volvio == null) continue
+    if (!g) return fallo('ENTRADA_INVALIDA', 'Sin la venta, el talle es el que vuelve', `devueltas[${i}].volvio`)
+    const t = conElTalleQueVolvio(d, d.volvio, null, `devueltas[${i}].volvio`)
+    if (t.error) return t.error
+    if (t.linea.size_id !== num(d.size_id)) otro_talle.push({ product_id: num(d.product_id), vendido: num(d.size_id), volvio: t.linea.size_id, cantidad: num(d.cantidad) })
+    devueltas[i] = t.linea
+  }
   const sueltas = devueltas.some((d) => d.linea_origen_id == null)
   const cambio_de = {
-    ...(g ? { gn_venta: String(g.sale_id).trim(), numero: g.numero ?? null, fecha: g.fecha ?? null } : sueltas ? { sin_ticket: true } : {}),
+    ...(g ? { gn_venta: String(g.sale_id).trim(), numero: g.numero ?? null, fecha: g.fecha ?? null, ...(otro_talle.length ? { otro_talle } : {}) } : sueltas ? { sin_ticket: true } : {}),
     ...(deVentas.ventas.length ? { ventas: deVentas.ventas } : {}),
   }
   const venta = {

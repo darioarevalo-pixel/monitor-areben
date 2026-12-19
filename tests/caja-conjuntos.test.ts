@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conjuntosConPieza, detalleDeConjuntos, exigirConjuntos, repartirDescuento } from '@/lib/caja/conjuntos.core.js'
+import { bikiniDePartes, conjuntosConPieza, detalleDeConjuntos, exigirConjuntos, piezasSueltas, repartirDescuento, tallesDeParte } from '@/lib/caja/conjuntos.core.js'
 import { aplicarPromos } from '@/lib/caja/promos.core.js'
 import { renglones } from '@/lib/caja/core.core.js'
 import { entradaDelMotor } from '@/lib/caja/motor.core.js'
@@ -24,6 +24,26 @@ describe('caja · las bikinis (conjuntos, Bruno 21/22-nov)', () => {
     expect(conjuntosConPieza(catalogo, 100, 1).map((c) => c.variant_id)).toEqual([901, 902])
     expect(conjuntosConPieza(catalogo, 300, 1)).toEqual([])
     expect(conjuntosConPieza(null, 100, 1)).toEqual([])
+  })
+
+  it('las dos partes ESCANEADAS forman la bikini con sus talles reales; si no, dice por qué (Bruno 19-dic)', () => {
+    const v = (pid: number, sid: number, product_name: string) => ({ product_id: pid, size_id: sid, product_name, size_name: String(sid) })
+    const opciones = conjuntosConPieza(catalogo, 200, 2)
+    expect(bikiniDePartes(opciones, v(200, 2, 'BOMBACHA'), v(100, 2, 'CORPIÑO')).variant_id).toBe(904)
+    expect(() => bikiniDePartes(opciones, v(200, 2, 'BOMBACHA'), v(200, 2, 'BOMBACHA'))).toThrow('Es la misma parte: BOMBACHA · 2.')
+    expect(() => bikiniDePartes(opciones, v(200, 2, 'BOMBACHA'), v(700, 1, 'CORPIÑO JULIET'))).toThrow('No es de esta bikini: CORPIÑO JULIET · 1.')
+    expect(tallesDeParte(catalogo, 100).map((t) => t.size_id)).toEqual([1, 2])
+    expect(tallesDeParte(catalogo, 300)).toEqual([])
+  })
+
+  it('cambio: la parte suelta sale con el talle que VOLVIÓ; qué bikini se completa, por el del ticket (Bruno 19-dic)', () => {
+    const venta = [{ piezas: [{ product_id: 100, size_id: 1, cantidad: 1 }, { product_id: 200, size_id: 2, cantidad: 1 }] }]
+    const c = (cantidad: number, volvio?: number) => ({ product_id: 100, size_id: 1, cantidad, volvio })
+    const b = { product_id: 200, size_id: 2, cantidad: 1 }
+    expect(piezasSueltas(venta, [c(1, 2)], catalogo)).toEqual([{ product_id: 100, size_id: 2, cantidad: 1 }])
+    expect(piezasSueltas(venta, [c(1, 2), b], catalogo)).toEqual([])
+    expect(piezasSueltas(venta, [c(1), c(1, 2), b], catalogo)).toEqual([{ product_id: 100, size_id: 2, cantidad: 1 }])
+    expect(piezasSueltas(null, [c(1, 2)], catalogo)).toEqual([{ product_id: 100, size_id: 2, cantidad: 1 }])
   })
 
   it('el servidor exige la bikini entera, a su precio, y ninguna parte suelta', () => {

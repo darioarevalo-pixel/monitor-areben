@@ -11,6 +11,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { aLaListaDeLaCaja, armarAnulacion, armarCambio, armarVenta, esCambioSuelto, movimientosDeAnulacion, mueveStock } from './armar.mjs'
+import { yaCambiadoDeGN } from './cambio-gn.mjs'
 import { VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
 import { costosDe } from './costo.mjs'
 import { armarDevolucion, autorizacion, leerDevolucion, pagosDePlata, vueltaDe } from './devolucion.core.mjs'
@@ -368,12 +369,7 @@ async function renglonesDeLaCaja(db, venta) {
 }
 
 /** Lo ya devuelto de una venta de GN en cambios sueltos confirmados, por `producto:talle` (contra el DEVUELVE_DE_MAS). */
-async function devueltasDeGN(db, marca, saleId, prueba) {
-  const filas = await q(db, `select l.product_id, l.size_id, -sum(l.cantidad)::int as n from venta v join venta_linea l on l.venta_id = v.id
-    where v.marca = $1 and v.tipo = 'cambio' and v.estado = 'confirmada' and v.prueba = $3 and v.detalle->'cambio_de'->>'gn_venta' = $2
-      and l.cantidad < 0 group by 1, 2`, [marca, saleId, prueba === true])
-  return new Map(filas.map((f) => [`${Number(f.product_id)}:${Number(f.size_id)}`, Number(f.n)]))
-}
+const devueltasDeGN = (db, marca, saleId, prueba) => yaCambiadoDeGN(db, [marca], saleId, prueba)
 
 /** Las ventas de las devueltas que traen `linea_origen_id` (cambio de varias ventas): `venta_id → { venta, lineas }`. */
 async function leerOrigenes(db, devueltas) {

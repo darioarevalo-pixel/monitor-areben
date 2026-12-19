@@ -48,6 +48,8 @@ vi.mock('pg', () => ({
   },
 }))
 
+let kits: Fila[] = []
+vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), conjuntosDeCaja: async () => ({ conjuntos: kits }) }))
 const registrarCambio = vi.fn()
 vi.mock('../motor/venta/registrar.mjs', () => ({ registrarCambio: (...a: unknown[]) => registrarCambio(...a) }))
 vi.mock('../api/_caja-reglas.js', () => ({ reglasGuardadas: async () => REGLAS_INICIALES, reglasDeHoy: async () => REGLAS_INICIALES, feriaDeCampanias: async () => ({}) }))
@@ -86,6 +88,7 @@ beforeEach(() => {
   registrarCambio.mockReset()
   registrarCambio.mockResolvedValue({ ok: true, venta: { id: 'c1', numero: 1 }, a_favor: 0, saldo: null, nc_pendiente: false, ya_existia: false })
   consultas.length = 0
+  kits = []
   // Zattia: 1 y 3 son de Stunned (el 3 por el PROVEEDOR: sin SKU, como el drop del 7-sep), 2 y 4 de Zattia. BDI: 7 y 8.
   tablas.productos = [{ id: 1, sku: 'STU-1', proveedor: null }, { id: 2, sku: 'ZA-2', proveedor: null }, { id: 3, sku: null, proveedor: 'STUNNED' }, { id: 4, sku: 'ZA-4', proveedor: null }]
   tablas.inventario = [
@@ -124,6 +127,18 @@ describe('cambio desde una venta de Gestión Nube, por el corte de la línea', (
     expect(await desdeGn('zattia', 2, [4])).toMatchObject({ ok: true })
     expect(await desdeGn('zattia', 2, [3])).toMatchObject({ status: 400, error: expect.stringMatching(/mezcla productos de Zattia y de Stunned/) })
     expect(registrado()).toEqual([{ marca: 'zattia', prueba: false }])
+  })
+
+  it('vuelve otro talle que el del ticket (Bruno 19-dic): sólo una parte de bikini y en un talle que esa parte tenga', async () => {
+    cortes = [STUNNED, BDI, ZATTIA]
+    kits = [{ variant_id: 9, nombre: 'Bikini', precio: 1, piezas: [10, 11].map((size_id, n) => ({ n, product_id: n ? 5 : 2, size_id, cantidad: 1, precio: 1, producto: 'P', talle: 'S' })) },
+      { variant_id: 10, nombre: 'Bikini', precio: 1, piezas: [12, 11].map((size_id, n) => ({ n, product_id: n ? 5 : 2, size_id, cantidad: 1, precio: 1, producto: 'P', talle: 'M' })) }]
+    const vuelve = (productId: number, volvio: number) => cambio('zattia', { gnVentaId: '30930', devueltas: [{ productId, sizeId: 10, cantidad: 1, sku: 'X', volvio }] })
+    expect(await vuelve(2, 12)).toMatchObject({ ok: true })
+    expect(registrarCambio.mock.calls[0][1].devueltas).toEqual([expect.objectContaining({ product_id: 2, size_id: 10, cantidad: 1, volvio: { size_id: 12, sku: null } })])
+    expect(await vuelve(2, 13)).toMatchObject({ status: 400, error: expect.stringMatching(/Ese talle no es/) })
+    expect(await vuelve(1, 12)).toMatchObject({ status: 400 })
+    expect(registrarCambio).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 la línea sale del PRODUCTO, ⛔ del SKU que manda la pantalla («STU-PANTALLA» en todo)', async () => {
@@ -187,9 +202,9 @@ describe('ventaGnDeCambio: sólo las líneas cortadas, cada renglón con su lín
     cortes = HOY
     await desdeGn('zattia', 1, [3])
     const ya = consultas.find((c) => /cambio_de/.test(c.sql))
-    expect(ya?.sql).toMatch(/x\.marca = any\(\$2::text\[\]\)/)
-    expect(ya?.sql).toMatch(/x\.prueba = false/)
-    expect(ya?.params).toEqual(['30930', ['stunned']])
+    expect(ya?.sql).toMatch(/marca = any\(\$1::text\[\]\)/)
+    expect(ya?.sql).toMatch(/prueba = \$3/)
+    expect(ya?.params).toEqual([['stunned'], '30930', false])
   })
 })
 

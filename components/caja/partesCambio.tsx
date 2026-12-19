@@ -12,6 +12,7 @@ import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { ESTILO_MEDIO, SiNo, StockDelLocal, VariosPagos } from '@/components/caja/partes'
+import { TalleQueVuelve } from '@/components/caja/VentanaBikini'
 import { VentanaTransferencia, hora } from '@/components/caja/EsperaTransferencia'
 import { titularesDe } from '@/lib/caja/otra-cuenta.core.js'
 import type { Cruce, PagoReciente } from '@/lib/caja/cliente'
@@ -244,52 +245,6 @@ export function DesestimarSaldo({ c }: { c: Cambio }) {
   )
 }
 
-/**
- * 🩱 Lo que el cambio pregunta de una bikini (Bruno 21/22-nov, `reglas-vigentes.md`): una parte sola vuelve SÓLO por otro talle de la
- * misma parte; si no, vuelve la bikini completa. Y lo que se lleva de una bikini sale entero: se elige el talle de la otra parte. Lo usan
- * el POS y la pantalla del ERP; el estado es de `useCambio`.
- */
-export function PreguntaBikiniCambio({ c, onListo }: { c: Cambio; onListo?: () => void }) {
-  const p = c.preguntaBikini
-  if (!p) return null
-  const cerrar = () => { c.setPreguntaBikini(null); onListo?.() }
-  const hacer = (fn: () => void) => { try { fn(); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se pudo.') } onListo?.() }
-  if (p.tipo === 'devuelve') {
-    return (
-      <Modal abierto onCerrar={cerrar} titulo="Es parte de una bikini" cerrarConFondo={false}>
-        <div style={{ display: 'grid', gap: space[3] }}>
-          <div style={{ fontSize: font.lg, fontWeight: weight.semibold }}>{p.parte}</div>
-          <div>Es parte de {p.nombre}. ¿Qué cambia la clienta?</div>
-          <div style={{ display: 'grid', gap: space[2] }}>
-            <Button variant="solid" tone="brand" data-foco onClick={() => hacer(c.devolverBikiniCompleta)}>Devuelve la bikini completa</Button>
-            <Button variant="outline" tone="brand" onClick={() => hacer(c.devolverSoloLaParte)}>Cambia el talle de esta parte</Button>
-          </div>
-          <div style={{ color: color.mut, fontSize: font.sm }}>Una parte sola se cambia sólo por la misma parte en otro talle.</div>
-        </div>
-      </Modal>
-    )
-  }
-  return (
-    <Modal abierto onCerrar={cerrar} titulo="Es parte de una bikini" cerrarConFondo={false}>
-      <div style={{ display: 'grid', gap: space[3] }}>
-        <div style={{ fontSize: font.lg, fontWeight: weight.semibold }}>{p.variante.product_name} · {p.variante.size_name}</div>
-        <div>Se lleva con la otra parte. Elegí el talle de la otra parte:</div>
-        <div style={{ display: 'grid', gap: space[2] }}>
-          {p.opciones.map((k, i) => {
-            const otras = k.piezas.filter((pz) => !(pz.product_id === p.variante.product_id && pz.size_id === p.variante.size_id))
-            return (
-              <Button key={k.variant_id} variant={i === 0 ? 'solid' : 'outline'} tone="brand" {...(i === 0 ? { 'data-foco': true } : {})} onClick={() => hacer(() => c.llevarBikini(k))}>
-                {otras.map((pz) => pz.nombre ?? 'Otra parte').join(' + ')} · {plata(k.precio)}
-              </Button>
-            )
-          })}
-        </div>
-        <div style={{ color: color.mut, fontSize: font.sm }}>{p.opciones[0].nombre}: el precio es el de la bikini en Tienda Nube.</div>
-      </div>
-    </Modal>
-  )
-}
-
 /** El pedido del cambio (la tarjeta fija de la derecha): lo que devuelve, lo que se lleva y el total siempre abajo. */
 export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c: Cambio; onCobro: () => void; puedeCobrar: boolean }) {
   const fila = (izq: React.ReactNode, der: React.ReactNode, fuerte = false) => (
@@ -317,10 +272,11 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
               {/* Varias ventas en un cambio: cada producto bajo SU venta (maqueta 7-dic). */}
               {c.tipo === 'varias' && d.ventaNumero != null && d.ventaNumero !== xs[i - 1]?.ventaNumero && <div style={{ color: color.mut, fontSize: font.sm, fontWeight: weight.semibold }}>Venta #{d.ventaNumero}</div>}
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
-                <span style={{ fontWeight: weight.semibold, minWidth: 0 }}>{d.nombre} · {d.talle} {bikiniDe(d.clave) && <Badge tone="brand">{bikiniDe(d.clave)}</Badge>}</span>
+                <span style={{ fontWeight: weight.semibold, minWidth: 0 }}>{d.nombre} · {d.talle} {bikiniDe(d.vendida) && <Badge tone="brand">{bikiniDe(d.vendida)}</Badge>}</span>
                 <span style={{ color: color.danger, ...tabular }}>− {plata(Number(d.precio || 0) * d.cantidad)}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
+                <TalleQueVuelve c={c} d={d} fijo={paso !== 1} />
                 {paso === 1
                   ? <PasoCantidad valor={d.cantidad} onCambio={(n) => { try { c.cambiarCantidadDevuelta(d.clave, n); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se puede devolver ese producto.') } }} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" />
                   : <span style={{ color: color.mut }}>{d.cantidad} {d.cantidad === 1 ? 'unidad' : 'unidades'}</span>}

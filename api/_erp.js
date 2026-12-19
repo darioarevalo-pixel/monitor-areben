@@ -130,7 +130,7 @@ import { medioDeCuenta } from '../lib/caja/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
 import { cortesDeCaja } from './_caja-corte.js'
 import { conjuntosDeCaja } from './_caja-motor.js'
-import { detalleDeConjuntos, exigirConjuntos, piezasSueltas } from '../lib/caja/conjuntos.core.js'
+import { detalleDeConjuntos, exigirConjuntos, piezasSueltas, tallesDeParte } from '../lib/caja/conjuntos.core.js'
 import { cuentasDe, pagosDelDia, usosDe } from './_pagos-recibidos.js'
 import { ANTES_MANUAL_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce } from '../lib/caja/cruce.core.js'
 import { guardarReglaErp, prenderCajaErp, reglasDeMarca, sembrarReglasErp, simularReglasErp } from './_erp-reglas.js'
@@ -1138,6 +1138,11 @@ export async function saldoDeClienta({ marca: base, doc, prueba = true, linea = 
   return { cliente: { nombre: cl.data.nombre }, saldo: Number(s.data?.saldo || 0) }
 }
 
+const sinBikinis = (kits) => {
+  console.error('[erp] cambio: conjuntos', kits.error || 'sin conexión')
+  return { status: 503, error: 'No se pudieron leer las bikinis de Areben Gestión: el cambio NO se guardó. Probá de nuevo en un momento.' }
+}
+
 export async function cambiarVentaPropia({ marca, body, usuario }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   const c = leerCambiar(body)
@@ -1179,7 +1184,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       if (prueba && orig && lineaEnErp(await cortesDe(db), orig.marca)) {
         return { status: 409, error: 'Venta de prueba: buscala con su número del sistema anterior.' }
       }
-      devueltas = c.devueltas
+      devueltas = c.devueltas.map((d) => ({ linea_id: d.linea_id, cantidad: d.cantidad }))
       // La diferencia con la MISMA cuenta que el motor: lo devuelto al precio que se pagó, y la historia de GN que hizo la Caja a
       // la lista que guardó la Caja (`aLaListaDeLaCaja`: sin esto la pantalla y el motor difieren en el redondeo ⇒ 409).
       const leidas = (await db.query('select id, product_id, size_id, cantidad, importe from venta_linea where venta_id = $1', [c.ventaId])).rows
@@ -1248,21 +1253,34 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     // lleva una ⛔ se registra.
     const conMarca = c.nuevas.some((n) => n.conjunto)
     const kits = await conjuntosDeCaja(marca).catch((e) => ({ error: e && e.message }))
+    if (!kits.conjuntos && c.devueltas.some((d) => d.volvio != null)) return sinBikinis(kits)
     if (kits.conjuntos) {
       let delOriginal = null
-      let vuelven = devueltas
+      let vuelven = devueltas.map((d, i) => ({ ...d, volvio: c.devueltas[i].volvio }))
       let sueltas = null
+      /** El producto de cada devuelta (para el talle que volvió). */
+      let productos = vuelven.map((d) => Number(d.product_id))
       if (c.modo === 'erp' || c.modo === 'varias') {
         // Cada venta con SUS bikinis: las partes sueltas se suman venta por venta (en una de una venta, es una sola).
         const { conjuntosDe } = await import('../motor/venta/conjuntos.mjs')
         const lineasDev = (await db.query('select l.id, l.venta_id, l.product_id, l.size_id, v.detalle from venta_linea l join venta v on v.id = l.venta_id where l.id = any($1::uuid[])', [c.devueltas.map((d) => d.linea_id)])).rows
         const porLinea = new Map(lineasDev.map((l) => [l.id, l]))
+        productos = c.devueltas.map((d) => Number(porLinea.get(d.linea_id)?.product_id))
         sueltas = []
         for (const vid of [...new Set(lineasDev.map((l) => l.venta_id))]) {
           delOriginal = conjuntosDe(lineasDev.find((l) => l.venta_id === vid))
-          vuelven = c.devueltas.filter((d) => porLinea.get(d.linea_id)?.venta_id === vid).map((d) => ({ product_id: Number(porLinea.get(d.linea_id)?.product_id), size_id: Number(porLinea.get(d.linea_id)?.size_id), cantidad: d.cantidad }))
+          vuelven = c.devueltas.filter((d) => porLinea.get(d.linea_id)?.venta_id === vid).map((d) => ({ product_id: Number(porLinea.get(d.linea_id)?.product_id), size_id: Number(porLinea.get(d.linea_id)?.size_id), cantidad: d.cantidad, volvio: d.volvio }))
           sueltas.push(...piezasSueltas(delOriginal, vuelven, kits.conjuntos))
         }
+      }
+      // 🔑 El talle que volvió (Bruno 19-dic, «entra lo que dice el escaneado»): otro talle de la MISMA parte, de los que existen. El
+      // motor lo escribe en la línea del cambio y en el stock; la plata y lo ya cambiado siguen por la línea del ticket.
+      if (c.devueltas.some((d) => d.volvio != null)) {
+        if (c.devueltas.some((d, i) => d.volvio != null && !tallesDeParte(kits.conjuntos, productos[i]).some((t) => t.size_id === d.volvio))) {
+          return { status: 400, error: 'Ese talle no es de la parte de la bikini que devuelve.' }
+        }
+        const skus = await skusDeVariantes(sb, productos.filter(Boolean).map((product_id) => ({ product_id })))
+        devueltas = devueltas.map((d, i) => { const size_id = c.devueltas[i].volvio; return size_id == null ? d : { ...d, volvio: { size_id, sku: skus.get(`${productos[i]}:${size_id}`) ?? null } } })
       }
       try {
         exigirConjuntos(c.nuevas, kits.conjuntos, { sueltas: sueltas ?? piezasSueltas(delOriginal, vuelven, kits.conjuntos) })
@@ -1270,8 +1288,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
         return { status: 400, error: e.message }
       }
     } else if (conMarca) {
-      console.error('[erp] cambio: conjuntos', kits.error || 'sin conexión')
-      return { status: 503, error: 'No se pudieron leer las bikinis de Areben Gestión: el cambio NO se guardó. Probá de nuevo en un momento.' }
+      return sinBikinis(kits)
     }
     // Qué renglones de lo que se lleva forman cada bikini (como la venta de la Caja): el ticket y un próximo cambio los leen de ahí.
     const conjuntosNuevos = conMarca ? detalleDeConjuntos(c.nuevas) : []
@@ -1399,9 +1416,9 @@ export async function ventaGnDeCambio({ sb, db, store, gnVentaId, lineas: cortad
   if (e2) throw new Error(`venta_detalles: ${e2.message}`)
   const skus = await skusDeVariantes(sb, det || [])
   const nombre = new Map((det || []).map((d) => [`${Number(d.product_id)}:${Number(d.size_id)}`, { nombre: d.product_name || null, talle: d.size || null }]))
-  const ya = new Map((await db.query(`select l.product_id, l.size_id, -sum(l.cantidad)::int as n from venta x join venta_linea l on l.venta_id = x.id
-    where x.marca = any($2::text[]) and x.tipo = 'cambio' and x.estado = 'confirmada' and x.prueba = false and x.detalle->'cambio_de'->>'gn_venta' = $1
-      and l.cantidad < 0 group by 1, 2`, [String(v.id), cortadas])).rows.map((f) => [`${Number(f.product_id)}:${Number(f.size_id)}`, Number(f.n)]))
+  // Por el talle VENDIDO (lo que volvió en otro talle cuenta en el del ticket): la MISMA cuenta que el motor.
+  const { yaCambiadoDeGN } = await import('../motor/venta/cambio-gn.mjs')
+  const ya = await yaCambiadoDeGN(db, cortadas, String(v.id))
   const conSku = listaEnGN(det || []).map((l) => { const k = `${l.product_id}:${l.size_id}`; return { ...l, sku: skus.get(k) ?? null, ...nombre.get(k), cambiado: ya.get(k) || 0 } })
   const deCadaUna = await lineasDePrendas(sb, store, conSku)
   const lineas = conSku.map((l, i) => ({ ...l, linea: deCadaUna[i] })).filter((l) => cortadas.includes(l.linea))

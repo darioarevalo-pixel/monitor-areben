@@ -812,7 +812,10 @@ salen de la MISMA `sobreEsperado`.
 ## Las bikinis 2027: un producto con dos partes (Bruno 21/22-nov-2026)
 
 - 🔑 **⛔ se venden sueltas**: escanear un corpiño (o una bombacha) que es parte de una bikini abre «Es parte de una bikini» y
-  pide el talle de la otra parte; entran las DOS, cada una su renglón, atadas por `renglones[].conjunto` (`{ variant_id, n, nombre }`:
+  pide **escanear la otra parte** (Bruno 19-dic): entra con su talle real. Elegir el talle a mano queda para la etiqueta que ⛔ se lee,
+  y ⛔ hay nada seleccionado: el Enter del lector caía en la primera opción y dejaba S, callado. 🔴 La parte que espera vive en una ref
+  (`parteEsperando`), ⛔ en el estado: las dos escaneadas seguidas llegan antes de que se pinte la ventana. Ventanas:
+  `components/caja/VentanaBikini.tsx` (venta, cambio y ERP › Caja). Entran las DOS, cada una su renglón, atadas por `renglones[].conjunto` (`{ variant_id, n, nombre }`:
   la variante de TN de la bikini y qué parte es). La cantidad se cambia en las dos y la cruz saca las dos. El precio ⛔ se cambia
   (se hace un descuento). Núcleo: `lib/caja/conjuntos.core.js`.
 - 🔑 **El precio es el de TN de la bikini** (con la oferta vigente: el mismo de lista online y local), **repartido entre las partes
@@ -832,10 +835,15 @@ salen de la MISMA `sobreEsperado`.
   lo reparte (el % igual, los pesos por lo que vale cada parte) y `rebajaDeBikini` lo vuelve a leer. El redondeo a $100 ⛔ es de acá:
   es el de la forma de pago, al cobrar (medido 26-nov: $144.474,50 ⇒ efectivo $122.800, transferencia $130.000, cuotas $144.500).
 - 🔑 **El CAMBIO** (`useCambio`: POS y ERP › Caja). La ficha de la venta trae sus bikinis (`conjuntos`, de `detalle`). Devolver una
-  parte pregunta **«Devuelve la bikini completa»** (suma la otra parte) o **«Cambia el talle de esta parte»**. Lo que se lleva:
+  parte pide **escanear la otra** (vuelve la bikini completa) o **«Cambia el talle de esta parte»**. Lo que se lleva:
   la parte que vuelve SOLA sale sola sólo en **otro talle**, a lo que vale en la bikini (`precioDeParte`; en TN la parte ⛔ tiene
   precio); cualquier otra parte abre el mismo «Es parte de una bikini» y sale entera, atada por `conjunto`. Antes del cobro corre la
   regla del motor (`conjuntoIncompleto`, re-exportada en `conjuntos.core.js`): el mismo texto del 409 `CONJUNTO_INCOMPLETO`.
+- 🔴 **Vuelve otro talle que el del ticket** (Bruno 19-dic: «libertades en tema de talles» · «entra lo que dice el escaneado»): al stock entra
+  el talle que VOLVIÓ. La devuelta sigue siendo la línea vendida (plata, costo, lo ya cambiado y qué bikini se completa) y lleva aparte
+  `volvio` (sólo si ⛔ coincide): el servidor acepta nada más que un talle de esa MISMA parte y el motor escribe la línea y el movimiento
+  con él. «Otro talle» se mide contra el que volvió. En pantalla, un renglón por talle, con «Ticket S». Sólo partes de bikini; sin ticket
+  ⛔ aplica (ya viaja el que vuelve). De una venta de GN, lo ya cambiado se cuenta por el talle vendido (`motor/venta/cambio-gn.mjs`).
 - 🔴 **El servidor del cambio lo EXIGE** (`cambiarVentaPropia`): `exigirConjuntos(nuevas, catálogo, { sueltas: piezasSueltas(...) })`
   —parte sola sólo en otro talle de la que vuelve sola, ⛔ más de las que vuelven, a su precio—; sin poder leer las bikinis, un cambio
   que se lleva una ⇒ 503. La bikini que se lleva queda en `detalle.conjuntos` del cambio. Sin ticket o de GN ⛔ se sabe con qué se

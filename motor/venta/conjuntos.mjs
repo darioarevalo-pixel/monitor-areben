@@ -67,23 +67,35 @@ const num = (x) => (x === null || x === undefined || x === '' ? NaN : Number(x))
  * sola vuelve SÓLO si sale la MISMA pieza en OTRO talle (corpiño S ⇒ corpiño M: mismo producto, misma cantidad); cualquier otro
  * cambio es de la bikini COMPLETA (vuelven todas sus piezas, en la misma proporción). Los conjuntos de la venta están en su detalle
  * (`detalle.tn.conjuntos` los pone la venta de TN, `lib/tn/kit.mjs`; `detalle.conjuntos` la Caja). Devuelve el texto del problema, o null.
+ * 🔑 Bruno 19-dic: de una bikini puede volver OTRO talle que el del ticket («libertades en tema de talles»). Qué bikini se completa lo
+ * dice la línea vendida; el «otro talle» se cuenta contra el que VOLVIÓ. `talles` = línea ⇒ `[{ size_id, cantidad }]` que volvió (sin él, el
+ * de la línea).
  * Vive acá (puro) porque la pantalla del cambio del monitor la corre ANTES del cobro, con la misma regla.
  */
-export function conjuntoIncompleto(venta, lineas, devueltasPorLinea, nuevas = []) {
+export function conjuntoIncompleto(venta, lineas, devueltasPorLinea, nuevas = [], talles = new Map()) {
   const conjuntos = conjuntosDe(venta)
   if (!conjuntos.length) return null
   const devuelto = new Map()
+  // Cada parte vendida (producto:talle de la línea) ⇒ en qué talles volvió.
+  const volvio = new Map()
   for (const l of lineas) {
     const n = devueltasPorLinea.get(l.id) || 0
-    if (n) devuelto.set(`${l.product_id}:${l.size_id}`, (devuelto.get(`${l.product_id}:${l.size_id}`) || 0) + n)
+    if (!n) continue
+    const k = `${l.product_id}:${l.size_id}`
+    devuelto.set(k, (devuelto.get(k) || 0) + n)
+    const m = volvio.get(k) || new Map()
+    for (const t of talles.get(l.id) ?? [{ size_id: l.size_id, cantidad: n }]) m.set(Number(t.size_id), (m.get(Number(t.size_id)) || 0) + Number(t.cantidad))
+    volvio.set(k, m)
   }
   // Lo que sale, por producto y talle (para «la misma pieza en otro talle»).
   const sale = new Map()
   for (const l of nuevas) sale.set(`${Number(l.product_id)}:${Number(l.size_id)}`, (sale.get(`${Number(l.product_id)}:${Number(l.size_id)}`) || 0) + (num(l.cantidad) || 0))
   const otroTalle = (pz, n) => {
-    let hay = 0
-    for (const [k, q] of sale) { const [pid, sid] = k.split(':').map(Number); if (pid === Number(pz.product_id) && sid !== Number(pz.size_id)) hay += q }
-    return hay >= n
+    const salen = new Map()
+    for (const [k, q] of sale) { const [pid, sid] = k.split(':').map(Number); if (pid === Number(pz.product_id)) salen.set(sid, q) }
+    const hay = [...salen.values()].reduce((s, q) => s + q, 0)
+    // Cada unidad que volvió, contra una que sale en otro talle.
+    return hay >= n && [...(volvio.get(`${pz.product_id}:${pz.size_id}`) ?? [])].every(([sid, q]) => hay - (salen.get(sid) || 0) >= q)
   }
   for (const c of conjuntos) {
     const piezas = c.piezas || []

@@ -30,7 +30,8 @@ import { marcaParaPOS, usarMarcaCaja } from '@/lib/caja/marca'
 import type { MarcaErp } from '@/lib/erp/cliente'
 import { NOMBRE_MARCA } from '@/lib/erp/venta.core.js'
 import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, useCambio, type FilaVenta } from '@/components/caja/useCambio'
-import { DesestimarSaldo, PreguntaBikiniCambio } from '@/components/caja/partesCambio'
+import { DesestimarSaldo } from '@/components/caja/partesCambio'
+import { TalleQueVuelve, VentanaCambio } from '@/components/caja/VentanaBikini'
 
 /** Cómo se lee la forma de pago en pantalla, como en Cobros. */
 const NOMBRE_MEDIO_CAMBIO: Record<string, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito' }
@@ -68,6 +69,8 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
   const [aviso, setAviso] = useState<string | null>(null)
   const [codigoDev, setCodigoDev] = useState('')
   const [codigoNueva, setCodigoNueva] = useState('')
+  /** 🩱 La otra parte de la bikini, escaneada en su ventana. */
+  const [codigoParte, setCodigoParte] = useState('')
   const [candidatos, setCandidatos] = useState<Candidato[] | null>(null)
   /** «Agregar otra venta» (Bruno 7-dic): la búsqueda suma la venta elegida al cambio, ⛔ lo empieza de nuevo. */
   const [agregando, setAgregando] = useState(false)
@@ -129,6 +132,14 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
     c.devolverPrenda(r.variante)
   }, 'No se pudo buscar el producto.')
 
+  const escanearParte = () => c.correr(async () => {
+    const codigo = codigoParte.trim()
+    setCodigoParte('')
+    const r = await buscarProducto(codigo)
+    if (!('variante' in r)) throw new Error('Ese código es de varios productos.')
+    c.llegoOtraParte(r.variante, r.stock)
+  }, 'No se pudo buscar el producto.')
+
   const escanearNueva = () => c.correr(async () => {
     const r = await buscarProducto(codigoNueva.trim())
     setCodigoNueva('')
@@ -166,7 +177,7 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
       </SectionCard>
 
       {error && <Notice tone="danger" onClose={() => c.setError(null)}>{error}</Notice>}
-      <PreguntaBikiniCambio c={c} />
+      <VentanaCambio c={c} e={{ codigo: codigoParte, escribir: setCodigoParte, entrar: () => { if (codigoParte.trim()) void escanearParte() }, buscando: c.trabajando, error }} onListo={() => setCodigoParte('')} />
       {hecho && (
         <Notice tone="success" onClose={() => c.setHecho(null)}>
           Cambio #{hecho.numero} registrado.{' '}
@@ -235,14 +246,18 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
                   <TBody>
                     {vendidas.map((l) => {
                       const queda = l.cantidad - l.cambiado
-                      const actual = devueltas.find((d) => d.clave === l.clave)?.cantidad ?? 0
+                      const suyas = devueltas.filter((d) => d.vendida === l.clave)
+                      const actual = suyas.reduce((s, d) => s + d.cantidad, 0)
                       return (
                         <Tr key={l.clave}>
                           <Td>{l.ventaNumero != null && <><Badge tone="neutral">#{l.ventaNumero}</Badge> </>}{l.nombre}{l.bikini && <> <Badge tone="brand">{l.bikini.nombre ?? 'Bikini'}</Badge></>}{l.cambiado > 0 && <> <Badge tone="neutral">{l.cambiado} ya cambiada{l.cambiado > 1 ? 's' : ''}</Badge></>}</Td>
                           <Td>{l.talle}</Td>
                           <Td style={{ textAlign: 'right' }}>{l.cantidad}</Td>
                           <Td style={{ textAlign: 'right' }}><MoneyText value={l.precio} /></Td>
-                          <Td>{queda > 0 ? <PasoCantidad valor={actual} onCambio={(n) => devolver(() => c.cambiarCantidadDevuelta(l.clave, n))} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" /> : '—'}</Td>
+                          <Td>
+                            {queda > 0 ? <PasoCantidad valor={actual} onCambio={(n) => devolver(() => c.cambiarCantidadDeLinea(l.clave, n))} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" /> : '—'}
+                            {suyas.map((d) => <div key={d.clave} style={{ display: 'flex', gap: space[1], flexWrap: 'wrap', marginTop: space[1] }}><TalleQueVuelve c={c} d={d} /></div>)}
+                          </Td>
                         </Tr>
                       )
                     })}

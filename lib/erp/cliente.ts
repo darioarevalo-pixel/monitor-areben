@@ -398,7 +398,8 @@ export type SalidaCambio =
  * El cambio. Con transferencia contesta `esperando` hasta que llega el pago: la pantalla repite el MISMO
  * pedido (mismo `id` y `desde`), y con `pago` (el que eligió) o `comprobante` (sin cuenta de MP).
  */
-export type DevueltaSuelta = { productId: number; sizeId: number; cantidad: number; sku?: string | null; precio?: number }
+/** `volvio`: el talle (id) que volvió de verdad cuando ⛔ es el del ticket: entra ése al stock (las bikinis, Bruno 19-dic). */
+export type DevueltaSuelta = { productId: number; sizeId: number; cantidad: number; sku?: string | null; precio?: number; volvio?: number }
 export const cambiarVenta = (marca: MarcaErp, c: {
   id: string
   /** Una venta del ERP (con `lineaId` en cada devuelta), o ⛔ ninguna: el cambio SUELTO de Stunned. */
@@ -409,7 +410,7 @@ export const cambiarVenta = (marca: MarcaErp, c: {
   varias?: boolean
   /** Bruno (14-nov): lo que queda a favor ⛔ se guarda (la clienta lo deja). Va con `pin` y `pinPersona` de la encargada. */
   desestimar?: boolean
-  devueltas: Array<{ lineaId: string; cantidad: number } | DevueltaSuelta>; items: PrendaNueva[]
+  devueltas: Array<{ lineaId: string; cantidad: number; volvio?: number } | DevueltaSuelta>; items: PrendaNueva[]
   pagos: Array<{ cuenta: number; base?: number }>; total: number; desde?: string | null; pago?: string | null; comprobante?: string | null; cliente?: ClienteCambio | null; saldo?: number
   /** Una salida de la ventana de la transferencia; `todos`: la lista de pagos larga (comprobante, varios pagos). */
   salida?: SalidaCambio; todos?: boolean

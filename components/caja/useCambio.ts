@@ -20,7 +20,7 @@ import { baseParaMonto, cuentaDeMedio, renglones } from '@/lib/caja/core.core.js
 import { aNumero } from '@/lib/caja/textos'
 import { hoyIso } from '@/lib/fechas/dia'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
-import { conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
+import { bikiniDePartes, conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, tallesDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import type { Config, Stock, Variante } from '@/lib/caja/cliente'
 import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type SalidaCambio, type VentaGnCambio } from '@/lib/erp/cliente'
 import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, nuevasDelCambio } from '@/lib/erp/venta.core.js'
@@ -81,7 +81,12 @@ export function unirVentas(actual: VentaOriginal, nueva: VentaOriginal): VentaOr
   }
 }
 export type VentaOriginal = { origen: Origen; vendidas: Vendida[]; /** 🩱 Las bikinis de la venta (sólo la del ERP). */ conjuntos?: ConjuntoDeVenta[] }
-export type Devuelta = { clave: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string; /** Con varias ventas: la de este producto. */ ventaNumero?: number }
+/**
+ * Lo que devuelve. 🔑 De una bikini puede volver OTRO talle que el del ticket (Bruno 19-dic: «libertades en tema de talles» · «entra lo que
+ * dice el escaneado»): `sizeId`/`talle` son los que VOLVIERON (entran al stock) y `vendida`/`sizeVendido`, la línea y el talle del ticket (la
+ * plata, lo ya cambiado y qué bikini se completa). Cada talle que vuelve de una misma línea es un renglón aparte.
+ */
+export type Devuelta = { clave: string; /** La `clave` de la línea vendida (la propia, sin venta). */ vendida: string; sizeVendido: number; /** El talle del ticket, cuando ⛔ es el que volvió. */ ticket?: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string; /** Con varias ventas: la de este producto. */ ventaNumero?: number }
 /** `conjunto`: la parte de una bikini que se lleva entera; `parte`: la parte que sale SOLA en otro talle. En las dos, el precio es el de la bikini. */
 export type Nueva = { variante: Variante; cantidad: number; precio: number | ''; conjunto?: { variant_id: number; n: number; nombre: string } | null; parte?: boolean; /** El stock del local al escanearla, para el «ÚLTIMA» del renglón (como en la venta, Bruno 30-nov). Sin él, el renglón ⛔ dice nada. */ stock?: Stock }
 /** 🩱 Lo que la pantalla pregunta de una bikini: qué cambia de la que devuelve, o con qué otra parte se lleva una. */
@@ -93,6 +98,16 @@ export type Espera = { desde: string; monto: number; cruce: CruceCambio; recient
 
 const nuevoId = () => crypto.randomUUID()
 export const claveDePrenda = (productId: number, sizeId: number) => `${productId}_${sizeId}`
+/** Lo que vuelve de una línea vendida; con `v`, en el talle que volvió de verdad. */
+const devueltaDe = (l: Vendida, cantidad: number, v: { size_id: number; talle: string } = { size_id: l.sizeId, talle: l.talle }): Devuelta => {
+  const otro = v.size_id !== l.sizeId
+  return {
+    clave: otro ? `${l.clave}~${v.size_id}` : l.clave, vendida: l.clave, sizeVendido: l.sizeId, ...(otro ? { ticket: l.talle } : {}),
+    productId: l.productId, sizeId: v.size_id, sku: otro ? null : l.sku, nombre: l.nombre, talle: v.talle, cantidad, precio: l.precio,
+    ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}),
+  }
+}
+const cuantasDe = (lista: Devuelta[], vendida: string) => lista.reduce((s, d) => s + (d.vendida === vendida ? d.cantidad : 0), 0)
 
 /** Una venta de Gestión Nube (la vista `venta-gn-cambio`): lo que vendió de las marcas que ya cortaron y lo que se pagó por unidad. */
 export function ventaDeGn(g: VentaGnCambio): VentaOriginal & { total: number } {
@@ -175,6 +190,10 @@ type Entrada = {
 /** La forma de pago del único pago (ya se miró que está). */
 const p0 = (pagos: PagoCambio[]) => pagos[0].medio as MedioCambio
 
+/** La lista con esa devuelta sumada (la del mismo talle de la misma línea crece; la otra se agrega). */
+const sumarDevuelta = (lista: Devuelta[], una: Devuelta): Devuelta[] =>
+  lista.some((d) => d.clave === una.clave) ? lista.map((d) => (d.clave === una.clave ? { ...d, cantidad: d.cantidad + una.cantidad } : d)) : [...lista, una]
+
 /** ¿Lo que se lleva deja el local sin esa prenda? La misma cuenta que el renglón de la venta (`quedan <= 0`). */
 export const esUltima = (stock: Stock | undefined, cantidad: number) => !!stock && stock.local - cantidad <= 0
 
@@ -223,7 +242,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const tipo = origen?.tipo ?? null
   const vendidas = useMemo(() => venta?.vendidas ?? [], [venta])
   /** 🩱 Las partes que vuelven sueltas (de una bikini a medias): las que pueden salir en otro talle. Regla de `conjuntos.core.js`. */
-  const sueltas = useMemo(() => piezasSueltas(porLineas(venta?.origen) ? venta?.conjuntos ?? [] : null, devueltas.map((d) => ({ product_id: d.productId, size_id: d.sizeId, cantidad: d.cantidad })), config?.conjuntos), [venta, devueltas, config])
+  const sueltas = useMemo(() => piezasSueltas(porLineas(venta?.origen) ? venta?.conjuntos ?? [] : null, devueltas.map((d) => ({ product_id: d.productId, size_id: d.sizeVendido, cantidad: d.cantidad, volvio: d.sizeId })), config?.conjuntos), [venta, devueltas, config])
   /** La marca del cambio: la de la venta del ERP o, suelto, la de lo que devuelve (el saldo de la clienta es de esa marca). */
   const lineaDelCambio: string | null = origen?.tipo === 'erp' ? origen.marca : origen?.tipo === 'varias' ? origen.ventas[0].marca : devueltas.find((d) => d.linea)?.linea ?? null
 
@@ -268,7 +287,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     exigirDevolucion({
       vendidas: v.vendidas.map(como),
       yaDevueltas: v.vendidas.map((x) => como({ ...x, cantidad: x.cambiado })),
-      devuelve: lista.map(como),
+      // Contra el ticket: el talle vendido, aunque haya vuelto otro.
+      devuelve: lista.map((d) => como({ ...d, sizeId: d.sizeVendido, talle: d.ticket ?? d.talle })),
     })
   }
 
@@ -289,39 +309,92 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!v || !porLineas(v.origen) || !v.conjuntos?.length) return
     for (const [i, c] of v.conjuntos.entries()) {
       if (ya[i]) continue
-      const vuelve = c.piezas.map((pz) => lista.filter((d) => d.productId === pz.product_id && d.sizeId === pz.size_id).reduce((s, d) => s + d.cantidad, 0) / (pz.cantidad || 1))
+      const vuelve = c.piezas.map((pz) => lista.filter((d) => d.productId === pz.product_id && d.sizeVendido === pz.size_id).reduce((s, d) => s + d.cantidad, 0) / (pz.cantidad || 1))
       if (!vuelve.some((k) => k > 0) || vuelve.every((k) => k === vuelve[0])) continue
-      const d = lista.find((x) => x.cantidad > 0 && c.piezas.some((pz) => pz.product_id === x.productId && pz.size_id === x.sizeId))
+      const d = lista.find((x) => x.cantidad > 0 && c.piezas.some((pz) => pz.product_id === x.productId && pz.size_id === x.sizeVendido))
       if (!d) continue
       setPreguntaBikini({ tipo: 'devuelve', indice: i, nombre: c.nombre ?? 'La bikini', clave: d.clave, parte: `${d.nombre} · ${d.talle}` })
       return
     }
   }
 
-  /** «Devuelve la bikini completa»: suma las otras partes de esa bikini, en la misma cantidad que la parte que más vuelve. */
-  function devolverBikiniCompleta() {
-    const p = preguntaBikini
-    if (!p || p.tipo !== 'devuelve' || !venta?.conjuntos) return
-    const c = venta.conjuntos[p.indice]
-    const cuanto = (pz: { product_id: number; size_id: number }) => devueltas.filter((d) => d.productId === pz.product_id && d.sizeId === pz.size_id).reduce((s, d) => s + d.cantidad, 0)
-    const kits = Math.max(...c.piezas.map((pz) => Math.ceil(cuanto(pz) / (pz.cantidad || 1))))
-    let lista = devueltas
-    for (const pz of c.piezas) {
-      const falta = kits * (pz.cantidad || 1) - cuanto(pz)
-      if (falta <= 0) continue
-      const l = vendidas.find((x) => x.productId === pz.product_id && x.sizeId === pz.size_id)
-      if (!l) throw new Error(`No está en la venta la otra parte de ${c.nombre ?? 'la bikini'}.`)
-      const actual = lista.find((d) => d.clave === l.clave)
-      lista = actual
-        ? lista.map((d) => (d.clave === l.clave ? { ...d, cantidad: d.cantidad + falta } : d))
-        : [...lista, { clave: l.clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle, cantidad: falta, precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}) }]
-    }
+  /** 🩱 Los talles que existen de una parte de bikini (catálogo de la Caja); [] si el producto ⛔ es parte de ninguna. */
+  const tallesDe = (productId: number) => tallesDeParte(config?.conjuntos, productId)
+  /** ¿De esta línea puede volver otro talle? La parte de una bikini de la venta; de Gestión Nube (⛔ se sabe qué iba junto), toda parte. */
+  const conTalleLibre = (l: Vendida) => (porLineas(venta?.origen) ? !!l.bikini : venta?.origen.tipo === 'gn' && tallesDe(l.productId).length > 0)
+
+  /** La línea de la venta de la que sale lo que volvió: la pedida, la del mismo talle o —parte de una bikini— la misma parte en otro talle. */
+  function lineaDeLoQueVuelve(v: Variante, pedida?: string): Vendida {
+    const mismas = vendidas.filter((l) => l.productId === v.product_id)
+    const queda = (l: Vendida) => l.cantidad - l.cambiado > cuantasDe(devueltas, l.clave)
+    const otroTalle = (l: Vendida) => conTalleLibre(l) && tallesDe(l.productId).some((t) => t.size_id === v.size_id)
+    const sirve = (l: Vendida) => l.sizeId === v.size_id || otroTalle(l)
+    const l = mismas.find((x) => x.clave === pedida && queda(x) && sirve(x)) ?? mismas.find((x) => x.sizeId === v.size_id && queda(x)) ?? mismas.find((x) => queda(x) && otroTalle(x))
+      // Ya volvieron todas: la regla de siempre dice cuántas son (`exigirDevolucion`).
+      ?? mismas.find(sirve)
+    if (!l) throw new Error(`${v.product_name} (${v.size_name}) no está en esa venta: no se puede devolver con este ticket.`)
+    return l
+  }
+
+  /** Vuelve una unidad, en el talle escaneado (o elegido). `pedida`: la línea de la otra parte de la bikini que se está devolviendo. */
+  function devolverTalle(v: Variante, pedida?: string) {
+    const una = devueltaDe(lineaDeLoQueVuelve(v, pedida), 1, { size_id: v.size_id, talle: v.size_name })
+    const lista = sumarDevuelta(devueltas, una)
     validar(venta, lista)
-    const ya = { ...decididas, [p.indice]: 'completa' as const }
-    setDecididas(ya)
     setDevueltas(lista)
     setPreguntaBikini(null)
-    preguntarBikini(venta, lista, ya)
+    preguntarBikini(venta, lista)
+  }
+
+  /** UNA unidad de ese renglón volvió en otro talle que el anotado. */
+  function corregirTalle(clave: string, size_id: number) {
+    const d = devueltas.find((x) => x.clave === clave)
+    const l = vendidas.find((x) => x.clave === d?.vendida)
+    const t = size_id === l?.sizeId ? { size_id, talle: l.talle } : tallesDe(d?.productId ?? 0).find((x) => x.size_id === size_id)
+    if (!d || !l || !t || d.sizeId === size_id) return
+    const una = devueltaDe(l, 1, t)
+    // En su lugar: con una sola unidad, el renglón cambia de talle sin moverse.
+    const i = devueltas.indexOf(d)
+    const lista = devueltas.some((x) => x.clave === una.clave)
+      ? sumarDevuelta(devueltas, una).flatMap((x) => (x.clave !== clave ? [x] : x.cantidad > 1 ? [{ ...x, cantidad: x.cantidad - 1 }] : []))
+      : [...devueltas.slice(0, i), ...(d.cantidad > 1 ? [{ ...d, cantidad: d.cantidad - 1 }] : []), una, ...devueltas.slice(i + 1)]
+    validar(venta, lista)
+    setDevueltas(lista)
+  }
+
+  /** Cuántas vuelven de una línea vendida (la tabla de ERP › Caja): suma en el talle del ticket y saca primero lo último que entró. */
+  function cambiarCantidadDeLinea(vendida: string, n: number) {
+    const hay = cuantasDe(devueltas, vendida)
+    const suyas = devueltas.filter((d) => d.vendida === vendida)
+    const ultima = suyas[suyas.length - 1]
+    if (n < hay && ultima) return cambiarCantidadDevuelta(ultima.clave, ultima.cantidad - 1)
+    cambiarCantidadDevuelta(vendida, (devueltas.find((d) => d.clave === vendida)?.cantidad ?? 0) + (n - hay))
+  }
+
+  /** La línea de la otra parte de la bikini por la que se pregunta (la que falta para que vuelva completa). */
+  const otraDeLaVenta: Vendida | null = (() => {
+    const p = preguntaBikini
+    if (!p || p.tipo !== 'devuelve') return null
+    const d = devueltas.find((x) => x.clave === p.clave)
+    const pz = venta?.conjuntos?.[p.indice]?.piezas.find((x) => !(d && x.product_id === d.productId && x.size_id === d.sizeVendido))
+    if (!pz) return null
+    const suyas = vendidas.filter((l) => l.productId === pz.product_id && l.sizeId === pz.size_id)
+    return suyas.find((l) => l.bikini?.indice === p.indice) ?? suyas[0] ?? null
+  })()
+
+  /**
+   * 🩱 Con la ventana de la bikini abierta, lo que llega del lector es la OTRA parte, con su talle real (Bruno 19-dic). false si ⛔ hay ventana.
+   */
+  function llegoOtraParte(v: Variante, stock?: Stock): false | 'ok' | 'pregunta' {
+    const p = preguntaBikini
+    if (!p) return false
+    if (p.tipo === 'lleva') {
+      llevarBikini(bikiniDePartes(p.opciones, p.variante, v), stock)
+      return 'ok'
+    }
+    if (!otraDeLaVenta || otraDeLaVenta.productId !== v.product_id) throw new Error(`No es la otra parte de esta venta: ${v.product_name} · ${v.size_name}.`)
+    devolverTalle(v, otraDeLaVenta.clave)
+    return 'ok'
   }
 
   /** «Cambia el talle de esta parte»: vuelve sola; en «Lo que se lleva» sale la misma parte en otro talle. */
@@ -342,14 +415,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     const queda = !devueltas.length || mismaVenta || !venta ? nueva : unirVentas(venta, nueva)
     const sumadas = queda.vendidas
       .filter((l) => (cantidades[l.clave] || 0) > 0)
-      .map((l): Devuelta => ({
-        clave: l.clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle,
-        cantidad: (devueltas.find((d) => d.clave === l.clave)?.cantidad ?? 0) + cantidades[l.clave],
-        precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}),
-      }))
+      .map((l) => devueltaDe(l, (devueltas.find((d) => d.clave === l.clave)?.cantidad ?? 0) + cantidades[l.clave]))
     if (!sumadas.length) throw new Error('Marcá cuántas unidades devuelve.')
     const lista = [...devueltas.filter((d) => !sumadas.some((s) => s.clave === d.clave)), ...sumadas]
-      .map((d) => { const l = queda.vendidas.find((x) => x.clave === d.clave); return l?.ventaNumero ? { ...d, ventaNumero: l.ventaNumero } : d })
+      .map((d) => { const l = queda.vendidas.find((x) => x.clave === d.vendida); return l?.ventaNumero ? { ...d, ventaNumero: l.ventaNumero } : d })
     validar(queda, lista)
     setVenta(queda)
     setDevueltas(lista)
@@ -360,16 +429,14 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   function sumarVenta(nueva: VentaOriginal) {
     if (!venta || !devueltas.length) return elegirVenta(nueva)
     const queda = unirVentas(venta, nueva)
-    setDevueltas((xs) => xs.map((d) => { const l = queda.vendidas.find((x) => x.clave === d.clave); return l?.ventaNumero ? { ...d, ventaNumero: l.ventaNumero } : d }))
+    setDevueltas((xs) => xs.map((d) => { const l = queda.vendidas.find((x) => x.clave === d.vendida); return l?.ventaNumero ? { ...d, ventaNumero: l.ventaNumero } : d }))
     setVenta(queda)
   }
 
   /** Una prenda escaneada o tocada en el paso 1: de la venta elegida, o suelta (sin venta). */
   function devolverPrenda(v: Variante) {
     if (venta && venta.origen.tipo !== 'suelto') {
-      const l = vendidas.find((x) => x.productId === v.product_id && x.sizeId === v.size_id)
-      if (!l) throw new Error(`${v.product_name} (${v.size_name}) no está en esa venta: no se puede devolver con este ticket.`)
-      cambiarCantidadDevuelta(l.clave, (devueltas.find((d) => d.clave === l.clave)?.cantidad ?? 0) + 1)
+      devolverTalle(v)
       return
     }
     const linea = lineaDe(v)
@@ -381,7 +448,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     setDevueltas((xs) => {
       const i = xs.findIndex((x) => x.clave === clave)
       if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x))
-      return [...xs, { clave, productId: v.product_id, sizeId: v.size_id, sku: v.sku, nombre: v.product_name, talle: v.size_name, cantidad: 1, precio: precioDe(v) ?? '', linea }]
+      return [...xs, { clave, vendida: clave, sizeVendido: v.size_id, productId: v.product_id, sizeId: v.size_id, sku: v.sku, nombre: v.product_name, talle: v.size_name, cantidad: 1, precio: precioDe(v) ?? '', linea }]
     })
   }
 
@@ -390,7 +457,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!devueltas.some((d) => d.clave === clave) && n > 0) {
       const l = vendidas.find((x) => x.clave === clave)
       if (!l) return
-      lista.push({ clave, productId: l.productId, sizeId: l.sizeId, sku: l.sku, nombre: l.nombre, talle: l.talle, cantidad: n, precio: l.precio, ...(l.lineaId ? { lineaId: l.lineaId } : {}), ...(l.linea ? { linea: l.linea } : {}), ...(l.ventaNumero ? { ventaNumero: l.ventaNumero } : {}) })
+      lista.push(devueltaDe(l, n))
     }
     validar(venta, lista)
     setDevueltas(lista)
@@ -435,8 +502,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   }
 
   /** 🩱 La bikini que se lleva: un renglón por parte, a lo que vale cada parte, atados por `conjunto` (como en la venta de la Caja). */
-  function llevarBikini(c: ConjuntoCaja) {
-    // La parte escaneada ya trae su stock; el de la otra lo lee el POS (`stockDe`), como la venta (`elegirBikini`).
+  function llevarBikini(c: ConjuntoCaja, stockOtra?: Stock) {
+    // Lo escaneado ya trae su stock (la otra parte también, `stockOtra`); la elegida a mano la lee el POS (`stockDe`), como la venta.
     const escaneada = preguntaBikini?.tipo === 'lleva' ? preguntaBikini : null
     setPreguntaBikini(null)
     const deLaPieza = (pz: ConjuntoCaja['piezas'][number]) => (x: Nueva) => x.conjunto?.variant_id === c.variant_id && x.conjunto.n === pz.n
@@ -444,7 +511,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     const partes = c.piezas.map((pz) => {
       const ya = nuevas.find(deLaPieza(pz))
       const esLaEscaneada = !!escaneada && pz.product_id === escaneada.variante.product_id && pz.size_id === escaneada.variante.size_id
-      return { pz, cantidad: (ya?.cantidad ?? 0) + pz.cantidad, stock: (esLaEscaneada ? escaneada.stock : undefined) ?? ya?.stock }
+      return { pz, cantidad: (ya?.cantidad ?? 0) + pz.cantidad, stock: (esLaEscaneada ? escaneada.stock : stockOtra) ?? ya?.stock }
     })
     setNuevas((xs) => {
       const rs = xs.slice()
@@ -495,7 +562,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!venta) return 0
     if (porLineas(venta.origen)) {
       return Math.round(devueltas.reduce((s, d) => {
-        const l = vendidas.find((x) => x.clave === d.clave)
+        const l = vendidas.find((x) => x.clave === d.vendida)
         return s + (l && l.importe != null ? (l.importe / l.cantidad) * d.cantidad : 0)
       }, 0) * 100) / 100
     }
@@ -577,8 +644,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     ? conjuntoIncompleto(
       { detalle: { conjuntos: venta.conjuntos } },
       vendidas.map((l) => ({ id: l.clave, product_id: l.productId, size_id: l.sizeId })),
-      new Map(devueltas.map((d) => [d.clave, d.cantidad])),
+      new Map(vendidas.map((l) => [l.clave, cuantasDe(devueltas, l.clave)])),
       nuevas.map((n) => ({ product_id: n.variante.product_id, size_id: n.variante.size_id, cantidad: n.cantidad })),
+      // «Otro talle» se cuenta contra el que volvió.
+      new Map(vendidas.map((l) => [l.clave, devueltas.filter((d) => d.vendida === l.clave).map((d) => ({ size_id: d.sizeId, cantidad: d.cantidad }))])),
     )
     : null
   const listo = !!venta && devueltas.length > 0 && !problemaBikini && !sinPrecio && !sinPrecioDevuelta && !errorCobro && (diferencia <= 0 || cobrado.total > 0) && !(preguntaCuotas && seisCuotas == null) && !faltaClienta && !faltaPin
@@ -607,7 +676,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   function comprobanteDe(r: { venta: { numero: number }; total: number; aFavor: number; saldo: number | null }): ComprobanteCambio {
     const o = venta?.origen
     const porUnidad = (d: Devuelta) => {
-      const l = porLineas(o) ? vendidas.find((x) => x.clave === d.clave) : null
+      const l = porLineas(o) ? vendidas.find((x) => x.clave === d.vendida) : null
       return Math.round((l && l.importe != null ? l.importe / l.cantidad : Number(d.precio || 0)) * 100) / 100
     }
     return {
@@ -639,8 +708,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       ...(desestimaSaldo ? { desestimar: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...extra,
     }
-    const suelta = devueltas.map((d) => ({ productId: d.productId, sizeId: d.sizeId, cantidad: d.cantidad, sku: d.sku, ...(venta.origen.tipo === 'suelto' ? { precio: Number(d.precio) } : {}) }))
-    const porLinea = devueltas.map((d) => ({ lineaId: d.lineaId as string, cantidad: d.cantidad }))
+    // El talle que volvió viaja sólo cuando ⛔ es el del ticket: es el que entra al stock (Bruno 19-dic).
+    const volvio = (d: Devuelta) => (d.sizeId !== d.sizeVendido ? { volvio: d.sizeId } : {})
+    const suelta = devueltas.map((d) => ({ productId: d.productId, sizeId: d.sizeVendido, cantidad: d.cantidad, sku: d.sku, ...volvio(d), ...(venta.origen.tipo === 'suelto' ? { precio: Number(d.precio) } : {}) }))
+    const porLinea = devueltas.map((d) => ({ lineaId: d.lineaId as string, cantidad: d.cantidad, ...volvio(d) }))
     const r = await cambiarVenta(store, venta.origen.tipo === 'erp'
       ? { ...comun, ventaId: venta.origen.ventaId, devueltas: porLinea }
       : venta.origen.tipo === 'varias'
@@ -677,7 +748,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,
     /** Para la ventana de la transferencia: manda el cambio (con una salida) y TIRA con el error; y pide la lista larga de pagos. */
     mandar, verTodos: (si: boolean) => { verTodos.current = si; if (si && espera) void mandar().catch(() => {}) },
-    preguntaBikini, setPreguntaBikini, devolverBikiniCompleta, devolverSoloLaParte, llevarBikini, problemaBikini, decididas,
+    preguntaBikini, setPreguntaBikini, devolverSoloLaParte, otraDeLaVenta, llegoOtraParte, devolverTalle, corregirTalle, cambiarCantidadDeLinea, tallesDe, conTalleLibre, llevarBikini, problemaBikini, decididas,
     /** Lo que se lleva, en pesos (los importes de `renglones`). */
     seLleva: Math.round(filas.reduce((s, f) => s + f.importe, 0) * 100) / 100,
   }
