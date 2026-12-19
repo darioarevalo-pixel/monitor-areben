@@ -83,7 +83,7 @@ export function VentanaImprimir({ titulo, ticket, opciones = ['pdf', 'ticket', '
     <Modal abierto onCerrar={onCerrar} titulo={titulo}
       pie={<>
         <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-        <Button disabled={!ticket || trabajando || !n} title={n ? undefined : 'Ningún producto tiene ticket'} onClick={() => void imprimir()}>{trabajando ? 'Imprimiendo…' : que === 'pdf' ? 'Bajar PDF' : n > 1 ? `Imprimir ${n} tickets` : 'Imprimir'}</Button>
+        <Button tone="brand" variant="solid" disabled={!ticket || trabajando || !n} title={n ? undefined : 'Ningún producto tiene ticket'} onClick={() => void imprimir()}>{trabajando ? 'Imprimiendo…' : que === 'pdf' ? 'Bajar PDF' : n > 1 ? `Imprimir ${n} tickets` : 'Imprimir'}</Button>
       </>}>
       <div style={{ display: 'grid', gap: space[2] }}>
         {(error ?? errorDeAfuera) && <Notice tone="danger">{error ?? errorDeAfuera}</Notice>}
