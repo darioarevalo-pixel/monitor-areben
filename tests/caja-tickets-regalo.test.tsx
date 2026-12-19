@@ -11,8 +11,8 @@ vi.mock('@/lib/rollo80', async (orig) => ({
   abrirRollo: async () => ({ medir: (t: string) => [t], documento: (p: { ops: { k: string; txt?: string }[] }[]) => p[0].ops.filter((o) => o.k === 'txt').map((o) => o.txt) }),
 }))
 vi.mock('@/lib/etiquetas/pdf', () => ({ imprimirPdf: (textos: string[], marco?: string) => void impresos.push({ textos, marco }) }))
-const { imprimirTicket, ticketsDeRegalo, unidadesDeRegalo } = await import('@/lib/caja/ticket')
-const { ModalTicketCambio } = await import('@/components/caja/TicketsRegalo')
+const { imprimirSegun, imprimirTicket, ticketsDeRegalo, unidadesDeRegalo } = await import('@/lib/caja/ticket')
+const { VentanaImprimir } = await import('@/components/caja/TicketsRegalo')
 type T = Parameters<typeof ticketsDeRegalo>[0]
 
 const r = (nombre: string, cantidad = 1, stunned = false) => ({ nombre, talle: 'M', cantidad, precio: 100, importe: 100 * cantidad, stunned })
@@ -60,16 +60,25 @@ describe('imprimirTicket', () => {
   })
 })
 
-describe('ModalTicketCambio', () => {
+describe('imprimirSegun', () => {
+  it('Ticket ⇒ el de la venta; Ticket de regalo ⇒ el primero repartido', async () => {
+    await imprimirSegun('ticket', ticket(), [1, 1, 1], 'x.pdf')
+    expect(impresos.pop()!.textos).not.toContain('TICKET DE CAMBIO')
+    await imprimirSegun('regalo', ticket(), [1, 0, 0], 'x.pdf')
+    expect(impresos.pop()!.textos).toContain('TICKET DE CAMBIO')
+  })
+})
+
+describe('VentanaImprimir, sólo el de regalo', () => {
   const boton = (t: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === t) as HTMLButtonElement
   it('arranca en uno; «Un ticket por producto» imprime 3; todos «Sin ticket» ⇒ ⛔ imprime', async () => {
     const onImprimir = vi.fn(async () => {}), onCerrar = vi.fn()
     const host = document.body.appendChild(document.createElement('div'))
-    await act(async () => { raiz = createRoot(host); raiz.render(<ModalTicketCambio ticket={ticket()} onImprimir={onImprimir} onCerrar={onCerrar} />) })
+    await act(async () => { raiz = createRoot(host); raiz.render(<VentanaImprimir titulo="Ticket de cambio" opciones={['regalo']} ticket={ticket()} onImprimir={onImprimir} onCerrar={onCerrar} />) })
     expect(boton('Imprimir')).toBeTruthy()
     await act(async () => boton('Un ticket por producto').click())
     await act(async () => boton('Imprimir 3 tickets').click())
-    expect(onImprimir).toHaveBeenCalledWith([1, 2, 3])
+    expect(onImprimir).toHaveBeenCalledWith('regalo', [1, 2, 3])
     expect(onCerrar).toHaveBeenCalled()
     for (const s of document.querySelectorAll('select')) await act(async () => { s.value = '0'; s.dispatchEvent(new Event('change', { bubbles: true })) })
     expect((document.querySelectorAll('select').length)).toBe(3)

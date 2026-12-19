@@ -445,6 +445,10 @@ export async function imprimirTicket(t: DatosTicket, ahoraMs: number, que: 'tick
   })()
 }
 
+/** Lo elegido en la ventana «Imprimir»: PDF, ticket, o un ticket de cambio por regalo. */
+export const imprimirSegun = (que: 'pdf' | 'ticket' | 'regalo', t: DatosTicket, reparto: number[], archivo: string) =>
+  que === 'pdf' ? bajarTicketPdf(t, Date.now(), archivo) : que === 'ticket' ? imprimirTicket(t, Date.now()) : imprimirTicket(t, Date.now(), 'cambio', reparto)
+
 /**
  * 🔴 El de cambio del regalo sale cuando TERMINA la impresión del primero (Bruno, 19-oct: «en GN se imprimía
  * uno, con Enter se generaba la segunda impresión»). La PC del local imprime con el cuadro de diálogo, y una

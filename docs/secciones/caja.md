@@ -727,7 +727,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   muestra en qué ticket va cada una (`RepartoRegalo`, `components/caja/TicketsRegalo.tsx`): «Todo en un ticket» (como siempre, arranca
   así), «Un ticket por producto», o a mano; «Sin ticket» la deja afuera. Se elige ANTES de cobrar ⇒ salen solos, también cuando llega
   la transferencia. La bikini es UNA unidad. «Ticket de cambio» (última venta, Ventas, pestaña Caja) pregunta lo mismo si hay más de
-  una unidad; el modal «Imprimir» de Areben Gestión usa el mismo control. La cuenta: `unidadesDeRegalo` / `ticketsDeRegalo`.
+  una unidad; la impresora de «Ventas» de la Caja abre la MISMA ventana que
+  Areben Gestión (`VentanaImprimir`: PDF · Ticket · Ticket de regalo repartido). La cuenta: `unidadesDeRegalo` / `ticketsDeRegalo`.
 - El redondeo se llama **«Redondeo»** suba o baje (⛔ «Recargo por redondeo») en el ticket, el cobro y la
   pantalla de la clienta. El paso de la transferencia vuelve a ser **«Validar transferencia»**.
 

@@ -27,7 +27,7 @@ import { DeteccionTransferencias, IrA, LogoDelTicket, Pendientes, PoliticaCambio
 import { VistaTicket } from '@/components/caja/VistaTicket'
 import { PublicidadConSaldo } from '@/components/caja/partesPublicidad'
 import { imprimirTicket, ticketDeVenta, unidadesDeRegalo, type DatosTicket } from '@/lib/caja/ticket'
-import { ModalTicketCambio } from '@/components/caja/TicketsRegalo'
+import { VentanaImprimir } from '@/components/caja/TicketsRegalo'
 import { PromosCaja } from '@/components/caja/PromosCaja'
 import { PromosFormaDePago } from '@/components/caja/PromosFormaDePago'
 import { GiftCards } from '@/components/caja/GiftCards'
@@ -157,7 +157,7 @@ function CajaDeMarca({ store }: { store: string }) {
         {/* «Publicidad con saldo» (Bruno, 25-nov): lo que le sobró a favor a alguien en una venta con publicidad. */}
         <PublicidadConSaldo />
         <UltimosTurnos ultimos={ultimosTurnos} onVerVentas={(t) => setVerVentas({ turnoId: t.id, titulo: `Ventas de la caja del ${diaAr(t.abierto_en)}${t.abierto_por ? ` · ${t.abierto_por}` : ''}` })} />
-        {eligiendoTicket && <ModalTicketCambio ticket={eligiendoTicket} onImprimir={(reparto) => imprimirTicket(eligiendoTicket, Date.now(), 'cambio', reparto)} onCerrar={() => setEligiendoTicket(null)} />}
+        {eligiendoTicket && <VentanaImprimir titulo="Ticket de cambio" opciones={['regalo']} ticket={eligiendoTicket} onImprimir={(_, reparto) => imprimirTicket(eligiendoTicket, Date.now(), 'cambio', reparto)} onCerrar={() => setEligiendoTicket(null)} />}
         {verVentas && (
           <VentasDelTurno
             turnoId={verVentas.turnoId}

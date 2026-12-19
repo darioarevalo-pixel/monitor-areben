@@ -54,7 +54,8 @@ vi.mock('@/lib/caja/cliente', async (orig) => ({
 }))
 
 const imprimirTicket = vi.fn(async () => {})
-vi.mock('@/lib/caja/ticket', async (orig) => ({ ...(await orig<object>()), imprimirTicket }))
+const imprimirSegun = vi.fn(async () => {})
+vi.mock('@/lib/caja/ticket', async (orig) => ({ ...(await orig<object>()), imprimirTicket, imprimirSegun }))
 
 const { CajaPOS } = await import('@/components/caja/CajaPOS')
 const { Caja } = await import('@/components/caja/Caja')
@@ -418,6 +419,25 @@ describe('POS · un ticket de cambio por regalo (Bruno, 19-dic)', () => {
     expect(imprimirTicket).not.toHaveBeenCalled()
   })
 
+  it('🔑 la impresora de «Ventas»: PDF, Ticket o Ticket de regalo, y el de regalo se reparte', async () => {
+    const venta = await cobrar('Tarjeta de débito', 'en_erp')
+    const { leerVentasTurno } = await import('@/lib/caja/cliente')
+    vi.mocked(leerVentasTurno).mockResolvedValueOnce({ ventas: [venta] } as never)
+    imprimirTicket.mockClear(); imprimirSegun.mockClear()
+    await act(async () => boton('Ventas').click())
+    await act(async () => {})
+    await act(async () => (document.querySelector('button[aria-label="Imprimir"]') as HTMLButtonElement).click())
+    expect(document.body.textContent).toContain('Imprimir · Venta #90')
+    expect(imprimirTicket).not.toHaveBeenCalled()
+    const radios = [...document.querySelectorAll('input[type="radio"]')] as HTMLInputElement[]
+    expect(radios.map((x) => x.parentElement?.textContent)).toEqual(['PDF', 'Ticket', 'Ticket de regalo'])
+    expect(radios[1].checked).toBe(true)
+    await act(async () => radios[2].click())
+    await act(async () => boton('Un ticket por producto').click())
+    await act(async () => boton('Imprimir 3 tickets').click())
+    expect(imprimirSegun).toHaveBeenCalledWith('regalo', expect.objectContaining({ numero: 90 }), [1, 2, 3], 'venta-90.pdf')
+  })
+
   it('«Ticket de cambio» de la última venta: con más de una unidad pregunta cuál va en cada uno', async () => {
     await cobrar('Tarjeta de débito', 'en_erp')
     imprimirTicket.mockClear()
@@ -425,7 +445,7 @@ describe('POS · un ticket de cambio por regalo (Bruno, 19-dic)', () => {
     expect(imprimirTicket).not.toHaveBeenCalled()
     await act(async () => boton('Un ticket por producto').click())
     await act(async () => boton('Imprimir 3 tickets').click())
-    expect(imprimirTicket).toHaveBeenCalledWith(expect.objectContaining({ numero: 90 }), expect.any(Number), 'cambio', [1, 2, 3])
+    expect(imprimirSegun).toHaveBeenCalledWith('regalo', expect.objectContaining({ numero: 90 }), [1, 2, 3], expect.any(String))
   })
 })
 
@@ -602,7 +622,7 @@ describe('Ventas de la caja (Bruno, 12-oct)', () => {
       v('a0000000-0000-4000-8000-000000000002', { gn_number: 30100, mp_cruce: 'otra_cuenta', confirmacion: { por: 'Sofi', en: '', titular: 'Darío Arévalo', banco: 'Galicia' } }),
     ] } as never)
     const reimprimir = vi.fn()
-    await montar(<VentasDelTurno nombreCuenta={() => 'Efectivo'} onReimprimir={reimprimir} onCerrar={() => {}} />)
+    await montar(<VentasDelTurno nombreCuenta={() => 'Efectivo'} onImprimir={reimprimir} onCerrar={() => {}} />)
     await hastaQue(() => (document.body.textContent || '').includes('#30100'))
     const t = document.body.textContent || ''
     expect(t.indexOf('#30100')).toBeLessThan(t.indexOf('Provisorias (1)'))
@@ -613,7 +633,7 @@ describe('Ventas de la caja (Bruno, 12-oct)', () => {
     expect(document.querySelectorAll('button[aria-label="Ver la venta"]')).toHaveLength(2)
     expect(disco.get('caja:ventas:provisorias-abiertas')).toBe('1')
     // La impresora sólo en la que tiene ticket (la que espera ⛔).
-    const imp = document.querySelectorAll('button[aria-label="Reimprimir ticket"]')
+    const imp = document.querySelectorAll('button[aria-label="Imprimir"]')
     expect(imp).toHaveLength(1)
     await act(async () => (imp[0] as HTMLButtonElement).click())
     expect(reimprimir).toHaveBeenCalledWith(expect.objectContaining({ gn_number: 30100 }))
@@ -630,7 +650,7 @@ describe('Ventas de la caja (Bruno, 12-oct)', () => {
       v('a0000000-0000-4000-8000-000000000003', { estado: 'en_erp', destino: 'erp', erp_numero: 25 }),
       v('a0000000-0000-4000-8000-000000000004', { gn_number: 31027 }),
     ] } as never)
-    await montar(<VentasDelTurno nombreCuenta={() => 'Efectivo'} onReimprimir={() => {}} onCerrar={() => {}} />)
+    await montar(<VentasDelTurno nombreCuenta={() => 'Efectivo'} onImprimir={() => {}} onCerrar={() => {}} />)
     await hastaQue(() => (document.body.textContent || '').includes('#31027'))
     const t = document.body.textContent || ''
     expect(t).toContain('#25')

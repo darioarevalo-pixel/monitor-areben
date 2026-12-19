@@ -65,7 +65,7 @@ import { useLector } from '@/lib/caja/lector'
 import { conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, renglonesParaMostrar, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { registrarRespuesta, repetida } from '@/lib/caja/repetida.core.js'
 import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
-import { imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
+import { imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
 import { claveMail, claveVista, leerMail, vistaParaCliente } from '@/lib/caja/pantalla-cliente'
 import { mailOk } from '@/lib/caja/mail'
 import { useEsMovil } from '@/lib/caja/movil'
@@ -114,7 +114,7 @@ import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
 import { ModalPinEncargada, ModalSinStock } from '@/components/caja/ModalSinStock'
 import { FacturarVenta } from '@/components/caja/FacturarVenta'
 import { ModalRegalo, type RegaloAviso } from '@/components/caja/ModalRegalo'
-import { ModalTicketCambio, RepartoRegalo } from '@/components/caja/TicketsRegalo'
+import { RepartoRegalo, VentanaImprimir } from '@/components/caja/TicketsRegalo'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, color, font, radius, shadow, space, weight } from '@/components/ui'
 import { useConfirmar } from '@/components/ui/Confirm'
@@ -309,7 +309,7 @@ function POS() {
   const regalos = useRef(new Map<string, number[]>())
   // En qué ticket de cambio va cada unidad (Bruno, 19-dic). `firma` = el pedido para el que se eligió: si cambia, vuelve a «todo en uno».
   const [repartoElegido, setRepartoElegido] = useState<{ firma: string; valor: number[] } | null>(null)
-  const [eligiendoTicket, setEligiendoTicket] = useState<DatosTicket | null>(null)
+  const [eligiendoTicket, setEligiendoTicket] = useState<{ ticket: DatosTicket; soloRegalo: boolean } | null>(null)
   const [codigo, setCodigo] = useState('')
   // Cuántas búsquedas hay en vuelo. 🔴 El campo ⛔ se deshabilita mientras busca: el lector tipea el
   // código siguiente enseguida, y con el campo bloqueado ese escaneo se PERDÍA (visto en prod, 4-oct).
@@ -1098,7 +1098,7 @@ function POS() {
   function ticketCambio(t: DatosTicket) {
     if (unidadesDeRegalo(t.renglones).length > 1) {
       setVerVentas(false)
-      setEligiendoTicket(t)
+      setEligiendoTicket({ ticket: t, soloRegalo: true })
       return
     }
     imprimir(t, ahora(), 'cambio').catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket de cambio: ${(e as Error).message}` }))
@@ -1466,13 +1466,21 @@ pendientes
   const modalesTurnoJSX = (
     <>
       {facturando && <FacturarVenta store={storeCaja() as MarcaErp} venta={facturando} onCerrar={() => setFacturando(null)} />}
-      {eligiendoTicket && <ModalTicketCambio ticket={eligiendoTicket} onImprimir={(reparto) => imprimir(eligiendoTicket, ahora(), 'cambio', reparto)} onCerrar={() => { setEligiendoTicket(null); enfocar() }} />}
+      {eligiendoTicket && (
+        <VentanaImprimir
+          titulo={eligiendoTicket.soloRegalo ? 'Ticket de cambio' : `Imprimir · Venta ${eligiendoTicket.ticket.numero != null ? `#${eligiendoTicket.ticket.numero}` : numeroProvisorio(eligiendoTicket.ticket.id)}`}
+          opciones={eligiendoTicket.soloRegalo ? ['regalo'] : undefined}
+          ticket={eligiendoTicket.ticket}
+          onImprimir={(que, reparto) => imprimirSegun(que, eligiendoTicket.ticket, reparto, `venta-${eligiendoTicket.ticket.numero ?? numeroProvisorio(eligiendoTicket.ticket.id)}.pdf`)}
+          onCerrar={() => { setEligiendoTicket(null); enfocar() }}
+        />
+      )}
       {verVentas && (
         <VentasDelTurno
           nombreCuenta={nombreCuenta}
           onCerrar={() => setVerVentas(false)}
           onFacturar={puedeFacturar ? (v) => { setVerVentas(false); setFacturando(v) } : undefined}
-          onReimprimir={movil ? undefined : (v) => imprimir(ticketGuardado(v), ahora()).catch((e) => setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` }))}
+          onImprimir={movil ? undefined : (v) => { setVerVentas(false); setEligiendoTicket({ ticket: ticketGuardado(v), soloRegalo: false }) }}
           onTicketCambio={movil ? undefined : (v) => ticketCambio(ticketGuardado(v))}
         />
       )}

@@ -25,9 +25,8 @@ vi.mock('@/lib/erp/cliente', () => ({
   leerHistorialDePrenda: async () => ({ filas: [], depositos: [{ deposito: 'local', nombre: 'Local', saldo: 3, movimientos: 1 }, { deposito: 'deposito', nombre: 'Depósito', saldo: 5, movimientos: 1 }], total: 8, prenda: { nombre: 'Remera', talleNombre: 'M', sku: 'Z-REM-M', barcode: null } }),
   crearAjuste: vi.fn(), aprobarAjuste: vi.fn(), crearTransferenciaDoc: vi.fn(), armarTransferenciaDoc: vi.fn(), enviarTransferenciaDoc: vi.fn(),
 }))
-const imprimirTicket = vi.fn(async () => {})
-const bajarTicketPdf = vi.fn(async () => {})
-vi.mock('@/lib/caja/ticket', async (orig) => ({ ...(await orig<object>()), imprimirTicket, bajarTicketPdf }))
+const imprimirSegun = vi.fn(async () => {})
+vi.mock('@/lib/caja/ticket', async (orig) => ({ ...(await orig<object>()), imprimirSegun }))
 vi.mock('@/lib/erp/ticket-erp', () => ({
   datosDeVentaErp: async () => ({ numero: 51, id: 'v9', renglones: [
     { nombre: 'REMERA S-MAIL BLACK', talle: 'XL', cantidad: 1, precio: 20740, importe: 20740 },
@@ -98,17 +97,17 @@ describe('Imprimir', () => {
     expect(tickets.map((t) => t.value)).toEqual(['1', '1'])
     await elegir(tickets[1], '0')
     await clic(boton(/^Imprimir$/))
-    expect(imprimirTicket).toHaveBeenCalledWith(expect.objectContaining({ numero: 51 }), expect.any(Number), 'cambio', [1, 0])
+    expect(imprimirSegun).toHaveBeenCalledWith('regalo', expect.objectContaining({ numero: 51 }), [1, 0], 'venta-51.pdf')
   })
 
   it('PDF baja el MISMO ticket como archivo; Ticket va a la térmica', async () => {
     const { ModalImprimir } = await import('@/components/erp/ventas/ModalImprimir')
     await montar(<ModalImprimir marca="zattia" fila={venta} onCerrar={() => {}} />)
     await clic(boton(/^Imprimir$/))
-    expect(imprimirTicket).toHaveBeenCalledWith(expect.objectContaining({ numero: 51 }), expect.any(Number))
+    expect(imprimirSegun).toHaveBeenCalledWith('ticket', expect.objectContaining({ numero: 51 }), [1, 1], 'venta-51.pdf')
     await clic((document.querySelectorAll('input[type="radio"]')[0]))
     await clic(boton(/^Bajar PDF$/))
-    expect(bajarTicketPdf).toHaveBeenCalledWith(expect.objectContaining({ numero: 51 }), expect.any(Number), 'venta-51.pdf')
+    expect(imprimirSegun).toHaveBeenLastCalledWith('pdf', expect.objectContaining({ numero: 51 }), [1, 1], 'venta-51.pdf')
   })
 })
 
