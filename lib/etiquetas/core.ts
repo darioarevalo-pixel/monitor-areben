@@ -115,11 +115,21 @@ export function construirPrecios(
   return { precios, promos, fueraDeTn }
 }
 
+/** Sin tildes ni signos, en minúscula: «Bikini MADDIE · Sky» → «bikini maddie sky», «corpiño» → «corpino». */
+const plano = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
 /** Filtra la tabla por texto (nombre, SKU o código). Port del filtro de etiRenderTabla. */
 export function filtrarVariantes(lista: VarianteEti[], q: string): VarianteEti[] {
   const qq = (q || '').toLowerCase().trim()
   if (!qq) return lista
-  return lista.filter((v) => (v.name || '').toLowerCase().includes(qq) || (v.sku || '').toLowerCase().includes(qq) || (v.barcode || '').includes(qq))
+  const palabras = plano(qq).split(' ').filter(Boolean)
+  const porNombre = (v: VarianteEti) => {
+    if (!palabras.length) return false
+    const donde = plano(`${v.parte || ''} ${v.name || ''}`)
+    return palabras.every((p) => donde.includes(p))
+  }
+  return lista.filter((v) => porNombre(v) || (v.name || '').toLowerCase().includes(qq) || (v.sku || '').toLowerCase().includes(qq) || (v.barcode || '').includes(qq))
 }
 
 /** Un producto de la campaña, como llega de `preciosAEtiquetar`. */

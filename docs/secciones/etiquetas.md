@@ -46,6 +46,8 @@ es sólo de la pestaña de Precio: va detrás de cualquiera de las dos que dicen
   (es lo que escanea la Caja, que después pide la otra). El precio es el que cobra la Caja: `?etiquetas=1&bikinis=1` →
   `conjuntosDeCaja` (`api/_caja-motor.js`) → lista blanca `bikinisParaEtiquetas` (`lib/etiquetas/bikinis.core.js`, ⛔ viaja el
   reparto por costo). Gana sobre TN y sobre el Minorista de la parte. Sólo Zattia. Test: `etiquetas-bikinis`.
+  **El buscador la encuentra también por el nombre de la parte** (Bruno, 19-dic): «corpiño», «bombacha maddie», «maddie sky»; por
+  palabras, sin importar tildes, ñ ni el «·» (`filtrarVariantes`, campo `parte`, ⛔ se imprime).
 
 - 🔴 **Desde el 18-nov-2026, en las líneas CORTADAS (BDI, Stunned) el precio sale de Areben Gestión, ⛔ de Tienda Nube**
   (Bruno: la etiqueta dice lo que cobra la Caja). `?etiquetas=1&minorista=1` → `minoristaDelErp` (`api/_liquidacion-erp.js`, lista

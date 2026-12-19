@@ -121,6 +121,11 @@ export type VarianteEti = {
    * cargado en GN no se podía etiquetar y no había forma de saber por qué.
    */
   sinProducto?: boolean
+  /**
+   * Sólo en las partes de una bikini 2027: el nombre de la PARTE («CORPIÑO MADDIE SKY»), que `name` ya no dice porque lleva el de la
+   * bikini. Es para el buscador (Bruno, 19-dic); ⛔ se imprime.
+   */
+  parte?: string
 }
 
 /** Cantidades cargadas por modo: id de variante → cantidad. */
