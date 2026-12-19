@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { filtrarVariantes } from '../lib/etiquetas/core'
 import { bikinisParaEtiquetas, conPreciosDeBikini, variantesComoBikini } from '../lib/etiquetas/bikinis.core.js'
 
 // Forma real de `conjuntosDeCaja` (producción, 26-nov): una fila por VARIANTE de TN (talle corpiño × talle bombacha).
@@ -39,6 +40,23 @@ describe('Etiquetas · bikini 2027', () => {
     expect(r.fueraDeTn.has('70')).toBe(false)
     expect(r.promos['80']).toEqual({ normal: 54990, promo: 46742 })
     expect(r.promos['70']).toBeUndefined()
+  })
+
+  it('el buscador encuentra la parte por SU nombre, con o sin ñ, y por el de la bikini sin el «·» (Bruno, 19-dic)', () => {
+    const v = (id: string, name: string, size: string, sku: string) => ({ id, pid: id.split('_')[0], name, size, sku, barcode: sku.replace(/-/g, ''), stock: 1 })
+    const vars = variantesComoBikini(
+      [v('70_72', 'BOMBACHA MADDIE SKY', 'M', 'BKB-1-M'), v('74_75', 'CORPIÑO MADDIE SKY', 'S', 'BKC-1-S'), v('80_81', 'CORPIÑO JULIET NOIR', 'M', 'BKC-2-M'), v('9_9', 'CORPIÑO TAYRA', 'U', 'T-9')],
+      bikinis,
+    )
+    const ids = (q: string) => filtrarVariantes(vars, q).map((x) => x.id)
+    expect(ids('corpiño')).toEqual(['74_75', '80_81', '9_9'])
+    expect(ids('corpino')).toEqual(['74_75', '80_81', '9_9'])
+    expect(ids('bombacha')).toEqual(['70_72'])
+    expect(ids('corpiño maddie')).toEqual(['74_75'])
+    expect(ids('maddie sky')).toEqual(['70_72', '74_75'])
+    expect(ids('Bikini MADDIE · Sky')).toEqual(['70_72', '74_75'])
+    expect(ids('BKC-1')).toEqual(['74_75'])
+    expect(ids('·-')).toEqual([])
   })
 
   it('sin bikinis no toca nada', () => {
