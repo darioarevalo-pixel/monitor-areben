@@ -57,7 +57,7 @@ async function delCorreo(codigo, fetchFn) {
  * Cuándo la recibió (📏 17-dic): en un pedido ENTREGADO, el `shipped_at` de Tienda Nube (`despachado_en`) ES la entrega. Si falta: el
  * seguimiento del Correo; si tampoco, cuándo salió (su historia, o cuándo se empaquetó).
  */
-async function fechasDe(v, deps) {
+export async function fechasDe(v, deps) {
   const o = await envioEnTN(v.tienda, v.tn_id, deps)
   let entregada = o?.estado === 'delivered' || ENTREGADAS.includes(v.estado_tn) ? o?.despachado_en ?? null : null
   let salio = null

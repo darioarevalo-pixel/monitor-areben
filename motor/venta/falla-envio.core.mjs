@@ -1,0 +1,140 @@
+/**
+ * LA FALLA DE UNA CLIENTA, CON ENVÍO — las reglas, sin base (sql/122; Bruno 18/19/20-dic-2026, Tablero 2557 parte 6).
+ * Árbol de decisiones: https://claude.ai/artifact/LZUyrgZx4sM1Cu4sBVz5gL. La usan el motor (`falla-envio.mjs`, lo que se guarda) y el monitor
+ * (la ficha y sus ventanas).
+ *
+ *   · Hasta 6 MESES desde la entrega (Bruno 18-dic, «luego definimos»). El cambio común sigue en 30 días.
+ *   · La ENTREGA filtra primero (Bruno 19-dic): el local ⛔ se le ofrece a quien es de otra provincia. Nunca traba: se puede cambiar de camino.
+ *   · Administración ACEPTA (y dice si se puede usar) o RECHAZA con motivo. Sin aceptar ⛔ se ofrece nada.
+ *   · La oferta, en orden (Bruno 19-dic: «nuestro mejor plan, luego viene enviar, y luego devolver en dinero»):
+ *       1. CUPÓN de Tienda Nube por un % de lo que pagó por ESE producto (límite 200%), a lista, un año, un uso. Si se puede usar, va JUNTO
+ *          con una parte en DINERO y se queda el producto («como si fuese rappi»).
+ *       2. ENVIAR OTRO (el mismo, u otro modelo: la diferencia se cobra o se bonifica; si es menor, queda a favor o se desestima).
+ *       3. DEVOLVER TODO, sólo si lo pide: lo que pagó con el envío inicial («al ser falla nuestra, si devolvemos, tenemos que devolver todo»).
+ *   · Si ⛔ se puede usar, ⛔ hay devolución parcial (Bruno 19-dic: «no vamos a devolver parcial algo que no se puede usar»).
+ *   · DINERO: la primera oferta la hace el Local (30%); hasta el TECHO (lo que ganamos en esa venta, sin pasar lo que cuesta enviar otro),
+ *     Administración.
+ *
+ * 🔑 Bruno 20-dic: «construyamos y luego definimos las cosas como porcentajes, y reglas» ⇒ los NÚMEROS de `REGLA_FALLA` son PROPUESTA y se
+ * cambian acá sin tocar el resto. Lo que se le ofreció a una clienta queda guardado con sus números (`numeros` de sql/122).
+ */
+
+export const MESES_FALLA = 6
+const DIA_MS = 86_400_000
+
+/** Los números de cada marca. ⚠️ PROPUESTA (Bruno 20-dic: se definen con las primeras fallas cargadas). `costoLista`: lo que nos cuesta un
+ * peso de cupón (lo que compra con él, a precio de lista; 📏 19-dic BDI 13,2%, Zattia ~36%; Stunned: costo mediano sobre precio, 82%). */
+export const REGLA_FALLA = {
+  bdi: { cupon: 200, plata: 30, costoLista: 0.132, propuesta: true },
+  zattia: { cupon: 150, plata: 30, costoLista: 0.364, propuesta: true },
+  stunned: { cupon: 100, plata: 30, costoLista: 0.82, propuesta: true },
+}
+export const LIMITE_CUPON = 200
+/** Comisiones del cobro original (las cuentas del árbol, 19-dic). */
+export const COMISION = 0.025
+
+export const ENTREGAS = { local: 'Retiro en el local', santa_fe: 'Envío a Santa Fe', otra_provincia: 'Envío', sin_provincia: 'Envío' }
+/** Cómo se dice la entrega en pantalla: con la PROVINCIA (Bruno 20-dic: ⛔ «otra provincia», «es medio raro el termino»). */
+export const entregaTexto = (entrega, provincia) => entrega === 'local' ? ENTREGAS.local : String(provincia ?? '').trim() ? `Envío a ${String(provincia).trim()}` : ENTREGAS[entrega] ?? 'Envío'
+export const USOS = { se_usa: 'Se puede usar', no_se_usa: 'No se puede usar' }
+export const RESPUESTAS = {
+  cupon: 'Cupón', dinero: 'Devolver una parte', enviar: 'Enviar otro', todo: 'Devolver todo', local: 'Cambiar en el local',
+  mal_preparado: 'Pedido mal preparado', no_contesta: 'No contesta',
+}
+export const ESTADOS_FALLA = { revisar: 'Por revisar', aceptada: 'Aceptada', rechazada: 'Rechazada', resuelta: 'Resuelta', cancelada: 'Cancelada' }
+
+/**
+ * Cómo se entregó, del pedido de Tienda Nube. 🔴 `pickup` ⛔ es sólo el local: con costo de envío es SUCURSAL DEL CORREO (📏 19-dic, BDI 350
+ * de 527) ⇒ retiró en el local = `pickup` sin costo (o con el nombre del local). Sólo hay provincia, ⛔ ciudad.
+ * @param {{ envio_tipo?: string|null, envio_costo?: number|string|null, envio?: number|string|null, envio_nombre?: string|null, provincia?: string|null }} o
+ */
+export function entregaDe(o) {
+  const costo = Number(o?.envio_costo ?? 0) > 0 || Number(o?.envio ?? 0) > 0
+  const nombre = String(o?.envio_nombre ?? '')
+  if (o?.envio_tipo === 'pickup' && (/store|pop up|local/i.test(nombre) || (!costo && !/correo|andreani|sucursal|punto/i.test(nombre)))) return 'local'
+  const p = String(o?.provincia ?? '').trim()
+  if (!p) return 'sin_provincia'
+  return /^santa\s*fe$/i.test(p.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 'santa_fe' : 'otra_provincia'
+}
+/** ¿Se le ofrece primero cambiar en el local? Retiró ahí, o es de Santa Fe / sin provincia (se le consulta si puede venir). */
+export const ofreceLocal = (entrega) => entrega !== 'otra_provincia'
+
+const dia = (x) => { const t = Date.parse(String(x ?? '')); return Number.isFinite(t) ? t : null }
+/** Hasta cuándo se registra: 6 meses desde la entrega, por días de calendario en la Argentina. Sin fecha ⛔ traba (se avisa). */
+export function plazoDeFalla({ entregada }, ahora = Date.now()) {
+  const base = dia(entregada)
+  if (base == null) return { vence: null, pasado: false, freno: null, aviso: 'Sin fecha de entrega.' }
+  const d = new Date(base - 3 * 3_600_000)
+  const vence = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + MESES_FALLA, d.getUTCDate()) + 3 * 3_600_000 + DIA_MS - 1
+  const pasado = ahora > vence
+  return { vence: new Date(vence).toISOString(), pasado, freno: pasado ? 'Pasaron más de 6 meses desde la entrega.' : null, aviso: null }
+}
+
+const cien = (n) => Math.round(n / 100) * 100
+const abajo = (n) => Math.floor(n / 100) * 100
+const r2 = (n) => Math.round(Number(n) * 100) / 100
+
+/**
+ * La oferta, con lo que cuesta cada final. Todo sobre los productos CON FALLA (⛔ el pedido entero).
+ * @param {{ lineas: Array<{ pagado: number, costo?: number|null, cantidad: number }>, envio?: number, envioCosto?: number, entrega: string, uso?: string|null, regla: { cupon: number, plata: number, costoLista: number } }} x
+ *   `envio`: lo que PAGÓ de envío en la compra (0 si fue gratis o retiró): entra en «Devolver todo». `envioCosto`: lo que nos costó ese envío;
+ *   es la referencia de lo que cuesta mandar otro (Bruno 19-dic: «cargar con el costo del envio inicial como el de referencia»). Sin él, lo pagado.
+ */
+export function ofertaDe({ lineas, envio = 0, envioCosto = 0, entrega, uso = null, regla }) {
+  const pagado = r2(lineas.reduce((s, l) => s + Number(l.pagado) * l.cantidad, 0))
+  const costo = r2(lineas.reduce((s, l) => s + Number(l.costo ?? 0) * l.cantidad, 0))
+  const sinCosto = lineas.some((l) => !(Number(l.costo) > 0))
+  const local = entrega === 'local', env = local ? 0 : Math.max(0, Number(envio) || 0)
+  const referencia = local ? 0 : Math.max(0, Number(envioCosto) || 0) || env
+  const gana = r2(pagado - costo - (pagado + env) * COMISION)
+  const cupon = cien(pagado * Math.min(LIMITE_CUPON, Number(regla.cupon) || 0) / 100)
+  const enviarOtro = r2(costo + referencia)
+  const techo = uso === 'se_usa' ? Math.max(0, abajo(Math.min(gana, local ? gana : enviarOtro))) : 0
+  const primera = uso === 'se_usa' ? Math.min(techo, cien(pagado * (Number(regla.plata) || 0) / 100)) : 0
+  return {
+    pagado, costo, envio: env, envio_referencia: referencia, gana, sin_costo: sinCosto,
+    local: ofreceLocal(entrega) ? { cuesta: costo } : null,
+    cupon: { monto: cupon, cuesta: r2(cupon * regla.costoLista) },
+    dinero: uso === 'se_usa' ? { primera, techo } : null,
+    enviar: { cuesta: enviarOtro },
+    todo: { monto: r2(pagado + env) },
+  }
+}
+
+/** Las respuestas que se pueden anotar con ese uso. «Devolver una parte», sólo si se puede usar. */
+// «Pedido mal preparado» ⛔ es una respuesta de la clienta (Bruno 20-dic: «no entiendo pq en cargar respuesta, existe la opcion de pedido mal preparado»):
+// queda en RESPUESTAS sólo para leer lo viejo; ⛔ se ofrece.
+export const respuestasDe = (f) => Object.keys(RESPUESTAS).filter((k) => k !== 'mal_preparado' && (k !== 'dinero' || f.uso === 'se_usa') && (k !== 'local' || ofreceLocal(f.entrega)))
+
+/**
+ * Por qué ⛔ se anota esa respuesta, o null. `admin`: Administración (puede llegar al techo). `monto`: el dinero, o el valor del cupón.
+ * @param {{ estado: string, uso?: string|null, entrega: string, numeros?: any }} f
+ */
+export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { admin = false } = {}) {
+  if (f.estado !== 'aceptada') return f.estado === 'revisar' ? 'Primero la tiene que aceptar Administración.' : 'La falla ya no está abierta.'
+  if (!RESPUESTAS[respuesta]) return 'Falta qué eligió.'
+  if (!respuestasDe(f).includes(respuesta)) return respuesta === 'mal_preparado' ? 'No es una respuesta de la falla.' : respuesta === 'dinero' ? 'Si no se puede usar, no hay devolución parcial.' : 'Es de otra provincia: no se le ofrece el local.'
+  const o = f.numeros?.oferta
+  if (respuesta === 'dinero') {
+    const m = Number(monto)
+    if (!(m > 0)) return 'Falta el monto.'
+    if (o?.dinero && m > o.dinero.techo + 0.5) return `El techo es $ ${Math.round(o.dinero.techo).toLocaleString('es-AR')}.`
+    if (o?.dinero && m > o.dinero.primera + 0.5 && !admin) return 'Más que la primera oferta lo autoriza Administración.'
+  }
+  if (respuesta === 'cupon') {
+    const m = Number(monto)
+    if (!(m > 0)) return 'Falta el monto del cupón.'
+    if (o && m > o.pagado * LIMITE_CUPON / 100 + 0.5) return `El cupón llega hasta el ${LIMITE_CUPON}% de lo que pagó.`
+    if (!String(codigo ?? '').trim()) return 'Falta el código del cupón.'
+  }
+  return null
+}
+
+/** Por qué ⛔ se acepta o rechaza, o null. */
+export function frenoRevisar(f, { decision, uso = null, motivo = null }) {
+  if (f.estado !== 'revisar') return 'Ya está revisada.'
+  if (!(f.fotos ?? []).length) return 'Falta la foto de la falla.'
+  if (decision === 'aceptar') return USOS[uso] ? null : 'Falta si se puede usar.'
+  if (decision === 'rechazar') return String(motivo ?? '').trim() ? null : 'Falta el motivo.'
+  return 'Falta aceptar o rechazar.'
+}

@@ -13,6 +13,7 @@
  */
 
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
+import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import {
@@ -281,6 +282,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
   // la Caja con la venta ya cargada (antes abría la búsqueda vacía: «una ventana de cambios de no sé dónde»).
   // Una online entregada o retirada también va a la Caja (Bruno 17-dic); la de prueba abre la ficha, que dice por qué ⛔.
   const conEnvio = MARCAS_CAMBIO_ENVIO.includes(marca) && veCambioEnvio(perfil)
+  const conFalla = MARCAS_FALLA_ENVIO.includes(marca) && veFallaEnvio(perfil)
   const cambiarProducto = (f: FilaVentaLista) => ((f.origen === 'tn' && (!cambiaEnElLocal(f) || f.prueba || conEnvio)) || f.kind === 'pedido' ? abrirFicha(f, 'cambiar') : irACaja('cambio', f.numero != null ? String(f.numero) : undefined))
   // La diferencia de un «Cambiar producto» (Bruno 15-dic) se cobra o se devuelve en la ficha, ⛔ en el «Registrar cobro» de una cuenta.
   const abrirVentana = (tipo: 'cobro' | 'editar' | 'imprimir', fila: FilaVentaLista, desdeFicha: boolean) => (tipo === 'cobro' && fila.diferencia ? abrirFicha(fila, 'cobrar') : setVentana({ tipo, fila, desdeFicha }))
@@ -463,7 +465,7 @@ export function VentasErp({ irACaja, abrir, alAbrir }: {
         <FichaVenta
           // La fila RELEÍDA de la lista, ⛔ la del click: recién anulada seguía diciendo «Retirada · Cobrada» (prueba del corte, 28-oct).
           // `vez`: una acción del ⋯ sobre la venta que YA está abierta la vuelve a disparar (la ficha sólo la lee al montarse).
-          key={`${ficha.fila.id}:${ficha.vez ?? 0}`} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede} conEnvio={conEnvio}
+          key={`${ficha.fila.id}:${ficha.vez ?? 0}`} marca={marca} fila={base.find((f) => f.id === ficha.fila.id) ?? ficha.fila} accionInicial={ficha.accion} puede={puede} conEnvio={conEnvio} conFalla={conFalla}
           onCerrar={() => setFicha(null)} onCambio={(t) => { setAviso(t); setVersion((v) => v + 1); cargar() }}
           abrirVentana={(tipo) => abrirVentana(tipo, ficha.fila, true)} irACaja={irACaja}
           version={version}

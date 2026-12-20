@@ -156,6 +156,8 @@ import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarC
 import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
+import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
+import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
 import { ACCIONES_DIFERENCIA, accionDeDiferencia, pagosDeLaDiferencia, ventasConPagoPosible } from './_erp-diferencia.js'
@@ -2478,6 +2480,17 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
+    // La FALLA de una clienta, con envío (Bruno 18/19/20-dic, Tablero 2557 parte 6): `api/_erp-falla-envio.js`. Sólo Bruno (`veFallaEnvio`).
+    const pideFalla = req.method === 'GET' ? req.query.vista === 'falla-envio' : ACCIONES_FALLA.includes(body.accion)
+    if (pideFalla) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veFallaEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_FALLA_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const r = req.method === 'GET' ? await datosFallaEnvio({ marca, id: String(req.query.id || '') }, { conMotor })
+        : await accionFalla({ accion: body.accion, body, usuario: perfil.name, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados) }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
     // Cobrar o devolver la diferencia de ese cambio (Bruno 14/16-dic, Tablero 2556): `api/_erp-diferencia.js`.
     if (req.method === 'GET' && (req.query.vista === 'diferencia-pagos' || req.query.vista === 'diferencia-posibles')) {
       const marca = String(req.query.marca || '')
@@ -2768,8 +2781,10 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && req.query.vista === 'venta-extra') {
       const marca = String(req.query.marca || ''), id = String(req.query.id || '')
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cambiosEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined])
+      const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
+      const [r, cambiosEnvio, fallasEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined, conFalla ? fallasEnvioDe({ marca, id }, { conMotor }) : undefined])
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
+      if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'ventas') {
