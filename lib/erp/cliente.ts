@@ -1586,15 +1586,15 @@ export type FallaEnvio = {
   uso: 'se_usa' | 'no_se_usa' | null; fotos: string[]; nota: string | null; motivo_rechazo: string | null
   respuesta: 'cupon' | 'dinero' | 'enviar' | 'todo' | 'local' | 'mal_preparado' | 'no_contesta' | null
   numeros: { regla: { cupon: number; plata: number; costoLista: number; propuesta: boolean }; oferta: OfertaFalla } | null
-  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number } | null
+  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number; provincia?: string | null } | null
   usuario: string; creado_en: string; revisado_por: string | null; revisado_en: string | null
   lineas: Array<{ n: number; linea_id: string; nombre: string; cantidad: number; pagado: number; costo: number | null }>
   eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
 }
 export type DatosFallaEnvio = {
   venta: { id: string; numero: number; pedido: string | null; marca: string }; entregada: string | null; vence: string | null; aviso: string | null; freno: string | null
-  entrega: EntregaFalla; productos: Array<{ linea_id: string; nombre: string; precio: number; quedan: number }>
+  entrega: EntregaFalla; provincia?: string | null; productos: Array<{ linea_id: string; nombre: string; precio: number; quedan: number }>
 }
 export const leerFallaEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosFallaEnvio>(null, `&vista=falla-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
-export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-revisar' | 'falla-responder' | 'falla-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
+export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'falla-revisar' | 'falla-responder' | 'falla-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ falla: FallaEnvio }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')

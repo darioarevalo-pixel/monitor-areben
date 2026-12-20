@@ -6,6 +6,7 @@
  *   POST { accion: 'falla-registrar', marca, ventaId, ref, fotos: [url], nota?, lineas: [{ lineaId, cantidad }] }
  *   POST { accion: 'falla-revisar', marca, id, ref, decision: 'aceptar' | 'rechazar', uso?, motivo? }      (permiso `revisar-falla`)
  *   POST { accion: 'falla-responder', marca, id, ref, respuesta, monto?, codigo?, nota? }
+ *   POST { accion: 'falla-foto', marca, id, ref, fotos }   la foto que llega después
  *   POST { accion: 'falla-cancelar', marca, id, ref, nota? }
  *
  * Guarda el MOTOR (`motor/venta/falla-envio.mjs`, sql/122). Del navegador llegan IDs: el nombre, lo pagado, el costo y la entrega los lee el
@@ -19,7 +20,7 @@ import { entregaDe } from '../motor/venta/falla-envio.core.mjs'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
-export const ACCIONES_FALLA = ['falla-registrar', 'falla-revisar', 'falla-responder', 'falla-cancelar']
+export const ACCIONES_FALLA = ['falla-registrar', 'falla-foto', 'falla-revisar', 'falla-responder', 'falla-cancelar']
 
 const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, o.tienda, o.tn_id::text, o.numero::text as numero_tn, o.estado as estado_tn,
     o.envio_tipo, o.envio::float, o.envio_costo::float, o.envio_provincia,
@@ -64,7 +65,7 @@ export async function datosFallaEnvio({ marca, id }, deps) {
   const productos = r.lineas.map((l) => ({ linea_id: l.id, nombre: nombreDe(l), precio: Number(l.precio), quedan: Math.max(0, Number(l.quedan) - (r.abiertas.get(l.id) ?? 0)) })).filter((p) => p.quedan > 0)
   return {
     venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, entregada: r.f.entregada, vence: plazo.vence, aviso: plazo.aviso, freno: frenoDe(r.v, plazo),
-    entrega: entregaDe({ envio_tipo: r.v.envio_tipo, envio: r.v.envio, envio_costo: r.v.envio_costo, envio_nombre: r.f.envio, provincia: r.v.envio_provincia }), envio_nombre: r.f.envio ?? null, productos,
+    entrega: entregaDe({ envio_tipo: r.v.envio_tipo, envio: r.v.envio, envio_costo: r.v.envio_costo, envio_nombre: r.f.envio, provincia: r.v.envio_provincia }), envio_nombre: r.f.envio ?? null, provincia: r.v.envio_provincia ?? null, productos,
   }
 }
 
@@ -98,7 +99,8 @@ export async function accionFalla({ accion, body, usuario, admin = false }, deps
   const e = { id, marca, usuario, ref: ref(body) }
   const r = await deps.conMotor(marca, `Falla · ${accion}`, (pg) => accion === 'falla-revisar' ? m.revisarFalla(pg, { ...e, decision: body.decision, uso: body.uso, motivo: body.motivo })
     : accion === 'falla-responder' ? m.responderFalla(pg, { ...e, respuesta: body.respuesta, monto: body.monto, codigo: body.codigo, nota: body.nota, admin })
-      : m.cancelarFalla(pg, { ...e, nota: body.nota }))
+      : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
+        : m.cancelarFalla(pg, { ...e, nota: body.nota }))
   return r.ok ? { falla: r.falla } : r.status ? r : delMotor(r)
 }
 

@@ -287,3 +287,9 @@
 .ctn .fe-msg-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
 .ctn .fe-msg blockquote{margin:0;white-space:pre-line;font-size:14px;line-height:1.45;color:var(--mo-ink)}
 .ctn .tile small{display:block;font-weight:500;color:var(--mo-mut);font-size:12.5px}
+/* La falla: la foto se amplía (Bruno 20-dic) y el pie con «Cancelar falla». */
+.ctn .fe-fotos button{height:auto;padding:0;border:0;background:none;cursor:zoom-in;border-radius:10px;overflow:hidden}
+.fe-grande{position:fixed;inset:0;z-index:400;background:rgba(15,23,41,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;cursor:zoom-out}
+.fe-grande img{max-width:100%;max-height:calc(100vh - 110px);border-radius:12px;background:#fff;object-fit:contain}
+.fe-grande button{height:auto}
+.ctn .fe-pie{display:flex;justify-content:flex-end;margin-top:8px}

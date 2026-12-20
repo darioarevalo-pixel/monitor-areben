@@ -1,7 +1,8 @@
 /**
  * LA FALLA DE UNA CLIENTA, CON ENVÍO (sql/122; Bruno 18/19/20-dic-2026, Tablero 2557 parte 6). Las reglas: `falla-envio.core.mjs`.
  *
- *   registrarFalla   el Local la carga: la venta, los productos con falla, la FOTO y una nota. Queda «Por revisar».
+ *   registrarFalla   el Local la carga: la venta, los productos con falla, la FOTO si ya la tiene y una nota. Queda «Por revisar».
+ *   fotoDeFalla      la foto que llega después (Bruno 20-dic: «si se registra la falla, iniciamos ese reclamo de falla y se pide la imagen»).
  *   revisarFalla     Administración la acepta (y dice si se puede usar) o la rechaza con motivo. Al aceptar se guarda la OFERTA con sus números.
  *   responderFalla   se anota qué eligió la clienta. «No contesta» la deja en pausa (se retoma); lo demás la resuelve.
  *   cancelarFalla    se cargó de más.
@@ -61,7 +62,7 @@ async function lineasEnFalla(db, ids) {
 }
 
 /**
- * La carga el Local. `e`: `{ ref, marca, venta_id, usuario, fotos: [url], nota?, envio_nombre?, detalle?: { entregada, vence }, lineas: [{ linea_id, cantidad, nombre }] }`.
+ * La carga el Local. `e`: `{ ref, marca, venta_id, usuario, fotos?: [url], nota?, envio_nombre?, detalle?: { entregada, vence }, lineas: [{ linea_id, cantidad, nombre }] }`.
  * La entrega (local · Santa Fe · otra provincia) sale del pedido de Tienda Nube; `envio_nombre` (el de Tienda Nube, en vivo) separa el local de la sucursal. Lo pagado, con el descuento de la compra repartido.
  */
 export async function registrarFalla(db, e) {
@@ -71,7 +72,6 @@ export async function registrarFalla(db, e) {
   if (!REGLA_FALLA[marca]) return falla('ENTRADA_INVALIDA', 'Falta la marca', 'marca')
   if (!UUID.test(String(e?.venta_id ?? ''))) return falla('ENTRADA_INVALIDA', 'Falta la venta', 'venta_id')
   const fotos = (Array.isArray(e?.fotos) ? e.fotos : []).filter((x) => typeof x === 'string' && FOTO.test(x)).slice(0, MAX_FOTOS)
-  if (!fotos.length) return falla('ENTRADA_INVALIDA', 'Falta la foto de la falla', 'fotos')
   const pide = Array.isArray(e?.lineas) ? e.lineas : []
   if (!pide.length || pide.length > MAX_LINEAS || !pide.every((l) => UUID.test(String(l?.linea_id ?? '')) && Number.isSafeInteger(Number(l.cantidad)) && Number(l.cantidad) > 0 && texto(l.nombre, 200)))
     return falla('ENTRADA_INVALIDA', 'Falta el producto con falla', 'lineas')
@@ -102,7 +102,7 @@ export async function registrarFalla(db, e) {
     }
     const entrega = entregaDe({ envio_tipo: v.envio_tipo, envio: v.envio, envio_costo: v.envio_costo, envio_nombre: texto(e.envio_nombre, 200), provincia: v.envio_provincia })
     const id = randomUUID()
-    const detalle = { entregada: texto(e.detalle?.entregada, 40), vence: texto(e.detalle?.vence, 40), envio: v.envio ?? 0, envio_costo: v.envio_costo ?? 0 }
+    const detalle = { entregada: texto(e.detalle?.entregada, 40), vence: texto(e.detalle?.vence, 40), envio: v.envio ?? 0, envio_costo: v.envio_costo ?? 0, provincia: v.envio_provincia ?? null }
     await q(db, `insert into falla_envio (id, empresa_id, marca, venta_id, entrega, fotos, nota, detalle, ref, prueba, usuario)
       values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $9, $10, $11)`,
     [id, v.empresa_id, v.marca, v.id, entrega, JSON.stringify(fotos), texto(e.nota, 1000), JSON.stringify(detalle), ref, v.prueba, usuario])
@@ -168,7 +168,18 @@ export const responderFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   return { ok: true }
 })
 
-/** Se cargó de más: sólo mientras está abierta. */
+/** La foto que llega después: `{ id, marca, usuario, ref, fotos: [url] }`. Sólo mientras está por revisar. */
+export const fotoDeFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
+  const fotos = (Array.isArray(e?.fotos) ? e.fotos : []).filter((u) => typeof u === 'string' && FOTO.test(u))
+  if (!fotos.length) return falla('ENTRADA_INVALIDA', 'Falta la foto de la falla', 'fotos')
+  if (f.estado !== 'revisar') return falla('YA_REVISADA', 'Ya está revisada')
+  const todas = [...(f.fotos ?? []), ...fotos].slice(0, MAX_FOTOS)
+  await q(db, `update falla_envio set fotos = $2::jsonb, actualizado_en = now() where id = $1`, [f.id, JSON.stringify(todas)])
+  await evento(db, f, { que: 'foto', detalle: { fotos: fotos.length }, ...x })
+  return { ok: true }
+})
+
+/** Se cargó y en el camino no pasa nada (Bruno 20-dic: «se tiene que poder cancelar»): mientras está abierta. */
 export const cancelarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   if (!['revisar', 'aceptada'].includes(f.estado)) return falla('CERRADA', 'La falla ya no está abierta')
   await q(db, `update falla_envio set estado = 'cancelada', respuesta = null, actualizado_en = now() where id = $1`, [f.id])

@@ -33,7 +33,9 @@ export const LIMITE_CUPON = 200
 /** Comisiones del cobro original (las cuentas del árbol, 19-dic). */
 export const COMISION = 0.025
 
-export const ENTREGAS = { local: 'Retiró en el local', santa_fe: 'Envío en Santa Fe', otra_provincia: 'Envío a otra provincia', sin_provincia: 'Envío sin provincia cargada' }
+export const ENTREGAS = { local: 'Retiro en el local', santa_fe: 'Envío a Santa Fe', otra_provincia: 'Envío', sin_provincia: 'Envío' }
+/** Cómo se dice la entrega en pantalla: con la PROVINCIA (Bruno 20-dic: ⛔ «otra provincia», «es medio raro el termino»). */
+export const entregaTexto = (entrega, provincia) => entrega === 'local' ? ENTREGAS.local : String(provincia ?? '').trim() ? `Envío a ${String(provincia).trim()}` : ENTREGAS[entrega] ?? 'Envío'
 export const USOS = { se_usa: 'Se puede usar', no_se_usa: 'No se puede usar' }
 export const RESPUESTAS = {
   cupon: 'Cupón', dinero: 'Devolver una parte', enviar: 'Enviar otro', todo: 'Devolver todo', local: 'Cambiar en el local',
@@ -129,6 +131,7 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
 /** Por qué ⛔ se acepta o rechaza, o null. */
 export function frenoRevisar(f, { decision, uso = null, motivo = null }) {
   if (f.estado !== 'revisar') return 'Ya está revisada.'
+  if (!(f.fotos ?? []).length) return 'Falta la foto de la falla.'
   if (decision === 'aceptar') return USOS[uso] ? null : 'Falta si se puede usar.'
   if (decision === 'rechazar') return String(motivo ?? '').trim() ? null : 'Falta el motivo.'
   return 'Falta aceptar o rechazar.'

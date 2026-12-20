@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { ENTREGAS, RESPUESTAS, USOS, cosaDe, mensajeDeOferta, mensajeFalla, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
+import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { imgAThumb, subirBlob } from '@/lib/imagenes'
 import { Cu, I } from './CambiarProductoTN'
@@ -33,27 +33,31 @@ function Mensaje({ titulo, texto }: { titulo: string; texto: string }) {
   )
 }
 
-const Fotos = ({ urls }: { urls: string[] }) => (
-  <div className="fe-fotos">{urls.map((u) => <a key={u} href={u} target="_blank" rel="noopener noreferrer">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={u} alt="Foto de la falla" /></a>)}</div>
-)
+/** Las fotos de la falla: tocando una se amplía (Bruno 20-dic). */
+function Fotos({ urls }: { urls: string[] }) {
+  const [grande, setGrande] = useState<string | null>(null)
+  useEffect(() => {
+    if (!grande) return
+    const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); setGrande(null) } }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [grande])
+  return <>
+    <div className="fe-fotos">{urls.map((u, i) => <button key={u} type="button" aria-label={`Ampliar la foto ${i + 1}`} onClick={() => setGrande(u)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={u} alt="Foto de la falla" /></button>)}</div>
+    {grande && <div className="fe-grande" role="dialog" aria-label="Foto de la falla" onClick={() => setGrande(null)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={grande} alt="Foto de la falla" />
+      <button type="button" className="b" onClick={() => setGrande(null)}><I k="x" c="ic16" />Cerrar</button>
+    </div>}
+  </>
+}
 
-/** El Local la carga: el producto, la foto y una nota. Una venta online entregada, hasta 6 meses. */
-export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
-  const [d, setD] = useState<DatosFallaEnvio | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [elegidos, setElegidos] = useState<Record<string, number>>({})
+/** Subir fotos al Blob (prefijo `fallas`). */
+function useSubirFotos(setError: (e: string) => void) {
   const [fotos, setFotos] = useState<string[]>([])
   const [subiendo, setSubiendo] = useState(0)
-  const [nota, setNota] = useState('')
-  const [trabajando, setTrabajando] = useState(false)
-  const [ref] = useState(nuevaRef)
-  useEffect(() => {
-    let vivo = true
-    leerFallaEnvio(marca, ventaId).then((x) => { if (vivo) { setD(x); if (x.productos.length === 1) setElegidos({ [x.productos[0].linea_id]: 1 }) } }, (e: Error) => vivo && setError(e.message))
-    return () => { vivo = false }
-  }, [marca, ventaId])
   const subir = (files: FileList | null) => {
     for (const file of Array.from(files ?? []).slice(0, MAX_FOTOS - fotos.length)) {
       setSubiendo((n) => n + 1)
@@ -62,13 +66,35 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
       }, 1280, (msg) => { setError(msg); setSubiendo((n) => n - 1) })
     }
   }
+  return { fotos, subiendo, subir }
+}
+const SubirFotos = ({ fotos, subiendo, subir }: ReturnType<typeof useSubirFotos>) => <>
+  {fotos.length > 0 && <Fotos urls={fotos} />}
+  {fotos.length < MAX_FOTOS && <label className="b fe-subir"><I k="camara" c="ic16" />{subiendo ? `Subiendo ${subiendo}…` : fotos.length ? 'Subir otra foto' : 'Subir foto'}
+    <input type="file" accept="image/*" multiple hidden onChange={(e) => { subir(e.target.files); e.target.value = '' }} /></label>}
+</>
+
+/** El Local la carga: el producto, la foto y una nota. Una venta online entregada, hasta 6 meses. */
+export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const [d, setD] = useState<DatosFallaEnvio | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [elegidos, setElegidos] = useState<Record<string, number>>({})
+  const sf = useSubirFotos(setError), { fotos, subiendo } = sf
+  const [nota, setNota] = useState('')
+  const [trabajando, setTrabajando] = useState(false)
+  const [ref] = useState(nuevaRef)
+  useEffect(() => {
+    let vivo = true
+    leerFallaEnvio(marca, ventaId).then((x) => { if (vivo) { setD(x); if (x.productos.length === 1) setElegidos({ [x.productos[0].linea_id]: 1 }) } }, (e: Error) => vivo && setError(e.message))
+    return () => { vivo = false }
+  }, [marca, ventaId])
   const lineas = Object.entries(elegidos).filter(([, n]) => n > 0).map(([lineaId, cantidad]) => ({ lineaId, cantidad }))
-  const traba = !d || !!d.freno || !lineas.length || !fotos.length || subiendo > 0
+  const traba = !d || !!d.freno || !lineas.length || subiendo > 0
   const guardar = async () => {
     setTrabajando(true); setError(null)
     try {
       const r = await accionFallaEnvio('falla-registrar', marca, { ventaId, ref, fotos, nota: nota.trim() || null, lineas })
-      onHecho('Falla registrada: la revisa Administración.', r.falla)
+      onHecho(fotos.length ? 'Falla registrada: la revisa Administración.' : 'Falla registrada: falta la foto.', r.falla)
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
@@ -77,7 +103,7 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
       {d && <>
         {d.freno && <div className="recalc wa" role="alert">{d.freno}</div>}
         <div className="cuentas">
-          <div className="r"><span>Entrega</span><b>{ENTREGAS[d.entrega]}</b></div>
+          <div className="r"><span>Entrega</span><b>{entregaTexto(d.entrega, d.provincia)}</b></div>
           <div className="r"><span>Entregado</span><span>{d.entregada ? fecha(d.entregada) : d.aviso ?? '—'}</span></div>
           {d.vence && <div className="r"><span>Se registra hasta</span><span>{fecha(d.vence)}</span></div>}
         </div>
@@ -92,13 +118,11 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
           {!d.productos.length && <div className="mut">No queda ningún producto para registrar.</div>}
         </div>
         <div><span className="lbl">Foto de la falla</span>
-          {fotos.length > 0 && <Fotos urls={fotos} />}
-          {fotos.length < MAX_FOTOS && <label className="b fe-subir"><I k="camara" c="ic16" />{subiendo ? `Subiendo ${subiendo}…` : fotos.length ? 'Sumar otra foto' : 'Subir foto'}
-            <input type="file" accept="image/*" multiple hidden onChange={(e) => { subir(e.target.files); e.target.value = '' }} /></label>}
-          {!fotos.length && <div className="mut">Sin foto no se puede registrar.</div>}
+          <SubirFotos {...sf} />
         </div>
         <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={1000} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
-        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { marca: d.venta.marca })} />
+        {/* Con foto, el de recibido; sin foto, el que la pide (Bruno 20-dic: «sino si se tiene la foto, se carga, y el mensaje cambia»). */}
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(fotos.length ? 'recibido' : 'foto', { marca: d.venta.marca })} />
       </>}
     </Dialogo>
   )
@@ -111,8 +135,8 @@ const Numeros = ({ f }: { f: FallaEnvio }) => {
     <div className="cuentas">
       <div className="r"><span>Pagado por {f.lineas.length > 1 || f.lineas[0]?.cantidad > 1 ? 'los productos' : `${cosaDe(f.marca) === 'funda' ? 'la funda' : 'el producto'}`}</span><span className="num">{plata(pagado)}</span></div>
       <div className="r"><span>Costo</span><span className="num">{costo > 0 ? plata(costo) : 'Sin costo'}</span></div>
-      <div className="r"><span>Envío que pagó</span><span className="num">{f.entrega === 'local' ? 'Retiró en el local' : plata(f.detalle?.envio ?? 0)}</span></div>
-      <div className="r"><span>Entrega</span><b>{ENTREGAS[f.entrega]}</b></div>
+      <div className="r"><span>Envío que pagó</span><span className="num">{f.entrega === 'local' ? 'Retiro en el local' : plata(f.detalle?.envio ?? 0)}</span></div>
+      <div className="r"><span>Entrega</span><b>{entregaDeFalla(f)}</b></div>
     </div>
   )
 }
@@ -134,7 +158,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Revisar la falla · venta ${ventaRef}`} icono="cambio" ok={decision === 'rechazar' ? 'Rechazar' : 'Aceptar'} traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Revisar falla · venta ${ventaRef}`} icono="cambio" ok={decision === 'rechazar' ? 'Rechazar' : 'Aceptar'} traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       <Fotos urls={f.fotos} />
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
       {f.nota && <div className="mut">«{f.nota}» · {f.usuario}</div>}
@@ -212,23 +236,65 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: F
   )
 }
 
+/** La foto que llega después: con ella la falla queda para revisar. */
+export function CargarFoto({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [trabajando, setTrabajando] = useState(false)
+  const [ref] = useState(nuevaRef)
+  const sf = useSubirFotos(setError)
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try { onHecho('Foto cargada: la revisa Administración.', (await accionFallaEnvio('falla-foto', f.marca as MarcaErp, { id: f.id, ref, fotos: sf.fotos })).falla) }
+    catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  return (
+    <Dialogo titulo={`Cargar foto · venta ${ventaRef}`} icono="cambio" ok="Cargar foto" traba={!sf.fotos.length || sf.subiendo > 0} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
+      <div><span className="lbl">Foto de la falla</span><SubirFotos {...sf} /></div>
+      {sf.fotos.length > 0 && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { marca: f.marca })} />}
+    </Dialogo>
+  )
+}
+
+/** Se cargó y en el camino no pasa nada: se cancela, con el motivo si lo hay. */
+export function CancelarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [trabajando, setTrabajando] = useState(false)
+  const [nota, setNota] = useState('')
+  const [ref] = useState(nuevaRef)
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try { onHecho('Falla cancelada.', (await accionFallaEnvio('falla-cancelar', f.marca as MarcaErp, { id: f.id, ref, nota: nota.trim() || null })).falla) }
+    catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  return (
+    <Dialogo titulo={`¿Cancelar la falla de la venta ${ventaRef}?`} icono="x" ok="Cancelar falla" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
+      <div className="mut">Queda en el historial como cancelada.</div>
+      <div><span className="lbl">Motivo</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Motivo" placeholder="Opcional" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
+    </Dialogo>
+  )
+}
+
 type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: string }
+export type VentanaFalla = 'foto' | 'revisar' | 'responder' | 'cancelar'
 /** En la ficha: la falla con sus pasos. */
-export function TarjetaFalla({ f, puede, abrir }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: 'revisar' | 'responder') => void }) {
+export function TarjetaFalla({ f, puede, abrir }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: VentanaFalla) => void }) {
   const pasos = pasosFalla(f) as Paso[]
   const ahora = pasos.findIndex((p) => !p.ok)
-  const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${RESPUESTAS[f.respuesta!]}` : 'Falla'
-  const dato = [ENTREGAS[f.entrega], f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
+  const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${f.respuesta === 'cupon' ? 'Cupón emitido' : RESPUESTAS[f.respuesta!]}` : 'Falla'
+  const dato = [entregaDeFalla(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
   return (
     <section className="seg-c" aria-label="Falla">
       <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div></div>
       <div className="trk">{pasos.map((p, i) => {
         const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`, dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}</>
         return <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}
-          {p.abre && p.pide && puede(p.pide) ? <button type="button" className={`${clase} toca`} onClick={() => abrir(p.abre as 'revisar' | 'responder')}>{dentro}</button> : <span className={clase}>{dentro}</span>}</span>
+          {p.abre && p.pide && puede(p.pide) ? <button type="button" className={`${clase} toca`} onClick={() => abrir(p.abre as VentanaFalla)}>{dentro}</button> : <span className={clase}>{dentro}</span>}</span>
       })}</div>
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
-      <Fotos urls={f.fotos} />
+      {f.fotos.length > 0 && <Fotos urls={f.fotos} />}
+      {cancelaFalla(f) && puede('cambiar') && <div className="fe-pie"><button type="button" className="b" style={{ height: 'auto' }} onClick={() => abrir('cancelar')}><I k="x" c="ic16" />Cancelar falla</button></div>}
     </section>
   )
 }
