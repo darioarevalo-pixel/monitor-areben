@@ -16,7 +16,7 @@ import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
@@ -30,7 +30,7 @@ import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, n
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import { DondeCambia, TarjetaEnvio, VentanaEnvio } from './CambioEnvio'
-import { CancelarFalla, CargarFoto, RegistrarFalla, ResponderFalla, RevisarFalla, TarjetaFalla, type VentanaFalla } from './FallaEnvio'
+import { CargarFoto, EnviarPropuesta, RegistrarFalla, ResponderFalla, RevisarFalla, TarjetaFalla, type VentanaFalla } from './FallaEnvio'
 import { botonFalla, hechosDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
 import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
@@ -250,6 +250,15 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     if (r.ncPendiente) partes.push('Tenía factura: falta la nota de crédito.')
     onCambio(partes.join(' '))
   }
+  /** Cancelar la falla: como el cambio, pregunta antes (Bruno 20-dic: «que respete la estetica»). */
+  async function cancelarFalla(f: FallaEnvio) {
+    const ok = await confirmar({ titulo: `¿Cancelar la falla de la venta ${fila.ref}?`, mensaje: `${f.lineas.map((l) => l.nombre).join('\n')}\nFalla → Cancelada`, ok: 'Cancelar falla', cancelar: 'Volver', tono: 'danger' })
+    if (!ok) return
+    await correr(async () => {
+      const r = await accionFallaEnvio('falla-cancelar', marca, { id: f.id, ref: `cancelar-${f.id}` })
+      conFallaHecha('Falla cancelada.', r.falla)
+    }, 'No se pudo cancelar la falla.')
+  }
   async function cancelarEnvio() {
     if (!enCambio) return
     const ok = await confirmar({ titulo: `¿Cancelar el cambio de la venta ${fila.ref}?`, mensaje: `${enCambio.entra.map((x) => x.nombre).join('\n')}\nReservado → Disponible${enCambio.plata?.pagado.total ? `\nPagado ${plata(enCambio.plata.pagado.total)} → Pendiente de devolución` : ''}`, ok: 'Cancelar cambio', cancelar: 'Volver', tono: 'danger' })
@@ -464,7 +473,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       {!angosta && <div className="acc">
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
         {cambiosVistos.map((c) => <BotonesEnvio key={c.id} c={c} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} />)}
-        {pasosFalla.map(({ f, b }) => <button key={f.id} type="button" className="b p" onClick={() => setVentanaFalla({ que: b!.abre, id: f.id })}><I k={b!.abre === 'revisar' ? 'check' : b!.abre === 'foto' ? 'camara' : 'plata'} c="ic16" />{b!.t}</button>)}
+        {pasosFalla.map(({ f, b }) => <button key={f.id} type="button" className="b p" onClick={() => setVentanaFalla({ que: b!.abre, id: f.id })}><I k={b!.abre === 'revisar' ? 'check' : b!.abre === 'foto' ? 'camara' : b!.abre === 'ofrecer' ? 'pide' : 'plata'} c="ic16" />{b!.t}</button>)}
         {registraFalla && <button type="button" className="b suave" onClick={() => setVentanaFalla({ que: 'registrar' })}><I k="cambio" c="ic16" />Registrar falla</button>}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
@@ -566,7 +575,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
                 trabaProducto={EMPAQUETADO.includes(fila.estadoKey) ? 'Ya está preparado.' : SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null}
                 trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
             )}
-            {fallas.filter((f) => f.estado !== 'cancelada').map((f) => <TarjetaFalla key={f.id} f={f} puede={puedeErp} abrir={(que) => setVentanaFalla({ que, id: f.id })} />)}
+            {fallas.filter((f) => f.estado !== 'cancelada').map((f) => <TarjetaFalla key={f.id} f={f} puede={puedeErp} abrir={(que) => setVentanaFalla({ que, id: f.id })} onCancelar={puedeErp('cambiar') ? () => void cancelarFalla(f) : null} />)}
             {cambiosVistos.map((c) => (
               <TarjetaEnvio key={c.id} c={c} trabajando={trabajando} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} onCancelar={c === enCambio && !c.enviado_en && puedeErp('cambiar') ? () => void cancelarEnvio() : null}>
                 <CuentaEnvio c={c} posibles={c.id === esperaPago?.id ? posiblesEnvio : []} cobra={puedeErp('cobrar')} trabajando={trabajando} conectar={(p) => setVentanaEnvio({ que: { conectar: p }, id: c.id })}
@@ -617,7 +626,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       {ventanaFalla?.que === 'registrar' && <RegistrarFalla marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'revisar' && fallaAbierta && <RevisarFalla f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'foto' && fallaAbierta && <CargarFoto f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
-      {ventanaFalla?.que === 'cancelar' && fallaAbierta && <CancelarFalla f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
+      {ventanaFalla?.que === 'ofrecer' && fallaAbierta && <EnviarPropuesta f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'responder' && fallaAbierta && <ResponderFalla f={fallaAbierta} ventaRef={fila.ref} admin={puedeErp('revisar-falla')} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {queDonde === 'envio' && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
       {ventanaEnvio && cambioAbierto && <VentanaPlataEnvio que={ventanaEnvio.que} marca={marca} linea={fila.linea} c={cambioAbierto} ventaRef={fila.ref} cliente={fila.cliente} autoriza={puedeErp('autorizar-pin')} onCerrar={() => setVentanaEnvio(null)} onHecho={conCambio} />}

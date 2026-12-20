@@ -15,9 +15,10 @@ describe('falla con envío', () => {
   })
 
   it('los pasos: por revisar ⇒ la revisa Administración; aceptada ⇒ se anota qué eligió; resuelta ⇒ nada', () => {
-    expect(pasosFalla({ ...base, estado: 'revisar' }).map((p: { t: string }) => p.t)).toEqual(['Registrada', 'Por revisar', 'A ofrecer'])
+    expect(pasosFalla({ ...base, estado: 'revisar' }).map((p: { t: string }) => p.t)).toEqual(['Registrada', 'Por revisar', 'Propuesta', 'Respuesta'])
     expect(botonFalla({ ...base, estado: 'revisar' })).toMatchObject({ abre: 'revisar', pide: 'revisar-falla' })
-    expect(botonFalla({ ...base, estado: 'aceptada', uso: 'se_usa' })).toMatchObject({ abre: 'responder', pide: 'cambiar' })
+    expect(botonFalla({ ...base, estado: 'aceptada', uso: 'se_usa' })).toMatchObject({ abre: 'ofrecer', t: 'Enviar propuesta', pide: 'cambiar' })
+    expect(botonFalla({ ...base, estado: 'aceptada', uso: 'se_usa', ofrecida_en: '2026-12-20T12:00:00Z' })).toMatchObject({ abre: 'responder', t: 'Cargar respuesta' })
     expect(botonFalla({ ...base, estado: 'aceptada', uso: 'se_usa', respuesta: 'no_contesta' })).toMatchObject({ abre: 'responder' })
     expect(botonFalla({ ...base, estado: 'resuelta', uso: 'se_usa', respuesta: 'cupon' })).toBeNull()
     expect(pasosFalla({ ...base, estado: 'rechazada' }).map((p: { t: string }) => p.t)).toEqual(['Registrada', 'Rechazada'])
@@ -25,10 +26,9 @@ describe('falla con envío', () => {
 
   it('sin foto se registra, se pide y ⛔ se revisa hasta que llega; se cancela mientras está abierta (Bruno 20-dic)', () => {
     const sin = { ...base, estado: 'revisar', fotos: [] }
-    expect(pasosFalla(sin).map((p: { t: string }) => p.t)).toEqual(['Registrada', 'Sin foto', 'Por revisar', 'A ofrecer'])
+    expect(pasosFalla(sin).map((p: { t: string }) => p.t)).toEqual(['Registrada', 'Sin foto', 'Por revisar', 'Propuesta', 'Respuesta'])
     expect(botonFalla(sin)).toMatchObject({ abre: 'foto', t: 'Cargar foto', pide: 'cambiar' })
     expect(botonFalla({ ...base, estado: 'revisar' })).toMatchObject({ t: 'Revisar falla' })
-    expect(botonFalla({ ...base, estado: 'aceptada', uso: 'se_usa' })).toMatchObject({ t: 'Cargar respuesta' })
     expect(mensajeFalla('foto', { marca: 'bdi' })).toContain('¿Nos mandás una foto')
     expect(cancelaFalla({ ...base, estado: 'revisar' })).toBe(true)
     expect(cancelaFalla({ ...base, estado: 'aceptada' })).toBe(true)
@@ -65,6 +65,7 @@ describe('falla con envío', () => {
     expect(permisoErpDe({ method: 'POST', accion: 'falla-registrar' })).toBe('cambiar')
     expect(permisoErpDe({ method: 'POST', accion: 'falla-responder' })).toBe('cambiar')
     expect(permisoErpDe({ method: 'POST', accion: 'falla-foto' })).toBe('cambiar')
+    expect(permisoErpDe({ method: 'POST', accion: 'falla-ofrecer' })).toBe('cambiar')
     expect(permisoErpDe({ method: 'POST', accion: 'falla-revisar' })).toBe('revisar-falla')
     expect(permisoErpDe({ method: 'GET', vista: 'falla-envio' })).toBe('cambiar')
     expect(ERP_PERMISOS['revisar-falla']).toEqual(['administracion'])

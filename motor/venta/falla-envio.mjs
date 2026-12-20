@@ -4,6 +4,7 @@
  *   registrarFalla   el Local la carga: la venta, los productos con falla, la FOTO si ya la tiene y una nota. Queda «Por revisar».
  *   fotoDeFalla      la foto que llega después (Bruno 20-dic: «si se registra la falla, iniciamos ese reclamo de falla y se pide la imagen»).
  *   revisarFalla     Administración la acepta (y dice si se puede usar) o la rechaza con motivo. Al aceptar se guarda la OFERTA con sus números.
+ *   ofrecerFalla     se le envió la propuesta (el mensaje lo copia y lo manda quien atiende).
  *   responderFalla   se anota qué eligió la clienta. «No contesta» la deja en pausa (se retoma); lo demás la resuelve.
  *   cancelarFalla    se cargó de más.
  *
@@ -26,7 +27,7 @@ const MAX_FOTOS = 6, MAX_LINEAS = 20
 export const hayFallaEnvio = async (db) => (await q(db, `select to_regclass('falla_envio') is not null as hay`))[0].hay
 
 const SQL_FALLAS = `select f.id::text, f.marca, f.venta_id::text, f.estado, f.entrega, f.uso, f.fotos, f.nota, f.motivo_rechazo, f.respuesta, f.numeros, f.detalle,
-    f.ref, f.prueba, f.usuario, f.creado_en, f.revisado_por, f.revisado_en, f.actualizado_en, v.numero::int as venta_numero
+    f.ref, f.prueba, f.usuario, f.creado_en, f.revisado_por, f.revisado_en, f.ofrecida_en, f.actualizado_en, v.numero::int as venta_numero
   from falla_envio f join venta v on v.id = f.venta_id`
 
 async function completas(db, filas) {
@@ -152,6 +153,15 @@ export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   await q(db, `update falla_envio set estado = 'aceptada', uso = $2, numeros = $3::jsonb, revisado_por = $4, revisado_en = now(), actualizado_en = now() where id = $1`,
     [f.id, e.uso, JSON.stringify(numeros), x.usuario])
   await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso }, ...x })
+  return { ok: true }
+})
+
+/** Se le envió la propuesta: `{ id, marca, usuario, ref }`. Sólo aceptada y una vez. */
+export const ofrecerFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
+  if (f.estado !== 'aceptada') return falla('ENTRADA_INVALIDA', 'La falla no está aceptada')
+  if (f.ofrecida_en) return falla('YA_OFRECIDA', 'La propuesta ya se envió')
+  await q(db, `update falla_envio set ofrecida_en = now(), actualizado_en = now() where id = $1`, [f.id])
+  await evento(db, f, { que: 'ofrecida', detalle: null, ...x })
   return { ok: true }
 })
 

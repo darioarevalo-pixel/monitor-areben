@@ -179,6 +179,40 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
   )
 }
 
+/** Lo que cuesta cada camino de la oferta. */
+const CostosOferta = ({ f }: { f: FallaEnvio }) => { const o = f.numeros?.oferta; return <>
+      {o && <div className="cuentas">
+        {o.local && <div className="r"><span>Cambiar en el local</span><span className="num">nos cuesta {plata(o.local.cuesta)}</span></div>}
+        <div className="r"><span>Cupón de {plata(o.cupon.monto)}</span><span className="num">nos cuesta unos {plata(o.cupon.cuesta)}</span></div>
+        {o.dinero && <div className="r"><span>Devolver una parte</span><span className="num">{plata(o.dinero.primera)} · hasta {plata(o.dinero.techo)}</span></div>}
+        <div className="r"><span>Enviar otro</span><span className="num">nos cuesta {plata(o.enviar.cuesta)}</span></div>
+        <div className="r"><span>Devolver todo, sólo si lo pide</span><span className="num">{plata(o.todo.monto)}</span></div>
+        <div className="r"><span>En esa venta ganamos</span><span className="num">{plata(o.gana)}</span></div>
+        {f.numeros?.regla.propuesta && <div className="mut">Los porcentajes son una propuesta: cupón {f.numeros.regla.cupon}%, dinero desde {f.numeros.regla.plata}%.</div>}
+        {o.sin_costo && <div className="recalc wa">Un producto no tiene costo cargado: lo que cuesta sale de menos.</div>}
+      </div>}
+  </> }
+
+/** Se le envía la propuesta: el mensaje se copia y se manda por afuera; acá se marca que se envió (Bruno 20-dic). */
+export function EnviarPropuesta({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const o = f.numeros?.oferta
+  const [trabajando, setTrabajando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [ref] = useState(nuevaRef)
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try { onHecho('Propuesta enviada.', (await accionFallaEnvio('falla-ofrecer', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref })).falla) }
+    catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  return (
+    <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      <CostosOferta f={f} />
+      {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
+      <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f)} />
+    </Dialogo>
+  )
+}
+
 /** La oferta y lo que eligió la clienta. `admin`: Administración puede pasar la primera oferta en dinero, hasta el techo. */
 export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
   const o = f.numeros?.oferta
@@ -207,20 +241,8 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: F
   }
   const cuesta = (k: string) => !o ? null : k === 'cupon' ? o.cupon.cuesta : k === 'dinero' ? o.dinero?.primera : k === 'enviar' ? o.enviar.cuesta : k === 'todo' ? o.todo.monto : k === 'local' ? o.local?.cuesta : null
   return (
-    <Dialogo titulo={`La oferta · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      {o && <div className="cuentas">
-        {o.local && <div className="r"><span>Cambiar en el local</span><span className="num">nos cuesta {plata(o.local.cuesta)}</span></div>}
-        <div className="r"><span>Cupón de {plata(o.cupon.monto)}</span><span className="num">nos cuesta unos {plata(o.cupon.cuesta)}</span></div>
-        {o.dinero && <div className="r"><span>Devolver una parte</span><span className="num">{plata(o.dinero.primera)} · hasta {plata(o.dinero.techo)}</span></div>}
-        <div className="r"><span>Enviar otro</span><span className="num">nos cuesta {plata(o.enviar.cuesta)}</span></div>
-        <div className="r"><span>Devolver todo, sólo si lo pide</span><span className="num">{plata(o.todo.monto)}</span></div>
-        <div className="r"><span>En esa venta ganamos</span><span className="num">{plata(o.gana)}</span></div>
-        {f.numeros?.regla.propuesta && <div className="mut">Los porcentajes son una propuesta: cupón {f.numeros.regla.cupon}%, dinero desde {f.numeros.regla.plata}%.</div>}
-        {o.sin_costo && <div className="recalc wa">Un producto no tiene costo cargado: lo que cuesta sale de menos.</div>}
-      </div>}
-      {o?.local && !f.respuesta && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
-      {!f.respuesta && <Mensaje titulo="La oferta" texto={mensajeDeOferta(f)} />}
-      <div><span className="lbl">¿Qué eligió?</span>
+    <Dialogo titulo={`Cargar respuesta · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      <div><span className="lbl">Respuesta</span>
         <div className="tiles dos">{opciones.map((k) => (
           <button key={k} type="button" className={`tile bajo ${respuesta === k ? 'on' : ''}`} aria-pressed={respuesta === k} onClick={() => elegir(k)}>
             <span>{RESPUESTAS[k]}</span>{cuesta(k) != null && k !== 'no_contesta' && k !== 'mal_preparado' && <small className="num">{plata(cuesta(k)!)}</small>}</button>))}</div></div>
@@ -256,36 +278,18 @@ export function CargarFoto({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; 
   )
 }
 
-/** Se cargó y en el camino no pasa nada: se cancela, con el motivo si lo hay. */
-export function CancelarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
-  const [error, setError] = useState<string | null>(null)
-  const [trabajando, setTrabajando] = useState(false)
-  const [nota, setNota] = useState('')
-  const [ref] = useState(nuevaRef)
-  const guardar = async () => {
-    setTrabajando(true); setError(null)
-    try { onHecho('Falla cancelada.', (await accionFallaEnvio('falla-cancelar', f.marca as MarcaErp, { id: f.id, ref, nota: nota.trim() || null })).falla) }
-    catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
-  }
-  return (
-    <Dialogo titulo={`¿Cancelar la falla de la venta ${ventaRef}?`} icono="x" ok="Cancelar falla" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
-      <div><span className="lbl">Motivo</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Motivo" placeholder="Opcional" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
-    </Dialogo>
-  )
-}
-
 type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: string }
-export type VentanaFalla = 'foto' | 'revisar' | 'responder' | 'cancelar'
+export type VentanaFalla = 'foto' | 'revisar' | 'ofrecer' | 'responder'
 /** En la ficha: la falla con sus pasos. */
-export function TarjetaFalla({ f, puede, abrir }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: VentanaFalla) => void }) {
+export function TarjetaFalla({ f, puede, abrir, onCancelar }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: VentanaFalla) => void; onCancelar: (() => void) | null }) {
   const pasos = pasosFalla(f) as Paso[]
   const ahora = pasos.findIndex((p) => !p.ok)
   const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${f.respuesta === 'cupon' ? 'Cupón emitido' : RESPUESTAS[f.respuesta!]}` : 'Falla'
   const dato = [entregaDeFalla(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
   return (
     <section className="seg-c" aria-label="Falla">
-      <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div></div>
+      <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div>
+        {onCancelar && cancelaFalla(f) && <button type="button" className="b" style={{ marginLeft: 'auto' }} onClick={onCancelar}><I k="x" c="ic16" />Cancelar falla</button>}</div>
       <div className="trk">{pasos.map((p, i) => {
         const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`, dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}</>
         return <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}
@@ -293,7 +297,6 @@ export function TarjetaFalla({ f, puede, abrir }: { f: FallaEnvio; puede: (verbo
       })}</div>
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
       {f.fotos.length > 0 && <Fotos urls={f.fotos} />}
-      {cancelaFalla(f) && puede('cambiar') && <div className="fe-pie"><button type="button" className="b" style={{ height: 'auto' }} onClick={() => abrir('cancelar')}><I k="x" c="ic16" />Cancelar falla</button></div>}
     </section>
   )
 }

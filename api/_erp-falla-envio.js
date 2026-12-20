@@ -20,7 +20,7 @@ import { entregaDe } from '../motor/venta/falla-envio.core.mjs'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
-export const ACCIONES_FALLA = ['falla-registrar', 'falla-foto', 'falla-revisar', 'falla-responder', 'falla-cancelar']
+export const ACCIONES_FALLA = ['falla-registrar', 'falla-foto', 'falla-revisar', 'falla-ofrecer', 'falla-responder', 'falla-cancelar']
 
 const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, o.tienda, o.tn_id::text, o.numero::text as numero_tn, o.estado as estado_tn,
     o.envio_tipo, o.envio::float, o.envio_costo::float, o.envio_provincia,
@@ -100,6 +100,7 @@ export async function accionFalla({ accion, body, usuario, admin = false }, deps
   const r = await deps.conMotor(marca, `Falla · ${accion}`, (pg) => accion === 'falla-revisar' ? m.revisarFalla(pg, { ...e, decision: body.decision, uso: body.uso, motivo: body.motivo })
     : accion === 'falla-responder' ? m.responderFalla(pg, { ...e, respuesta: body.respuesta, monto: body.monto, codigo: body.codigo, nota: body.nota, admin })
       : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
+      : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, e)
         : m.cancelarFalla(pg, { ...e, nota: body.nota }))
   return r.ok ? { falla: r.falla } : r.status ? r : delMotor(r)
 }
