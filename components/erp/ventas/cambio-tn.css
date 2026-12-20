@@ -276,3 +276,14 @@
 .ctn .trk button.paso{height:auto;border:0;font-family:inherit;cursor:pointer}
 .ctn .trk button.paso:hover{box-shadow:inset 0 0 0 1px currentColor}
 .ctn .trk button.paso:focus-visible{outline:none;box-shadow:0 0 0 3px var(--mo-ring)}
+/* LA FALLA CON ENVÍO (Tablero 2557 parte 6): fotos, productos, el mensaje para copiar. */
+.ctn .fe-fotos{display:flex;flex-wrap:wrap;gap:8px}
+.ctn .fe-fotos img{width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--mo-line);display:block}
+.ctn .fe-prod{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--mo-line);font-size:14.5px}
+.ctn .fe-prod .nom{flex:1;min-width:0}
+.ctn .fe-prod select{height:34px;border:1px solid var(--mo-line);border-radius:8px;font:inherit}
+.ctn .fe-subir{display:inline-flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px}
+.ctn .fe-msg{border:1px solid var(--mo-line);border-radius:12px;padding:10px 12px;background:var(--mo-soft, #f8fafc)}
+.ctn .fe-msg-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.ctn .fe-msg blockquote{margin:0;white-space:pre-line;font-size:14px;line-height:1.45;color:var(--mo-ink)}
+.ctn .tile small{display:block;font-weight:500;color:var(--mo-mut);font-size:12.5px}

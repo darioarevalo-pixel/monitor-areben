@@ -1,0 +1,234 @@
+'use client'
+/**
+ * LA FALLA DE UNA CLIENTA, CON ENVÍO (Bruno 18/19/20-dic-2026, Tablero 2557 parte 6; árbol https://claude.ai/artifact/LZUyrgZx4sM1Cu4sBVz5gL).
+ * Las ventanas de la ficha de la venta:
+ *   · `RegistrarFalla`  el Local: qué producto, la FOTO (obligatoria) y una nota. Queda «Por revisar».
+ *   · `RevisarFalla`    Administración: acepta (y dice si se puede usar) o rechaza con motivo.
+ *   · `ResponderFalla`  la oferta, con sus números y el mensaje para copiar; se anota qué eligió la clienta.
+ *   · `TarjetaFalla`    en la ficha, con sus pasos.
+ * 🔒 Sólo la ve Bruno (`veFallaEnvio`). ⛔ cobra, ⛔ mueve stock, ⛔ manda mensajes: se COPIAN.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
+import { ENTREGAS, RESPUESTAS, USOS, cosaDe, mensajeDeOferta, mensajeFalla, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
+import { plata } from '@/lib/erp/ventas-lista.core.js'
+import { imgAThumb, subirBlob } from '@/lib/imagenes'
+import { Cu, I } from './CambiarProductoTN'
+import { Dialogo } from './DiferenciaVenta'
+
+const nuevaRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+const MAX_FOTOS = 6
+const fecha = (x?: string | null) => (x ? new Date(x).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', year: 'numeric' }) : '—')
+
+/** El mensaje para la clienta, con su botón de copiar. ⛔ se manda solo. */
+function Mensaje({ titulo, texto }: { titulo: string; texto: string }) {
+  const [copiado, setCopiado] = useState(false)
+  return (
+    <div className="fe-msg">
+      <div className="fe-msg-cab"><span className="lbl">{titulo}</span>
+        <button type="button" className="b" onClick={() => { void navigator.clipboard?.writeText(texto).then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 1500) }) }}>
+          <I k={copiado ? 'check' : 'copiar'} c="ic16" />{copiado ? 'Copiado' : 'Copiar'}</button></div>
+      <blockquote>{texto}</blockquote>
+    </div>
+  )
+}
+
+const Fotos = ({ urls }: { urls: string[] }) => (
+  <div className="fe-fotos">{urls.map((u) => <a key={u} href={u} target="_blank" rel="noopener noreferrer">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src={u} alt="Foto de la falla" /></a>)}</div>
+)
+
+/** El Local la carga: el producto, la foto y una nota. Una venta online entregada, hasta 6 meses. */
+export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const [d, setD] = useState<DatosFallaEnvio | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [elegidos, setElegidos] = useState<Record<string, number>>({})
+  const [fotos, setFotos] = useState<string[]>([])
+  const [subiendo, setSubiendo] = useState(0)
+  const [nota, setNota] = useState('')
+  const [trabajando, setTrabajando] = useState(false)
+  const [ref] = useState(nuevaRef)
+  useEffect(() => {
+    let vivo = true
+    leerFallaEnvio(marca, ventaId).then((x) => { if (vivo) { setD(x); if (x.productos.length === 1) setElegidos({ [x.productos[0].linea_id]: 1 }) } }, (e: Error) => vivo && setError(e.message))
+    return () => { vivo = false }
+  }, [marca, ventaId])
+  const subir = (files: FileList | null) => {
+    for (const file of Array.from(files ?? []).slice(0, MAX_FOTOS - fotos.length)) {
+      setSubiendo((n) => n + 1)
+      imgAThumb(file, (dataUrl) => {
+        subirBlob(dataUrl, 'fallas').then((url) => setFotos((f) => [...f, url]), () => setError('No se pudo subir la foto.')).finally(() => setSubiendo((n) => n - 1))
+      }, 1280, (msg) => { setError(msg); setSubiendo((n) => n - 1) })
+    }
+  }
+  const lineas = Object.entries(elegidos).filter(([, n]) => n > 0).map(([lineaId, cantidad]) => ({ lineaId, cantidad }))
+  const traba = !d || !!d.freno || !lineas.length || !fotos.length || subiendo > 0
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try {
+      const r = await accionFallaEnvio('falla-registrar', marca, { ventaId, ref, fotos, nota: nota.trim() || null, lineas })
+      onHecho('Falla registrada: la revisa Administración.', r.falla)
+    } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  return (
+    <Dialogo titulo={`Registrar falla · venta ${ventaRef}`} icono="cambio" ok="Registrar falla" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {!d && !error && <div className="mut">Leyendo…</div>}
+      {d && <>
+        {d.freno && <div className="recalc wa" role="alert">{d.freno}</div>}
+        <div className="cuentas">
+          <div className="r"><span>Entrega</span><b>{ENTREGAS[d.entrega]}</b></div>
+          <div className="r"><span>Entregado</span><span>{d.entregada ? fecha(d.entregada) : d.aviso ?? '—'}</span></div>
+          {d.vence && <div className="r"><span>Se registra hasta</span><span>{fecha(d.vence)}</span></div>}
+        </div>
+        <div><span className="lbl">Producto con falla</span>
+          {d.productos.map((p) => { const n = elegidos[p.linea_id] ?? 0; return (
+            <label key={p.linea_id} className="fe-prod">
+              <input type="checkbox" checked={n > 0} onChange={(e) => setElegidos((x) => ({ ...x, [p.linea_id]: e.target.checked ? 1 : 0 }))} />
+              <span className="nom">{p.nombre}</span><span className="num">{plata(p.precio)}</span>
+              {p.quedan > 1 && n > 0 && <select aria-label={`Cuántas de ${p.nombre}`} value={n} onChange={(e) => setElegidos((x) => ({ ...x, [p.linea_id]: Number(e.target.value) }))}>
+                {Array.from({ length: p.quedan }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select>}
+            </label>) })}
+          {!d.productos.length && <div className="mut">No queda ningún producto para registrar.</div>}
+        </div>
+        <div><span className="lbl">Foto de la falla</span>
+          {fotos.length > 0 && <Fotos urls={fotos} />}
+          {fotos.length < MAX_FOTOS && <label className="b fe-subir"><I k="camara" c="ic16" />{subiendo ? `Subiendo ${subiendo}…` : fotos.length ? 'Sumar otra foto' : 'Subir foto'}
+            <input type="file" accept="image/*" multiple hidden onChange={(e) => { subir(e.target.files); e.target.value = '' }} /></label>}
+          {!fotos.length && <div className="mut">Sin foto no se puede registrar.</div>}
+        </div>
+        <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={1000} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { marca: d.venta.marca })} />
+      </>}
+    </Dialogo>
+  )
+}
+
+/** Lo que pagó y lo que nos cuesta: lo mira Administración antes de decidir. */
+const Numeros = ({ f }: { f: FallaEnvio }) => {
+  const pagado = f.lineas.reduce((s, l) => s + l.pagado * l.cantidad, 0), costo = f.lineas.reduce((s, l) => s + (l.costo ?? 0) * l.cantidad, 0)
+  return (
+    <div className="cuentas">
+      <div className="r"><span>Pagado por {f.lineas.length > 1 || f.lineas[0]?.cantidad > 1 ? 'los productos' : `${cosaDe(f.marca) === 'funda' ? 'la funda' : 'el producto'}`}</span><span className="num">{plata(pagado)}</span></div>
+      <div className="r"><span>Costo</span><span className="num">{costo > 0 ? plata(costo) : 'Sin costo'}</span></div>
+      <div className="r"><span>Envío que pagó</span><span className="num">{f.entrega === 'local' ? 'Retiró en el local' : plata(f.detalle?.envio ?? 0)}</span></div>
+      <div className="r"><span>Entrega</span><b>{ENTREGAS[f.entrega]}</b></div>
+    </div>
+  )
+}
+
+/** Administración: acepta (y dice si se puede usar) o rechaza con motivo. */
+export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const [decision, setDecision] = useState<'aceptar' | 'rechazar' | null>(null)
+  const [uso, setUso] = useState<'se_usa' | 'no_se_usa' | null>(null)
+  const [motivo, setMotivo] = useState('')
+  const [trabajando, setTrabajando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [ref] = useState(nuevaRef)
+  const traba = !decision || (decision === 'aceptar' ? !uso : !motivo.trim())
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try {
+      const r = await accionFallaEnvio('falla-revisar', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, decision, uso, motivo: motivo.trim() || null })
+      onHecho(decision === 'aceptar' ? 'Falla aceptada.' : 'Falla rechazada.', r.falla)
+    } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  return (
+    <Dialogo titulo={`Revisar la falla · venta ${ventaRef}`} icono="cambio" ok={decision === 'rechazar' ? 'Rechazar' : 'Aceptar'} traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      <Fotos urls={f.fotos} />
+      <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
+      {f.nota && <div className="mut">«{f.nota}» · {f.usuario}</div>}
+      <Numeros f={f} />
+      <div className="tiles dos">
+        <button type="button" className={`tile bajo ${decision === 'aceptar' ? 'on' : ''}`} aria-pressed={decision === 'aceptar'} onClick={() => setDecision('aceptar')}><Cu k="check" tono="ok" tam="s" />Aceptar</button>
+        <button type="button" className={`tile bajo ${decision === 'rechazar' ? 'on' : ''}`} aria-pressed={decision === 'rechazar'} onClick={() => setDecision('rechazar')}><Cu k="x" tono="ro" tam="s" />Rechazar</button>
+      </div>
+      {decision === 'aceptar' && <div><span className="lbl">¿Se puede usar?</span>
+        <div className="tiles dos">{(['se_usa', 'no_se_usa'] as const).map((k) => (
+          <button key={k} type="button" className={`tile bajo ${uso === k ? 'on' : ''}`} aria-pressed={uso === k} onClick={() => setUso(k)}>{USOS[k]}</button>))}</div>
+        {uso === 'no_se_usa' && <div className="mut">Si no se puede usar, no hay devolución parcial.</div>}</div>}
+      {decision === 'rechazar' && <>
+        <div><span className="lbl">Motivo</span><div className="campo"><input autoFocus autoComplete="off" maxLength={500} aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div></div>
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('rechazo', { marca: f.marca })} />
+      </>}
+    </Dialogo>
+  )
+}
+
+/** La oferta y lo que eligió la clienta. `admin`: Administración puede pasar la primera oferta en dinero, hasta el techo. */
+export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const o = f.numeros?.oferta
+  const [respuesta, setRespuesta] = useState<NonNullable<FallaEnvio['respuesta']> | null>(null)
+  const [monto, setMonto] = useState('')
+  const [codigo, setCodigo] = useState('')
+  const [nota, setNota] = useState('')
+  const [trabajando, setTrabajando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [ref] = useState(nuevaRef)
+  const opciones = respuestasDe(f) as NonNullable<FallaEnvio['respuesta']>[]
+  const elegir = (k: NonNullable<FallaEnvio['respuesta']>) => {
+    setRespuesta(k)
+    setMonto(k === 'cupon' && o ? String(o.cupon.monto) : k === 'dinero' && o?.dinero ? String(o.dinero.primera) : '')
+  }
+  const m = Number(monto.replace(/\D/g, '')) || 0
+  const pideMonto = respuesta === 'cupon' || respuesta === 'dinero'
+  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'cupon' && !codigo.trim()) || (respuesta === 'dinero' && !!o?.dinero && (m > o.dinero.techo || (m > o.dinero.primera && !admin)))
+  const vence = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('es-AR') }, [])
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try {
+      const r = await accionFallaEnvio('falla-responder', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, respuesta, monto: pideMonto ? m : null, codigo: codigo.trim() || null, nota: nota.trim() || null })
+      onHecho(respuesta === 'no_contesta' ? 'Queda en pausa: se retoma cuando conteste.' : `Anotado: ${RESPUESTAS[respuesta!]}.`, r.falla)
+    } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  const cuesta = (k: string) => !o ? null : k === 'cupon' ? o.cupon.cuesta : k === 'dinero' ? o.dinero?.primera : k === 'enviar' ? o.enviar.cuesta : k === 'todo' ? o.todo.monto : k === 'local' ? o.local?.cuesta : null
+  return (
+    <Dialogo titulo={`La oferta · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {o && <div className="cuentas">
+        {o.local && <div className="r"><span>Cambiar en el local</span><span className="num">nos cuesta {plata(o.local.cuesta)}</span></div>}
+        <div className="r"><span>Cupón de {plata(o.cupon.monto)}</span><span className="num">nos cuesta unos {plata(o.cupon.cuesta)}</span></div>
+        {o.dinero && <div className="r"><span>Devolver una parte</span><span className="num">{plata(o.dinero.primera)} · hasta {plata(o.dinero.techo)}</span></div>}
+        <div className="r"><span>Enviar otro</span><span className="num">nos cuesta {plata(o.enviar.cuesta)}</span></div>
+        <div className="r"><span>Devolver todo, sólo si lo pide</span><span className="num">{plata(o.todo.monto)}</span></div>
+        <div className="r"><span>En esa venta ganamos</span><span className="num">{plata(o.gana)}</span></div>
+        {f.numeros?.regla.propuesta && <div className="mut">Los porcentajes son una propuesta: cupón {f.numeros.regla.cupon}%, dinero desde {f.numeros.regla.plata}%.</div>}
+        {o.sin_costo && <div className="recalc wa">Un producto no tiene costo cargado: lo que cuesta sale de menos.</div>}
+      </div>}
+      {o?.local && !f.respuesta && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
+      {!f.respuesta && <Mensaje titulo="La oferta" texto={mensajeDeOferta(f)} />}
+      <div><span className="lbl">¿Qué eligió?</span>
+        <div className="tiles dos">{opciones.map((k) => (
+          <button key={k} type="button" className={`tile bajo ${respuesta === k ? 'on' : ''}`} aria-pressed={respuesta === k} onClick={() => elegir(k)}>
+            <span>{RESPUESTAS[k]}</span>{cuesta(k) != null && k !== 'no_contesta' && k !== 'mal_preparado' && <small className="num">{plata(cuesta(k)!)}</small>}</button>))}</div></div>
+      {pideMonto && <div><span className="lbl">{respuesta === 'cupon' ? 'Monto del cupón' : 'Monto a devolver'}</span>
+        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
+        {respuesta === 'dinero' && o?.dinero && m > o.dinero.primera && <div className="mut">{admin ? `Hasta ${plata(o.dinero.techo)}.` : 'Más que la primera oferta lo autoriza Administración.'}</div>}</div>}
+      {respuesta === 'cupon' && <div><span className="lbl">Código del cupón</span><div className="campo"><input autoComplete="off" maxLength={60} aria-label="Código del cupón" value={codigo} onChange={(e) => setCodigo(e.target.value)} /></div>
+        <div className="mut">Por ahora se crea a mano en Tienda Nube: un uso, un año, sin envío.</div></div>}
+      {respuesta && <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
+      {respuesta && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { marca: f.marca, oferta: o, monto: pideMonto ? m : null, codigo: codigo.trim() || null, vence })} />}
+      {(respuesta === 'enviar' || respuesta === 'todo' || respuesta === 'dinero') && <div className="mut">Esto queda anotado: el envío y la devolución de la plata todavía se hacen por afuera.</div>}
+    </Dialogo>
+  )
+}
+
+type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: string }
+/** En la ficha: la falla con sus pasos. */
+export function TarjetaFalla({ f, puede, abrir }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: 'revisar' | 'responder') => void }) {
+  const pasos = pasosFalla(f) as Paso[]
+  const ahora = pasos.findIndex((p) => !p.ok)
+  const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${RESPUESTAS[f.respuesta!]}` : 'Falla'
+  const dato = [ENTREGAS[f.entrega], f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
+  return (
+    <section className="seg-c" aria-label="Falla">
+      <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div></div>
+      <div className="trk">{pasos.map((p, i) => {
+        const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`, dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}</>
+        return <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}
+          {p.abre && p.pide && puede(p.pide) ? <button type="button" className={`${clase} toca`} onClick={() => abrir(p.abre as 'revisar' | 'responder')}>{dentro}</button> : <span className={clase}>{dentro}</span>}</span>
+      })}</div>
+      <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
+      <Fotos urls={f.fotos} />
+    </section>
+  )
+}

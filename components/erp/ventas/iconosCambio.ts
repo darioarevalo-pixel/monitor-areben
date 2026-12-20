@@ -1,5 +1,8 @@
 /** Los íconos de la maqueta del cambio de productos (v6.6), tal cual: trazos de 24×24 (`.ctn .ic`). */
 export const ICONOS_CAMBIO: Record<string, string> = {
+  // La falla con envío (Tablero 2557 parte 6): copiar el mensaje y subir la foto.
+  'copiar': '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+  'camara': '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   'bolsa': '<path d="M6 7h12l-1 14H7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
   'casa': '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
   'tienda': '<path d="M4 10v10h16V10"/><path d="M3 10 5 4h14l2 6"/><path d="M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M10 20v-5h4v5"/>',

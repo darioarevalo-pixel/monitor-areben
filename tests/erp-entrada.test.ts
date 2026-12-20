@@ -5,6 +5,7 @@ import { ACCIONES as ACCIONES_CATALOGO } from '@/lib/erp/catalogo-edicion.core.j
 import { ACCIONES as ACCIONES_TRANSFERENCIA } from '@/lib/erp/transferencia-doc.core.js'
 import { ACCIONES_DIFERENCIA } from '../api/_erp-diferencia.js'
 import { ACCIONES_CAMBIO_PLATA } from '../api/_erp-cambio-envio-plata.js'
+import { ACCIONES_FALLA } from '../api/_erp-falla-envio.js'
 import { ACCIONES as ACCIONES_SALIDA } from '@/lib/erp/salida.core.js'
 import { ACCIONES_DEPOSITO } from '../api/_erp-depositos.js'
 import { ACCIONES_PEDIDO } from '../api/_erp-pedido.js'
@@ -72,7 +73,7 @@ describe('ERP › la puerta de entrada (forma del pedido)', () => {
     // `cargar-costo` y `nota-venta`/`cobrar-venta` se despachan por mapa, junto a su hermana.
     for (const a of ['cargar-costo', 'nota-venta', 'cobrar-venta', 'sembrar-reglas', 'simular-reglas', 'prender-caja-reglas']) enHandler.add(a)
     // Las de las puertas con su propio módulo (transferencia como documento, salida con vuelta, editar el producto, el pedido mayorista del panel) se despachan por su lista.
-    for (const a of [...ACCIONES_TRANSFERENCIA, ...ACCIONES_CATALOGO, ...ACCIONES_SALIDA, ...ACCIONES_DEPOSITO, ...ACCIONES_PEDIDO, ...ACCIONES_DIFERENCIA, ...ACCIONES_CAMBIO_PLATA]) enHandler.add(a)
+    for (const a of [...ACCIONES_TRANSFERENCIA, ...ACCIONES_CATALOGO, ...ACCIONES_SALIDA, ...ACCIONES_DEPOSITO, ...ACCIONES_PEDIDO, ...ACCIONES_DIFERENCIA, ...ACCIONES_CAMBIO_PLATA, ...ACCIONES_FALLA]) enHandler.add(a)
     expect([...ACCIONES].sort()).toEqual([...enHandler].sort())
   })
 })

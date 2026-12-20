@@ -665,6 +665,8 @@ export type ExtraDeVenta = {
   diferencia?: DiferenciaDeVenta | null
   /** Los cambios con envío de la venta (motor sql/106); ⛔ viene = este usuario todavía ⛔ los ve. */
   cambiosEnvio?: CambioEnvio[]
+  /** Las fallas con envío de la venta (motor sql/122); ⛔ viene = este usuario todavía ⛔ las ve. */
+  fallasEnvio?: FallaEnvio[]
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   /** Lo que se cambió cuando era pedido (motor sql/103). */
@@ -1571,3 +1573,28 @@ export const cambiarTN = (c: {
   cambiar: { linea_id: number; cantidad: number }[]; agregar: { product_id: number; variant_id: number; cantidad: number }[]
   tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; bonificacion: number | null; forma: string | null; notificar: boolean
 }) => pedir<ResultadoCambioTN>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambiar-tn', ...c }) }, '', 'No se pudo cambiar el producto.')
+
+// ── LA FALLA DE UNA CLIENTA, CON ENVÍO (Bruno 18/19/20-dic-2026, Tablero 2557 parte 6; `api/_erp-falla-envio.js`) ──
+export type EntregaFalla = 'local' | 'santa_fe' | 'otra_provincia' | 'sin_provincia'
+export type OfertaFalla = {
+  pagado: number; costo: number; envio: number; envio_referencia: number; gana: number; sin_costo: boolean
+  local: { cuesta: number } | null; cupon: { monto: number; cuesta: number }; dinero: { primera: number; techo: number } | null
+  enviar: { cuesta: number }; todo: { monto: number }
+}
+export type FallaEnvio = {
+  id: string; marca: string; venta_id: string; venta_numero: number; estado: 'revisar' | 'aceptada' | 'rechazada' | 'resuelta' | 'cancelada'; entrega: EntregaFalla
+  uso: 'se_usa' | 'no_se_usa' | null; fotos: string[]; nota: string | null; motivo_rechazo: string | null
+  respuesta: 'cupon' | 'dinero' | 'enviar' | 'todo' | 'local' | 'mal_preparado' | 'no_contesta' | null
+  numeros: { regla: { cupon: number; plata: number; costoLista: number; propuesta: boolean }; oferta: OfertaFalla } | null
+  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number } | null
+  usuario: string; creado_en: string; revisado_por: string | null; revisado_en: string | null
+  lineas: Array<{ n: number; linea_id: string; nombre: string; cantidad: number; pagado: number; costo: number | null }>
+  eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
+}
+export type DatosFallaEnvio = {
+  venta: { id: string; numero: number; pedido: string | null; marca: string }; entregada: string | null; vence: string | null; aviso: string | null; freno: string | null
+  entrega: EntregaFalla; productos: Array<{ linea_id: string; nombre: string; precio: number; quedan: number }>
+}
+export const leerFallaEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosFallaEnvio>(null, `&vista=falla-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
+export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-revisar' | 'falla-responder' | 'falla-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
+  pedir<{ falla: FallaEnvio }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
