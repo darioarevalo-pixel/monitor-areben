@@ -270,7 +270,6 @@ export function CancelarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvi
   return (
     <Dialogo titulo={`¿Cancelar la falla de la venta ${ventaRef}?`} icono="x" ok="Cancelar falla" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
-      <div className="mut">Queda en el historial como cancelada.</div>
       <div><span className="lbl">Motivo</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Motivo" placeholder="Opcional" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
     </Dialogo>
   )
