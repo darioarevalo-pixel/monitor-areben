@@ -341,7 +341,7 @@ function EnvioDelPedido({ envio, transporte, sinFactura, cambiar, guardar }: {
  * llega a Logística recién al enviarlo a preparación. Queda anotado y se carga solo en Logística cuando llega (forma EM +
  * número). Si no paga, nunca llega y no pasa nada. Ya cargado, se cambia desde Logística (en la ficha).
  */
-function EmDelPedido({ numero, mandado, cambiar }: { numero: number; mandado: boolean; cambiar: boolean }) {
+function EmDelPedido({ numero, mandado, cambiar, ocupadoHoja = false }: { numero: number; mandado: boolean; cambiar: boolean; ocupadoHoja?: boolean }) {
   const [nota, setNota] = useState<EmAnotado | null | undefined>(undefined)
   const [abierto, setAbierto] = useState(false)
   const [valor, setValor] = useState('')
@@ -373,6 +373,8 @@ function EmDelPedido({ numero, mandado, cambiar }: { numero: number; mandado: bo
   }
   if (nota === undefined) return null
   const editable = cambiar && nota?.estado !== 'cargado'
+  // Mientras la hoja guarda otra cosa (el envío) el renglón ⛔ se esconde: queda con el botón apagado (Darío 14-dic: «me oculta
+  // el EM unos 10 s»). Sólo se esconde si la hoja no escribe.
   if (!nota && !cambiar) return null
   const fila = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: font.sm, borderTop: `1px solid ${color.line2}`, paddingTop: 6 } as const
   if (abierto) return (
@@ -396,7 +398,7 @@ function EmDelPedido({ numero, mandado, cambiar }: { numero: number; mandado: bo
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <div style={fila}>
         <span>EM{nota ? <> <b style={{ fontVariantNumeric: 'tabular-nums' }}>{nota.em}</b></> : ''}</span>
-        {editable && <Button size="sm" variant="outline" onClick={() => { setValor(nota ? String(nota.em) : ''); setAbierto(true) }}>{nota ? 'Cambiar' : '+ EM'}</Button>}
+        {editable && <Button size="sm" variant="outline" disabled={ocupadoHoja} onClick={() => { setValor(nota ? String(nota.em) : ''); setAbierto(true) }}>{nota ? 'Cambiar' : '+ EM'}</Button>}
       </div>
       {estado && <div style={{ fontSize: font.xs }}>{estado}</div>}
     </div>
@@ -694,7 +696,7 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
           )}
           {p.numero != null && p.etapa !== 'anulado' && p.etapa !== 'despachado' && (
             <EmDelPedido numero={Number(p.numero)} mandado={p.etapa === 'a_preparar' || p.etapa === 'en_preparacion' || p.etapa === 'preparado'}
-              cambiar={ficha.escribir && !ocupado} />
+              cambiar={ficha.escribir} ocupadoHoja={ocupado} />
           )}
           {p.numero != null && p.venta_id && p.etapa !== 'anulado' && p.etapa !== 'sin_entrar' && (
             <FechasDePago numero={Number(p.numero)} total={p.total} pagado={p.pago?.pagado ?? 0} falta={p.pago?.falta ?? p.total} cambiar={ficha.escribir && !ocupado} />
