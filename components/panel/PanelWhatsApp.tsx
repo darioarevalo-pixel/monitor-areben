@@ -33,7 +33,6 @@ import {
   cumplirPendiente,
   escribiHoy,
   hoyISO,
-  NOTAS_RAPIDAS,
   setDespacho,
   setPagina,
   setPendiente,
@@ -1874,9 +1873,7 @@ function ListaCompra({ items }: { items: FilaDetalle[] }) {
 /**
  * La bitácora: lo que se hizo, con fecha.
  *
- * Los seis botones **escriben en el cuadro, no guardan solos** (`NOTAS_RAPIDAS`, la misma lista que
- * la ficha del CRM): casi siempre hay algo que agregarle al texto base, y una nota guardada de un
- * toque equivocado hay que ir a borrarla a la sección.
+ * Sin botones de notas sugeridas (Darío, 20-dic: «no las uso»): sólo el cuadro para escribir.
  *
  * Y se ve más de una: mostrar sólo la última es lo que enterraba las notas viejas. Las de arriba
  * ahora son los tres campos, así que esto es historial y se puede desplegar cuando hace falta.
@@ -1901,29 +1898,6 @@ function Notas({ notas, onGuardar, extra }: { notas: Nota[]; onGuardar: (texto: 
 
   return (
     <Bloque titulo="Notas">
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 6 }}>
-        {NOTAS_RAPIDAS.map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => {
-              setTexto((prev) => (prev.trim() ? `${prev.trim()} ${t}` : t))
-              caja.current?.focus()
-            }}
-            style={{
-              fontSize: 11,
-              color: color.ink2,
-              background: color.bg2,
-              border: `1px solid ${color.line}`,
-              borderRadius: radius.pill,
-              padding: '3px 9px',
-              cursor: 'pointer',
-            }}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
       <textarea
         ref={caja}
         className="mo-input"
