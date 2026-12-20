@@ -626,7 +626,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       {ventanaFalla?.que === 'registrar' && <RegistrarFalla marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'revisar' && fallaAbierta && <RevisarFalla f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'foto' && fallaAbierta && <CargarFoto f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
-      {ventanaFalla?.que === 'ofrecer' && fallaAbierta && <EnviarPropuesta f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
+      {ventanaFalla?.que === 'ofrecer' && fallaAbierta && <EnviarPropuesta f={fallaAbierta} ventaRef={fila.ref} admin={puedeErp('revisar-falla')} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'responder' && fallaAbierta && <ResponderFalla f={fallaAbierta} ventaRef={fila.ref} admin={puedeErp('revisar-falla')} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {queDonde === 'envio' && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
       {ventanaEnvio && cambioAbierto && <VentanaPlataEnvio que={ventanaEnvio.que} marca={marca} linea={fila.linea} c={cambioAbierto} ventaRef={fila.ref} cliente={fila.cliente} autoriza={puedeErp('autorizar-pin')} onCerrar={() => setVentanaEnvio(null)} onHecho={conCambio} />}

@@ -179,6 +179,15 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
   )
 }
 
+/** Los números de la propuesta, plegados: se abren sólo si se quieren ver. */
+function NumerosPlegados({ f }: { f: FallaEnvio }) {
+  const [ver, setVer] = useState(false)
+  return <>
+    <button type="button" className="b" style={{ height: 'auto', alignSelf: 'flex-start' }} aria-expanded={ver} onClick={() => setVer((x) => !x)}><I k={ver ? 'sube' : 'baja'} c="ic16" />{ver ? 'Ocultar números' : 'Ver números'}</button>
+    {ver && <CostosOferta f={f} />}
+  </>
+}
+
 /** Lo que cuesta cada camino de la oferta. */
 const CostosOferta = ({ f }: { f: FallaEnvio }) => { const o = f.numeros?.oferta; return <>
       {o && <div className="cuentas">
@@ -194,7 +203,7 @@ const CostosOferta = ({ f }: { f: FallaEnvio }) => { const o = f.numeros?.oferta
   </> }
 
 /** Se le envía la propuesta: el mensaje se copia y se manda por afuera; acá se marca que se envió (Bruno 20-dic). */
-export function EnviarPropuesta({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+export function EnviarPropuesta({ f, ventaRef, admin, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
   const o = f.numeros?.oferta
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -206,9 +215,10 @@ export function EnviarPropuesta({ f, ventaRef, onCerrar, onHecho }: { f: FallaEn
   }
   return (
     <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      <CostosOferta f={f} />
       {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
       <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f)} />
+      {/* La propuesta sale sola; los números y la regla, al fondo y sólo para Administración (Bruno 20-dic: «para la vista del admin pero en el fondo, la decision sale automatica»). */}
+      {admin && <NumerosPlegados f={f} />}
     </Dialogo>
   )
 }
@@ -239,13 +249,12 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: F
       onHecho(respuesta === 'no_contesta' ? 'Queda en pausa: se retoma cuando conteste.' : `Anotado: ${RESPUESTAS[respuesta!]}.`, r.falla)
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
-  const cuesta = (k: string) => !o ? null : k === 'cupon' ? o.cupon.cuesta : k === 'dinero' ? o.dinero?.primera : k === 'enviar' ? o.enviar.cuesta : k === 'todo' ? o.todo.monto : k === 'local' ? o.local?.cuesta : null
   return (
     <Dialogo titulo={`Cargar respuesta · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       <div><span className="lbl">Respuesta</span>
         <div className="tiles dos">{opciones.map((k) => (
           <button key={k} type="button" className={`tile bajo ${respuesta === k ? 'on' : ''}`} aria-pressed={respuesta === k} onClick={() => elegir(k)}>
-            <span>{RESPUESTAS[k]}</span>{cuesta(k) != null && k !== 'no_contesta' && k !== 'mal_preparado' && <small className="num">{plata(cuesta(k)!)}</small>}</button>))}</div></div>
+            <span>{RESPUESTAS[k]}</span></button>))}</div></div>
       {pideMonto && <div><span className="lbl">{respuesta === 'cupon' ? 'Monto del cupón' : 'Monto a devolver'}</span>
         <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
         {respuesta === 'dinero' && o?.dinero && m > o.dinero.primera && <div className="mut">{admin ? `Hasta ${plata(o.dinero.techo)}.` : 'Más que la primera oferta lo autoriza Administración.'}</div>}</div>}
