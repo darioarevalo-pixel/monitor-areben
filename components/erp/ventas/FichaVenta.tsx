@@ -173,7 +173,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   }
   const aLaCaja = () => irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined)
   // La FALLA (Bruno 18/19/20-dic, Tablero 2557 parte 6): una venta online entregada; la abre el Local, la revisa Administración.
-  const [ventanaFalla, setVentanaFalla] = useState<{ que: 'registrar' | VentanaFalla; id?: string } | null>(null)
+  const [ventanaFalla, setVentanaFalla] = useState<{ que: 'donde' | 'registrar' | VentanaFalla; id?: string } | null>(null)
   const fallas = extra?.fallasEnvio ?? []
   const fallaAbierta = ventanaFalla?.id ? fallas.find((f) => f.id === ventanaFalla.id) ?? null : null
   const conFallaHecha = (aviso: string, f: FallaEnvio) => {
@@ -364,7 +364,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const pasosFalla = fallas.map((f) => ({ f, b: botonFalla(f) as { abre: VentanaFalla; t: string; pide: string } | null })).filter((x) => x.b && puedeErp(x.b.pide))
   const masFalla: AccionMenu[] = [
     ...pasosFalla.map(({ f, b }) => ({ key: `falla-${f.id}`, label: b!.t, icono: 'cambios' as const, onClick: () => setVentanaFalla({ que: b!.abre, id: f.id }) })),
-    ...(registraFalla ? [{ key: 'falla', label: 'Registrar falla', icono: 'cambios' as const, onClick: () => setVentanaFalla({ que: 'registrar' }) }] : []),
+    ...(registraFalla ? [{ key: 'falla', label: 'Registrar falla', icono: 'cambios' as const, onClick: () => setVentanaFalla({ que: 'donde' }) }] : []),
   ]
   const cambiosVistos = [...(enCambio ? [enCambio] : []), ...conPlata]
   const masEnvio: AccionMenu[] = [
@@ -474,7 +474,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         {debe && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Registrar cobro</button>}
         {cambiosVistos.map((c) => <BotonesEnvio key={c.id} c={c} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} />)}
         {pasosFalla.map(({ f, b }) => <button key={f.id} type="button" className="b p" onClick={() => setVentanaFalla({ que: b!.abre, id: f.id })}><I k={b!.abre === 'revisar' ? 'check' : b!.abre === 'foto' ? 'camara' : b!.abre === 'ofrecer' ? 'pide' : 'plata'} c="ic16" />{b!.t}</button>)}
-        {registraFalla && <button type="button" className="b suave" onClick={() => setVentanaFalla({ que: 'registrar' })}><I k="cambio" c="ic16" />Registrar falla</button>}
+        {registraFalla && <button type="button" className="b suave" onClick={() => setVentanaFalla({ que: 'donde' })}><I k="cambio" c="ic16" />Registrar falla</button>}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
         {puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
@@ -623,6 +623,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       </div>
 
       {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onCerrar={cerrarDonde} />}
+      {ventanaFalla?.que === 'donde' && <DondeCambia ventaRef={fila.ref} titulo="Registrar falla" onLocal={() => { setVentanaFalla(null); aLaCaja() }} onEnvio={() => setVentanaFalla({ que: 'registrar' })} onCerrar={() => setVentanaFalla(null)} />}
       {ventanaFalla?.que === 'registrar' && <RegistrarFalla marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'revisar' && fallaAbierta && <RevisarFalla f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'foto' && fallaAbierta && <CargarFoto f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}

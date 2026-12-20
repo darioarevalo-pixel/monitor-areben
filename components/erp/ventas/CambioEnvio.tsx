@@ -42,9 +42,10 @@ function Dialogo({ titulo, icono, children, pie, onCerrar }: { titulo: string; i
   )
 }
 
-export function DondeCambia({ ventaRef, onLocal, onEnvio, onCerrar }: { ventaRef: string; onLocal: () => void; onEnvio: () => void; onCerrar: () => void }) {
+/** ¿En el local o con envío? La usan «Cambiar producto» y «Registrar falla» (Bruno 20-dic: «lo de seleccionar local o envio»). */
+export function DondeCambia({ ventaRef, titulo = 'Cambiar producto', onLocal, onEnvio, onCerrar }: { ventaRef: string; titulo?: string; onLocal: () => void; onEnvio: () => void; onCerrar: () => void }) {
   return (
-    <div className="ctn"><Dialogo titulo={`Cambiar producto · venta ${ventaRef}`} icono="cambio" onCerrar={onCerrar} pie={<button type="button" className="b" onClick={onCerrar}>Cancelar</button>}>
+    <div className="ctn"><Dialogo titulo={`${titulo} · venta ${ventaRef}`} icono="cambio" onCerrar={onCerrar} pie={<button type="button" className="b" onClick={onCerrar}>Cancelar</button>}>
       <div className="tiles dos">
         <button type="button" className="tile" onClick={onLocal}><Cu k="tienda" tono="vi" tam="s" />En el local<small>Abre la Caja</small></button>
         <button type="button" className="tile" onClick={onEnvio}><Cu k="camion" tono="in" tam="s" />Con envío</button>
