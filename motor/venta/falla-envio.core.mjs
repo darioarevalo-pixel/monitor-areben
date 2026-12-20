@@ -102,7 +102,9 @@ export function ofertaDe({ lineas, envio = 0, envioCosto = 0, entrega, uso = nul
 }
 
 /** Las respuestas que se pueden anotar con ese uso. «Devolver una parte», sólo si se puede usar. */
-export const respuestasDe = (f) => Object.keys(RESPUESTAS).filter((k) => (k !== 'dinero' || f.uso === 'se_usa') && (k !== 'local' || ofreceLocal(f.entrega)))
+// «Pedido mal preparado» ⛔ es una respuesta de la clienta (Bruno 20-dic: «no entiendo pq en cargar respuesta, existe la opcion de pedido mal preparado»):
+// queda en RESPUESTAS sólo para leer lo viejo; ⛔ se ofrece.
+export const respuestasDe = (f) => Object.keys(RESPUESTAS).filter((k) => k !== 'mal_preparado' && (k !== 'dinero' || f.uso === 'se_usa') && (k !== 'local' || ofreceLocal(f.entrega)))
 
 /**
  * Por qué ⛔ se anota esa respuesta, o null. `admin`: Administración (puede llegar al techo). `monto`: el dinero, o el valor del cupón.
@@ -111,7 +113,7 @@ export const respuestasDe = (f) => Object.keys(RESPUESTAS).filter((k) => (k !== 
 export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { admin = false } = {}) {
   if (f.estado !== 'aceptada') return f.estado === 'revisar' ? 'Primero la tiene que aceptar Administración.' : 'La falla ya no está abierta.'
   if (!RESPUESTAS[respuesta]) return 'Falta qué eligió.'
-  if (!respuestasDe(f).includes(respuesta)) return respuesta === 'dinero' ? 'Si no se puede usar, no hay devolución parcial.' : 'Es de otra provincia: no se le ofrece el local.'
+  if (!respuestasDe(f).includes(respuesta)) return respuesta === 'mal_preparado' ? 'No es una respuesta de la falla.' : respuesta === 'dinero' ? 'Si no se puede usar, no hay devolución parcial.' : 'Es de otra provincia: no se le ofrece el local.'
   const o = f.numeros?.oferta
   if (respuesta === 'dinero') {
     const m = Number(monto)
