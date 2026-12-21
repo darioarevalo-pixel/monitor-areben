@@ -18,7 +18,7 @@ import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type Redespacho, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type Devolucion, type FallaEnvio, type Redespacho, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, descuentoDeLinea, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
@@ -38,6 +38,8 @@ import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPo
 import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
 import { EtiquetaRedespacho, NoVolvioRedespacho, PrepararRedespacho, ReclamoRedespacho, RecibirRedespacho, TarjetaRedespacho, VentanaRedespacho, type VentanaRed } from './Redespacho'
 import { aRedespacho, esRedespacho, hechosDeRedespacho } from '@/lib/erp/redespacho.core.js'
+import { NuevaDevolucion, TarjetaDevolucion, VentanasDevolucion, type VentanaDev } from './Devolucion'
+import { botonDevolucion } from '@/lib/erp/devolucion.core.js'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
@@ -106,7 +108,7 @@ function ListaHechos({ hechos }: { hechos: Hecho[] }) {
   )
 }
 
-export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
+export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, conDevolucion = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
   accionInicial?: 'anular' | 'cambiar' | 'cobrar'
@@ -117,6 +119,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   conFalla?: boolean
   /** 🔒 El REDESPACHO (Bruno 21-dic, punto 1010): todavía MAQUETA, sin tabla ni API ⇒ apagado en producción. */
   conRedespacho?: boolean
+  /** 🔒 La DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic): todavía MAQUETA, sin tabla ni API ⇒ apagada en producción. */
+  conDevolucion?: boolean
   onCerrar: () => void
   onCambio: (aviso: string) => void
   abrirVentana: (tipo: 'cobro' | 'editar') => void
@@ -200,6 +204,15 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     setExtra((x) => (!x ? x : c ? { ...x, cambiosEnvio: [...(x.cambiosEnvio ?? []).filter((k) => k.id !== c.id), c] }
       : { ...x, redespachos: [r, ...(x.redespachos ?? []).filter((k) => k.id !== r.id)] }))
     setVentanaRed(null)
+    onCambio(aviso)
+  }
+  // La DEVOLUCIÓN (Bruno 21-dic): `extra.devoluciones`, hoy sólo la maqueta (su servidor de prueba).
+  const [ventanaDev, setVentanaDev] = useState<{ que: 'nueva' | VentanaDev; id?: string } | null>(null)
+  const devoluciones = extra?.devoluciones ?? []
+  const devAbierta = ventanaDev?.id ? devoluciones.find((d) => d.id === ventanaDev.id) ?? null : null
+  const conDev = (aviso: string, d: Devolucion) => {
+    setExtra((x) => (x ? { ...x, devoluciones: [d, ...(x.devoluciones ?? []).filter((k) => k.id !== d.id)] } : x))
+    setVentanaDev(null)
     onCambio(aviso)
   }
   const cambiar = () => (eligeDonde ? setDonde('pregunta') : pedidoTN && !enElLocal ? setCambiandoTN(true) : aLaCaja())
@@ -405,6 +418,13 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   // mirar con el Correo (`fechasDe`): lo que volvió también dice «ENTREGADO».
   const redespacha = conRedespacho && !esPedido && !!pedidoTN && !fila.anulada && fila.estadoKey === 'despachado' && retiraLaVenta !== true && !redespachos.some((r) => r.estado === 'en_curso') && puedeErp('cambiar')
   const masRed: AccionMenu[] = redespacha ? [{ key: 'redespacho', label: 'Redespachar', icono: 'envios' as const, onClick: () => setVentanaRed({ que: 'nuevo' }) }] : []
+  // Una venta online de Tienda Nube, sin otra devolución abierta. El plazo de 30 días desde que la recibió lo dice la ventana.
+  const devuelve = conDevolucion && !esPedido && !!pedidoTN && !fila.anulada && !devoluciones.some((d) => !['devuelta', 'cupon', 'cancelada'].includes(d.estado)) && puedeErp('cambiar')
+  const pasosDev = devoluciones.map((d) => ({ d, b: botonDevolucion(d) as { abre: VentanaDev; t: string; pide: string } | null })).filter((x) => x.b && puedeErp(x.b.pide))
+  const masDev: AccionMenu[] = [
+    ...pasosDev.map(({ d, b }) => ({ key: `dev-${d.id}`, label: b!.t, icono: 'pesos' as const, onClick: () => setVentanaDev({ que: b!.abre, id: d.id }) })),
+    ...(devuelve ? [{ key: 'devolucion', label: 'Devolución', icono: 'envios' as const, onClick: () => setVentanaDev({ que: 'nueva' }) }] : []),
+  ]
   const cambiosVistos = [...(enCambio ? [enCambio] : []), ...conPlata]
   const masEnvio: AccionMenu[] = [
     ...cambiosVistos.filter((c) => c.plata?.favor?.estado === 'a_decidir' && puedeErp('cobrar')).map((c) =>
@@ -422,7 +442,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           : dif?.estado === 'a_devolver' && cobraDif ? { label: 'Devolver la plata', onClick: () => abrirDif('plata') }
           : dif?.estado === 'pendiente_devolucion' && puedeErp('registrar-devolucion') ? { label: 'Registrar devolución', onClick: () => abrirDif('devuelta') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...masEnvio, ...masFalla, ...masRed, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
+        mas: [...verEnTn, ...masEnvio, ...masFalla, ...masRed, ...masDev, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
@@ -513,6 +533,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         {pasosFalla.map(({ f, b }) => <button key={f.id} type="button" className="b p" onClick={() => setVentanaFalla({ que: b!.abre, id: f.id })}><I k={b!.abre === 'revisar' ? 'check' : b!.abre === 'foto' ? 'camara' : b!.abre === 'ofrecer' ? 'pide' : 'plata'} c="ic16" />{b!.t}</button>)}
         {registraFalla && <button type="button" className="b suave" onClick={() => setVentanaFalla({ que: 'registrar' })}><I k="cambio" c="ic16" />Registrar falla</button>}
         {redespacha && <button type="button" className="b suave" onClick={() => setVentanaRed({ que: 'nuevo' })}><I k="camion" c="ic16" />Redespachar</button>}
+        {pasosDev.map(({ d, b }) => <button key={d.id} type="button" className="b p" onClick={() => setVentanaDev({ que: b!.abre, id: d.id })}><I k={b!.abre === 'recibir' ? 'retorno' : b!.abre === 'etiqueta' ? 'etiqueta' : 'plata'} c="ic16" />{b!.t}</button>)}
+        {devuelve && <button type="button" className="b suave" onClick={() => setVentanaDev({ que: 'nueva' })}><I k="retorno" c="ic16" />Devolución</button>}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
         {puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
@@ -614,6 +636,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
                 trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
             )}
             {fallas.filter((f) => f.estado !== 'cancelada').map((f) => <TarjetaFalla key={f.id} f={f} puede={puedeErp} abrir={(que) => setVentanaFalla({ que, id: f.id })} onCancelar={puedeErp('cambiar') ? () => void cancelarFalla(f) : null} />)}
+            {devoluciones.filter((d) => d.estado !== 'cancelada').map((d) => <TarjetaDevolucion key={d.id} d={d} puede={puedeErp} abrir={(que) => setVentanaDev({ que, id: d.id })} onCancelar={null} />)}
             {redespachos.filter((r) => r.estado !== 'cancelado').map((r) => <TarjetaRedespacho key={r.id} r={r} puede={puedeErp} abrir={(que) => setVentanaRed({ que, id: r.id })} onCancelar={!extra?.redespachos?.includes(r) && puedeErp('cambiar') ? () => void cancelarRed(r) : null} />)}
             {cambiosVistos.map((c) => (
               <TarjetaEnvio key={c.id} c={c} trabajando={trabajando} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} onCancelar={c === enCambio && !c.enviado_en && puedeErp('cambiar') ? () => void cancelarEnvio() : null}>
@@ -673,6 +696,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         onEnviarOtro={() => { setVentanaFalla(null); setEnviarFalla({ id: fallaAbierta.id, lineas: fallaAbierta.lineas.map((l) => ({ linea_id: l.linea_id, cantidad: l.cantidad })), vuelve: (fallaAbierta.numeros as { vuelve?: boolean } | null)?.vuelve ?? null }) }}
         onCambiarEnLocal={() => { setVentanaFalla(null); irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined, { id: fallaAbierta.id, lineas: fallaAbierta.lineas.map((l) => ({ linea_id: l.linea_id, cantidad: l.cantidad, nombre: l.nombre })) }) }}
         onHecho={conFallaHecha} />}
+      {ventanaDev?.que === 'nueva' && <NuevaDevolucion marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaDev(null)} onHecho={conDev} />}
+      {devAbierta && ventanaDev && ventanaDev.que !== 'nueva' && <VentanasDevolucion que={ventanaDev.que} d={devAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaDev(null)} onHecho={conDev} />}
       </ClientaFalla.Provider>
       {ventanaRed?.que === 'nuevo' && <VentanaRedespacho marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaRed(null)} onHecho={conRed} />}
       {redAbierto && ventanaRed && ventanaRed.que !== 'nuevo' && (() => {

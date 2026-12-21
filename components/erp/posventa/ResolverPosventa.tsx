@@ -9,6 +9,7 @@ import { Button, Modal, Notice, Esqueleto } from '@/components/ui'
 import { useSesion } from '@/components/SesionProvider'
 import { FichaVenta } from '@/components/erp/ventas/FichaVenta'
 import { VentanaARecibir, type AccionVuelta } from '@/components/erp/stock/ARecibir'
+import { veDevolucion } from '@/lib/erp/devolucion.core.js'
 import { leerVentaDeLista, type AbrirPosventa, type FilaVentaLista, type Incidencia, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
@@ -54,6 +55,7 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   const conFalla = MARCAS_FALLA_ENVIO.includes(marca) && veFallaEnvio(perfil)
   // El REDESPACHO y su reclamo (Bruno 21-dic): Administración lo completa desde acá.
   const conRedespacho = conEnvio && veRedespacho(perfil)
+  const conDevolucion = veDevolucion(perfil)
   const enVentas = () => { onCerrar(); onIr?.(abrir) }
   if (error || (datos && !datos.fila)) {
     return (
@@ -64,7 +66,7 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   }
   if (!datos) return <Modal abierto onCerrar={onCerrar} variante="pos" titulo={`Venta ${abrir.numero ?? ''}`}><Esqueleto forma="tarjetas" filas={3} /></Modal>
   return (
-    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} conRedespacho={conRedespacho} version={version}
+    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} conRedespacho={conRedespacho} conDevolucion={conDevolucion} version={version}
       onCerrar={onCerrar} onCambio={(aviso) => { onCambio(aviso); setVersion((v) => v + 1) }}
       // Cobrar y editar viven en la lista de Ventas: se abren allá, con la venta.
       abrirVentana={enVentas} irACaja={(que, id, falla) => { onCerrar(); irACaja?.(que, id, falla) }} />
