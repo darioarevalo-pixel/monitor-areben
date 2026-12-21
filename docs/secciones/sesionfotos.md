@@ -48,6 +48,14 @@ los cuadraditos y con una tildada aparece «Recibir» (`VariasPos.tsx`). Regla: 
 solicitud conserva su cuenta: lo que está en dos va a la que **salió primero** y el siguiente a la otra; lo de una que ⛔ se tildó,
 cartel rojo. A la mitad, cada una queda en «Seguir recibiendo». ⛔ Usar `escanearCombi` (es del ciclo viejo: ⛔ anota el Destino).
 
+**Imprimir etiqueta (reporte de Lorena #7a889c11, 20-dic)**: en la recepción, la impresora de cada renglón (ícono solo, secundario a propósito)
+imprime la etiqueta de depósito de esa prenda (la de Reposición: `buildEtiquetasPdf` modo `dep`, sin precio) y el foco vuelve
+al escaneo. El código sale de la variante del catálogo o del `barcode` del renglón (`lib/sesionfotos/etiqueta.ts`); «a mano» ⛔.
+
+**«Sin devolver» sólo cuenta lo de Areben Gestión (reporte de Bruno #060eadf1, 20-dic)**: `sinDevolverEnErp` — una solicitud de
+la época de GN (sin `lados`, con venta de GN) ⛔ tiene salida en el ERP a la que devolver. Eran las únicas en la pestaña: Zattia
+12 u. (10/7 y 12/8) y BDI 1 u. (28/7). Siguen en Cerradas con su «sin devolver» en la fila y en la ficha.
+
 **El guardado** de las dos recepciones es uno: `components/sesionfotos/pos/guardado.ts`. 🔴 La base contra la que se compara es la
 solicitud AL ABRIR (`abrirBases`), ⛔ la de la lista: la lista ya muestra lo escaneado aunque el guardado haya fallado, y hasta el
 17-dic el reintento del primer guardado ⛔ mandaba nada y lo daba por guardado. 🔴 `CampoEscaneo` frena el Enter: si ⛔, le llega a

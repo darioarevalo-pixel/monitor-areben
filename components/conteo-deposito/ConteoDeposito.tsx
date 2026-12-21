@@ -28,6 +28,9 @@ import {
   textoAjustesErp,
 } from '@/lib/conteo-deposito/core'
 import { guardarConteo, leerHistorial } from '@/lib/conteo-deposito/cliente'
+import { fotosPorProducto } from '@/lib/conteo-deposito/fotos'
+import { FotoConteo } from './Foto'
+import { useTnImages } from '@/components/productos/useTnImages'
 import type { AjustesErp, CdepProducto, CdepState, ConteoHistorial, Preview } from '@/lib/conteo-deposito/tipos'
 import { useConteoDeposito } from './useConteoDeposito'
 import { Estante } from './Estante'
@@ -87,6 +90,11 @@ export function ConteoDeposito() {
   const puedeAplicar = esAdmin(perfil) || puedeSub(perfil, marca, 'conteo-deposito', 'aplicar')
   const cd = useConteoDeposito(marca)
   const { products, state, inicio, stockTime, lastCount } = cd
+  // La foto de cada producto, del catálogo de Tienda Nube (reporte de Lorena #42386f50).
+  // Stunned tiene su propia tienda y se cuenta en el depósito de Zattia: se mira también ahí.
+  const tnPropia = useTnImages(marca)
+  const tnHermana = useTnImages(marca === 'zattia' ? 'stunned' : marca)
+  const fotos = useMemo(() => fotosPorProducto(products, marca, tnPropia, tnHermana), [products, marca, tnPropia, tnHermana])
 
   const [vista, setVista] = useState<Vista>('lista')
   const [focusPid, setFocusPid] = useState<string | null>(null)
@@ -535,7 +543,7 @@ export function ConteoDeposito() {
       ) : vista === 'preview' && preview ? (
         <PreviewView preview={preview} errorGuardado={errorGuardado} excelHecho={excelHecho} />
       ) : vista === 'foco' && solViendo ? (
-        <Foco prod={solViendo} st={state[solViendo.pid]} orderAsc={orderAsc} onSet={onSet} />
+        <Foco prod={solViendo} foto={fotos[solViendo.pid]} st={state[solViendo.pid]} orderAsc={orderAsc} onSet={onSet} />
       ) : (
         <>
         <ConteosEnviados pedidos={pedidos} lastCount={lastCount} activo={pedidoActivo} admin={admin} onContar={(id) => { setPedidoActivo(id); setSearch(''); setFiltro('todos') }} onDescartar={(p) => void onDescartarPedido(p)} />
@@ -559,6 +567,7 @@ export function ConteoDeposito() {
           onSetEstante={onSetEstante}
           onTerminarGrupo={onTerminarGrupo}
           posiciones={posiciones}
+          fotos={fotos}
         />
         </>
       )}
@@ -588,6 +597,7 @@ function Lista({
   onSetEstante,
   onTerminarGrupo,
   posiciones,
+  fotos,
 }: {
   products: CdepProducto[]
   state: CdepState
@@ -610,6 +620,7 @@ function Lista({
   onTerminarGrupo: (productos: CdepProducto[], grupo: string) => Promise<string | null>
   /** pid → posiciones en este depósito (del ERP); null = ⛔ se pudieron leer (sin columna). */
   posiciones: Record<string, string[]> | null
+  fotos: Record<string, string | null>
 }) {
   const [ordenarStock, setOrdenarStock] = useState(false)
   const term = products.filter((p) => estadoDe(state, p.pid) === 'terminado').length
@@ -681,7 +692,7 @@ function Lista({
       )}
 
       {modoLista === 'estante' ? (
-        <Estante products={products} state={state} todos={verTodos} onTodos={setVerTodos} onSet={onSetEstante} onTerminarGrupo={onTerminarGrupo} onAbrir={onOpen} />
+        <Estante products={products} state={state} todos={verTodos} onTodos={setVerTodos} onSet={onSetEstante} onTerminarGrupo={onTerminarGrupo} onAbrir={onOpen} fotos={fotos} />
       ) : (
         <>
       <FilterBar>
@@ -737,7 +748,10 @@ function Lista({
                 return (
                   <Tr key={p.pid}>
                     <Td wrap strong>
-                      {p.name}
+                      <span style={{ display: 'flex', alignItems: 'center', gap: space[2] }}>
+                        <FotoConteo src={fotos[p.pid]} nombre={p.name} />
+                        {p.name}
+                      </span>
                     </Td>
                     {posiciones && (
                       <Td wrap style={{ color: posiciones[String(p.pid)] ? color.ink : color.mut2, fontSize: font.sm }}>
@@ -778,7 +792,7 @@ function Lista({
 }
 
 // ── Vista FOCO ──
-function Foco({ prod, st, orderAsc, onSet }: { prod: CdepProducto; st: CdepState[string] | undefined; orderAsc: boolean; onSet: (pid: string, vid: string, val: string) => void }) {
+function Foco({ prod, foto, st, orderAsc, onSet }: { prod: CdepProducto; foto: string | null | undefined; st: CdepState[string] | undefined; orderAsc: boolean; onSet: (pid: string, vid: string, val: string) => void }) {
   const vars = useMemo(() => {
     const v = prod.variants.slice().sort((a, b) => ordenarModelo(a.size, b.size))
     return orderAsc ? v : v.reverse()
@@ -789,7 +803,10 @@ function Foco({ prod, st, orderAsc, onSet }: { prod: CdepProducto; st: CdepState
 
   return (
     <div>
-      <h2 style={{ fontSize: font.lg, fontWeight: 700, color: color.ink, marginBottom: space[2] }}>{prod.name}</h2>
+      <div style={{ display: 'flex', alignItems: 'center', gap: space[3], marginBottom: space[2] }}>
+        <FotoConteo src={foto} nombre={prod.name} ancho={88} />
+        <h2 style={{ fontSize: font.lg, fontWeight: 700, color: color.ink }}>{prod.name}</h2>
+      </div>
       <p style={{ fontSize: font.sm, color: color.mut, marginBottom: space[3] }}>
         Cargá la cantidad física de cada variante. Las que dejes en blanco cuentan como <b>0</b> al terminar.
         {sinCargar ? <b style={{ color: color.warningInk }}> {sinCargar} sin cargar.</b> : null}

@@ -12,7 +12,7 @@ import { leerAgenda } from '@/lib/agenda/cliente'
 import { ETIQUETA_LINEA, type Linea } from '@/lib/lineas'
 import {
   botonFila, destinoPara, escanearRec, estadoPara, estadoPos, ladoDe, ladosConItems, PALABRAS, pestanaDe, porRecibir, puedeEliminar,
-  recibirUno, sinDevolver, visibles, type Pestana, type QuienPos, type SolicitudPos,
+  recibirUno, sinDevolver, sinDevolverEnErp, visibles, type Pestana, type QuienPos, type SolicitudPos,
 } from '@/lib/sesionfotos/pos'
 import { faltaRecibir } from '@/lib/sesionfotos/pos.core.js'
 import type { ItemSolicitud, Origen } from '@/lib/sesionfotos/tipos'
@@ -61,7 +61,8 @@ export function ListaPos({
     for (const s of mias) out[pestanaDe(s, quien.vis) as Exclude<Pestana, 'sindev'>].push(s)
     return out
   }, [mias, quien.vis])
-  const sd = useMemo(() => data.flatMap((s) => sinDevolver(s).map((it) => ({ s, it }))), [data])
+  // Sólo lo que salió por Areben Gestión: lo de la época de GN ⛔ vuelve a ningún stock (#060eadf1).
+  const sd = useMemo(() => data.flatMap((s) => sinDevolverEnErp(s).map((it) => ({ s, it }))), [data])
   const nSd = sd.reduce((a, x) => a + x.it.falta, 0)
 
   const pestanas: Array<{ v: Pestana; txt: string; n: number; tono: Tono }> = [

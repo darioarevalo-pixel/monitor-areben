@@ -34,6 +34,13 @@ nombre, ⛔ por estante). Tabla `conteo_pedidos` en la **base de BDI** con `stor
   ⛔ contesta, la columna ⛔ aparece y el conteo sigue igual.
 - Sin la tabla, la lista ⛔ se rompe: no aparece nada y enviar avisa que falta la migración.
 
+## La foto de cada producto (reporte de Lorena #42386f50, 20-dic-2026)
+
+En la lista, en «Por estante» y arriba del producto abierto; se toca y se abre en grande (`Lightbox`). Sale del catálogo de
+Tienda Nube (`useTnImages`, sólo productos con foto) cruzado por nombre y SKU: `lib/conteo-deposito/fotos.ts`. Stunned se
+busca primero en SU tienda (se cuenta en el depósito de Zattia). Sin foto ⛔ se dibuja nada (una caja vacía parecía rota, Bruno 20-dic). Si Tienda Nube ⛔ contesta,
+el conteo sigue igual. Medido 20-dic: Zattia 173 de 225 productos con stock con foto; BDI 263 de 294.
+
 ## Reglas que el código no dice
 
 - 🔴 **El monitor NO escribe stock en Gestión Nube.** Genera un Excel que alguien sube a

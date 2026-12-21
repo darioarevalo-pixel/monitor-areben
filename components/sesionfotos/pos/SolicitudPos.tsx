@@ -26,6 +26,9 @@ import { clasificarRespaldos, eliminarRespaldo, type Respaldo } from '@/lib/sesi
 import { imprimirTicket80 } from '@/lib/sesionfotos/ticket'
 import { reporteFaltantesPDF, reportePDF, textoReporteFaltantes } from '@/lib/sesionfotos/pdf'
 import type { Variante } from '@/lib/etl/tipos'
+import { etiquetaDeItem } from '@/lib/sesionfotos/etiqueta'
+import type { VarianteEti } from '@/lib/etiquetas/tipos'
+import { buildEtiquetasPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import { BarraRepo } from '@/components/reposicion/partes'
 import { Modal, color, useConfirmar, useToast } from '@/components/ui'
 import { AvisoGuardado, unaSola, useAutosave } from '../autosave'
@@ -164,6 +167,17 @@ export function SolicitudPos({
   const noEnc = (i: ItemSolicitud) => Number((s.noEncontrado || {})[i.vid]) || 0
   const parcial = (o: Origen) => total !== 'cerrada' && !ladoDe(s, o).cerrada && estadoLado(s, o).estado === 'a_medias'
 
+  // La etiqueta de una prenda que volvió sin código: se imprime y se sigue escaneando (el foco vuelve al campo).
+  const imprimirEtiqueta = async (v: VarianteEti) => {
+    try {
+      const pdf = await buildEtiquetasPdf([v], 'dep', { precioDe: () => 0, promoDe: () => null, fpLines: [] })
+      imprimirPdf(pdf, 'eti-sesion-fotos')
+    } catch (e) {
+      toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message)
+    }
+    setFoco((f) => f + 1)
+  }
+
   // ── escanear ──
   const leer = (code: string) => {
     if (bloqueado) {
@@ -273,7 +287,7 @@ export function SolicitudPos({
   else if (sinSalida) prin = lados.some((o) => ladoDe(s, o).cerrada) ? { txt: PALABRAS.recibido, listo: true } : { txt: 'Sin salida', off: true }
   else if (total === 'cerrada') {
     const n = sinDevolver(s).reduce((a, x) => a + x.falta, 0)
-    prin = n ? { txt: `${n} ${PALABRAS.sinDevolver.toLowerCase()}`, off: true, sub: quien.administracion ? `Se reciben desde «${PALABRAS.sinDevolver}».` : undefined } : { txt: PALABRAS.recibido, listo: true }
+    prin = n ? { txt: `${n} ${PALABRAS.sinDevolver.toLowerCase()}`, off: true, sub: quien.administracion && s.lados ? `Se reciben desde «${PALABRAS.sinDevolver}».` : undefined } : { txt: PALABRAS.recibido, listo: true }
   } else if (ev === 'cerrada') prin = { txt: PALABRAS.recibido, listo: true }
   else if (!dev) {
     if (!visPrep.length) prin = null
@@ -547,6 +561,8 @@ export function SolicitudPos({
               const t = tope(i)
               const ne = !dev && noEnc(i) > 0
               const conMenu = pide && !dev && !bloqueoRenglon(s, i)
+              // En la recepción, la impresora del renglón imprime la etiqueta de la prenda que volvió sin código (Lorena #7a889c11): secundario a propósito.
+              const eti = dev && enRec ? etiquetaDeItem(i, variantes) : null
               return (
                 <div key={i.vid} className="sfp-fila" style={{ padding: '8px 16px', background: ultimo?.vid === i.vid ? color.brandBg : n > 0 && n < t ? '#fffcf5' : '#fff' }}>
                   <FotoProducto src={i.manual ? null : fotoDe({ sku: i.sku, nombre: i.nombre })} nombre={i.nombre} size={40} />
@@ -571,6 +587,12 @@ export function SolicitudPos({
                   <b style={{ minWidth: 54, textAlign: 'right', fontSize: 16, fontVariantNumeric: 'tabular-nums', color: ne ? color.dangerInk : n >= t ? color.successInk : n > 0 ? color.warningInk : color.ink2 }}>
                     {sinSalida ? `${i.qty} u.` : `${n}/${ne ? i.qty : t}`}
                   </b>
+                  {eti && (
+                    // Un solo gesto por renglón ⇒ el ícono solo, con la palabra en el rótulo (Parte 2 §3.3). Bruno 20-dic: «podría tener un botón de la impresora».
+                    <button type="button" className="sfp-bg" style={{ width: 30, height: 30, padding: 0, justifyContent: 'center' }} onClick={() => void imprimirEtiqueta(eti)} aria-label={`Imprimir etiqueta de «${i.nombre} · ${i.variante}»`} title="Imprimir etiqueta">
+                      <IconoImpresora />
+                    </button>
+                  )}
                   {conMenu && (
                     <div style={{ position: 'relative' }}>
                       <button type="button" className="sfp-bg" data-menu-boton="" onClick={() => { setMenu(false); setMenuRenglon(menuRenglon === i.vid ? null : i.vid) }} aria-label={`Más acciones de «${i.nombre}»`}>
