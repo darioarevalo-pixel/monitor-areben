@@ -12,6 +12,7 @@ import { VentanaARecibir, type AccionVuelta } from '@/components/erp/stock/AReci
 import { leerListaDeVentas, type AbrirPosventa, type FilaVentaLista, type Incidencia, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
+import { veRedespacho } from '@/lib/erp/redespacho.core.js'
 import { diaArgentino } from '@/lib/envios/portal.core.js'
 
 type IrACaja = (que: 'cambio' | 'factura', ventaId?: string, falla?: Parameters<React.ComponentProps<typeof FichaVenta>['irACaja']>[2]) => void
@@ -35,6 +36,8 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   }, [marca, abrir.id, abrir.cuando, version])
   const conEnvio = MARCAS_CAMBIO_ENVIO.includes(marca) && veCambioEnvio(perfil)
   const conFalla = MARCAS_FALLA_ENVIO.includes(marca) && veFallaEnvio(perfil)
+  // El REDESPACHO y su reclamo (Bruno 21-dic): Administración lo completa desde acá.
+  const conRedespacho = conEnvio && veRedespacho(perfil)
   const enVentas = () => { onCerrar(); onIr?.(abrir) }
   if (error || (datos && !datos.fila)) {
     return (
@@ -45,7 +48,7 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   }
   if (!datos) return <Modal abierto onCerrar={onCerrar} variante="pos" titulo={`Venta ${abrir.numero ?? ''}`}><Esqueleto forma="tarjetas" filas={3} /></Modal>
   return (
-    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} version={version}
+    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} conRedespacho={conRedespacho} version={version}
       onCerrar={onCerrar} onCambio={(aviso) => { onCambio(aviso); setVersion((v) => v + 1) }}
       // Cobrar y editar viven en la lista de Ventas: se abren allá, con la venta.
       abrirVentana={enVentas} irACaja={(que, id, falla) => { onCerrar(); irACaja?.(que, id, falla) }} />

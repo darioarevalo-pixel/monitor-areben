@@ -19,7 +19,7 @@
 import { armarCambioEnviado, mueveStock } from './armar.mjs'
 import { enTransaccion, hayVuelta, TRANSPORTES, unCambio } from './cambio-envio.mjs'
 import { anotar, sobre } from './cambio-envio-plata.mjs'
-import { cambiosEnLogistica, esFalla, frenoEnviar, frenoEtiqueta, esperaVuelta, frenoRecibir, frenoRetorno, leerSeguimiento, RECIBE_EN, VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
+import { cambiosEnLogistica, envioNuestro, esFalla, esRedespacho, frenoEnviar, frenoEtiqueta, esperaVuelta, frenoRecibir, frenoRetorno, leerSeguimiento, RECIBE_EN, VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
 import { escribir, insertar, insertarMovimientos, leerConf, leerParaCambiar, ponerCosto } from './registrar.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { registrarGasto } from '../gasto/gasto.mjs'
@@ -141,9 +141,10 @@ export async function cerrarCambioEnvio(db, { marca, numero, en, usuario }) {
       gasto = r.gasto
     }
     // Una FALLA (parte 6c): el envío va a cargo nuestro, como gasto de la venta original (Bruno 14-dic: «el envío de una falla va como gasto»).
-    if (esFalla(c) && Number(c.envio) > 0) {
+    // El REDESPACHO, igual: el envío es nuestro.
+    if (envioNuestro(c) && Number(c.envio) > 0) {
       const g = await registrarGasto(db, { empresa_id: original.venta.empresa_id, marca: original.venta.marca, fecha: diaAR(cuandoDe(en)), tipo: 'otro', monto: Number(c.envio),
-        detalle: `Envío de la falla: ${codigoDe(c)}, venta ${original.venta.numero}`, venta_id: original.venta.id, origen: 'automatico', prueba: original.venta.prueba, usuario: quien })
+        detalle: `Envío ${esRedespacho(c) ? 'del redespacho' : 'de la falla'}: ${codigoDe(c)}, venta ${original.venta.numero}`, venta_id: original.venta.id, origen: 'automatico', prueba: original.venta.prueba, usuario: quien })
       if (!g.ok) return g
       envioFalla = g.gasto.id
     }
