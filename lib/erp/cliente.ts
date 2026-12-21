@@ -1625,15 +1625,19 @@ export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'fal
 // ── LA DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic-2026; `lib/erp/devolucion.core.js`). 🔴 MAQUETA: el servidor todavía ⛔ la tiene. ──
 export type OpcionDevolucion = { k: 'cupon' | 'vuelve' | 'queda'; t: string; recibe: string; deja: number; noVa?: boolean }
 export type NumerosDevolucion = {
-  pagado: number; lista: number; costo: number; gana: number; sale: boolean; etiqueta: number; etiquetaMedida: boolean; sinCosto: boolean
-  cupon: { pct: number; monto: number; cuesta: number }; vuelve: boolean; por: string; ofrece: string[]; opciones: OpcionDevolucion[]
+  pagado: number; lista: number; costo: number | null; gana: number | null; sale: boolean; etiqueta: number; etiquetaMedida: boolean
+  /** Los productos sin costo cargado: con alguno, ⛔ se calcula (ganancia, opciones ni si vuelve). */
+  sinCosto: string[]
+  cupon: { pct: number; monto: number; cuesta: number }; vuelve: boolean | null; por: string; ofrece: string[]; opciones: OpcionDevolucion[]
 }
 export type Devolucion = {
   id: string; marca: string; venta_id: string; venta_numero: number; venta_cuando?: string; pedido?: string | null; cliente?: string | null
   estado: 'solicitada' | 'propuesta' | 'etiqueta' | 'vuelve' | 'revisar' | 'pendiente' | 'devuelta' | 'cupon' | 'reenviar' | 'cancelada'
   lineas: Array<{ linea_id: string; nombre: string; cantidad: number; pagado: number; lista: number; costo: number | null; sale?: boolean }>
   numeros: NumerosDevolucion; nota: string | null; medio: string | null
-  respuesta: 'cupon' | 'plata' | null; via: 'correo' | 'andreani' | 'local' | null; seguimiento: string | null; etiqueta_costo: number | null
+  respuesta: 'cupon' | 'plata' | null
+  /** Sin costo cargado, si vuelve lo dice Administración al cargar la respuesta. */
+  vuelve?: boolean | null; via: 'correo' | 'andreani' | 'local' | null; seguimiento: string | null; etiqueta_costo: number | null
   recibido: { donde: 'local' | 'deposito'; como: 'bien' | 'usado' | 'falla'; decision?: 'reenviar' | 'parte' | 'todo' | null; monto?: number | null; nota?: string | null } | null
   cupon: { codigo: string; monto: number; vence: string } | null; devuelto: { monto: number; medio: string; en: string } | null
   usuario: string; creado_en: string; eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>

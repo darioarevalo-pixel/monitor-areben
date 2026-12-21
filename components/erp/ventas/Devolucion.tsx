@@ -2,20 +2,24 @@
 /**
  * LA DEVOLUCIÓN DE UNA COMPRA YA RECIBIDA (Bruno 21-dic-2026; diagrama aprobado https://claude.ai/artifact/KZYCKpZNR7A4DB7HrxhiaR).
  * 🔴 MAQUETA: las ventanas son las de la ficha, pero el servidor todavía ⛔ existe (sólo el de mentira de `maquetas/ventas/fuente-devolucion`).
- * Las ventanas de la ficha de la venta, en el molde de la falla:
- *   · `NuevaDevolucion`       el Local carga la solicitud: qué productos; el sistema calcula las opciones y si vuelve.
+ * Rehecha con la ESTRUCTURA de la falla y el redespacho (Bruno 21-dic: «en devolucion la estructura base o los pasos se pierden»; el juicio en
+ * `monitor-sesiones/devolucion-juicio-estructura.md`): los mismos pasos con nombre, el historial, Cancelar, «Cupón creado» y «Completar devolución».
+ *   · `NuevaDevolucion`       el Local carga la solicitud: qué productos («Seleccionar todo»). El sistema calcula las opciones.
  *   · `PropuestaDevolucion`   primero, que se quede el producto con un cupón: el mensaje se copia y se marca como enviada.
- *   · `RespuestaDevolucion`   se queda con el cupón, o quiere la plata (vuelve o no, lo dice el sistema).
+ *   · `RespuestaDevolucion`   se queda con el cupón (queda abierta «Cupón creado») o quiere la plata (vuelve o no).
  *   · `EtiquetaDevolucion`    el Local emite y paga la etiqueta (Correo Argentino de sucursal a sucursal), o la trae al local.
  *   · `RecibirDevolucion`     quien recibe (Local o Depósito) y cómo llegó: bien · usado o dañado · con falla.
  *   · `RevisarDevolucion`     con falla, Administración: devolver todo, una parte, o reenviar sin devolver.
- *   · `RegistrarDevolucionV`  Administración devuelve a mano, con la misma forma de pago, y la registra.
+ *   · `CompletarDevolucionV`  Administración: la plata ya se devolvió (por afuera), como «Completar devolución» de la falla.
  *   · `TarjetaDevolucion`     en la ficha, con sus pasos.
  * Las reglas: `lib/erp/devolucion.core.js`. ⛔ cobra, ⛔ devuelve plata, ⛔ manda mensajes: se COPIAN.
  */
 import { useContext, useEffect, useState } from 'react'
 import { accionDevolucion, leerDevolucion, type DatosDevolucion, type Devolucion, type MarcaErp, type NumerosDevolucion } from '@/lib/erp/cliente'
-import { COMO_LLEGO, DECISION_USADO, DONDE, ESTADOS_DEVOLUCION, VIAS, botonDevolucion, formaDeVuelta, mensajeDevolucion, montoADevolver, opcionesDe, pasosDevolucion } from '@/lib/erp/devolucion.core.js'
+import {
+  CERRADAS_DEVOLUCION, COMO_LLEGO, DECISION_USADO, DEVOLUCIONES, DONDE, ESTADOS_DEVOLUCION, FORMAS_DEVOLUCION, RESPUESTAS_DEVOLUCION, VIAS,
+  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, opcionesDe, pasosDevolucion, tipoDevolucionDev, vuelveDev,
+} from '@/lib/erp/devolucion.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
@@ -29,6 +33,7 @@ const nuevaRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto 
 const fecha = (x?: string | null) => (x ? new Date(x).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' }) : '—')
 const leer = (t: string) => Number(String(t).replace(/\D/g, '')) || 0
 const marcaDe = (d: { marca: string }) => (d.marca === 'stunned' ? 'zattia' : d.marca) as MarcaErp
+const pills = (d: Devolucion, tono = 't-in') => <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className={`pill ${tono}`}>{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
 
 /** Elegir de una fila de tiles. */
 function Tiles<K extends string>({ op, valor, poner, cols = 'dos' }: { op: Array<[K, string, string?, string?, string?]>; valor: K | null; poner: (k: K) => void; cols?: 'dos' | 'tres' | 'una' }) {
@@ -37,31 +42,40 @@ function Tiles<K extends string>({ op, valor, poner, cols = 'dos' }: { op: Array
       {ic && <Cu k={ic} tono={tono ?? 'in'} tam="s" />}{t}{sub && <small style={{ fontWeight: 500, color: 'var(--mo-mut)' }}>{sub}</small>}</button>))}</div>
 }
 
+/** Sin costo cargado ⛔ se calcula: se dice SIEMPRE, a todos (sesión 21-dic: sólo salía con las opciones abiertas y la cuenta mentía). */
+const SinCosto = ({ n }: { n: NumerosDevolucion }) => (n.sinCosto.length ? <div className="recalc wa" role="alert"><b>Sin costo cargado:</b> {n.sinCosto.join(' · ')}. No se calcula la ganancia ni si vuelve: si quiere la plata, lo dice Administración.</div> : null)
+
+/** Lo que se le ofrece, en orden, para todos: primero el cupón; si quiere la plata, si vuelve (con el porqué). */
+function SeOfrece({ n, cupon }: { n: NumerosDevolucion; cupon: number }) {
+  return <div><span className="lbl">Se le ofrece, en orden</span>
+    <ol className="dv-orden">
+      <li><Cu k="regalo" tono="ok" tam="s" /><div><b>Se queda el producto + cupón de {plata(cupon)}</b><small>{n.cupon.pct}% de la lista · un uso · un año</small></div></li>
+      <li><Cu k={n.vuelve === false ? 'casa' : 'retorno'} tono={n.vuelve === false ? 'wa' : 'in'} tam="s" /><div>
+        <b>Si quiere la plata: {plata(n.pagado)}{n.vuelve === true ? ' y el producto vuelve' : n.vuelve === false ? ', y se queda el producto' : ''}</b>
+        <small>{n.por}{n.vuelve ? ' La etiqueta de Correo Argentino la paga el Local.' : ''}</small></div></li>
+    </ol>
+  </div>
+}
+
 /**
- * Lo que calcula el sistema, para todos: qué se ofrece primero y, si quiere la plata, si vuelve (con el porqué). Los números de cada opción
- * (lo que nos deja) sólo Administración, plegados al fondo, como en la falla (Bruno 20-dic: «solo admin los numeros»).
+ * Los números, sólo Administración y plegados al fondo, como en la falla (Bruno 20-dic: «solo admin los numeros»): la venta y lo que nos deja
+ * cada opción. Sin costo, ⛔ se muestran.
  */
-function LoQueCalcula({ n }: { n: NumerosDevolucion }) {
+function NumerosPlegados({ n }: { n: NumerosDevolucion }) {
   const admin = esAdmin(useSesion().perfil)
   const [ver, setVer] = useState(false)
+  if (!admin || n.sinCosto.length || n.gana == null) return null
   const tope = Math.max(...n.opciones.map((o) => Math.abs(o.deja)), 1)
   return <>
-    <div><span className="lbl">Se le ofrece, en orden</span>
-      <ol className="dv-orden">
-        <li><Cu k="regalo" tono="ok" tam="s" /><div><b>Se queda el producto + cupón de {plata(n.cupon.monto)}</b><small>{n.cupon.pct}% de la lista · un uso · un año</small></div></li>
-        <li><Cu k={n.vuelve ? 'retorno' : 'casa'} tono={n.vuelve ? 'in' : 'wa'} tam="s" /><div><b>Si quiere la plata: {plata(n.pagado)}{n.vuelve ? ' y el producto vuelve' : ', y se queda el producto'}</b>
-          <small>{n.por}{n.vuelve ? ' La etiqueta de Correo Argentino la paga el Local.' : ''}</small></div></li>
-      </ol>
-    </div>
-    {admin && <>
+    <button type="button" className="b" style={{ height: 'auto', alignSelf: 'flex-start' }} aria-expanded={ver} onClick={() => setVer((x) => !x)}><I k={ver ? 'sube' : 'baja'} c="ic16" />{ver ? 'Ocultar costos' : 'Ver costos'}</button>
+    {ver && <>
       <div className="fe-numeros" aria-label="La venta en números">
         <Dato t="Pagó" v={plata(n.pagado)} sub="sólo productos" />
-        <Dato t="Costo" v={n.costo > 0 ? plata(n.costo) : 'Sin costo'} />
+        <Dato t="Costo" v={plata(n.costo ?? 0)} />
         <Dato t="Ganancia de la venta" v={plata(n.gana)} tono={n.gana > 0 ? 'ok' : 'ro'} />
         <Dato t="Etiqueta" v={plata(n.etiqueta)} sub={n.etiquetaMedida ? 'la cargada' : 'calculada, sin medir'} />
       </div>
-      <button type="button" className="b" style={{ height: 'auto', alignSelf: 'flex-start' }} aria-expanded={ver} onClick={() => setVer((x) => !x)}><I k={ver ? 'sube' : 'baja'} c="ic16" />{ver ? 'Ocultar opciones' : 'Ver todas las opciones'}</button>
-      {ver && <div className="fe-salidas" aria-label="Todas las opciones">
+      <div className="fe-salidas" aria-label="Lo que nos deja cada opción">
         <div className="fe-salidas-cab"><span className="lbl">Lo que nos deja cada opción</span><span className="mut">De la mejor a la peor</span></div>
         {n.opciones.map((o, i) => (
           <div key={o.k} className={`fe-salida ${i === 0 ? 'menor' : ''}`} style={o.noVa ? { opacity: 0.55 } : undefined}>
@@ -71,13 +85,12 @@ function LoQueCalcula({ n }: { n: NumerosDevolucion }) {
             <div className="fe-salida-s"><span>{o.recibe}</span></div>
           </div>))}
         <div className="mut">Lo que vuelve se cuenta a costo. El cupón cuesta la mercadería que se lleva.</div>
-        {n.sinCosto && <div className="recalc wa">Producto sin costo cargado.</div>}
-      </div>}
+      </div>
     </>}
   </>
 }
 
-/** El Local carga la solicitud desde la ficha: qué productos. El sistema calcula las opciones. Hasta 30 días desde que la recibió. */
+/** El Local carga la solicitud desde la ficha: qué productos. Lo más común es devolver la venta entera ⇒ arranca todo tildado. Hasta 30 días. */
 export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const [d, setD] = useState<DatosDevolucion | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -87,10 +100,13 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
   const [ref] = useState(nuevaRef)
   useEffect(() => {
     let vivo = true
-    leerDevolucion(marca, ventaId).then((x) => { if (vivo) { setD(x); if (x.productos.length === 1) setElegidos({ [x.productos[0].linea_id]: true }) } }, (e: Error) => vivo && setError(e.message))
+    // Bruno 21-dic: «"Seleccionar todo"… lo más común es devolver la venta entera».
+    leerDevolucion(marca, ventaId).then((x) => { if (vivo) { setD(x); setElegidos(Object.fromEntries(x.productos.map((p) => [p.linea_id, true]))) } }, (e: Error) => vivo && setError(e.message))
     return () => { vivo = false }
   }, [marca, ventaId])
-  const lineas = (d?.productos ?? []).filter((p) => elegidos[p.linea_id]).map((p) => ({ ...p, cantidad: 1 }))
+  const productos = d?.productos ?? []
+  const todos = productos.length > 0 && productos.every((p) => elegidos[p.linea_id])
+  const lineas = productos.filter((p) => elegidos[p.linea_id]).map((p) => ({ ...p, cantidad: 1 }))
   const n = d && lineas.length ? (opcionesDe({ marca: d.venta.marca, lineas, envio: d.envio, envioCosto: d.envioCosto, local: d.local, cobro: d.cobro }) as NumerosDevolucion) : null
   const guardar = async () => {
     setTrabajando(true); setError(null)
@@ -108,21 +124,24 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
           <div className="r"><span>Pagó con</span><b>{formaDeVuelta(d.medio)}</b></div>
         </div>
         <div><span className="lbl">Qué devuelve</span>
-          {d.productos.map((p) => (
+          {productos.length > 1 && <label className="fe-prod" style={{ fontWeight: 600 }}>
+            <input type="checkbox" checked={todos} onChange={(e) => setElegidos(Object.fromEntries(productos.map((p) => [p.linea_id, e.target.checked])))} />
+            <span className="nom">Seleccionar todos</span></label>}
+          {productos.map((p) => (
             <label key={p.linea_id} className="fe-prod">
               <input type="checkbox" checked={!!elegidos[p.linea_id]} onChange={(e) => setElegidos((x) => ({ ...x, [p.linea_id]: e.target.checked }))} />
               <span className="nom">{p.nombre}{p.sale && <span className="pill t-wa" style={{ marginLeft: 6 }}>Sale</span>}</span>
               <span className="num">{plata(p.pagado)}{p.lista > p.pagado + 0.5 && <small className="mut" style={{ display: 'block', textDecoration: 'line-through' }}>{plata(p.lista)}</small>}</span>
             </label>))}
         </div>
-        {n && <LoQueCalcula n={n} />}
+        {n && <><SinCosto n={n} /><SeOfrece n={n} cupon={n.cupon.monto} /></>}
         <div><span className="lbl">Motivo de la clienta</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Motivo de la clienta" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
       </>}
     </Dialogo>
   )
 }
 
-/** Primero, que se quede el producto con un cupón (Bruno 21-dic). Administración puede cambiar el monto. */
+/** Primero, que se quede el producto con un cupón (Bruno 21-dic). Administración puede cambiar el monto y ve los costos al fondo, como en la falla. */
 export function PropuestaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const nombre = useContext(ClientaFalla)
   const admin = esAdmin(useSesion().perfil)
@@ -137,37 +156,68 @@ export function PropuestaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Dev
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="regalo" ok="Marcar como enviada" traba={!(c > 0)} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={!(c > 0)} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {pills(d)}
+      <SinCosto n={d.numeros} />
       {admin && <div><span className="lbl">Monto del cupón</span>
         <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto del cupón" value={cupon} onChange={(e) => setCupon(e.target.value)} /></div>
         <div className="mut">{d.numeros.cupon.pct}% de la lista: {plata(d.numeros.cupon.monto)}</div></div>}
-      <Mensaje titulo="La propuesta" texto={mensajeDevolucion('propuesta', { nombre, marca: d.marca, cupon: c })} />
+      <Mensaje titulo="La propuesta" texto={mensajeDevolucion('propuesta', { nombre, marca: d.marca, cupon: c, monto: d.numeros.pagado, vuelve: d.numeros.vuelve })} />
+      <NumerosPlegados n={d.numeros} />
     </Dialogo>
   )
 }
 
-/** Lo que eligió: el cupón (lo crea Resorty, como en la falla) o la plata. Si quiere la plata, el sistema ya dijo si vuelve. */
+/**
+ * Lo que eligió: el cupón (lo crea Resorty, como en la falla: creado, la ventana queda abierta con el código y el mensaje) o la plata. Si quiere
+ * la plata, el sistema ya dijo si vuelve; sin costo cargado, lo dice Administración acá (como el «¿vuelve?» de la falla).
+ */
 export function RespuestaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const nombre = useContext(ClientaFalla)
+  const admin = esAdmin(useSesion().perfil)
+  const ofrecido = cuponOfrecido(d) as number
   const [r, setR] = useState<'cupon' | 'plata' | null>(null)
+  const [monto, setMonto] = useState(String(ofrecido))
+  const [vuelve, setVuelve] = useState<boolean | null>(d.numeros.vuelve)
+  const [creado, setCreado] = useState<Devolucion | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
-  const cupon = Number((d.eventos.find((e) => e.que === 'propuesta')?.detalle as { cupon?: number } | null)?.cupon) || d.numeros.cupon.monto
+  const m = leer(monto)
+  const decide = d.numeros.vuelve == null
+  const traba = !r || (r === 'cupon' && !(m > 0)) || (r === 'plata' && vuelve == null)
   const guardar = async () => {
     setTrabajando(true); setError(null)
     try {
-      const x = (await accionDevolucion('devolucion-responder', marcaDe(d), { id: d.id, ref, respuesta: r })).devolucion
-      onHecho(r === 'cupon' ? `Cupón creado: ${x.cupon?.codigo}.` : d.numeros.vuelve ? 'Falta la etiqueta.' : 'Pendiente de devolución: le llega a Administración.', x)
+      const x = (await accionDevolucion('devolucion-responder', marcaDe(d), { id: d.id, ref, respuesta: r, monto: r === 'cupon' ? m : null, ...(decide && r === 'plata' ? { vuelve } : {}) })).devolucion
+      if (r === 'cupon' && x.cupon?.codigo) return setCreado(x)
+      onHecho(vuelve ? 'Quiere la plata: falta la etiqueta.' : `Quiere la plata: ${ESTADOS_DEVOLUCION.pendiente}.`, x)
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
+  if (creado?.cupon) return (
+    <Dialogo titulo={`Cupón creado · venta ${ventaRef}`} icono="plata" ok="Cerrar" sinCancelar traba={false} trabajando={false} error={null} onCerrar={() => onHecho('Cupón creado.', creado)} onOk={() => onHecho('Cupón creado.', creado)}>
+      <div><span className="lbl">Código</span><div className="campo"><input readOnly aria-label="Código del cupón" value={creado.cupon.codigo} /></div>
+        <div className="mut">{plata(creado.cupon.monto)} · un uso · vence el {fecha(creado.cupon.vence)} · sin envío</div></div>
+      <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('cupon', { nombre, marca: d.marca, monto: creado.cupon.monto, codigo: creado.cupon.codigo, vence: fecha(creado.cupon.vence) })} />
+    </Dialogo>
+  )
   return (
-    <Dialogo titulo={`Cargar respuesta · venta ${ventaRef}`} icono="plata" ok={r === 'cupon' ? 'Crear cupón' : 'Guardar'} traba={!r} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Cargar respuesta · venta ${ventaRef}`} icono="plata" ok={r === 'cupon' ? 'Crear cupón' : 'Guardar'} traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {pills(d)}
       <div><span className="lbl">Respuesta</span>
-        <Tiles op={[['cupon', 'Se queda + cupón', 'regalo', 'ok', plata(cupon)], ['plata', 'Quiere la plata', 'billete', 'in', plata(d.numeros.pagado)]]} valor={r} poner={setR} /></div>
-      {r === 'cupon' && <div className="mut">Un uso · un año · sin envío. El producto no vuelve.</div>}
-      {r === 'plata' && <div className={`recalc ${d.numeros.vuelve ? '' : 'wa'}`}>{d.numeros.vuelve ? <><b>Vuelve.</b> Sigue el Local con la etiqueta de Correo Argentino.</> : <><b>No vuelve:</b> {d.numeros.por} Queda Pendiente de devolución para Administración.</>}</div>}
-      {r === 'plata' && !d.numeros.vuelve && <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('queda', { nombre, marca: d.marca, monto: d.numeros.pagado })} />}
+        <Tiles op={[['cupon', RESPUESTAS_DEVOLUCION.cupon, 'regalo', 'ok', plata(ofrecido)], ['plata', RESPUESTAS_DEVOLUCION.plata, 'billete', 'in', plata(d.numeros.pagado)]]} valor={r} poner={setR} /></div>
+      {r === 'cupon' && <div><span className="lbl">Monto del cupón</span>
+        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto del cupón" readOnly={!admin} value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
+        <div className="mut">Un uso · un año · sin envío. El producto no vuelve.</div></div>}
+      {r === 'plata' && decide && <div><span className="lbl">¿Vuelve el producto?</span>
+        {admin ? <Tiles op={[['si', 'Vuelve', 'retorno', 'in'], ['no', 'No vuelve', 'casa', 'wa']]} valor={vuelve == null ? null : vuelve ? 'si' : 'no'} poner={(k) => setVuelve(k === 'si')} />
+          : <div className="recalc wa">Sin costo cargado: lo dice Administración.</div>}</div>}
+      {r === 'plata' && vuelve === true && <div className="recalc"><b>Vuelve.</b> Sigue el Local con la etiqueta de Correo Argentino.</div>}
+      {r === 'plata' && vuelve === false && <>
+        <div className="recalc wa"><b>No vuelve:</b> {decide ? 'lo dijo Administración.' : d.numeros.por} Queda {ESTADOS_DEVOLUCION.pendiente}.</div>
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('queda', { nombre, marca: d.marca, monto: d.numeros.pagado })} />
+      </>}
+      {r === 'plata' && <div className="mut">Esto queda anotado: la devolución de la plata se hace por afuera.</div>}
     </Dialogo>
   )
 }
@@ -184,11 +234,12 @@ export function EtiquetaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devo
   const conEtiqueta = via === 'correo' || via === 'andreani'
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho(via === 'local' ? 'A recibir en el local.' : 'Etiqueta cargada: A recibir.', (await accionDevolucion('devolucion-etiqueta', marcaDe(d), { id: d.id, ref, via, codigo: conEtiqueta ? codigo.trim() : null, costo: conEtiqueta ? leer(costo) : null })).devolucion) }
+    try { onHecho(via === 'local' ? 'A recibir en el local.' : 'Etiqueta guardada: A recibir.', (await accionDevolucion('devolucion-etiqueta', marcaDe(d), { id: d.id, ref, via, codigo: conEtiqueta ? codigo.trim() : null, costo: conEtiqueta ? leer(costo) : null })).devolucion) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Cargar etiqueta · venta ${ventaRef}`} icono="etiqueta" ok="Guardar" traba={!via || (conEtiqueta && (!codigo.trim() || !(leer(costo) > 0)))} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Etiqueta · venta ${ventaRef}`} icono="etiqueta" ok="Guardar" traba={!via || (conEtiqueta && (!codigo.trim() || !(leer(costo) > 0)))} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {pills(d)}
       <div><span className="lbl">Por dónde vuelve</span>
         <Tiles cols="tres" op={[['correo', VIAS.correo, 'camion', 'in', 'sucursal a sucursal'], ['andreani', VIAS.andreani, 'camion', 'wa', 'si no hay Correo'], ['local', VIAS.local, 'tienda', 'ok']]} valor={via} poner={setVia} /></div>
       {conEtiqueta && <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,2fr) minmax(0,1fr)', gap: 12 }}>
@@ -200,7 +251,10 @@ export function EtiquetaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devo
   )
 }
 
-/** Recibe y revisa el Local o el Depósito, donde llegue (entra al stock de ese lugar). Usado o dañado: elige quien recibe. Con falla: Administración. */
+/**
+ * Recibe y revisa el Local o el Depósito, donde llegue, como el «Recibir» del redespacho: dónde llegó, cómo llegó y el movimiento de stock.
+ * Usado o dañado: elige quien recibe. Con falla: Administración.
+ */
 export function RecibirDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const [donde, setDonde] = useState<'local' | 'deposito' | null>(d.via === 'local' ? 'local' : null)
   const [como, setComo] = useState<'bien' | 'usado' | 'falla' | null>(null)
@@ -211,17 +265,18 @@ export function RecibirDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devol
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
   const traba = !donde || !como || (como === 'usado' && (!decision || (decision === 'parte' && !(leer(monto) > 0 && leer(monto) < d.numeros.pagado)))) || (como !== 'bien' && !nota.trim())
+  const unidades = d.lineas.reduce((s, l) => s + l.cantidad, 0)
   const guardar = async () => {
     setTrabajando(true); setError(null)
     try {
       const x = (await accionDevolucion('devolucion-recibir', marcaDe(d), { id: d.id, ref, donde, como, decision, monto: decision === 'parte' ? leer(monto) : null, nota: nota.trim() || null })).devolucion
-      onHecho(como === 'falla' ? 'Recibida con falla: pasa a Administración.' : decision === 'reenviar' ? 'Recibida: se le reenvía, sin devolver.' : `Recibida en ${DONDE[donde!]}: Pendiente de devolución.`, x)
+      onHecho(como === 'falla' ? 'Recibido con falla: pasa a Administración.' : decision === 'reenviar' ? 'Recibido: se le reenvía, sin devolver.' : `Recibido en ${DONDE[donde!]}: ${ESTADOS_DEVOLUCION.pendiente}.`, x)
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Recibir · venta ${ventaRef}`} icono="retorno" ok="Recibir" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className="pill t-in">{l.nombre}</span>)}</div>
-      <div><span className="lbl">Dónde llegó</span><Tiles op={[['local', DONDE.local, 'tienda', 'in'], ['deposito', DONDE.deposito, 'deposito', 'in']]} valor={donde} poner={setDonde} /></div>
+    <Dialogo titulo={`¿Recibir lo que volvió de la venta ${ventaRef}?`} icono="retorno" ok="Recibir" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {pills(d, 't-ne')}
+      <div><span className="lbl">Llegó a</span><Tiles op={[['local', DONDE.local, 'tienda', 'vi'], ['deposito', DONDE.deposito, 'caja', 'vi']]} valor={donde} poner={setDonde} /></div>
       <div><span className="lbl">¿Cómo llegó?</span>
         <Tiles cols="tres" op={[['bien', COMO_LLEGO.bien, 'check', 'ok'], ['usado', COMO_LLEGO.usado, 'ajuste', 'wa'], ['falla', COMO_LLEGO.falla, 'x', 'ro']]} valor={como} poner={(k) => { setComo(k); setDecision(null) }} /></div>
       {como === 'usado' && <div><span className="lbl">Qué se hace</span>
@@ -229,7 +284,10 @@ export function RecibirDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devol
         {decision === 'parte' && <div className="campo monto" style={{ marginTop: 8 }}><span>$</span><input autoFocus inputMode="numeric" autoComplete="off" aria-label="Monto a devolver" placeholder={`menos de ${plata(d.numeros.pagado)}`} value={monto} onChange={(e) => setMonto(e.target.value)} /></div>}</div>}
       {como === 'falla' && <div className="recalc wa">Pasa a Administración: en general no termina en devolución, pero a veces sí.</div>}
       {como && como !== 'bien' && <div><span className="lbl">Qué tiene</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Qué tiene" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
-      {como === 'bien' && <div className="mut">Entra al stock de {donde ? DONDE[donde] : 'donde llegó'}. Queda Pendiente de devolución: {plata(d.numeros.pagado)}.</div>}
+      {donde && como && <div className="cuentas">
+        <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{DONDE[donde]}</span><span>{como === 'bien' ? `Físico + ${unidades} · Disponible` : 'Ajuste de stock · Con falla'}</span></div>
+        {como === 'bien' && <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Después</span><span>{ESTADOS_DEVOLUCION.pendiente}: {plata(d.numeros.pagado)}</span></div>}
+      </div>}
     </Dialogo>
   )
 }
@@ -243,66 +301,80 @@ export function RevisarDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devol
   const [ref] = useState(nuevaRef)
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho(decision === 'reenviar' ? 'Se le reenvía, sin devolver.' : 'Pendiente de devolución.', (await accionDevolucion('devolucion-revisar', marcaDe(d), { id: d.id, ref, decision, monto: decision === 'parte' ? leer(monto) : null })).devolucion) }
+    try { onHecho(decision === 'reenviar' ? 'Se le reenvía, sin devolver.' : `${ESTADOS_DEVOLUCION.pendiente}.`, (await accionDevolucion('devolucion-revisar', marcaDe(d), { id: d.id, ref, decision, monto: decision === 'parte' ? leer(monto) : null })).devolucion) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
     <Dialogo titulo={`Revisar devolución · venta ${ventaRef}`} icono="cambio" ok="Guardar" traba={!decision || (decision === 'parte' && !(leer(monto) > 0))} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className="pill t-wa">{l.nombre}</span>)}</div>
-      {d.recibido?.nota && <div className="mut">«{d.recibido.nota}» · recibida en {DONDE[d.recibido.donde]}</div>}
+      {pills(d, 't-wa')}
+      {d.recibido?.nota && <div className="mut">«{d.recibido.nota}» · recibido en {DONDE[d.recibido.donde]}</div>}
       <Tiles cols="tres" op={[['reenviar', DECISION_USADO.reenviar, 'camion', 'in'], ['parte', DECISION_USADO.parte, 'billete', 'wa'], ['todo', DECISION_USADO.todo, 'billete', 'ok']]} valor={decision} poner={setDecision} />
       {decision === 'parte' && <div className="campo monto"><span>$</span><input autoFocus inputMode="numeric" autoComplete="off" aria-label="Monto a devolver" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>}
     </Dialogo>
   )
 }
 
-/** Administración devuelve a mano, con la misma forma de pago, sólo lo de los productos, y la registra (cierra la tarea de la Agenda). */
-export function RegistrarDevolucionV({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
+/**
+ * La plata ya se devolvió (por afuera, con la misma forma de pago, sólo lo de los productos): la MISMA ventana que «Completar devolución» de la
+ * falla (Bruno 21-dic: «devolucion completada o devolucion parcial completada»). Cierra la tarea de la Agenda.
+ */
+export function CompletarDevolucionV({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const nombre = useContext(ClientaFalla)
-  const monto = montoADevolver(d) as number
-  const hoy = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)
-  const [dia, setDia] = useState(hoy)
+  const [tipo, setTipo] = useState<'completa' | 'parcial'>(tipoDevolucionDev(d) as 'completa' | 'parcial')
+  const [monto, setMonto] = useState(String(montoADevolver(d)))
+  const [forma, setForma] = useState<string | null>(formaDeVuelta(d.medio))
+  const [nota, setNota] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
+  const m = leer(monto)
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho('Devolución registrada.', (await accionDevolucion('devolucion-devuelta', marcaDe(d), { id: d.id, ref, dia })).devolucion) }
+    try { onHecho(`${DEVOLUCIONES[tipo]}.`, (await accionDevolucion('devolucion-devuelta', marcaDe(d), { id: d.id, ref, tipo, monto: m, forma, nota: nota.trim() || null })).devolucion) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Registrar devolución · venta ${ventaRef}`} icono="plata" ok="Registrar devolución" traba={!dia} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      <div className="cuentas">
-        <div className="r"><span>Devolver</span><b className="num">{plata(monto)}</b></div>
-        <div className="r"><span>Por</span><b>{formaDeVuelta(d.medio)}</b></div>
-        <div className="r"><span>Productos</span><span>{d.lineas.map((l) => l.nombre).join(' · ')}</span></div>
-      </div>
-      <div><span className="lbl">Fecha</span><div className="campo"><input type="date" max={hoy} aria-label="Fecha" value={dia} onChange={(e) => setDia(e.target.value)} /></div></div>
-      <div className="mut">La plata se devuelve por afuera, desde {formaDeVuelta(d.medio)}: acá queda anotada.</div>
-      <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('devuelta', { nombre, marca: d.marca, monto })} />
+    <Dialogo titulo={`Completar devolución · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={!(m > 0) || !forma} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      {pills(d)}
+      <div><span className="lbl">Devolución</span>
+        <div className="tiles dos">{(['parcial', 'completa'] as const).map((k) => (
+          <button key={k} type="button" className={`tile bajo ${tipo === k ? 'on' : ''}`} aria-pressed={tipo === k} onClick={() => setTipo(k)}><span>{DEVOLUCIONES[k]}</span></button>))}</div></div>
+      <div><span className="lbl">Monto devuelto</span>
+        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto devuelto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
+        <div className="mut">Sólo lo de los productos, sin el envío.</div></div>
+      <div><span className="lbl">Forma de pago</span>
+        <div className="tiles dos">{FORMAS_DEVOLUCION.map((k) => (
+          <button key={k} type="button" className={`tile bajo ${forma === k ? 'on' : ''}`} aria-pressed={forma === k} onClick={() => setForma(k)}><span>{k}</span></button>))}</div></div>
+      <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
+      {m > 0 && <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('devuelta', { nombre, marca: d.marca, monto: m })} />}
     </Dialogo>
   )
 }
 
 type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: string }
-/** En la ficha: la devolución con sus pasos. */
+/** En la ficha: la devolución con sus pasos, como la falla y el redespacho (se toca el paso que falta; Cancelar arriba a la derecha). */
 export function TarjetaDevolucion({ d, puede, abrir, onCancelar }: { d: Devolucion; puede: (verbo: string) => boolean; abrir: (que: VentanaDev) => void; onCancelar: (() => void) | null }) {
   const pasos = pasosDevolucion(d) as Paso[]
   const ahora = pasos.findIndex((p) => !p.ok)
-  const boton = botonDevolucion(d) as { abre: VentanaDev; t: string; pide: string } | null
-  const titulo = d.estado === 'cupon' ? `Devolución · Cupón emitido ${d.cupon?.codigo ?? ''}` : d.estado === 'devuelta' ? `Devolución · Devuelta ${plata(d.devuelto?.monto ?? 0)}` : `Devolución · ${ESTADOS_DEVOLUCION[d.estado]}`
-  const dato = [plata(d.numeros.pagado), d.respuesta === 'plata' ? (d.numeros.vuelve ? (d.via ? VIAS[d.via] : 'Vuelve') : 'No vuelve') : null, d.seguimiento, d.recibido && `${COMO_LLEGO[d.recibido.como]} · ${DONDE[d.recibido.donde]}`, d.nota && `«${d.nota}»`].filter(Boolean).join(' · ')
+  const titulo = d.estado === 'cupon' ? 'Devolución · Cupón emitido' : d.estado === 'devuelta' ? `Devolución · ${DEVOLUCIONES[tipoDevolucionDev(d) as 'completa' | 'parcial']}` : d.estado === 'cancelada' ? 'Devolución cancelada' : 'Devolución'
+  const v = vuelveDev(d)
+  const dato = [plata(d.numeros.pagado), d.respuesta === 'plata' ? (v ? (d.via ? VIAS[d.via] : 'Vuelve') : v === false ? 'No vuelve' : null) : null, d.seguimiento, d.nota && `«${d.nota}»`].filter(Boolean).join(' · ')
+  const dias = diasEsperandoDev(d) as number
   return (
     <section className="seg-c" aria-label="Devolución">
       <div className="top"><Cu k="retorno" tono="in" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div>
-        {onCancelar && !['devuelta', 'cupon', 'cancelada'].includes(d.estado) && <button type="button" className="b" style={{ marginLeft: 'auto', height: 'auto' }} onClick={onCancelar}><I k="x" c="ic16" />Cancelar devolución</button>}</div>
+        {onCancelar && cancelaDevolucion(d) && <button type="button" className="b" style={{ marginLeft: 'auto' }} onClick={onCancelar}><I k="x" c="ic16" />Cancelar devolución</button>}</div>
       <div className="trk">{pasos.map((p, i) => {
         const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`, dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}</>
-        const toca = boton && i === ahora && puede(boton.pide)
         return <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}
-          {toca ? <button type="button" className={`${clase} toca`} style={{ height: 'auto' }} onClick={() => abrir(boton.abre)}>{dentro}</button> : <span className={clase}>{dentro}</span>}</span>
+          {p.abre && p.pide && puede(p.pide) ? <button type="button" className={`${clase} toca`} onClick={() => abrir(p.abre as VentanaDev)}>{dentro}</button> : <span className={clase}>{dentro}</span>}</span>
       })}</div>
-      <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className="pill t-in">{l.nombre}</span>)}</div>
+      <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className="pill t-in">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}
+        {d.estado === 'vuelve' && <span className="pill t-in"><I k="reloj" />{dias ? `A recibir · ${dias === 1 ? '1 día' : `${dias} días`}` : 'A recibir'}</span>}
+        {d.recibido && <span className={`pill ${d.recibido.como === 'bien' ? 't-ok' : 't-wa'}`}><I k="check" />Recibido · {DONDE[d.recibido.donde]} · {COMO_LLEGO[d.recibido.como]}</span>}
+        {d.cupon && <span className="pill t-ok"><I k="plata" />Cupón {d.cupon.codigo} · {plata(d.cupon.monto)}</span>}
+      </div>
+      {d.numeros.sinCosto.length > 0 && !CERRADAS_DEVOLUCION.includes(d.estado) && !d.respuesta && <SinCosto n={d.numeros} />}
       {d.estado === 'pendiente' && <div className="mut">Le aparece a Administración en el panel de Posventa y como tarea en la Agenda.</div>}
     </section>
   )
@@ -311,5 +383,5 @@ export function TarjetaDevolucion({ d, puede, abrir, onCancelar }: { d: Devoluci
 /** Las ventanas de una devolución abierta, en un lugar (la ficha las monta). */
 export function VentanasDevolucion({ que, d, ventaRef, onCerrar, onHecho }: { que: VentanaDev; d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const p = { d, ventaRef, onCerrar, onHecho }
-  return { propuesta: <PropuestaDevolucion {...p} />, respuesta: <RespuestaDevolucion {...p} />, etiqueta: <EtiquetaDevolucion {...p} />, recibir: <RecibirDevolucion {...p} />, revisar: <RevisarDevolucion {...p} />, devolver: <RegistrarDevolucionV {...p} /> }[que]
+  return { propuesta: <PropuestaDevolucion {...p} />, respuesta: <RespuestaDevolucion {...p} />, etiqueta: <EtiquetaDevolucion {...p} />, recibir: <RecibirDevolucion {...p} />, revisar: <RevisarDevolucion {...p} />, devolver: <CompletarDevolucionV {...p} /> }[que]
 }
