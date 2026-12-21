@@ -203,14 +203,20 @@ it('agregar y sacar un producto, y desestimar con PIN', async () => {
   expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'agregar', variantes: ['502'] })
   await clic('Sacar VIDRIO'); await clic('Sacar', true)
   expect(m.accion.mock.calls[1][3]).toEqual({ accion: 'sacar', n: 2 })
-  await clic('Desestimar'); await clic('Jimena')
+  await clic('Saldo a favor · $ 2.000'); await clic('Desestimar saldo'); await clic('Desestimar saldo', true); await clic('Jimena')
   await act(async () => { const i = document.querySelector<HTMLInputElement>('input[type=password]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '1234'); i.dispatchEvent(new Event('input', { bubbles: true })) })
-  await clic('Desestimar', true)
+  await clic('Desestimar saldo', true)
   expect(m.accion.mock.calls[2][3]).toEqual({ accion: 'desestimar', encargada: { persona: 'jime', pin: '1234' } })
 })
-it('a favor: devolver o dejar saldo, sin frenar el envío', async () => {
+it('a favor: UN botón «Saldo a favor» con las tres salidas, sin frenar el envío', async () => {
+  m.accion.mockResolvedValue({ ok: true, cambio: conPlata({ envio: 6500, diferencia: -2000, medio_pct: 10 }) })
   await montar(true, { ...base, cambiosEnvio: [conPlata({ envio: 6500, diferencia: -2000, medio_pct: 10 })] })
-  expect(botones('Devolver la plata · $ 1.800')).toHaveLength(1); expect(botones('Dejar saldo a favor · $ 2.000')).toHaveLength(1); expect(botones('Registrar cobro')).toHaveLength(1)
+  expect(botones('Saldo a favor · $ 2.000')).toHaveLength(1); expect(botones('Devolver la plata · $ 1.800')).toHaveLength(0); expect(botones('Registrar cobro')).toHaveLength(1)
+  await clic('Saldo a favor · $ 2.000')
+  expect(botones('Devolver la plata · $ 1.800')).toHaveLength(1); expect(botones('Dejar saldo a favor · $ 2.000')).toHaveLength(1); expect(botones('Desestimar saldo')).toHaveLength(1)
+  await clic('Dejar saldo a favor · $ 2.000'); await clic('Dejar saldo a favor', true)
+  expect(todo()).toContain('¿Dejar $ 2.000 de saldo a favor'); await clic('Dejar saldo a favor', true)
+  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'saldo' })
 })
 it('cancelado con plata: queda a la vista hasta devolverla', async () => {
   m.accion.mockResolvedValue({ ok: true, cambio: conPlata({ estado: 'cancelado' }) })
@@ -250,5 +256,5 @@ it('con la salida prendida: «Enviar a preparar» pregunta con la etiqueta a la 
 })
 it('ya salió: «Cambio cerrado», y lo que quedó a favor se sigue devolviendo', async () => {
   await montar(true, { ...base, cambiosEnvio: [pagado({ estado: 'cerrado', seguimiento: 'X1', enviado_en: '2026-12-18T12:00:00Z', diferencia: -2000, forma: null })] })
-  expect(todo()).toContain('Cambio cerrado'); expect(botones('Devolver la plata · $ 2.000')).toHaveLength(1); expect(botones('Cancelar cambio')).toHaveLength(0); expect(botones('Cambiar producto')).toHaveLength(1)
+  expect(todo()).toContain('Cambio cerrado'); expect(botones('Saldo a favor · $ 2.000')).toHaveLength(1); expect(botones('Cancelar cambio')).toHaveLength(0); expect(botones('Cambiar producto')).toHaveLength(1)
 })

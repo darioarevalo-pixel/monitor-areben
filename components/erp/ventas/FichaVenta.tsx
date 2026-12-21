@@ -371,10 +371,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   ]
   const cambiosVistos = [...(enCambio ? [enCambio] : []), ...conPlata]
   const masEnvio: AccionMenu[] = [
-    ...cambiosVistos.filter((c) => c.plata?.favor?.estado === 'a_decidir' && puedeErp('cobrar')).flatMap((c) => [
-      { key: `envio-plata-${c.id}`, label: `Devolver la plata · ${plata(c.plata!.favor!.plata)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'plata', id: c.id }) },
-      { key: `envio-saldo-${c.id}`, label: `Dejar saldo a favor · ${plata(c.plata!.favor!.lista)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'saldo', id: c.id }) },
-      { key: `envio-desestimar-${c.id}`, label: 'Desestimar', icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'desestimar', id: c.id }) }]),
+    ...cambiosVistos.filter((c) => c.plata?.favor?.estado === 'a_decidir' && puedeErp('cobrar')).map((c) =>
+      ({ key: `envio-favor-${c.id}`, label: `Saldo a favor · ${plata(c.plata!.favor!.lista)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'favor', id: c.id }) })),
     ...(enCambio && puedeNoVolver(enCambio) && puedeErp('registrar-devolucion') ? [{ key: 'envio-novolvio', label: 'No volvió', icono: 'envios' as const, onClick: () => setVentanaEnvio({ que: 'novolvio', id: enCambio.id }) }] : []),
     ...cambiosVistos.filter((c) => (c.plata?.pendiente_devolucion ?? 0) > 0 && puedeErp('registrar-devolucion'))
       .map((c) => ({ key: `envio-devuelta-${c.id}`, label: `Registrar devolución · ${plata(c.plata!.pendiente_devolucion)}`, icono: 'pesos' as const, onClick: () => setVentanaEnvio({ que: 'devuelta', id: c.id }) })),

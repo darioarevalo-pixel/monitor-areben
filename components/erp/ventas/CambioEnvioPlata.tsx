@@ -48,9 +48,7 @@ export function BotonesEnvio({ c, puede, abrir }: { c: CambioEnvio; puede: Puede
     {b?.ubicacion ? <span className={`pill ${b.pill ? 't-wa' : 't-ne'}`}><I k="caja" />{[b.pill, ubicacionDe(c)].filter(Boolean).join(' · ')}</span> : b?.pill && <span className="pill t-wa"><I k="sube" />{b.pill}</span>}
     {puedeNoVolver(c) && puede('registrar-devolucion') && <button type="button" className="b" onClick={() => abrir('novolvio')}><I k="x" c="ic16" />No volvió</button>}
     {p.favor?.estado === 'a_decidir' && puede('cobrar') && <>
-      <button type="button" className="b" onClick={() => abrir('plata')}><I k="baja" c="ic16" />Devolver la plata · {plata(p.favor.plata)}</button>
-      <button type="button" className="b" onClick={() => abrir('saldo')}><I k="regalo" c="ic16" />Dejar saldo a favor · {plata(p.favor.lista)}</button>
-      <button type="button" className="b" onClick={() => abrir('desestimar')}>Desestimar</button>
+      <button type="button" className="b" onClick={() => abrir('favor')}><I k="regalo" c="ic16" />Saldo a favor · {plata(p.favor.lista)}</button>
     </>}
     {p.pendiente_devolucion > 0 && (puede('registrar-devolucion')
       ? <button type="button" className="b" onClick={() => abrir('devuelta')}><I k="baja" c="ic16" />Registrar devolución</button>
@@ -93,6 +91,7 @@ export function VentanaPlataEnvio({ que, ...p }: PropsPlata & { que: QuePlata })
   if (que === 'envio') return <Envio {...p} />
   if (que === 'forma') return <Forma {...p} />
   if (que === 'cobro' || que === 'cobromp') return <Cobrar {...p} mp={que === 'cobromp'} />
+  if (que === 'favor') return <Favor {...p} />
   if (que === 'plata' || que === 'saldo') return <AFavor {...p} saldo={que === 'saldo'} />
   if (que === 'devuelta') return <Devuelta {...p} />
   if (que === 'etiqueta') return <Etiqueta {...p} />
@@ -291,14 +290,33 @@ function AFavor(p: PropsPlata & { saldo: boolean }) {
   )
 }
 
+/** Saldo a favor (Bruno 21-dic: «unificar el boton de devolver»): un botón y adentro las tres salidas. */
+function Favor(p: PropsPlata) {
+  const f = de(p.c).favor!
+  const [elige, setElige] = useState<'plata' | 'saldo' | 'desestimar' | null>(null), [sigue, setSigue] = useState(false)
+  if (sigue && elige === 'desestimar') return <Desestimar {...p} />
+  if (sigue && elige) return <AFavor {...p} saldo={elige === 'saldo'} />
+  const OPC = [
+    { k: 'plata' as const, t: `Devolver la plata · ${plata(f.plata)}`, i: 'baja', tono: 'in' },
+    { k: 'saldo' as const, t: `Dejar saldo a favor · ${plata(f.lista)}`, i: 'regalo', tono: 'ok' },
+    { k: 'desestimar' as const, t: 'Desestimar saldo', i: 'x', tono: 'ne' },
+  ]
+  const ok = OPC.find((o) => o.k === elige)?.t.split(' · ')[0] ?? 'Devolver la plata'
+  return (
+    <Dialogo titulo={`Saldo a favor · ${plata(f.lista)}`} icono="regalo" ok={ok} traba={!elige} trabajando={false} error={null} onCerrar={p.onCerrar} onOk={() => setSigue(true)}>
+      <div className="tiles">{OPC.map((o) => <button type="button" key={o.k} aria-pressed={elige === o.k} className={`tile bajo ${elige === o.k ? 'on' : ''}`} onClick={() => setElige(o.k)}><Cu k={o.i} tono={o.tono} tam="s" />{o.t}</button>)}</div>
+    </Dialogo>
+  )
+}
+
 /** La clienta la deja (Bruno 18-dic): con el PIN de la encargada, como en la Caja. */
 function Desestimar(p: PropsPlata) {
   const { c, marca, autoriza, ventaRef } = p
   const g = useAccion(p)
   const [persona, setPersona] = useState(''), [pin, setPin] = useState('')
   return (
-    <Dialogo titulo={`¿Desestimar ${plata(de(c).favor!.lista)}?`} icono="baja" ok="Desestimar" traba={!persona || pin.length !== 4} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
-      onOk={() => g.hacer({ accion: 'desestimar', encargada: { persona, pin } }, () => `Venta ${ventaRef}: diferencia desestimada.`)}>
+    <Dialogo titulo={`¿Desestimar el saldo de ${plata(de(c).favor!.lista)}?`} icono="baja" ok="Desestimar saldo" traba={!persona || pin.length !== 4} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
+      onOk={() => g.hacer({ accion: 'desestimar', encargada: { persona, pin } }, () => `Venta ${ventaRef}: saldo desestimado.`)}>
       <CuentaFavor c={c} saldo />
       {autoriza ? <Encargada marca={marca} persona={persona} setPersona={setPersona} pin={pin} setPin={setPin} /> : <div className="recalc wa">Lo hace el Local, con el PIN de la encargada.</div>}
     </Dialogo>
