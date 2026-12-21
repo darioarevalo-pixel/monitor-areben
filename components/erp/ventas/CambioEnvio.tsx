@@ -169,7 +169,7 @@ export function VentanaEnvio({ marca, linea, ventaId, ventaRef, falla = null, on
               <button type="button" key={k} className={`tile ${k === camino ? 'on' : ''}`} aria-pressed={k === camino} disabled={!!no} title={no || undefined} onClick={() => { setElegido(k); if (k === 'inversa') setTransporte('Andreani') }}><Cu k={ICONO_CAMINO[k]} tono="ne" tam="s" />{CAMINOS[k]}<small>{no ? (falla ? no : 'Sólo si el envío sale más caro') : DETALLE_CAMINO[k]}</small></button>) })}</div>
             <span className="lbl" style={{ margin: '4px 0 0' }}>Transporte</span>
             <div className="tiles dos">{TRANSPORTES.map((t) => { const no = camino === 'inversa' && t !== 'Andreani'; return <button type="button" key={t} aria-pressed={transporte === t} disabled={no} title={no ? 'La logística inversa es sólo por Andreani.' : undefined} className={`tile bajo ${transporte === t ? 'on' : ''}`} onClick={() => setTransporte(t)}><Cu k="camion" tono="in" tam="s" />{t}</button> })}</div>
-            <span className="lbl" style={{ margin: '4px 0 0' }}>{falla ? 'Envío · a cargo nuestro' : 'Envío'}</span>
+            <span className="lbl" style={{ margin: '4px 0 0' }}>{falla ? 'Envío · gasto' : 'Envío'}</span>
             <div className="campo monto">$<input inputMode="numeric" aria-label="Envío" placeholder="Opcional" value={envio == null ? '' : envio.toLocaleString('es-AR')} onChange={(e) => setEnvioTxt(e.target.value)} /></div>
             <Precargas camino={camino} ida={precarga} vuelta={precargaVuelta} setIda={setPrecarga} setVuelta={setPrecargaVuelta} />
             {d.pideDireccion && <><span className="lbl" style={{ margin: '4px 0 0' }}>Dirección</span>
@@ -181,7 +181,7 @@ export function VentanaEnvio({ marca, linea, ventaId, ventaRef, falla = null, on
           {p1 ? <div className="antes-ahora"><div><div className="k">Sale</div><div className="a num" style={{ textDecoration: 'none' }}>{plata(c.sale)}</div></div><span className="flecha"><I k="flecha" c="ic20" /></span><div><div className="k">Entra</div><div className="z num">{plata(c.entra)}</div></div></div>
             : <div style={{ fontSize: 13.5, color: 'var(--mo-mut)', textAlign: 'center', padding: '18px 0' }}><I k="cambio" c="ic20" /><div style={{ marginTop: 6 }}>Tocá ⇄ en el producto que cambia.</div></div>}
           {p2 && <div><div className="cuenta-r"><span>Diferencia</span><span className="num">{c.diferencia < 0 ? '− ' : '+ '}{plata(Math.abs(c.diferencia))}</span></div>
-            <div className="cuenta-r"><span>{falla ? 'Envío · a cargo nuestro' : 'Envío · Transferencia'}</span><span className="num">{envio == null ? '—' : falla ? plata(envio) : `+ ${plata(envio)}`}</span></div></div>}
+            <div className="cuenta-r"><span>{falla ? 'Envío · gasto' : 'Envío · Transferencia'}</span><span className="num">{envio == null ? '—' : falla ? plata(envio) : `+ ${plata(envio)}`}</span></div></div>}
           {p2 && <Saldo diferencia={falla && bonifica ? Math.min(c.diferencia, 0) : c.diferencia} envio={falla ? null : envio} />}
           {error && <div className="aviso" role="alert">{error}</div>}
           <button type="button" className="b p ancho" disabled={!p3 || guardando} onClick={() => setConfirmando(true)}><I k="cambio" c="ic16" />{guardando ? 'Cambiando…' : falla ? 'Enviar otro' : 'Cambiar producto'}</button>
@@ -200,7 +200,7 @@ export function VentanaEnvio({ marca, linea, ventaId, ventaRef, falla = null, on
             {falla && envio != null && <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Envío · gasto</span><span className="num">{plata(envio)}</span></div>}
             {c.diferencia < 0 && <div className="r" style={{ color: 'var(--mo-info)', fontWeight: 700 }}><span>A favor</span><span className="num">{plata(-c.diferencia)}</span></div>}
             <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Reservado · {PREPARA[marca]}</span><span>{cambian.length + mas.length} u.</span></div>
-            {camino === 'novuelve' && <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{falla ? 'Fallado' : 'Gasto de post-venta'}</span><span>al costo</span></div>}
+            {camino === 'novuelve' && <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{falla ? 'Con falla' : 'Gasto de post-venta'}</span><span>al costo</span></div>}
           </div>
         </Dialogo>
       )}

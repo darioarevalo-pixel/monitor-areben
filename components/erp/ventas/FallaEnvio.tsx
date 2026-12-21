@@ -201,7 +201,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
       {decision === 'aceptar' && pide && <div><span className="lbl">Si se envía otro, ¿vuelve el producto?</span>
         <div className="tiles dos">{([true, false] as const).map((k) => (
           <button key={String(k)} type="button" className={`tile bajo ${vuelve === k ? 'on' : ''}`} aria-pressed={vuelve === k} onClick={() => setVuelve(k)}>{k ? 'Vuelve' : 'No vuelve'}</button>))}</div>
-        {vuelve === false && <div className="mut">Lo que no vuelve va a Fallado.</div>}</div>}
+        {vuelve === false && <div className="mut">Lo que no vuelve queda con falla.</div>}</div>}
       {decision === 'rechazar' && <>
         <div><span className="lbl">Motivo</span><div className="campo"><input autoFocus autoComplete="off" maxLength={500} aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div></div>
         <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('rechazo', { marca: f.marca })} />
@@ -317,8 +317,8 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
         {respuesta === 'dinero' && o?.dinero && m > o.dinero.primera && <div className="mut">{admin && o.dinero.techo != null ? `Hasta ${plata(o.dinero.techo)}.` : 'Más que la primera oferta lo autoriza Administración.'}</div>}</div>}
       {respuesta === 'cupon' && <div><span className="lbl">Código del cupón</span><div className="campo"><input autoComplete="off" maxLength={60} aria-label="Código del cupón" value={codigo} onChange={(e) => setCodigo(e.target.value)} /></div>
         <div className="mut">Por ahora se crea a mano en Tienda Nube: un uso, un año, sin envío.</div></div>}
-      {respuesta === 'enviar' && <div className="mut">Sigue en «Cambiar producto»: elegís el producto y el envío, que va a cargo nuestro. {vuelveTexto(f)}</div>}
-      {respuesta === 'local' && <div className="mut">Sigue en la Caja: lo que devuelve va a Fallado.</div>}
+      {respuesta === 'enviar' && <div className="mut">Sigue en «Cambiar producto»: elegís el producto y el envío, que va a gasto. {vuelveTexto(f)}</div>}
+      {respuesta === 'local' && <div className="mut">Sigue en la Caja: lo que devuelve queda con falla.</div>}
       {respuesta && !redirige && <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
       {respuesta && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { marca: f.marca, oferta: o, monto: pideMonto ? m : null, codigo: codigo.trim() || null, vence })} />}
       {(respuesta === 'todo' || respuesta === 'dinero') && <div className="mut">Esto queda anotado: la devolución de la plata todavía se hace por afuera.</div>}
@@ -372,5 +372,5 @@ export function TarjetaFalla({ f, puede, abrir, onCancelar }: { f: FallaEnvio; p
 /** Si vuelve lo de una falla, para leer. BDI ⛔ vuelve nunca. */
 const vuelveTexto = (f: FallaEnvio) => {
   const v = f.marca === 'bdi' ? false : (f.numeros as { vuelve?: boolean } | null)?.vuelve
-  return v === false ? `${cosaDe(f.marca) === 'funda' ? 'La funda' : 'El producto'} no vuelve: va a Fallado.` : v === true ? 'El producto vuelve.' : ''
+  return v === false ? `${cosaDe(f.marca) === 'funda' ? 'La funda' : 'El producto'} no vuelve: queda con falla.` : v === true ? 'El producto vuelve.' : ''
 }

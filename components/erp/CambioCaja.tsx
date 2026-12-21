@@ -38,7 +38,7 @@ const NOMBRE_MEDIO_CAMBIO: Record<string, string> = { efectivo: 'Efectivo', tran
 
 /**
  * «Cambiar en el local» de una FALLA (parte 6c; Bruno 21-dic: «tiene que arrancar como falla de producto, y luego redireccionar a cambio de
- * producto»). Lo que vuelve tiene que ser lo de la falla —se marca o se escanea, como siempre— y va a «Fallado» (⛔ queda para vender).
+ * producto»). Lo que vuelve tiene que ser lo de la falla —se marca o se escanea, como siempre— y queda «Con falla» (⛔ para vender).
  */
 export type FallaParaCambiar = { id: string; lineas: { linea_id: string; cantidad: number; nombre: string }[] }
 
@@ -179,7 +179,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
         {/* 🔑 El motor mueve el stock sólo si la venta NO es de prueba y NO tiene venta de GN (`mueveStock`, motor/venta/armar.mjs). */}
         {ventaErp && !ventaErp.prueba && !!ventaErp.gnSaleId && <Notice tone="info">Este cambio no mueve el stock.</Notice>}
         {tipo === 'suelto' && !deEnsayo && <Notice tone="info">Cambio sin venta: lo autoriza la encargada.</Notice>}
-        {falla && <Notice tone="warning">Cambio por falla: devuelve {falla.lineas.map((l) => (l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre)).join(', ')}. Lo que vuelve va a Fallado.</Notice>}
+        {falla && <Notice tone="warning">Cambio por falla: devuelve {falla.lineas.map((l) => (l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre)).join(', ')}. Lo que vuelve queda con falla.</Notice>}
         <form onSubmit={(e) => { e.preventDefault(); void buscar() }} style={{ display: 'flex', gap: space[2], marginTop: space[3], flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Venta" style={{ flex: '1 1 220px' }}>
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nº de venta, nombre, DNI o mail" />
@@ -193,7 +193,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
       <VentanaCambio c={c} e={{ codigo: codigoParte, escribir: setCodigoParte, entrar: () => { if (codigoParte.trim()) void escanearParte() }, buscando: c.trabajando, error }} onListo={() => setCodigoParte('')} />
       {hecho && (
         <Notice tone="success" onClose={() => c.setHecho(null)}>
-          Cambio #{hecho.numero} registrado{falla ? ': lo que volvió quedó en Fallado' : ''}.{' '}
+          Cambio #{hecho.numero} registrado{falla ? ': lo que volvió quedó con falla' : ''}.{' '}
           {hecho.cobrado > 0 ? <>Se cobraron <MoneyText value={hecho.cobrado} />.</> : hecho.aFavor > 0 ? <>Quedan <MoneyText value={hecho.aFavor} /> a favor de la clienta{hecho.saldo != null && <> (saldo: <MoneyText value={hecho.saldo} />)</>}.</> : hecho.desestimado > 0 ? <>Saldo de <MoneyText value={hecho.desestimado} /> descartado.</> : 'Sin diferencia.'}
           {hecho.ncPendiente && ' Tenía factura: facturá el cambio.'}
         </Notice>
