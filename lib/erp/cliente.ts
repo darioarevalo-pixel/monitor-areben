@@ -725,6 +725,7 @@ export const leerHistorialDePedido = (marca: MarcaErp, id: string) =>
 export const leerExtraDeVenta = (marca: MarcaErp, id: string) =>
   pedir<ExtraDeVenta>(null, `&vista=venta-extra&marca=${marca}&id=${id}&nc=${Date.now()}`, 'No se pudo leer el historial.')
 
+
 export type CambiosDeVenta = {
   cliente_id?: string | null; vendedor?: string | null
   entrega?: { tipo: 'retira' | 'envio' | 'cadete'; direccion?: string } | null

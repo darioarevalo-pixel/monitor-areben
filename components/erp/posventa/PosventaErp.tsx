@@ -6,6 +6,7 @@
  * incidencia». Las palabras son las A de la maqueta: falta verificarlas con Darío (⛔ están en AREBEN-COMUN todavía).
  * ⛔ Mueve stock ni plata: «Recibir» cierra la incidencia.
  */
+import { precargarFichaDeVenta } from '@/lib/erp/ficha-precarga'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink, EmptyState, Esqueleto, Field, Input, Modal, Notice, Select, color } from '@/components/ui'
 import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, precargarVenta, puedeAbrirReclamo } from './ResolverPosventa'
@@ -144,7 +145,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
   const actual = abierta ? (todas ?? []).find((i) => i.id === abierta) ?? null : null
   // Al abrir el detalle de un caso con venta, su ficha se empieza a leer ya (⛔ espera al botón).
   const ventaDelActual = actual?.abrir?.a === 'venta' ? actual.abrir.id : null
-  useEffect(() => { if (ventaDelActual) precargarVenta(marca, ventaDelActual).catch(() => {}) }, [marca, ventaDelActual])
+  useEffect(() => { if (ventaDelActual) { precargarVenta(marca, ventaDelActual).catch(() => {}); precargarFichaDeVenta(marca, ventaDelActual) } }, [marca, ventaDelActual])
   const alGuardar = (inc: Incidencia) => setTodas((xs) => (inc.estado === 'abierta' ? [...(xs ?? []).filter((x) => x.id !== inc.id), inc] : (xs ?? []).filter((x) => x.id !== inc.id)))
 
   if (error && !todas) return <Notice tone="danger">{error}</Notice>

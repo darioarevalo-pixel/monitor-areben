@@ -8,6 +8,7 @@
  * a Cobranzas (cobrarlo) o a Tienda Nube (cancelarlo) — lo que era la pestaña «Pedidos sin pagar» (19-oct).
  */
 
+import { tomarPrecargaFicha } from '@/lib/erp/ficha-precarga'
 import type { FallaParaCambiar } from '@/components/erp/CambioCaja'
 import { useEffect, useState } from 'react'
 import { Button, Field, Input, MenuAcciones, Modal, Notice, Select, color, font, space, useConfirmar, weight, type AccionMenu } from '@/components/ui'
@@ -236,8 +237,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     // ⚡ 23-nov (Bruno: «la ficha abre muy lento… 5 s»): la ficha se muestra apenas llega la venta; el historial, GN y las
     // cuentas (`venta-extra`) se completan cuando llegan. Antes esperaba a las DOS: en BDI ~0,9 s la venta y ~2,1 s lo otro.
     const fallo = (e: unknown) => { if (vivo) setError(e instanceof Error ? e.message : 'No se pudo leer la venta.') }
-    leerFichaDeVenta(marca, fila.id).then((f) => { if (vivo) { setFicha(f); setError(null) } }).catch(fallo)
-    leerExtraDeVenta(marca, fila.id).then((x) => { if (vivo) setExtra(x) }).catch(fallo)
+    // Desde el panel de Posventa vienen precargadas (se toman una vez, la primera lectura); desde Ventas, ⛔: se lee como siempre.
+    const pre = version === 0 ? tomarPrecargaFicha(marca, fila.id) : null
+    ;(pre?.venta ?? leerFichaDeVenta(marca, fila.id)).then((f) => { if (vivo) { setFicha(f); setError(null) } }).catch(fallo)
+    ;(pre?.extra ?? leerExtraDeVenta(marca, fila.id)).then((x) => { if (vivo) setExtra(x) }).catch(fallo)
     return () => { vivo = false }
   }, [marca, fila.id, esPedido, version])
 
