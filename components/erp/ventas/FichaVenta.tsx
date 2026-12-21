@@ -18,7 +18,7 @@ import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
   accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
-import { COBRO, ESTADO, cambiaEnElLocal, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
+import { COBRO, ESTADO, cambiaEnElLocal, descuentoDeLinea, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
@@ -393,7 +393,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const nota = extra?.nota ?? fila.nota
   // El importe de cada producto YA tiene restado su descuento (`nueva-venta.core.js`); el del pago (efectivo, transferencia…)
   // es aparte: base − monto de cada pago. Se detallan los dos.
-  const descProductos = (ficha?.lineas ?? []).filter((l) => !l.devuelta).reduce((a, l) => a + l.descuento + l.rebaja, 0)
+  const descProductos = (ficha?.lineas ?? []).filter((l) => !l.devuelta).reduce((a, l) => a + descuentoDeLinea(l), 0)
   const descPagos = (ficha?.pagos ?? []).filter((p) => p.base != null && p.base > p.monto).map((p) => ({ texto: `Descuento ${p.cuenta ?? p.medio ?? 'del pago'}${p.porcentaje ? ` ${p.porcentaje}%` : ''}`, monto: p.base! - p.monto }))
   const descuentos = descProductos + descPagos.reduce((a, d) => a + d.monto, 0)
   // 27-nov (Bruno, #7588: «la reparte entre los productos el envio»): el envío y el descuento de TN/GN viven en la venta, ⛔ en un
@@ -550,7 +550,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
                     {l.agregada && <span className="pill t-ok" title="Agregado" aria-label="Agregado"><I k="mas" /></span>}
                     {l.devuelta && <span className="mini">devuelta</span>}
                     {l.cantidadOriginal != null && <span className="mini">eran {l.cantidadOriginal}</span>}
-                    {(l.descuento || l.rebaja) ? <span className="mini">descuento {plata(l.descuento + l.rebaja)}</span> : null}
+                    {descuentoDeLinea(l) > 0 ? <span className="mini">descuento {plata(descuentoDeLinea(l))}</span> : null}
                   </>} />
               ))}
               {/* Darío 19-nov: el pago ⛔ se resta acá (va en «Forma de pago»); lo que se detalla es el DESCUENTO, si hubo. */}
