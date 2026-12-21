@@ -161,13 +161,25 @@ describe('POS · estado «Falla»', () => {
     await registrarYConfirmar()
     expect(texto()).toContain('No se registró: Remera M: sin stock en el ERP')
     expect(texto()).toContain('falta descontar el stock')
-    // ⛔ se sale con una cargada sin descontar.
-    await act(async () => botones('Salir de falla')[0].click())
-    expect(texto()).toContain('Salir de falla')
     registrar.mockResolvedValueOnce({ ok: true, fallaId: 9, barcode: 'F-9', erpAjuste: null })
     await registrarYConfirmar()
     expect(registrar.mock.calls[1][1]).toMatchObject({ fallaId: 9, fallaBarcode: 'F-9' })
     expect(texto()).toContain('Falla registrada.')
+  })
+
+  it('🔴 21-dic: cargó y ⛔ descontó (el stock no alcanza) ⇒ «Salir de falla» deja salir, con confirmación; la falla queda en Post-venta', async () => {
+    registrar.mockResolvedValue({ ok: false, fallaId: 9, barcode: 'F-9', error: 'QUEDA_NEGATIVO' })
+    await montar()
+    await act(async () => botones('Falla')[0].click())
+    await escanear('STU-REM-M')
+    await registrarYConfirmar()
+    expect(texto()).toContain('falta descontar el stock')
+    // El cartel que pregunta es `window.confirm` (contesta que sí): se sale y el pedido queda vacío.
+    await act(async () => botones('Salir de falla')[0].click())
+    await act(async () => {})
+    expect(texto()).toContain('Continuar al cobro')
+    expect(texto()).toContain('Pedido · 0 productos')
+    expect(registrar).toHaveBeenCalledTimes(1)
   })
 })
 
