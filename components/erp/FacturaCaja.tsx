@@ -306,12 +306,14 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
    * La A sale en TICKET (Bruno 7-dic: «fc a en formato ticket»): en la Caja va a la térmica; en Areben Gestión, el mismo
    * papel de 80 mm como PDF. La B sigue en A4.
    */
+  const mayorista = ficha?.venta.canal === 'mayorista' || ficha?.venta.origen === 'mayorista'
   const sacar = (f0: FacturaEmitida) => {
     // La línea decide el logo (Stunned o Zattia): la factura recién hecha ⛔ la trae, la pantalla sí.
     const f = { ...f0, linea: f0.linea ?? (tienda === 'stunned' ? 'stunned' : undefined) }
-    return !vaEnTicket(f) ? descargarFactura(f) : desdeCaja ? imprimirFacturaTicket(f) : bajarFacturaTicket(f)
+    // La de un MAYORISTA sale en A4, como desde el panel (Darío 21-dic: la de Juan Dotti salió en ticket).
+    return !vaEnTicket(f) || mayorista ? descargarFactura(f) : desdeCaja ? imprimirFacturaTicket(f) : bajarFacturaTicket(f)
   }
-  const rotulo = (f: FacturaEmitida, pdf = 'Descargar PDF') => (vaEnTicket(f) && desdeCaja ? 'Imprimir' : pdf)
+  const rotulo = (f: FacturaEmitida, pdf = 'Descargar PDF') => (vaEnTicket(f) && desdeCaja && !mayorista ? 'Imprimir' : pdf)
   const bajar = (f: FacturaEmitida) => correr(() => sacar(f), 'No se pudo hacer el PDF.')
 
   return (
