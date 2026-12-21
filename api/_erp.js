@@ -2481,7 +2481,7 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
-    // La FALLA de una clienta, con envío (Bruno 18/19/20-dic, Tablero 2557 parte 6): `api/_erp-falla-envio.js`. Sólo Bruno (`veFallaEnvio`).
+    // La FALLA de una clienta, con envío (Bruno 18/19/20-dic, Tablero 2557 parte 6): `api/_erp-falla-envio.js`. Abierta al equipo desde el 21-dic (`veFallaEnvio`).
     const pideFalla = req.method === 'GET' ? req.query.vista === 'falla-envio' : ACCIONES_FALLA.includes(body.accion)
     if (pideFalla) {
       const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
