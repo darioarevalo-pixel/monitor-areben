@@ -1,6 +1,6 @@
 /**
  * LA FALLA DE UNA CLIENTA, CON ENVÍO (Bruno 18/19/20-dic-2026, Tablero 2557 parte 6). ⛔ Archivo `_`: NO es una ruta; lo monta `api/_erp.js`,
- * que deja pasar sólo a quien la ve (`veFallaEnvio`: hoy, sólo Bruno).
+ * que deja pasar sólo a quien la ve (`veFallaEnvio`: abierta al equipo desde el 21-dic).
  *
  *   GET  ?recurso=erp&vista=falla-envio&marca=…&id=<venta>          lo que abre «Registrar falla»: productos, plazo y entrega
  *   POST { accion: 'falla-registrar', marca, ventaId, ref, fotos: [url], nota?, lineas: [{ lineaId, cantidad }] }
