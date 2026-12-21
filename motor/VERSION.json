@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "efc7f715e68decdffa60e2cb387c4aca95f71675",
-  "traido_en": "2026-12-20T23:22:02.554Z",
+  "commit": "879f72e56b18e61de26392721fd5d41a12b76b91",
+  "traido_en": "2026-12-21T01:32:50.235Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -85,8 +85,8 @@
     "venta/diferencia.core.mjs": "85cdaf1f54386584ea6df72c78e98d0c300a126e6450b919e0d344da7680d25e",
     "venta/diferencia.mjs": "4cf2472cf43aa88c4ea0d3c753d87c509ffe35115597e0beb0c364fcd39788ea",
     "venta/facturar.mjs": "0d742f45019ca762208cc4b99ba83ae9ffd3003347afd7192f05ba764451e9d4",
-    "venta/falla-envio.core.mjs": "19b8211dc2b8426442a778eaec5e80ea2d644c6e7d60f5db12219cc9e2722917",
-    "venta/falla-envio.mjs": "1381b57cf2d539ae8c9ccf58c3e35cc27b5f4be1e83798040a88dbe3affd330d",
+    "venta/falla-envio.core.mjs": "e37aa702c935c3d4d5f9c67ae3cb4e14534c4589d1480dc37a8e34cd7a368b0e",
+    "venta/falla-envio.mjs": "e74316e3c0b7a1dee8e551babe5ab66ddaf35f0a5ef0f9431854d8937d0ff08e",
     "venta/ficha.mjs": "71cd917ffc183b0a4e70a360a1fe6aae61de6abe12d7d8aacc852ac5c5e52052",
     "venta/pago-tn.mjs": "fd95fdc62e76dec3879bbb115019e39256ba3ef7658303bf5aa1f976686dc0fc",
     "venta/pagos-fuente.mjs": "b52c759bd48690982598834c1e7e7e7630cfbd6fa6ad2029783f2f962d3aae0d",

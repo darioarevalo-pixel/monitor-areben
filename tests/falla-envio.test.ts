@@ -1,6 +1,6 @@
 // LA FALLA CON ENVÍO en el monitor (Tablero 2557 parte 6): quién la ve, los pasos de la ficha, los mensajes y el permiso de cada acción.
 import { describe, expect, it } from 'vitest'
-import { botonFalla, cancelaFalla, hechosDeFalla, mensajeDeOferta, mensajeFalla, pasosFalla, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
+import { botonFalla, cancelaFalla, fallaSinCostos, hechosDeFalla, mensajeDeOferta, mensajeFalla, motivoTexto, pasosFalla, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { ERP_PERMISOS, permisoErpDe } from '../lib/permisos.core.js'
 import { ofertaDe, REGLA_FALLA } from '../motor/venta/falla-envio.core.mjs'
 
@@ -69,5 +69,19 @@ describe('falla con envío', () => {
     expect(permisoErpDe({ method: 'POST', accion: 'falla-revisar' })).toBe('revisar-falla')
     expect(permisoErpDe({ method: 'GET', vista: 'falla-envio' })).toBe('cambiar')
     expect(ERP_PERMISOS['revisar-falla']).toEqual(['administracion'])
+  })
+
+  it('los costos salen sólo para Administración; el mensaje a la clienta sigue igual (Bruno 20-dic)', () => {
+    const oferta = ofertaDe({ lineas: base.lineas, envio: 8918, envioCosto: 8918, entrega: 'otra_provincia', uso: 'se_usa', regla: REGLA_FALLA.bdi })
+    const f = { ...base, estado: 'aceptada', uso: 'se_usa', detalle: { ...base.detalle, envio: 8918, envio_costo: 8918, cobro: { total: 28898, comision: 900, plataforma: 300 } }, numeros: { regla: { ...REGLA_FALLA.bdi }, oferta, motivo: { k: 'despegada' } } }
+    const sin = fallaSinCostos(f)
+    const texto = JSON.stringify(sin)
+    expect(sin.lineas[0].costo).toBeNull()
+    expect(sin.numeros.regla).toBeUndefined()
+    expect(sin.detalle.envio_costo).toBeUndefined()
+    expect(sin.detalle.cobro).toBeUndefined()
+    for (const k of ['gana', 'costo', 'techo', 'cuesta', 'envio_referencia', 'costoLista']) expect(texto).not.toMatch(new RegExp(`"${k}":(?!null)`))
+    expect(mensajeDeOferta(sin)).toBe(mensajeDeOferta(f))
+    expect(motivoTexto(sin)).toBe('Despegada')
   })
 })

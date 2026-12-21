@@ -13,6 +13,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { enTransaccion } from './cambio-envio.mjs'
+import { fuentePagos } from './pagos-fuente.mjs'
 import { entregaDe, frenoRespuesta, frenoRevisar, ofertaDe, REGLA_FALLA } from './falla-envio.core.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -101,9 +102,15 @@ export async function registrarFalla(db, e) {
       filas.push({ venta_linea_id: l.id, product_id: l.product_id, size_id: l.size_id, sku: l.sku, nombre: texto(p.nombre, 200), cantidad: Number(p.cantidad),
         pagado: r2((l.importe / l.cantidad) * factor), costo: l.costo_unitario })
     }
+    // Lo cobrado en la venta, con su comisión real y lo que se quedó Tienda Nube (sql/061), para la ganancia (Bruno 20-dic).
+    const fuente = await fuentePagos(db)
+    const [{ hay_plataforma }] = await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = $1 and column_name = 'costo_plataforma') as hay_plataforma`, [fuente])
+    const [c] = await q(db, `select coalesce(sum(monto), 0)::float as total, coalesce(sum(comision), 0)::float as comision, ${hay_plataforma ? 'coalesce(sum(costo_plataforma), 0)::float' : '0::float'} as plataforma,
+        coalesce(sum(monto) filter (where comision is null and monto > 0 and medio in ('debito', 'credito', 'mp', 'pagonube')), 0)::float as sin_comision from ${fuente} where venta_id = $1`, [v.id])
     const entrega = entregaDe({ envio_tipo: v.envio_tipo, envio: v.envio, envio_costo: v.envio_costo, envio_nombre: texto(e.envio_nombre, 200), provincia: v.envio_provincia })
     const id = randomUUID()
-    const detalle = { entregada: texto(e.detalle?.entregada, 40), vence: texto(e.detalle?.vence, 40), envio: v.envio ?? 0, envio_costo: v.envio_costo ?? 0, provincia: v.envio_provincia ?? null }
+    const detalle = { entregada: texto(e.detalle?.entregada, 40), vence: texto(e.detalle?.vence, 40), envio: v.envio ?? 0, envio_costo: v.envio_costo ?? 0, provincia: v.envio_provincia ?? null,
+      cobro: { total: r2(c.total), comision: r2(c.comision), plataforma: r2(c.plataforma), sin_comision: r2(c.sin_comision) } }
     await q(db, `insert into falla_envio (id, empresa_id, marca, venta_id, entrega, fotos, nota, detalle, ref, prueba, usuario)
       values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $9, $10, $11)`,
     [id, v.empresa_id, v.marca, v.id, entrega, JSON.stringify(fotos), texto(e.nota, 1000), JSON.stringify(detalle), ref, v.prueba, usuario])
@@ -135,12 +142,13 @@ async function sobreFalla(db, e, fn) {
 }
 
 /**
- * Administración: `{ id, marca, usuario, ref, decision: 'aceptar' | 'rechazar', uso?: 'se_usa' | 'no_se_usa', motivo? }`. Al aceptar se calcula la
- * oferta con la regla de HOY y queda guardada con sus números.
+ * Administración: `{ id, marca, usuario, ref, decision: 'aceptar' | 'rechazar', uso?: 'se_usa' | 'no_se_usa', motivo_falla?, motivo_texto?, motivo? }`.
+ * Al aceptar se calcula la oferta con la regla de HOY y queda guardada con sus números y el MOTIVO de la falla (en `numeros`: ⛔ migración).
+ * `motivo` es el del rechazo.
  */
 export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   const freno = frenoRevisar(f, e)
-  if (freno) return falla(f.estado !== 'revisar' ? 'YA_REVISADA' : 'ENTRADA_INVALIDA', freno, e.decision === 'aceptar' ? 'uso' : e.decision === 'rechazar' ? 'motivo' : 'decision')
+  if (freno) return falla(f.estado !== 'revisar' ? 'YA_REVISADA' : 'ENTRADA_INVALIDA', freno, /motivo de la falla|cuál es el motivo/.test(freno) ? 'motivo_falla' : e.decision === 'aceptar' ? 'uso' : e.decision === 'rechazar' ? 'motivo' : 'decision')
   if (e.decision === 'rechazar') {
     const motivo = texto(e.motivo, 500)
     await q(db, `update falla_envio set estado = 'rechazada', motivo_rechazo = $2, revisado_por = $3, revisado_en = now(), actualizado_en = now() where id = $1`, [f.id, motivo, x.usuario])
@@ -148,11 +156,12 @@ export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
     return { ok: true }
   }
   const regla = REGLA_FALLA[f.marca] ?? REGLA_FALLA.bdi
-  const oferta = ofertaDe({ lineas: f.lineas, envio: f.detalle?.envio ?? 0, envioCosto: f.detalle?.envio_costo ?? 0, entrega: f.entrega, uso: e.uso, regla })
-  const numeros = { regla: { cupon: regla.cupon, plata: regla.plata, costoLista: regla.costoLista, propuesta: !!regla.propuesta }, oferta }
+  const oferta = ofertaDe({ lineas: f.lineas, envio: f.detalle?.envio ?? 0, envioCosto: f.detalle?.envio_costo ?? 0, entrega: f.entrega, uso: e.uso, regla, cobro: f.detalle?.cobro ?? null })
+  const motivo = { k: e.motivo_falla, ...(e.motivo_falla === 'otro' ? { texto: texto(e.motivo_texto, 120) } : {}) }
+  const numeros = { regla: { cupon: regla.cupon, plata: regla.plata, costoLista: regla.costoLista, propuesta: !!regla.propuesta }, oferta, motivo }
   await q(db, `update falla_envio set estado = 'aceptada', uso = $2, numeros = $3::jsonb, revisado_por = $4, revisado_en = now(), actualizado_en = now() where id = $1`,
     [f.id, e.uso, JSON.stringify(numeros), x.usuario])
-  await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso }, ...x })
+  await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso, motivo }, ...x })
   return { ok: true }
 })
 
@@ -171,7 +180,7 @@ export const ofrecerFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
  */
 export const responderFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   const freno = frenoRespuesta(f, e, { admin: !!e.admin })
-  if (freno) return falla('ENTRADA_INVALIDA', freno, /monto|techo|cupón llega/i.test(freno) ? 'monto' : /código/.test(freno) ? 'codigo' : 'respuesta')
+  if (freno) return falla('ENTRADA_INVALIDA', freno, /monto|máximo|cupón llega/i.test(freno) ? 'monto' : /código/.test(freno) ? 'codigo' : 'respuesta')
   const detalle = { respuesta: e.respuesta, monto: e.monto != null && e.monto !== '' ? r2(e.monto) : null, codigo: texto(e.codigo, 60), nota: texto(e.nota, 500) }
   await q(db, `update falla_envio set respuesta = $2, estado = $3, actualizado_en = now() where id = $1`, [f.id, e.respuesta, e.respuesta === 'no_contesta' ? 'aceptada' : 'resuelta'])
   await evento(db, f, { que: 'respuesta', detalle, ...x })

@@ -1576,17 +1576,18 @@ export const cambiarTN = (c: {
 
 // ── LA FALLA DE UNA CLIENTA, CON ENVÍO (Bruno 18/19/20-dic-2026, Tablero 2557 parte 6; `api/_erp-falla-envio.js`) ──
 export type EntregaFalla = 'local' | 'santa_fe' | 'otra_provincia' | 'sin_provincia'
+/** La oferta guardada al aceptar. Los costos (`costo`, `gana`, `cuesta`, `techo`) llegan sólo a Administración (`fallaSinCostos`). */
 export type OfertaFalla = {
-  pagado: number; costo: number; envio: number; envio_referencia: number; gana: number; sin_costo: boolean
-  local: { cuesta: number } | null; cupon: { monto: number; cuesta: number }; dinero: { primera: number; techo: number } | null
-  enviar: { cuesta: number }; todo: { monto: number }
+  pagado: number; costo?: number; envio: number; envio_referencia?: number; gana?: number; sin_costo?: boolean
+  local: { cuesta?: number } | null; cupon: { monto: number; cuesta?: number }; dinero: { primera: number; techo?: number } | null
+  enviar?: { cuesta: number }; todo: { monto: number }
 }
 export type FallaEnvio = {
   id: string; marca: string; venta_id: string; venta_numero: number; estado: 'revisar' | 'aceptada' | 'rechazada' | 'resuelta' | 'cancelada'; entrega: EntregaFalla
   uso: 'se_usa' | 'no_se_usa' | null; fotos: string[]; nota: string | null; motivo_rechazo: string | null
   respuesta: 'cupon' | 'dinero' | 'enviar' | 'todo' | 'local' | 'mal_preparado' | 'no_contesta' | null
-  numeros: { regla: { cupon: number; plata: number; costoLista: number; propuesta: boolean }; oferta: OfertaFalla } | null
-  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number; provincia?: string | null } | null
+  numeros: { regla?: { cupon: number; plata: number; costoLista: number; propuesta: boolean }; oferta: OfertaFalla | null; motivo?: { k: string; texto?: string } | null } | null
+  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number; provincia?: string | null; cobro?: { total: number; comision: number; plataforma: number; sin_comision?: number } | null } | null
   usuario: string; creado_en: string; revisado_por: string | null; revisado_en: string | null; ofrecida_en?: string | null
   lineas: Array<{ n: number; linea_id: string; nombre: string; cantidad: number; pagado: number; costo: number | null }>
   eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
