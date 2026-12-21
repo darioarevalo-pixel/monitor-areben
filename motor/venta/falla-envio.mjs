@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { enTransaccion } from './cambio-envio.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
-import { entregaDe, frenoRespuesta, frenoRevisar, ofertaDe, pideVuelve, REGLA_FALLA } from './falla-envio.core.mjs'
+import { entregaDe, frenoPropuesta, frenoRespuesta, frenoRevisar, ofertaDe, pideVuelve, REGLA_FALLA } from './falla-envio.core.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -35,8 +35,10 @@ const SQL_FALLAS = `select f.id::text, f.marca, f.venta_id::text, f.estado, f.en
 async function completas(db, filas) {
   if (!filas.length) return []
   const ids = filas.map((f) => f.id)
-  const lineas = await q(db, `select falla_id::text, n, venta_linea_id::text as linea_id, product_id::text, size_id::text, sku, nombre, cantidad, pagado::float, costo::float
-    from falla_envio_linea where falla_id = any($1::uuid[]) order by n`, [ids])
+  // `lista`: el precio de la línea de la venta, antes del descuento del pedido (Bruno 21-dic: el cupón sale de la lista).
+  const lineas = await q(db, `select l.falla_id::text, l.n, l.venta_linea_id::text as linea_id, l.product_id::text, l.size_id::text, l.sku, l.nombre, l.cantidad, l.pagado::float, l.costo::float,
+      vl.importe::float / nullif(vl.cantidad, 0) as lista
+    from falla_envio_linea l left join venta_linea vl on vl.id = l.venta_linea_id where l.falla_id = any($1::uuid[]) order by l.n`, [ids])
   const eventos = await q(db, `select falla_id::text, que, detalle, usuario, en from falla_envio_evento where falla_id = any($1::uuid[]) order by en, id`, [ids])
   return filas.map((f) => ({ ...f, lineas: lineas.filter((l) => l.falla_id === f.id), eventos: eventos.filter((e) => e.falla_id === f.id) }))
 }
@@ -92,8 +94,9 @@ export async function registrarFalla(db, e) {
 
     const lineas = await q(db, `select id::text, product_id::text, size_id::text, sku, cantidad, importe::float, costo_unitario::float from venta_linea where venta_id = $1 and cantidad > 0`, [v.id])
     const abiertas = await lineasEnFalla(db, pide.map((l) => l.linea_id.toLowerCase()))
-    // Lo pagado por unidad: el importe de la línea con el descuento del pedido repartido (total / subtotal).
-    const factor = v.subtotal > 0 ? Math.min(1, v.total / v.subtotal) : 1
+    // Lo pagado por unidad: el importe de la línea con el descuento del pedido repartido. 🔴 El total trae el ENVÍO adentro: sin restarlo, en un
+    // pedido con envío pago la cuenta daba más de 1 y quedaba el precio de lista (📏 21-dic, BDI #34481: pagó $ 12.997, se guardó $ 16.990).
+    const factor = v.subtotal > 0 ? Math.max(0, Math.min(1, (v.total - (Number(v.envio) || 0)) / v.subtotal)) : 1
     const filas = []
     for (const [i, p] of pide.entries()) {
       const l = lineas.find((x) => x.id === p.linea_id.toLowerCase())
@@ -168,12 +171,20 @@ export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   return { ok: true }
 })
 
-/** Se le envió la propuesta: `{ id, marca, usuario, ref }`. Sólo aceptada y una vez. */
+/**
+ * Se le envió la propuesta: `{ id, marca, usuario, ref, cupon?, plata?, admin? }`. Sólo aceptada y una vez. `cupon`/`plata`: los montos que se le
+ * ofrecieron (Bruno 21-dic: «eso caso por caso»); sin ellos, los de la regla. Cambiarlos lo hace Administración (`admin`, lo dice el servidor).
+ * Quedan en `numeros.ofrecido`: de ahí salen la respuesta y el mensaje.
+ */
 export const ofrecerFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
-  if (f.estado !== 'aceptada') return falla('ENTRADA_INVALIDA', 'La falla no está aceptada')
   if (f.ofrecida_en) return falla('YA_OFRECIDA', 'La propuesta ya se envió')
-  await q(db, `update falla_envio set ofrecida_en = now(), actualizado_en = now() where id = $1`, [f.id])
-  await evento(db, f, { que: 'ofrecida', detalle: null, ...x })
+  const freno = frenoPropuesta(f, { cupon: e.cupon ?? null, plata: e.plata ?? null }, { admin: e.admin === true })
+  if (freno) return falla('ENTRADA_INVALIDA', freno, /cupón/.test(freno) ? 'cupon' : /devoluci|devolver/.test(freno) ? 'plata' : null)
+  const o = f.numeros.oferta
+  const ofrecido = { cupon: e.cupon == null ? o.cupon.monto : Number(e.cupon), plata: f.uso === 'se_usa' ? (e.plata == null ? o.dinero?.primera ?? null : Number(e.plata)) : null }
+  await q(db, `update falla_envio set ofrecida_en = now(), numeros = numeros || jsonb_build_object('ofrecido', $2::jsonb), actualizado_en = now() where id = $1`,
+    [f.id, JSON.stringify(ofrecido)])
+  await evento(db, f, { que: 'ofrecida', detalle: ofrecido, ...x })
   return { ok: true }
 })
 
