@@ -11,6 +11,7 @@
 // `_tn-ignorados.js` y acá solo se despacha. La auth la valida cada handler.
 //
 //   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|mp-aviso|repo-armado|reportes|errores|tn-erp|prospectos|sesion&...
+import { medirPedido } from '../lib/tiempos.core.js';
 import ignorados from './_tn-ignorados.js';
 import disenos from './_disenos.js';
 import disenosRondas from './_disenos-rondas.js';
@@ -292,5 +293,6 @@ export default async function handler(req, res) {
   if (!destino) {
     return res.status(400).json({ error: `recurso inválido (usá ${Object.keys(RECURSOS).join(', ')})` });
   }
-  return destino(req, res);
+  // Una línea `[tiempos]` en el log por pedido: dónde se van los segundos (Bruno 21-dic). Ver `lib/tiempos.core.js`.
+  return medirPedido(recurso, req, res, () => destino(req, res));
 }
