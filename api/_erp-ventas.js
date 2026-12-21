@@ -185,8 +185,10 @@ const COLUMNAS_027 = 'vendedor, entrega, facturar, notas'
 const COLUMNAS_LISTA = 'id, numero, cliente_id, marca, tipo, estado, origen, origen_ref, canal, deposito, total, prueba, usuario, ocurrida_en, gn_sale_id, detalle, pagos, facturas, cliente, tiene_cambio, venta_original_id'
 
 /** Las ventas con la diferencia de un «Cambiar producto» sin cerrar: id → `{ pendiente, forma, pide_plata_en }`. Sin la sql/105, ninguna. */
-async function diferenciasPendientes(sb) {
-  const r = await sb.from('venta_diferencia_vigente').select('venta_id, pendiente, forma, pide_plata_en').eq('prueba', false).or('pendiente.gt.0.01,pendiente.lt.-0.01').limit(1000)
+async function diferenciasPendientes(sb, ids = null) {
+  // Con `ids` (una venta: la ficha de Posventa) se filtra: la vista entera tarda 1,3-2,5 s y filtrada ~0,3 s (medido 21-dic).
+  const q = sb.from('venta_diferencia_vigente').select('venta_id, pendiente, forma, pide_plata_en').eq('prueba', false).or('pendiente.gt.0.01,pendiente.lt.-0.01')
+  const r = await (ids ? q.in('venta_id', ids) : q).limit(1000)
   if (r.error) {
     if (r.error.code !== '42P01' && r.error.code !== 'PGRST205') console.error('[erp] ventas: diferencias', r.error.message)
     return new Map()
@@ -214,20 +216,27 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   // dos veces»): cada venta del paralelo ya está como la real traída de GN (Zattia 2→21-nov: 672 de prueba junto a 722 `gn`).
   const deLinea = (q) => (linea ? q.eq('marca', linea) : q).eq('prueba', false)
   const leer = (cols) => leerTodo(sb, 'venta_ficha', (q) => deLinea(ids ? q.select(cols).in('id', ids) : q.select(cols).gte('ocurrida_en', r.desde).lt('ocurrida_en', r.hasta)).order('ocurrida_en', { ascending: false }).order('id'))
+  // Lo que ⛔ mira el mes (vueltas, devoluciones, diferencias, cambios con envío) se lee A LA PAR de las ventas (21-dic): eran cuatro
+  // lecturas en fila (~2,5 s en caliente) que ⛔ dependen entre sí ni de las ventas. Con `ids` (el buscador, la ficha de Posventa) se
+  // leen las de ESAS ventas donde se puede: la fila tiene que salir igual que en la lista.
+  const extras = Promise.all([
+    deps.sb ? { data: [] } : ids ? sb.from('venta_vuelta_pendiente').select('venta_id, vuelta').in('venta_id', ids) : sb.from('venta_vuelta_pendiente').select('venta_id, vuelta'),
+    // «Pendiente de devolución» (Bruno 14-dic, motor sql/104): también de cualquier mes, hasta que Administración la registra.
+    deps.sb ? new Map() : devolucionesPendientes(sb),
+    // La DIFERENCIA de un «Cambiar producto» sin cerrar (Bruno 14-dic, motor sql/105): tampoco mira el mes («Pendientes»).
+    deps.sb && !deps.diferencias ? new Map() : (deps.diferencias ?? diferenciasPendientes)(sb, ids),
+    // Los cambios con envío en curso (sql/106): sólo para quien los ve (`deps.conCambiosEnvio`), tampoco miran el mes.
+    deps.conCambiosEnvio ? cambiosEnvioEnCurso(sb) : new Map(),
+  ])
+  extras.catch(() => {}) // si las ventas tiran antes, el rechazo ⛔ queda suelto; el await de abajo lo sigue tirando
   // Con la 027 la vista trae lo editable y las notas vigentes; sin ella (otra base, antes de aplicarla) sigue con lo de antes.
   const ventas = await leer(`${COLUMNAS_LISTA}, ${COLUMNAS_027}`).catch(() => leer(COLUMNAS_LISTA))
   marcar('ventas')
   // §17: las anuladas que esperan el desarme (o volver) entran SIEMPRE, sean del mes que sean: hasta escanearlas, alguien
   // tiene que hacer algo. Sin la 028 (otra base) la vista ⛔ está y ⛔ hay ninguna.
-  // Con `ids` (el buscador, la ficha de Posventa) se leen las de ESAS ventas: la fila tiene que salir igual que en la lista.
-  const pendientes028 = deps.sb ? { data: [] } : ids ? await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta').in('venta_id', ids) : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
+  const [pendientes028, aDevolver, diferencias, cambiosEnvio] = await extras
+  marcar('pendientes')
   const vueltas = new Map((pendientes028.error ? [] : pendientes028.data).map((x) => [x.venta_id, x.vuelta]))
-  // «Pendiente de devolución» (Bruno 14-dic, motor sql/104): también de cualquier mes, hasta que Administración la registra.
-  const aDevolver = deps.sb ? new Map() : await devolucionesPendientes(sb)
-  // La DIFERENCIA de un «Cambiar producto» sin cerrar (Bruno 14-dic, motor sql/105): tampoco mira el mes («Pendientes»).
-  const diferencias = deps.sb && !deps.diferencias ? new Map() : await (deps.diferencias ?? diferenciasPendientes)(sb)
-  // Los cambios con envío en curso (sql/106): sólo para quien los ve (`deps.conCambiosEnvio`), tampoco miran el mes.
-  const cambiosEnvio = deps.conCambiosEnvio ? await cambiosEnvioEnCurso(sb) : new Map()
   const delPeriodo = new Set(ventas.map((v) => v.id))
   const fuera = [...new Set([...vueltas.keys(), ...(ids ? [] : aDevolver.keys()), ...(ids ? [] : diferencias.keys()), ...(ids ? [] : cambiosEnvio.keys())])].filter((id) => !ventas.some((v) => v.id === id))
   if (fuera.length) ventas.push(...await enTandas(fuera, (t) => leerTodo(sb, 'venta_ficha', (q) => deLinea(q.select(COLUMNAS_LISTA).in('id', t)).order('id'))))

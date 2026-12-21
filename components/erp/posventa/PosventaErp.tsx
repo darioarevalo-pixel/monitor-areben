@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink, EmptyState, Esqueleto, Field, Input, Modal, Notice, Select, color } from '@/components/ui'
-import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, puedeAbrirReclamo } from './ResolverPosventa'
+import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, precargarVenta, puedeAbrirReclamo } from './ResolverPosventa'
 import { useSesion } from '@/components/SesionProvider'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import type { AccionVuelta } from '@/components/erp/stock/ARecibir'
@@ -142,6 +142,9 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
   const grupos = porPedido(buscadas.filter((i) => enPestania(i, pestania, ahora))) as Array<{ clave: string; pedido: string | null; cliente: string | null; proveedor: string | null; marca: string; incidencias: Incidencia[] }>
   const tabs = PESTANIAS.map((p) => ({ ...p, n: deLinea.filter((i) => enPestania(i, p.key, ahora)).length }))
   const actual = abierta ? (todas ?? []).find((i) => i.id === abierta) ?? null : null
+  // Al abrir el detalle de un caso con venta, su ficha se empieza a leer ya (⛔ espera al botón).
+  const ventaDelActual = actual?.abrir?.a === 'venta' ? actual.abrir.id : null
+  useEffect(() => { if (ventaDelActual) precargarVenta(marca, ventaDelActual).catch(() => {}) }, [marca, ventaDelActual])
   const alGuardar = (inc: Incidencia) => setTodas((xs) => (inc.estado === 'abierta' ? [...(xs ?? []).filter((x) => x.id !== inc.id), inc] : (xs ?? []).filter((x) => x.id !== inc.id)))
 
   if (error && !todas) return <Notice tone="danger">{error}</Notice>

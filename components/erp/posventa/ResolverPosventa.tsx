@@ -19,6 +19,20 @@ import { veRedespacho } from '@/lib/erp/redespacho.core.js'
 
 type IrACaja = (que: 'cambio' | 'factura', ventaId?: string, falla?: Parameters<React.ComponentProps<typeof FichaVenta>['irACaja']>[2]) => void
 
+/**
+ * La fila de la venta se empieza a leer al abrir el DETALLE del caso (`precargarVenta`), ⛔ al tocar «Revisar falla»: mientras se lee
+ * el detalle ya viene en camino. Vale 60 s; después se lee de nuevo (lo hecho en la ficha la cambia).
+ */
+const precargas = new Map<string, { en: number; p: ReturnType<typeof leerVentaDeLista> }>()
+export function precargarVenta(marca: MarcaErp, id: string) {
+  const k = `${marca}/${id}`, c = precargas.get(k)
+  if (c && Date.now() - c.en < 60_000) return c.p
+  const p = leerVentaDeLista(marca, id)
+  p.catch(() => precargas.delete(k))
+  precargas.set(k, { en: Date.now(), p })
+  return p
+}
+
 /** La ficha de la venta, la MISMA de Ventas, con su fila leída sola (`venta-una`: ⛔ la lista del día, que tardaba ~7-10 s). */
 export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }: {
   marca: MarcaErp; abrir: Extract<AbrirPosventa, { a: 'venta' }>; irACaja?: IrACaja; onIr?: (a: AbrirPosventa) => void
@@ -30,7 +44,8 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   const [version, setVersion] = useState(0)
   useEffect(() => {
     let vivo = true
-    leerVentaDeLista(marca, abrir.id)
+    // La primera vez, lo precargado al abrir el detalle; al releer (algo cambió en la ficha), de nuevo.
+    ;(version === 0 ? precargarVenta(marca, abrir.id) : leerVentaDeLista(marca, abrir.id))
       .then((d) => { if (vivo) setDatos({ fila: d.filas.find((f: FilaVentaLista) => f.id === abrir.id) ?? null, puede: d.puede }) })
       .catch((e) => { if (vivo) setError((e as Error).message) })
     return () => { vivo = false }
