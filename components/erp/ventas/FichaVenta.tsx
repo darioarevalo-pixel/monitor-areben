@@ -36,7 +36,7 @@ import { botonFalla, hechosDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
 import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
 import { EtiquetaRedespacho, NoVolvioRedespacho, PrepararRedespacho, ReclamoRedespacho, RecibirRedespacho, TarjetaRedespacho, VentanaRedespacho, type VentanaRed } from './Redespacho'
-import { hechosDeRedespacho } from '@/lib/erp/redespacho.core.js'
+import { aRedespacho, esRedespacho, hechosDeRedespacho } from '@/lib/erp/redespacho.core.js'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
@@ -162,16 +162,18 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   // Entregada: «En el local» (la Caja) o «Con envío» (Bruno 17-dic, Tablero 2557). A quien ⛔ lo ve le abre la Caja, como siempre.
   const eligeDonde = conEnvio && enElLocal && !!pedidoTN && !fila.prueba
   const [donde, setDonde] = useState<'pregunta' | 'envio' | null>(null)
-  const enCambio = extra?.cambiosEnvio?.find((c) => c.estado === 'en_curso') ?? null
+  // El REDESPACHO se guarda como un cambio con envío (motivo «Redespacho»): tiene su tarjeta propia, ⛔ la del cambio.
+  const cambiosEnvio = extra?.cambiosEnvio?.filter((c) => !esRedespacho(c))
+  const enCambio = cambiosEnvio?.find((c) => c.estado === 'en_curso') ?? null
   // Cancelados con plata adentro (Bruno 17-dic): siguen a la vista hasta que Administración la devuelve. Los que ya salieron quedan siempre.
-  const conPlata = extra?.cambiosEnvio?.filter((c) => c.estado === 'cerrado' || (c.estado === 'cancelado' && (c.plata?.a_devolver ?? 0) > 0)) ?? []
+  const conPlata = cambiosEnvio?.filter((c) => c.estado === 'cerrado' || (c.estado === 'cancelado' && (c.plata?.a_devolver ?? 0) > 0)) ?? []
   // El que ya salió cobrado con comprobante también espera su pago.
   const esperaPago = enCambio ?? conPlata.find((c) => c.estado === 'cerrado' && esperaPagoCambio(c)) ?? null
   const posiblesEnvio = usePagosPosiblesEnvio(marca, esperaPago, puedeErp('cobrar'), version)
   const [ventanaEnvio, setVentanaEnvio] = useState<{ que: QuePlata; id: string } | null>(null)
   /** «Enviar otro» de una falla (parte 6c): abre «Cambiar producto» con la falla. */
   const [enviarFalla, setEnviarFalla] = useState<FallaParaEnviar | null>(null)
-  const cambioAbierto = ventanaEnvio ? extra?.cambiosEnvio?.find((c) => c.id === ventanaEnvio.id) ?? null : null
+  const cambioAbierto = ventanaEnvio ? cambiosEnvio?.find((c) => c.id === ventanaEnvio.id) ?? null : null
   // ⚡ La ficha queda con lo que devolvió el guardado: releerla entera tarda (la venta, Tienda Nube y las cuentas).
   const conCambio = (aviso: string, c: CambioEnvio) => {
     setExtra((x) => (x ? { ...x, cambiosEnvio: [...(x.cambiosEnvio ?? []).filter((k) => k.id !== c.id), c] } : x))
@@ -190,10 +192,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   }
   // El REDESPACHO (Bruno 21-dic): volver a mandar lo mismo; entrada propia, ⛔ dentro de «Cambiar producto».
   const [ventanaRed, setVentanaRed] = useState<{ que: 'nuevo' | VentanaRed; id?: string } | null>(null)
-  const redespachos = extra?.redespachos ?? []
+  // `extra.redespachos`: los de la maqueta (su servidor de prueba); los de verdad salen de los cambios.
+  const redespachos: Redespacho[] = [...(extra?.redespachos ?? []), ...(extra?.cambiosEnvio ?? []).filter(esRedespacho).map((c) => aRedespacho(c) as Redespacho)]
   const redAbierto = ventanaRed?.id ? redespachos.find((r) => r.id === ventanaRed.id) ?? null : null
-  const conRed = (aviso: string, r: Redespacho) => {
-    setExtra((x) => (x ? { ...x, redespachos: [r, ...(x.redespachos ?? []).filter((k) => k.id !== r.id)] } : x))
+  const conRed = (aviso: string, r: Redespacho, c?: CambioEnvio) => {
+    setExtra((x) => (!x ? x : c ? { ...x, cambiosEnvio: [...(x.cambiosEnvio ?? []).filter((k) => k.id !== c.id), c] }
+      : { ...x, redespachos: [r, ...(x.redespachos ?? []).filter((k) => k.id !== r.id)] }))
     setVentanaRed(null)
     onCambio(aviso)
   }
@@ -283,6 +287,14 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       const r = await cancelarCambioEnvio(marca, enCambio.id), debe = r.cambio.plata?.a_devolver ?? 0
       conCambio(`Cambio de la venta ${fila.ref} cancelado.${debe > 0 ? ` Pendiente de devolución: ${plata(debe)}.` : ''}`, r.cambio)
     }, 'No se pudo cancelar el cambio.')
+  }
+  async function cancelarRed(r: Redespacho) {
+    const ok = await confirmar({ titulo: `¿Cancelar el redespacho de la venta ${fila.ref}?`, mensaje: `${r.lineas.map((l) => l.nombre).join('\n')}\nReservado → Disponible`, ok: 'Cancelar redespacho', cancelar: 'Volver', tono: 'danger' })
+    if (!ok) return
+    await correr(async () => {
+      const x = await cancelarCambioEnvio(marca, r.id)
+      conRed(`Redespacho de la venta ${fila.ref} cancelado.`, aRedespacho(x.cambio) as Redespacho, x.cambio)
+    }, 'No se pudo cancelar el redespacho.')
   }
   const pendienteDev = dev?.pendiente && !dev.pendiente.registradaEn ? dev.pendiente : null
   async function registrarDev() {
@@ -411,7 +423,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
-  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(extra?.cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d, cuando: cuandoCorto }), ...hechosDeFalla(fallas, { plata }), ...hechosDeRedespacho(redespachos, { plata })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
+  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d, cuando: cuandoCorto }), ...hechosDeFalla(fallas, { plata }), ...hechosDeRedespacho(redespachos, { plata })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
   const nota = extra?.nota ?? fila.nota
   // El importe de cada producto YA tiene restado su descuento (`nueva-venta.core.js`); el del pago (efectivo, transferencia…)
   // es aparte: base − monto de cada pago. Se detallan los dos.
@@ -599,7 +611,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
                 trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
             )}
             {fallas.filter((f) => f.estado !== 'cancelada').map((f) => <TarjetaFalla key={f.id} f={f} puede={puedeErp} abrir={(que) => setVentanaFalla({ que, id: f.id })} onCancelar={puedeErp('cambiar') ? () => void cancelarFalla(f) : null} />)}
-            {redespachos.filter((r) => r.estado !== 'cancelado').map((r) => <TarjetaRedespacho key={r.id} r={r} puede={puedeErp} abrir={(que) => setVentanaRed({ que, id: r.id })} onCancelar={null} />)}
+            {redespachos.filter((r) => r.estado !== 'cancelado').map((r) => <TarjetaRedespacho key={r.id} r={r} puede={puedeErp} abrir={(que) => setVentanaRed({ que, id: r.id })} onCancelar={!extra?.redespachos?.includes(r) && puedeErp('cambiar') ? () => void cancelarRed(r) : null} />)}
             {cambiosVistos.map((c) => (
               <TarjetaEnvio key={c.id} c={c} trabajando={trabajando} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} onCancelar={c === enCambio && !c.enviado_en && puedeErp('cambiar') ? () => void cancelarEnvio() : null}>
                 <CuentaEnvio c={c} posibles={c.id === esperaPago?.id ? posiblesEnvio : []} cobra={puedeErp('cobrar')} trabajando={trabajando} conectar={(p) => setVentanaEnvio({ que: { conectar: p }, id: c.id })}

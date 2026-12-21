@@ -5,10 +5,10 @@
  *   · `VentanaRedespacho`  Productos · Motivo · Retorno · Envío · Reclamo, y la confirmación (aparta la unidad)
  *   · `TarjetaRedespacho`  en la ficha: sus pasos (Etiqueta → Enviar a preparar → … → Recibir) y el reclamo
  *   · `EtiquetaRedespacho` · `PrepararRedespacho` · `RecibirRedespacho` · `NoVolvioRedespacho` · `ReclamoRedespacho`
- * Las reglas: `lib/erp/redespacho.core.js`. 🔴 MAQUETA (21-dic): sin tabla ni API; la ficha lo muestra sólo con `conRedespacho`.
+ * Las reglas: `lib/erp/redespacho.core.js`; el servidor: `api/_erp-redespacho.js`. La ficha lo muestra con `conRedespacho` (🔒 sólo Bruno, `veRedespacho`).
  */
 import { useEffect, useRef, useState } from 'react'
-import { accionRedespacho, leerRedespacho, type DatosRedespacho, type MarcaErp, type Redespacho } from '@/lib/erp/cliente'
+import { accionRedespacho, leerRedespacho, type CambioEnvio, type DatosRedespacho, type MarcaErp, type Redespacho } from '@/lib/erp/cliente'
 import {
   DIAS_VUELTA_REDESPACHO, ESTADOS_RECLAMO, MOTIVOS_REDESPACHO, RECLAMO_A, RETORNOS_REDESPACHO, SALE_DE, TRANSPORTES_REDESPACHO,
   demorado, diasEsperando, frenoCancelarRedespacho, pasosRedespacho, retornoInicial, tituloRedespacho,
@@ -35,7 +35,7 @@ function Tiles<K extends string>({ op, valor, poner, dos, bajo }: { op: [K, stri
     <button key={k} type="button" aria-pressed={valor === k} className={`tile ${bajo ? 'bajo' : ''} ${valor === k ? 'on' : ''}`} onClick={() => poner(k)}><Cu k={ic} tono={tono} tam="s" />{t}{sub && <small>{sub}</small>}</button>))}</div>
 }
 
-export function VentanaRedespacho({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, r: Redespacho) => void }) {
+export function VentanaRedespacho({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, r: Redespacho, c?: CambioEnvio) => void }) {
   const [d, setD] = useState<DatosRedespacho | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fotoDe = useFotoTN(marca)
@@ -92,7 +92,7 @@ export function VentanaRedespacho({ marca, ventaId, ventaRef, onCerrar, onHecho 
         ...(retorno === 'vuelve' ? { transporte_vuelta: trVuelta, seguimiento_vuelta: vuelta } : {}),
         lineas: elegidos.map((p) => ({ lineaId: p.linea_id, cantidad: p.cantidad })),
       })
-      onHecho(`Redespacho de la venta ${ventaRef}: ${elegidos.length === 1 ? 'reservado' : `${elegidos.length} reservados`} en ${nombreDeposito(deposito)}.`, r.redespacho)
+      onHecho(`Redespacho de la venta ${ventaRef}: ${elegidos.length === 1 ? 'reservado' : `${elegidos.length} reservados`} en ${nombreDeposito(deposito)}.`, r.redespacho, r.cambio)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar el redespacho.')
       if ((e as { codigo?: string })?.codigo) ref.current = null
@@ -205,12 +205,12 @@ export function TarjetaRedespacho({ r, puede, abrir, onCancelar }: { r: Redespac
 }
 
 /** Las ventanas chicas de la tarjeta: guardan y devuelven el redespacho como quedó. */
-type PropsRed = { r: Redespacho; marca: MarcaErp; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, r: Redespacho) => void }
+type PropsRed = { r: Redespacho; marca: MarcaErp; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, r: Redespacho, c?: CambioEnvio) => void }
 function useGuardar(p: PropsRed) {
   const [trabajando, setTrabajando] = useState(false), [error, setError] = useState<string | null>(null)
   const hacer = async (accion: Parameters<typeof accionRedespacho>[0], body: Record<string, unknown>, aviso: string) => {
     setTrabajando(true); setError(null)
-    try { const x = await accionRedespacho(accion, p.marca, { id: p.r.id, ref: `${accion}-${nuevaRef()}`, ...body }); p.onHecho(aviso, x.redespacho) } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+    try { const x = await accionRedespacho(accion, p.marca, { id: p.r.id, ventaId: p.r.venta_id, ref: `${accion}-${nuevaRef()}`, ...body }); p.onHecho(aviso, x.redespacho, x.cambio) } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return { trabajando, error, hacer }
 }
@@ -233,7 +233,7 @@ export function PrepararRedespacho(p: PropsRed) {
   const g = useGuardar(p)
   return (
     <Dialogo titulo={`¿Enviar a preparar el redespacho de la venta ${p.ventaRef}?`} icono="caja" ok="Enviar a preparar" traba={false} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
-      onOk={() => void g.hacer('redespacho-preparar', {}, 'Enviado a preparar.')}>
+      onOk={() => void g.hacer('redespacho-preparar', { seguimiento: p.r.seguimiento }, 'Enviado a preparar.')}>
       <div className="rq">{p.r.lineas.map((l) => <span key={l.n} className="pill t-br">{l.nombre}</span>)}</div>
       <div className="cuentas"><div className="r"><span style={{ color: 'var(--mo-mut)' }}>Sale de</span><span>{nombreDeposito(p.r.deposito)}</span></div>
         <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{p.r.transporte}</span><span className="num">{p.r.seguimiento}</span></div>
@@ -272,12 +272,12 @@ export function NoVolvioRedespacho(p: PropsRed) {
 
 export function ReclamoRedespacho(p: PropsRed) {
   const g = useGuardar(p)
-  const rc = p.r.reclamo
+  const rc = p.r.reclamo ?? { id: '', a: null, codigo: null, monto: 0, estado: 'pendiente' as EstadoReclamo }
   const [a, setA] = useState(rc.a ?? ''), [estado, setEstado] = useState<EstadoReclamo>(rc.estado), [codigo, setCodigo] = useState(rc.codigo ?? ''), [montoTxt, setMontoTxt] = useState(enPesos(rc.monto))
   const monto = leerMonto(montoTxt)
   return (
     <Dialogo titulo={`Reclamo · venta ${p.ventaRef}`} icono="plata" ok="Guardar" traba={monto == null || !a} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
-      onOk={() => void g.hacer('redespacho-reclamo', { a, estado, codigo: codigo.trim() || null, monto }, `Reclamo · ${ESTADOS_RECLAMO[estado]}.`)}>
+      onOk={() => void g.hacer('redespacho-reclamo', { id: rc.id, a, estado, codigo: codigo.trim() || null, monto }, `Reclamo · ${ESTADOS_RECLAMO[estado]}.`)}>
       <div><span className="lbl">A quién</span><div className="tiles">{RECLAMO_A.map((t) => <button key={t} type="button" aria-pressed={a === t} className={`tile bajo ${a === t ? 'on' : ''}`} onClick={() => setA(t)}>{t}</button>)}</div></div>
       <div><span className="lbl">Estado</span><div className="tiles dos">{(Object.keys(ESTADOS_RECLAMO) as EstadoReclamo[]).map((k) => (
         <button key={k} type="button" className={`tile bajo ${estado === k ? 'on' : ''}`} aria-pressed={estado === k} onClick={() => setEstado(k)}>{ESTADOS_RECLAMO[k]}</button>))}</div></div>
