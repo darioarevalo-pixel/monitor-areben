@@ -625,7 +625,14 @@ después ya está en GN ⇒ de prueba (⛔ se descuenta dos veces).
 - 🎯 **Posventa (Bruno 21-dic; maqueta https://claude.ai/artifact/RhE5QPUjgGuvmYgu7tTMyc)**: las incidencias abiertas y los envíos que
 esperamos (de clientes y de proveedores), juntas por pedido. `components/erp/posventa/PosventaErp.tsx`, `api/_erp-posventa.js`, núcleo
 `lib/erp/posventa.core.js`; guarda el motor (`motor/posventa/incidencia.mjs`, sql/123: `incidencia` + `incidencia_evento`). Parte 1 = la
-carga A MANO; las fuentes que ya existen (cambio con envío, falla, A recibir, reclamos) todavía ⛔ se juntan acá.
+carga A MANO. **Parte 2 (21-dic, rama `posventa-panel-2`)**: se juntan las fuentes que ya existen, cada una como fila de SÓLO LECTURA
+(`origen`, `ref`, `etapa`, `abrir`), armadas en el núcleo (`filaDeReclamo`, `filasDeCambio`, `filaDeFalla`, `filaDeARecibir`):
+reclamos abiertos (Supabase `devoluciones`, su `seguimiento_vuelta`) · cambio con envío `en_curso` (una fila que vuelve y una que sale) ·
+falla con envío en revisar/aceptada ⇒ pestaña «Para revisar» (`fallasAbiertas` del motor, que nadie llamaba) · A recibir de Pedidos
+cancelados (`ventasARecibir`). ⛔ Se decide ni se cierra en el panel: el botón abre su pantalla (`onIr` en `Erp.tsx`: la venta, Stock ›
+A recibir, o `/postventa?tab=reclamos`). Si una fuente no se lee, la lista sale igual con «No se pudo leer: …» (`faltan`). Sus códigos
+del Correo usan la misma lectura (caché en memoria 2 h, ⛔ se guarda). Vista `posventa-correo` (GET, sólo lectura): lee un código
+mientras se tipea en «Nueva incidencia». La pantalla sigue la maqueta v3 (`erp-monitor/panel-posventa/diferencias-maqueta-21dic.md`).
 🔑 **El Correo, con DOS consultas** (medido 21-dic): la pieza `HC-#########-AR` va por `action=ondnc` (trae la historia siempre); el código
 largo de Tienda Nube por `action=ecommerce` (sólo si Envío Nube vinculó el HC: en el #7632, ⛔). Con Correo el código es obligatorio salvo
 «Sin código todavía» (queda en rojo, «Falta el código»). Andreani ⛔ se consulta: abre su página (`/envio/<n>`). La lectura se refresca al

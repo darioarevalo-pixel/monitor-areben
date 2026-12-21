@@ -84,7 +84,7 @@ import { leerTodo } from '../lib/supabase/paginar.core.js';
 // El mes en curso, en hora de Argentina: esto corre en Vercel, o sea en UTC.
 import { diaArgentino } from '../lib/envios/portal.core.js';
 
-function cfgFor(store) {
+export function cfgFor(store) {
   if (store === 'zattia') {
     return { url: process.env.ZATTIA_SUPABASE_URL, key: process.env.ZATTIA_SUPABASE_SERVICE_KEY || process.env.ZATTIA_SUPABASE_KEY };
   }

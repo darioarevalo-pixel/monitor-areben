@@ -158,7 +158,7 @@ import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambi
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
-import { ACCIONES_POSVENTA, accionPosventa, datosPosventa } from './_erp-posventa.js'
+import { ACCIONES_POSVENTA, accionPosventa, datosPosventa, preguntarAlCorreo } from './_erp-posventa.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
@@ -2631,6 +2631,11 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
     // POSVENTA (Bruno 21-dic): las incidencias abiertas y los envíos que esperamos, con el Correo. `api/_erp-posventa.js`. El permiso ya lo pidió la puerta.
+    // Nueva incidencia (maqueta v3): el código se le pregunta al Correo al tipearlo. Sólo lectura, ⛔ guarda nada.
+    if (req.method === 'GET' && req.query.vista === 'posventa-correo') {
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(200).json({ lectura: await preguntarAlCorreo(String(req.query.codigo || '').slice(0, 60)) })
+    }
     const pidePosventa = req.method === 'GET' ? req.query.vista === 'posventa' : ACCIONES_POSVENTA.includes(body.accion)
     if (pidePosventa) {
       const r = req.method === 'GET'

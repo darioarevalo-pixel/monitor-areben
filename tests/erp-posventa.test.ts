@@ -100,3 +100,66 @@ describe('la consulta al Correo (con un fetch falso: ⛔ se le pega al Correo de
     expect(await preguntarAlCorreo('HC585030905', { fetch: vacio })).toBeNull()
   })
 })
+
+// ── PARTE 2 (21-dic): lo que ya existe en otras pantallas, junto en el panel. Los casos son los de producción del 21-dic. ──
+import { conLectura, filaDeARecibir, filaDeFalla, filaDeReclamo, filasDeCambio, numeroReclamo, transporteDe } from '@/lib/erp/posventa.core.js'
+import { datosPosventa } from '../api/_erp-posventa.js'
+
+describe('las filas de otras pantallas', () => {
+  it('la falla con envío a revisar (Karen, BDI #22716) ⇒ «Para revisar», abre la ficha de la venta', () => {
+    const f = filaDeFalla({ id: 'f1', marca: 'bdi', venta_id: 'v1', venta_numero: 34056, venta_cuando: '2026-11-27T17:34:10Z', estado: 'revisar', pedido: '22716', cliente: 'Renzo Pla',
+      lineas: [{ nombre: 'POP CASE PINK · iPhone 17 Pro' }], creado_en: '2026-12-21T14:22:07Z', usuario: 'karenf' })
+    expect(f).toMatchObject({ origen: 'falla_envio', envio: 'revisar', tipo: 'falla', pedido: '22716', etapa: 'A revisar', abrir: { a: 'venta', id: 'v1', numero: 34056 } })
+    expect(estadoDe(f)).toEqual({ clave: 'revisar', texto: 'Para revisar' })
+    expect(enPestania(f, 'revisar')).toBe(true)
+    expect(filaDeFalla({ ...f, estado: 'aceptada', lineas: [] }).etapa).toBe('Aceptada')
+  })
+  it('el reclamo en tránsito (R-0051) ⇒ «A recibir» con su código de vuelta; el borrador ⇒ «Para revisar»', () => {
+    const r = filaDeReclamo({ id: 51, orden_tn: '21134', cliente: 'Giuliana Toto', motivo: 'otro', estado: 'en_transito', compensacion: 'otro_producto', via_retorno: 'andreani',
+      seguimiento_vuelta: '360003093028640', items: [{ producto: 'SHINY CASE (iPhone 13)' }], created_at: '2026-09-07T14:01:37Z' }, 'bdi')
+    expect(r).toMatchObject({ origen: 'reclamo', ref: 'R-0051', envio: 'recibir', tipo: 'cambio', transporte: 'andreani', codigo: '360003093028640', pedido: '21134', abrir: { a: 'reclamos' } })
+    const b = filaDeReclamo({ id: 23, orden_tn: '21100', motivo: 'no_esperaba', estado: 'borrador', items: [], created_at: '2026-08-27T00:00:00Z' }, 'bdi')
+    expect(b).toMatchObject({ envio: 'revisar', tipo: 'devolucion', transporte: null, codigo: null, etapa: 'Sin escribirle' })
+    expect(filaDeReclamo({ id: 9, estado: 'en_revision', motivo: 'falla', created_at: 'x' }, 'zattia').tipo).toBe('falla')
+    // Resuelto con lo nuevo saliendo y sin retorno ⇒ «Despachados»
+    expect(filaDeReclamo({ id: 8, estado: 'resuelto', via_retorno: null, seguimiento_ida: 'HC123456789AR', envio_nuevo_estado: 'pendiente', compensacion: 'otra_unidad', created_at: 'x' }, 'bdi'))
+      .toMatchObject({ envio: 'despachado', tipo: 'cambio', transporte: 'correo', codigo: 'HC123456789AR' })
+    expect(numeroReclamo(7)).toBe('R-0007')
+  })
+  it('el cambio con envío en curso ⇒ lo que vuelve y lo que sale, del mismo pedido; si ⛔ vuelve, sólo lo que sale', () => {
+    const c = { id: 'c1', venta_id: 'v9', marca: 'zattia', camino: 'primero', transporte: 'Correo Argentino', pedido: '7650', cliente: 'Paula', creado_en: '2026-12-19T00:00:00Z',
+      seguimiento: null, seguimiento_vuelta: 'HC-585030905-AR', entra: [{ nombre: 'Short · 38' }], sale: [{ nombre: 'Short · 40' }] }
+    const xs = filasDeCambio(c)
+    expect(xs.map((x) => [x.envio, x.codigo, x.transporte])).toEqual([['recibir', 'HC-585030905-AR', 'correo'], ['despachado', null, 'correo']])
+    expect(porPedido(xs)).toHaveLength(1)
+    expect(filasDeCambio({ ...c, camino: 'novuelve' }).map((x) => x.envio)).toEqual(['despachado'])
+    expect(filasDeCambio({ ...c, recibido_en: '2026-12-20T00:00:00Z' }).map((x) => x.envio)).toEqual(['despachado'])
+  })
+  it('A recibir de Pedidos cancelados ⇒ sin código («Sin consulta»), abre A recibir', () => {
+    const a = filaDeARecibir({ id: 'v2', numero: 33799, marca: 'bdi', pedido: 22619, cliente: 'Candela', motivo: 'Cancelado', anulada_en: '2026-11-17T00:00:00Z', lineas: [{ cantidad: 2 }, { cantidad: 3 }] })
+    expect(a).toMatchObject({ origen: 'a_recibir', envio: 'recibir', tipo: 'pedido_cancelado', pedido: '22619', producto: '5 productos', abrir: { a: 'a-recibir' } })
+    expect(estadoDe(a)).toEqual({ clave: 'sin-datos', texto: 'Sin consulta' })
+  })
+  it('con lo leído al Correo, la fila dice dónde está y desde cuándo (para «Demorados»)', () => {
+    const c = filasDeCambio({ id: 'c1', venta_id: 'v', marca: 'zattia', camino: 'primero', transporte: 'Correo Argentino', seguimiento_vuelta: 'HC-585030905-AR', creado_en: '2026-12-01T00:00:00Z', sale: [], entra: [] })[0]
+    const l = conLectura(c, { pieza: 'HC-585030905-AR', situacion: 'transito', entregado: false, volvio: false, historia: [{ fecha: '2026-12-02T10:00:00Z', planta: 'CTP', historia: 'EN TRANSITO', estado: '' }] }, '2026-12-21T00:00:00Z')
+    expect(l.ultimo_movimiento_en).toBe('2026-12-02T10:00:00Z')
+    expect(estadoDe(l, Date.parse('2026-12-21T00:00:00Z')).clave).toBe('demorado')
+    expect(conLectura(c, null, 'x')).toBe(c)
+  })
+  it('el transporte, con las palabras del panel', () => {
+    expect([transporteDe('Correo Argentino'), transporteDe('andreani'), transporteDe('cadete'), transporteDe('presencial'), transporteDe(null)]).toEqual(['correo', 'andreani', 'cadete', 'otro', null])
+  })
+})
+
+describe('el servidor junta las otras pantallas (con bases falsas)', () => {
+  it('si una fuente ⛔ se puede leer, el panel sigue y lo dice', async () => {
+    const conMotor = async (_m: string, etiqueta: string) => {
+      if (etiqueta === 'Posventa · lista') return { incidencias: [] }
+      throw new Error('sin base')
+    }
+    const r = await datosPosventa({ marca: 'bdi' }, { conMotor, reclamos: async () => [filaDeReclamo({ id: 51, estado: 'borrador', created_at: 'x' }, 'bdi')] }) as { incidencias: unknown[]; faltan: string[] }
+    expect(r.incidencias).toHaveLength(1)
+    expect(r.faltan).toEqual(['Cambios, fallas y A recibir'])
+  })
+})
