@@ -66,7 +66,7 @@ function LoQueCalcula({ n }: { n: NumerosDevolucion }) {
         {n.opciones.map((o, i) => (
           <div key={o.k} className={`fe-salida ${i === 0 ? 'menor' : ''}`} style={o.noVa ? { opacity: 0.55 } : undefined}>
             <div className="fe-salida-t"><b>{o.t}</b>{i === 0 && <span className="pill t-ok">La mejor</span>}{o.noVa && <span className="pill">No va</span>}
-              <span className="num" style={{ color: o.deja < 0 ? 'var(--mo-danger-ink, #b42318)' : undefined }}>{o.deja < 0 ? '−' : '+'}{plata(Math.abs(o.deja))}</span></div>
+              <span className="num" style={{ color: o.deja < 0 ? 'var(--mo-danger-ink, #b42318)' : undefined }}>{o.deja < 0 ? '− ' : '+ '}{plata(Math.abs(o.deja))}</span></div>
             <div className="fe-barra"><i style={{ width: `${Math.max(2, (Math.abs(o.deja) / tope) * 100)}%`, background: o.deja < 0 ? '#f04438' : undefined }} /></div>
             <div className="fe-salida-s"><span>{o.recibe}</span></div>
           </div>))}
@@ -114,7 +114,6 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
               <span className="nom">{p.nombre}{p.sale && <span className="pill t-wa" style={{ marginLeft: 6 }}>Sale</span>}</span>
               <span className="num">{plata(p.pagado)}{p.lista > p.pagado + 0.5 && <small className="mut" style={{ display: 'block', textDecoration: 'line-through' }}>{plata(p.lista)}</small>}</span>
             </label>))}
-          <div className="mut">Lo pagado por cada producto, con el descuento del pedido repartido y sin el envío.</div>
         </div>
         {n && <LoQueCalcula n={n} />}
         <div><span className="lbl">Motivo de la clienta</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Motivo de la clienta" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
@@ -196,7 +195,6 @@ export function EtiquetaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devo
         <div><span className="lbl">Código de seguimiento</span><div className="campo"><input autoComplete="off" aria-label="Código de seguimiento" placeholder={via === 'correo' ? 'HC-000000000-AR' : ''} value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} /></div></div>
         <div><span className="lbl">Costo de la etiqueta</span><div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Costo de la etiqueta" value={costo} onChange={(e) => setCosto(e.target.value)} /></div></div>
       </div>}
-      {conEtiqueta && <div className="mut">La paga el Local: para la clienta es gratis.</div>}
       {via && <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion(via === 'local' ? 'local' : 'vuelve', { nombre, marca: d.marca, monto: d.numeros.pagado, via, codigo: codigo.trim() || null })} />}
     </Dialogo>
   )
