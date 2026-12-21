@@ -11,7 +11,7 @@ export function FotoConteo({ src, nombre, ancho = 40 }: { src: string | null | u
   const [grande, setGrande] = useState(false)
   const alto = Math.round(ancho * 1.25)
   const caja = { width: ancho, height: alto, flex: '0 0 auto', borderRadius: 4, display: 'block' } as const
-  if (!src) return <span aria-hidden style={{ ...caja, background: color.bg2, border: `1px dashed ${color.line}` }} title="Sin foto en la tienda" />
+  if (!src) return <span aria-hidden style={{ ...caja, background: color.bg2, border: `1px dashed ${color.line}` }} title="Sin foto" />
   return (
     <>
       <button
