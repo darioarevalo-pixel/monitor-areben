@@ -1,0 +1,60 @@
+'use client'
+/**
+ * Posventa › resolver EN el panel (Bruno 21-dic: «ver y resolver ahi … las opciones tienen que ser casi identicas, asi se puede hacer lo
+ * mismo, pero centralizado»). ⛔ Se copia ninguna lógica: se montan las MISMAS pantallas de origen —la ficha de la venta (falla y cambio
+ * con envío) y la ventana de Stock › A recibir—, con los mismos permisos. Lo que se hace acá queda igual que hecho desde la ficha.
+ */
+import { useEffect, useState } from 'react'
+import { Button, Modal, Notice, Esqueleto } from '@/components/ui'
+import { useSesion } from '@/components/SesionProvider'
+import { FichaVenta } from '@/components/erp/ventas/FichaVenta'
+import { VentanaARecibir, type AccionVuelta } from '@/components/erp/stock/ARecibir'
+import { leerListaDeVentas, type AbrirPosventa, type FilaVentaLista, type Incidencia, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
+import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
+import { diaArgentino } from '@/lib/envios/portal.core.js'
+
+type IrACaja = (que: 'cambio' | 'factura', ventaId?: string, falla?: Parameters<React.ComponentProps<typeof FichaVenta>['irACaja']>[2]) => void
+
+/** La ficha de la venta, la MISMA de Ventas, leída sola por su día (⛔ la lista entera). */
+export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }: {
+  marca: MarcaErp; abrir: Extract<AbrirPosventa, { a: 'venta' }>; irACaja?: IrACaja; onIr?: (a: AbrirPosventa) => void
+  onCerrar: () => void; onCambio: (aviso: string) => void
+}) {
+  const { perfil } = useSesion()
+  const [datos, setDatos] = useState<{ fila: FilaVentaLista | null; puede: QueSabeElMotor } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    let vivo = true
+    const dia = diaArgentino(abrir.cuando ? new Date(abrir.cuando).getTime() : Date.now())
+    leerListaDeVentas(marca, dia, dia)
+      .then((d) => { if (vivo) setDatos({ fila: d.filas.find((f: FilaVentaLista) => f.id === abrir.id) ?? null, puede: d.puede }) })
+      .catch((e) => { if (vivo) setError((e as Error).message) })
+    return () => { vivo = false }
+  }, [marca, abrir.id, abrir.cuando, version])
+  const conEnvio = MARCAS_CAMBIO_ENVIO.includes(marca) && veCambioEnvio(perfil)
+  const conFalla = MARCAS_FALLA_ENVIO.includes(marca) && veFallaEnvio(perfil)
+  const enVentas = () => { onCerrar(); onIr?.(abrir) }
+  if (error || (datos && !datos.fila)) {
+    return (
+      <Modal abierto onCerrar={onCerrar} variante="pos" titulo={`Venta ${abrir.numero ?? ''}`} pie={<><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && <Button variant="solid" tone="brand" onClick={enVentas}>Abrir en Ventas</Button>}</>}>
+        <Notice tone="danger">{error ?? 'No se encontró la venta.'}</Notice>
+      </Modal>
+    )
+  }
+  if (!datos) return <Modal abierto onCerrar={onCerrar} variante="pos" titulo={`Venta ${abrir.numero ?? ''}`}><Esqueleto forma="tarjetas" filas={3} /></Modal>
+  return (
+    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} version={version}
+      onCerrar={onCerrar} onCambio={(aviso) => { onCambio(aviso); setVersion((v) => v + 1) }}
+      // Cobrar y editar viven en la lista de Ventas: se abren allá, con la venta.
+      abrirVentana={enVentas} irACaja={(que, id, falla) => { onCerrar(); irACaja?.(que, id, falla) }} />
+  )
+}
+
+/** Stock › A recibir: la MISMA ventana (Recibir / No volvió), con la venta que trajo el panel. */
+export function ARecibirEnPanel({ marca, i, accion, onCerrar, onHecho }: { marca: MarcaErp; i: Incidencia; accion: AccionVuelta; onCerrar: () => void; onHecho: (m: string) => void }) {
+  const { perfil } = useSesion()
+  if (!i.vuelta) return null
+  return <VentanaARecibir marca={marca} venta={i.vuelta} accion={accion} depositos={i.depositos ?? []} usuario={perfil?.name ?? null} onCerrar={onCerrar} onHecho={onHecho} />
+}

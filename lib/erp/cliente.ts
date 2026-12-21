@@ -1625,6 +1625,8 @@ export type Incidencia = {
   correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string | null; creado_en: string; andreani: string | null
   /** Sólo en las filas de otras pantallas: de dónde vienen, su número allá, en qué están allá y dónde se abren. */
   origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir'; ref?: string; etapa?: string; abrir?: AbrirPosventa
+  /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
+  vuelta?: VentaARecibir; depositos?: string[]
 }
 export const leerPosventa = (marca: MarcaErp, leer = false) =>
   pedir<{ incidencias: Incidencia[]; faltan?: string[] }>(null, `&vista=posventa&marca=${marca}${leer ? '&leer=1' : ''}&nc=${Date.now()}`, 'No se pudieron leer las incidencias.')

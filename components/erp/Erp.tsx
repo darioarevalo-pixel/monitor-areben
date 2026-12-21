@@ -507,7 +507,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {itemActual?.junta && vista && (
               <ListasJuntas key={`${seccion.key}/${pestania}`} etiqueta={itemActual.junta} partes={vistasDeAca} valor={vista} onCambio={(k) => ir(seccion.key, pestania, k)} render={parteJunta} />
             )}
-            {pestania === 'posventa' && <PosventaErp key={`${marca}/${lineaVista}`} marca={marca === 'bdi' ? 'bdi' : 'zattia'} linea={lineaVista} puedeCargar={puede('posventa')} onIr={(a) => {
+            {pestania === 'posventa' && <PosventaErp key={`${marca}/${lineaVista}`} marca={marca === 'bdi' ? 'bdi' : 'zattia'} linea={lineaVista} puedeCargar={puede('posventa')} irACaja={(que, ventaId, falla) => { if (que === 'cambio') { setCambioDe(ventaId ?? null, falla ?? null); ir('ventas', 'cambio'); return } setAFacturar(ventaId ?? null); ir('ventas', 'facturacion', 'factura') }} onIr={(a) => {
               // Cada fila de otra pantalla se abre allá (parte 2, Bruno 21-dic): la ficha de la venta, A recibir o Reclamos (fuera de Areben Gestión).
               if (a.a === 'venta') { setPedidoN((n) => n + 1); setAAbrir({ tipo: 'venta', id: a.id, numero: a.numero ?? 0, periodo: periodoDeVenta(a.cuando ?? new Date().toISOString(), diaArgentino(Date.now())) ?? 'mes' }); ir('ventas', 'ventas') }
               else if (a.a === 'a-recibir') { setARecibirN((n) => n + 1); ir('stock', 'stock') }
