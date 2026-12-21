@@ -27,7 +27,7 @@ import { usarMarcaCaja } from '@/lib/caja/marca'
 import { CUENTAS } from '@/lib/cuentas'
 import type { Marca } from '@/lib/nav.datos'
 import { perfilVistoComo, puedeVer, type Perfil } from '@/lib/permisos'
-import { CambioCaja } from './CambioCaja'
+import { CambioCaja, type FallaParaCambiar } from './CambioCaja'
 import { FacturaCaja } from './FacturaCaja'
 import { Facturacion } from './Facturacion'
 import { useContadoresErp } from '@/lib/erp/contadores-erp'
@@ -210,6 +210,7 @@ type Opcion = { key: 'bdi' | 'zattia' | 'stunned'; titulo: string }
 let ventaAFacturarPendiente: string | null = null
 /** El número de la venta desde la que se fue a «Cambio»: sobrevive al cambio de ruta (como `ventaAFacturarPendiente`). */
 let ventaACambiarPendiente: string | null = null
+let fallaACambiarPendiente: FallaParaCambiar | null = null
 
 /** «Ver como»: mientras el Admin mira con otro rol, todo lo de adentro recibe ese perfil. La `key` rearma las pantallas al cambiar. */
 /** Si cada línea ya pasó al ERP (`erp_corte`), leído una vez por pestaña del navegador: la sección ⛔ parpadea al volver a entrar. */
@@ -235,7 +236,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const [aAjustar, setAAjustarEstado] = useState<PrendaAAjustar | null>(() => prendaAAjustarPendiente)
   const setAAjustar = (p: PrendaAAjustar | null) => { prendaAAjustarPendiente = p; setAAjustarEstado(p) }
   // El estado ya la tomó: el módulo la suelta (si no, reaparecería en el próximo remonte, por ejemplo al volver por el menú).
-  useEffect(() => { prendaAAjustarPendiente = null; pedidoDeBusqueda = null; ventaAFacturarPendiente = null; ventaACambiarPendiente = null }, [])
+  useEffect(() => { prendaAAjustarPendiente = null; pedidoDeBusqueda = null; ventaAFacturarPendiente = null; ventaACambiarPendiente = null; fallaACambiarPendiente = null }, [])
   const ir = (s: string, p?: string | null, v?: string | null) => router.push(hrefErp(s, p, v))
   // Búsqueda global (⌘K) y atajos (?). Lo que se elige viaja en memoria (como `aAjustar`): la lista que lo abre lo recibe y lo suelta.
   const [panel, setPanel] = useState<'buscar' | 'atajos' | null>(null)
@@ -248,7 +249,9 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const [pedidoN, setPedidoN] = useState(0)
   /** El número de la venta desde la que se fue a «Cambio» (la ficha): la pantalla arranca con ella cargada. */
   const [cambioDe, setCambioDeEstado] = useState<string | null>(() => ventaACambiarPendiente)
-  const setCambioDe = (n: string | null) => { ventaACambiarPendiente = n; setCambioDeEstado(n) }
+  /** La falla desde la que se fue a «Cambio» («Cambiar en el local», parte 6c): lo que vuelve va a «Fallado». */
+  const [fallaDe, setFallaDeEstado] = useState<FallaParaCambiar | null>(() => fallaACambiarPendiente)
+  const setCambioDe = (n: string | null, falla: FallaParaCambiar | null = null) => { ventaACambiarPendiente = n; fallaACambiarPendiente = falla; setCambioDeEstado(n); setFallaDeEstado(falla) }
   const [aFacturar, setAFacturarEstado] = useState<string | null>(() => ventaAFacturarPendiente)
   const setAFacturar = (id: string | null) => { ventaAFacturarPendiente = id; setAFacturarEstado(id) }
   const [prendaGlobal, setPrendaGlobal] = useState<{ marca: Marca; producto: string; talle: string } | null>(null)
@@ -475,7 +478,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {seccion.key === 'inicio' && <InicioErp key={marca} href={hrefErp} />}
             {seccion.vacia && <EmptyState title={seccion.vacia} />}
             {/* `key`: al cambiar de marca se cierra la ficha abierta (era de la otra marca) y se vuelve a leer. */}
-            {vista === 'ventas' && <VentasErp key={`${marca}/${pedidoN}`} irACaja={(que, ventaId) => { if (que === 'cambio') { setCambioDe(ventaId ?? null); ir('ventas', 'cambio'); return } setAFacturar(ventaId ?? null); ir('ventas', 'facturacion', 'factura') }} abrir={aAbrir?.tipo === 'venta' ? aAbrir : null} alAbrir={() => setAAbrir(null)} />}
+            {vista === 'ventas' && <VentasErp key={`${marca}/${pedidoN}`} irACaja={(que, ventaId, falla) => { if (que === 'cambio') { setCambioDe(ventaId ?? null, falla ?? null); ir('ventas', 'cambio'); return } setAFacturar(ventaId ?? null); ir('ventas', 'facturacion', 'factura') }} abrir={aAbrir?.tipo === 'venta' ? aAbrir : null} alAbrir={() => setAAbrir(null)} />}
             {vista === 'por-producto' && <PorProductoErp key={marca} />}
             {vista === 'cheques' && <ChequesErp key={marca} />}
             {vista === 'cobros' && <CobrosErp
@@ -488,7 +491,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             
             {vista === 'facturacion' && <Facturacion key={marca} onFacturar={puede('facturar-venta') ? () => { setAFacturar(null); ir('ventas', 'facturacion', 'factura') } : undefined} />}
             {vista === 'factura' && <FacturaCaja key={aFacturar ?? 'buscar'} ventaInicial={aFacturar} />}
-            {pestania === 'cambio' && <CambioCaja key={cambioDe ?? 'buscar'} ventaInicial={cambioDe} />}
+            {pestania === 'cambio' && <CambioCaja key={`${cambioDe ?? 'buscar'}/${fallaDe?.id ?? ''}`} ventaInicial={cambioDe} falla={fallaDe} />}
             {pestania === 'cajas' && <CajasErp key={marca} />}
             {vista === 'stock' && <StockErp key={marca} ajustar={ajustarPrenda} irA={(p, v) => ir('stock', p, v)} />}
             {vista === 'movimientos' && <MovimientosStock key={marca} ajustar={ajustarPrenda} />}

@@ -12,6 +12,7 @@
  * 🔑 Las ventas de PRUEBA ⛔ llegan a esta lista (las saca el servidor, Bruno 23-nov): eran la copia de cada venta real de GN.
  */
 
+import type { FallaParaCambiar } from '@/components/erp/CambioCaja'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -92,7 +93,7 @@ function usePagosPosiblesDeLaLista(marca: MarcaErp, esperan: string, version: nu
 
 export function VentasErp({ irACaja, abrir, alAbrir }: {
   /** `factura`: el id de la venta; `cambio`: su NÚMERO (la pantalla Cambio la busca por número). */
-  irACaja: (que: 'cambio' | 'factura', ventaId?: string) => void
+  irACaja: (que: 'cambio' | 'factura', ventaId?: string, falla?: FallaParaCambiar | null) => void
   /** Desde la búsqueda global (⌘K): la venta que se abre sola cuando llega la lista (en su período). */
   abrir?: { id: string; numero: number; periodo: string } | null
   alAbrir?: () => void

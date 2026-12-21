@@ -21,6 +21,7 @@ import { faltaDniParaSaldo, guardarClienteGN } from './cliente.mjs'
 import { leerCortes, stockTnManda } from '../llave-corte.mjs'
 import { fuentePagos, hayPlataDeCambios, soltarGift } from './pagos-fuente.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { fallaParaSalir, resolverFalla } from './falla-salida.mjs'
 import { enCambioConEnvio, hayCambioEnvio } from '../pedido/apartado.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
@@ -439,6 +440,14 @@ export async function registrarCambio(db, e) {
     const origenes = suelto ? await leerOrigenes(db, e.devueltas) : new Map()
     const enCurso = await frenarEnCambioConEnvio(db, e, [...(original ? [original] : []), ...origenes.values()])
     if (enCurso) return enCurso
+    // «Cambiar en el local» de una FALLA (parte 6c, Bruno 21-dic): lo que vuelve es lo de la falla aceptada y va a «Fallado», ⛔ al stock.
+    let deLaFalla = null
+    if (e?.falla_id != null) {
+      if (!original) return falla('ENTRADA_INVALIDA', 'La falla se cambia con su venta', 'venta_original_id')
+      deLaFalla = await fallaParaSalir(db, { falla_id: String(e.falla_id), venta_id: original.venta.id, sale: (e.devueltas ?? []).map((d) => ({ linea_id: d?.linea_id, cantidad: d?.cantidad })) })
+      if (!deLaFalla.ok) return deLaFalla
+      e = { ...e, detalle: { ...(e.detalle ?? {}), falla: { id: deLaFalla.id } } }
+    }
     const armada = armarCambio(e, conf, original, { yaDevueltas, origenes })
     if (!armada.ok) return armada
     // 🎁 La gift card ⛔ se cambia ni se devuelve, y ⛔ se vende dentro de un cambio (sql/120): se vende en una venta de la Caja.
@@ -518,8 +527,22 @@ export async function registrarCambio(db, e) {
     if (dev) await insertarDevolucion(db, venta, dev.filas, { usuario, autoriza, en: venta.ocurrida_en })
     if (armada.usa_saldo > 0) await insertar(db, 'saldo_favor_movimiento', [movSaldo(venta, -armada.usa_saldo, 'uso', usuario)])
     const enCuenta = await anotarCompra(db, venta, armada.usa_cuenta)
+    let fallado = null
+    if (deLaFalla) {
+      // Lo que volvió (el talle escaneado) entra con el cambio y sale enseguida como «Fallado», al costo de la venta: ⛔ queda para vender.
+      const vueltas = armada.lineas.filter((l) => l.cantidad < 0)
+      const r = await guardarAjuste(db, {
+        linea: venta.marca, deposito: venta.deposito, motivo: 'fallado', fuente: 'vuelta', usuario,
+        detalle: `Venta ${original.venta.numero}: cambio por falla en el local (venta ${venta.numero})`, ref: `falla-local:${venta.id}`,
+        renglones: vueltas.map((l) => ({ product_id: l.product_id, size_id: l.size_id, sku: l.sku, barcode: l.barcode, cantidad: l.cantidad })),
+      }, { instantaneo: true, costos: new Map(vueltas.filter((l) => l.costo_unitario != null).map((l) => [Number(l.product_id), { costo: Number(l.costo_unitario), fuente: l.costo_fuente || 'costo' }])) })
+      if (!r.ok) return r
+      fallado = Number(r.ajuste.numero)
+      await resolverFalla(db, deLaFalla, { respuesta: 'local', detalle: { venta_cambio: venta.numero, ajuste: fallado }, ref: `caja:${venta.id}`, usuario })
+    }
     return {
       ...enCuenta,
+      ...(fallado ? { fallado } : {}),
       ok: true, venta: { id: venta.id, numero: venta.numero, tipo: 'cambio', diferencia: armada.diferencia, total: venta.total },
       movimientos: armada.movimientos.length, a_favor: enPlata || desestima ? 0 : armada.a_favor, avisos, devolucion: resumenDevolucion(dev),
       ...(desestima ? { desestimado: armada.a_favor } : {}),

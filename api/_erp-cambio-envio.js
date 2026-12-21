@@ -4,7 +4,8 @@
  *
  *   GET  ?recurso=erp&vista=cambio-envio&marca=…&id=<venta>      lo que abre la ventana: productos que se pueden cambiar, plazo, catálogo
  *   POST { accion: 'cambio-envio-crear', marca, ventaId, motivo, camino, transporte, envio, precarga?, precarga_vuelta?, destino?: { calle, numero, … }, ref,
- *          cambios: [{ lineaId, variantId }], agregados?: [variantId] }
+ *          cambios: [{ lineaId, variantId }], agregados?: [variantId], fallaId?, bonifica? }
+ *          `fallaId`: el «Enviar otro» de una falla aceptada (parte 6c): motivo «Falla», el envío es nuestro y la diferencia se puede bonificar.
  *   POST { accion: 'cambio-envio-cancelar', marca, id }
  *
  * Guarda y separa la unidad el MOTOR (`motor/venta/cambio-envio.mjs`, sql/106). La plata: `api/_erp-cambio-envio-plata.js` (parte 3).
@@ -119,12 +120,15 @@ function frenoDe(v, plazo) {
   return plazo.freno
 }
 
-export async function datosCambioEnvio({ marca, id }, deps) {
+/** El «Enviar otro» de una FALLA (parte 6c): su plazo es el de la falla (6 meses, se controló al registrarla), ⛔ los 30 días del cambio. */
+const plazoDe = (f, deps, deFalla) => (deFalla ? { ...plazoDeCambio(f, deps.ahora?.() ?? Date.now()), freno: null } : plazoDeCambio(f, deps.ahora?.() ?? Date.now()))
+
+export async function datosCambioEnvio({ marca, id, falla = null }, deps) {
   if (!UUID.test(String(id || ''))) return mal('Venta inválida')
   const r = await leerTodo(marca, id, deps, { stock: true })
   if (r.status) return r
   const { f } = r
-  const plazo = plazoDeCambio(f, deps.ahora?.() ?? Date.now())
+  const plazo = plazoDe(f, deps, UUID.test(String(falla || '')))
   return {
     venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, entregada: f.entregada, salio: f.salio, vence: plazo.vence, freno: frenoDe(r.v, plazo),
     pideDireccion: retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio }), productos: r.productos, catalogo: r.items,
@@ -143,7 +147,9 @@ export async function crearCambioEnvioErp({ body, usuario }, deps) {
   const r = await leerTodo(b.marca, b.ventaId, deps, { stock: false })
   if (r.status) return r
   const { f } = r
-  const plazo = plazoDeCambio(f, deps.ahora?.() ?? Date.now())
+  const deFalla = b.fallaId != null
+  if (deFalla && !UUID.test(String(b.fallaId))) return mal('Falla inválida')
+  const plazo = plazoDe(f, deps, deFalla)
   const pideDireccion = retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio })
   const agregados = Array.isArray(b.agregados) ? b.agregados.slice(0, 30) : []
   // Sin productos que cambiar (ya en curso, o el reintento de un pedido que sí entró) lo contesta el motor con su motivo.
@@ -162,7 +168,7 @@ export async function crearCambioEnvioErp({ body, usuario }, deps) {
   if (destino && !destino.ok) return mal(`Falta ${destino.falta}.`, 400, 'FALTA_DIRECCION')
   const hecho = await deps.conMotor(b.marca, 'Cambio con envío · guardar', async (pg) => {
     const { crearCambioEnvio } = await import('../motor/venta/cambio-envio.mjs')
-    return crearCambioEnvio(pg, { ref, marca: r.v.marca, venta_id: b.ventaId, motivo: b.motivo, camino: b.camino, transporte: b.transporte, envio: b.envio ?? null, precarga: b.precarga || null, precarga_vuelta: b.precarga_vuelta || null, destino: destino?.destino ?? null,
+    return crearCambioEnvio(pg, { ref, marca: r.v.marca, venta_id: b.ventaId, motivo: deFalla ? 'Falla' : b.motivo, ...(deFalla ? { falla_id: String(b.fallaId), bonifica: b.bonifica === true } : {}), camino: b.camino, transporte: b.transporte, envio: b.envio ?? null, precarga: b.precarga || null, precarga_vuelta: b.precarga_vuelta || null, destino: destino?.destino ?? null,
       usuario, detalle: { entregada: f.entregada, salio: f.salio, vence: plazo.vence }, sale: [...sale.values()], entra: [...entra, ...deMas] })
   })
   if (hecho.status) return hecho

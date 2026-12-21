@@ -11,6 +11,7 @@
  * deba; sólo queda a favor si no debe nada (aprobado por Bruno y Darío, 18-oct).
  */
 
+import type { FallaParaCambiar } from '@/components/erp/CambioCaja'
 import { useEffect, useState } from 'react'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Button, Field, Input, Modal, Notice, Select, color, font, space, weight } from '@/components/ui'
@@ -289,7 +290,7 @@ type PropsEditar = {
   vendedores: string[]
   onCerrar: () => void
   onHecho: (aviso: string) => void
-  irACaja: (que: 'cambio' | 'factura', ventaId?: string) => void
+  irACaja: (que: 'cambio' | 'factura', ventaId?: string, falla?: FallaParaCambiar | null) => void
   abrirCobro: () => void
   anular: () => void
 }

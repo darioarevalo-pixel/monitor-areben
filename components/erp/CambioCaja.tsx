@@ -36,8 +36,14 @@ import { TalleQueVuelve, VentanaCambio } from '@/components/caja/VentanaBikini'
 /** Cómo se lee la forma de pago en pantalla, como en Cobros. */
 const NOMBRE_MEDIO_CAMBIO: Record<string, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito' }
 
+/**
+ * «Cambiar en el local» de una FALLA (parte 6c; Bruno 21-dic: «tiene que arrancar como falla de producto, y luego redireccionar a cambio de
+ * producto»). Lo que vuelve tiene que ser lo de la falla —se marca o se escanea, como siempre— y va a «Fallado» (⛔ queda para vender).
+ */
+export type FallaParaCambiar = { id: string; lineas: { linea_id: string; cantidad: number; nombre: string }[] }
+
 /** `ventaInicial`: el número de la venta desde la que se llegó («Cambiar producto» de la ficha, Bruno 13-dic): se busca y, si es una sola, se abre. */
-export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | null } = {}) {
+export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial?: string | null; falla?: FallaParaCambiar | null } = {}) {
   const { marca: delShell } = useSesion()
   // La marca de la Caja ANTES de pedir nada (`lib/caja/cliente.ts` la lee en cada pedido), como la pestaña Caja.
   const store = marcaParaPOS(null, delShell) as MarcaErp
@@ -61,8 +67,14 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
   }
   const precioDe = (v: Variante): number | null => precioCaja(v)?.precio ?? null
   const esStunned = (v: Variante): boolean => esDeStunned(store, { sku: datos?.allProductos.find((x) => String(x.id) === String(v.product_id))?.sku ?? null }, v.sku)
-  const c = useCambio({ store, config, precioDe, esStunned, enOferta: (v) => !!precioCaja(v)?.oferta })
+  const c = useCambio({ store, config, precioDe, esStunned, enOferta: (v) => !!precioCaja(v)?.oferta, fallaId: falla?.id ?? null })
   const { venta, origen, tipo, vendidas, devueltas, nuevas, error, hecho } = c
+  // Falla: lo que vuelve es EXACTAMENTE lo de la falla (lo vuelve a controlar el motor).
+  const vuelveLaFalla = !falla || (() => {
+    const pide = new Map(falla.lineas.map((l) => [l.linea_id, l.cantidad])), van = new Map<string, number>()
+    for (const d of devueltas) if (d.lineaId) van.set(d.lineaId, (van.get(d.lineaId) ?? 0) + d.cantidad)
+    return devueltas.every((d) => !!d.lineaId) && van.size === pide.size && [...van].every(([id, n]) => pide.get(id) === n)
+  })()
 
   const [q, setQ] = useState('')
   const [ventas, setVentas] = useState<FilaVenta[] | null>(null)
@@ -167,6 +179,7 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
         {/* 🔑 El motor mueve el stock sólo si la venta NO es de prueba y NO tiene venta de GN (`mueveStock`, motor/venta/armar.mjs). */}
         {ventaErp && !ventaErp.prueba && !!ventaErp.gnSaleId && <Notice tone="info">Este cambio no mueve el stock.</Notice>}
         {tipo === 'suelto' && !deEnsayo && <Notice tone="info">Cambio sin venta: lo autoriza la encargada.</Notice>}
+        {falla && <Notice tone="warning">Cambio por falla: devuelve {falla.lineas.map((l) => (l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre)).join(', ')}. Lo que vuelve va a Fallado.</Notice>}
         <form onSubmit={(e) => { e.preventDefault(); void buscar() }} style={{ display: 'flex', gap: space[2], marginTop: space[3], flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Venta" style={{ flex: '1 1 220px' }}>
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nº de venta, nombre, DNI o mail" />
@@ -180,7 +193,7 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
       <VentanaCambio c={c} e={{ codigo: codigoParte, escribir: setCodigoParte, entrar: () => { if (codigoParte.trim()) void escanearParte() }, buscando: c.trabajando, error }} onListo={() => setCodigoParte('')} />
       {hecho && (
         <Notice tone="success" onClose={() => c.setHecho(null)}>
-          Cambio #{hecho.numero} registrado.{' '}
+          Cambio #{hecho.numero} registrado{falla ? ': lo que volvió quedó en Fallado' : ''}.{' '}
           {hecho.cobrado > 0 ? <>Se cobraron <MoneyText value={hecho.cobrado} />.</> : hecho.aFavor > 0 ? <>Quedan <MoneyText value={hecho.aFavor} /> a favor de la clienta{hecho.saldo != null && <> (saldo: <MoneyText value={hecho.saldo} />)</>}.</> : hecho.desestimado > 0 ? <>Saldo de <MoneyText value={hecho.desestimado} /> descartado.</> : 'Sin diferencia.'}
           {hecho.ncPendiente && ' Tenía factura: facturá el cambio.'}
         </Notice>
@@ -318,7 +331,8 @@ export function CambioCaja({ ventaInicial = null }: { ventaInicial?: string | nu
                 </Field>
               )}
               <span style={{ flex: 1 }} />
-              {!espera && <Button disabled={!c.listo || c.trabajando || (resto > 0 && !c.cuenta)} onClick={() => void c.confirmar()}>{cobrado.espera > 0 ? 'Esperar la transferencia' : 'Registrar cambio'}</Button>}
+              {falla && !vuelveLaFalla && devueltas.length > 0 && <span style={{ color: 'var(--mo-warning-ink)', fontSize: 13 }}>Lo que vuelve tiene que ser lo de la falla.</span>}
+              {!espera && <Button disabled={!c.listo || c.trabajando || (resto > 0 && !c.cuenta) || !vuelveLaFalla} onClick={() => void c.confirmar()}>{cobrado.espera > 0 ? 'Esperar la transferencia' : 'Registrar cambio'}</Button>}
             </div>
             {tipo === 'suelto' && (
               <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', marginTop: space[3], alignItems: 'flex-end' }}>

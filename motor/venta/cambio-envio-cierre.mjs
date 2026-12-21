@@ -19,9 +19,10 @@
 import { armarCambioEnviado, mueveStock } from './armar.mjs'
 import { enTransaccion, hayVuelta, TRANSPORTES, unCambio } from './cambio-envio.mjs'
 import { anotar, sobre } from './cambio-envio-plata.mjs'
-import { cambiosEnLogistica, frenoEnviar, frenoEtiqueta, esperaVuelta, frenoRecibir, frenoRetorno, leerSeguimiento, RECIBE_EN, VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
+import { cambiosEnLogistica, esFalla, frenoEnviar, frenoEtiqueta, esperaVuelta, frenoRecibir, frenoRetorno, leerSeguimiento, RECIBE_EN, VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
 import { escribir, insertar, insertarMovimientos, leerConf, leerParaCambiar, ponerCosto } from './registrar.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { registrarGasto } from '../gasto/gasto.mjs'
 
 const q = async (db, sql, p = []) => (db.q ? db.q(sql, p) : (await db.query(sql, p)).rows)
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -133,16 +134,23 @@ export async function cerrarCambioEnvio(db, { marca, numero, en, usuario }) {
     const venta = await escribir(db, armada)
     // La diferencia a favor que ya se devolvió: con su fecha, en la venta del cambio.
     await insertar(db, 'venta_devolucion', plata.filter((p) => p.que === 'devolucion').map((p) => devolucionDe(venta, p)))
-    let gasto = null
+    let gasto = null, envioFalla = null
     if (c.camino === 'novuelve') {
       const r = await gastoDePostventa(db, c, original, { usuario: quien, porque: 'no vuelve' })
       if (!r.ok) return r
       gasto = r.gasto
     }
+    // Una FALLA (parte 6c): el envío va a cargo nuestro, como gasto de la venta original (Bruno 14-dic: «el envío de una falla va como gasto»).
+    if (esFalla(c) && Number(c.envio) > 0) {
+      const g = await registrarGasto(db, { empresa_id: original.venta.empresa_id, marca: original.venta.marca, fecha: diaAR(cuandoDe(en)), tipo: 'otro', monto: Number(c.envio),
+        detalle: `Envío de la falla: ${codigoDe(c)}, venta ${original.venta.numero}`, venta_id: original.venta.id, origen: 'automatico', prueba: original.venta.prueba, usuario: quien })
+      if (!g.ok) return g
+      envioFalla = g.gasto.id
+    }
     const espera = esperaVuelta(c), cuando = new Date(en).toISOString()
     await q(db, `update cambio_envio set salio_en = $2, venta_cambio_id = $3, actualizado_en = now(), ${espera ? 'vuelta_desde = $2' : `estado = 'cerrado', cerrado_en = $2`} where id = $1`, [c.id, cuando, venta.id])
     // ⛔ el monto del gasto: es el COSTO y el historial lo ve todo el equipo. Está en el ajuste.
-    await anotar(db, { v: original.venta, c }, { usuario: quien, ref: `cerrado:${numero}` }, { que: espera ? 'salio' : 'cerrado', detalle: { en: cuando, venta: venta.numero, ...(gasto ? { gasto_ajuste: gasto.ajuste } : {}) } })
+    await anotar(db, { v: original.venta, c }, { usuario: quien, ref: `cerrado:${numero}` }, { que: espera ? 'salio' : 'cerrado', detalle: { en: cuando, venta: venta.numero, ...(gasto ? { gasto_ajuste: gasto.ajuste } : {}), ...(envioFalla ? { gasto_envio: envioFalla } : {}) } })
     return { ok: true, venta: { id: venta.id, numero: venta.numero }, movimientos: armada.movimientos.length, gasto, avisos, cambio: await unCambio(db, c.id) }
   })
 }
@@ -166,11 +174,14 @@ function loQueTenia(c, original, signo) {
 }
 const codigoDe = (c) => (c.numero ? `cambio CB-${c.numero}` : 'cambio')
 
-/** Lo que la clienta se queda (o ⛔ devolvió): un `no_volvio` (gasto de post-venta) al costo con que se VENDIÓ, sin tocar el libro. */
+/**
+ * Lo que la clienta se queda (o ⛔ devolvió): un `no_volvio` (gasto de post-venta) al costo con que se VENDIÓ, sin tocar el libro.
+ * En una FALLA es un «Fallado» (Bruno 21-dic, a «la funda que no vuelve, ¿Fallado o post-venta?»: «a fallado»).
+ */
 async function gastoDePostventa(db, c, original, { usuario, porque }) {
   const { renglones, costos } = loQueTenia(c, original, -1)
   const r = await guardarAjuste(db, {
-    linea: c.marca, deposito: c.deposito, motivo: 'no_volvio', fuente: 'vuelta', sin_movimiento: true, usuario,
+    linea: c.marca, deposito: c.deposito, motivo: esFalla(c) ? 'fallado' : 'no_volvio', fuente: 'vuelta', sin_movimiento: true, usuario,
     detalle: `Venta ${original.venta.numero}: ${codigoDe(c)}, ${porque}`, ref: `cambio-envio:${c.id}`, renglones,
   }, { instantaneo: true, costos })
   if (!r.ok) return r
@@ -189,6 +200,8 @@ export const recibirCambio = (db, e) => conVuelta(db, () => sobre(db, e, { envia
   if (freno) return falla(l.c.recibido_en ? 'YA_VOLVIO' : 'TODAVIA_NO', freno)
   if (!RECIBE_EN[l.c.marca]?.includes(e.deposito)) return falla('ENTRADA_INVALIDA', 'Falta a dónde llegó', 'deposito')
   if (!['vender', 'falla'].includes(e.estado)) return falla('ENTRADA_INVALIDA', 'Falta el estado del producto', 'estado')
+  // Lo que vuelve de una FALLA ⛔ queda para vender: va a «Fallado», aunque se marque otra cosa.
+  if (esFalla(l.c) && e.estado !== 'falla') return falla('ENTRADA_INVALIDA', 'Es una falla: vuelve como «Con falla».', 'estado')
   const original = await leerParaCambiar(db, l.v.id), en = new Date().toISOString()
   let ajuste = null
   if (e.estado === 'falla') {
@@ -246,3 +259,7 @@ export async function cambiosParaLogistica(db, { marca, desde = null, limit, off
     where ${DONDE} order by c.numero desc limit $3 offset $4`, [...p, limit, offset])
   return { total, filas }
 }
+
+/** El día en la Argentina (AAAA-MM-DD) de una fecha. */
+const diaAR = (iso) => new Date(Date.parse(iso) - 3 * 3_600_000).toISOString().slice(0, 10)
+const cuandoDe = (en) => new Date(en).toISOString()

@@ -404,6 +404,8 @@ export const cambiarVenta = (marca: MarcaErp, c: {
   id: string
   /** Una venta del ERP (con `lineaId` en cada devuelta), o ⛔ ninguna: el cambio SUELTO de Stunned. */
   ventaId?: string
+  /** «Cambiar en el local» de una falla (parte 6c): lo que vuelve va a «Fallado». */
+  fallaId?: string
   /** El cambio SUELTO: una venta de Gestión Nube (el servidor pone el precio pagado) o, con `sinTicket`, ninguna (precio de la cajera + PIN). */
   gnVentaId?: string; sinTicket?: boolean; pin?: string; pinPersona?: string
   /** Varias ventas del ERP en un cambio (Bruno 7-dic): cada devuelta con la `lineaId` de SU venta, ⛔ `ventaId`. */
@@ -1513,9 +1515,11 @@ export type DatosCambioEnvio = {
   productos: Array<{ linea_id: string; sku: string | null; precio: number; nombre: string; valores: string[]; variant_id: number | null }>
   catalogo: ItemCambioEnvio[]
 }
-export const leerCambioEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosCambioEnvio>(null, `&vista=cambio-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
+export const leerCambioEnvio = (marca: MarcaErp, ventaId: string, fallaId?: string | null) => pedir<DatosCambioEnvio>(null, `&vista=cambio-envio&marca=${marca}&id=${ventaId}${fallaId ? `&falla=${fallaId}` : ''}`, 'No se pudo leer la venta.')
 export const crearCambioEnvio = (c: {
   marca: MarcaErp; ventaId: string; motivo: string; camino: string; transporte: string; envio: number | null; destino?: DestinoCambioEnvio; ref: string; cambios: { lineaId: string; variantId: number }[]; agregados?: number[]; precarga?: string; precarga_vuelta?: string
+  /** El «Enviar otro» de una falla (parte 6c). */
+  fallaId?: string; bonifica?: boolean
 }) => pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-crear', ...c }) }, '', 'No se pudo cambiar el producto.')
 export const cancelarCambioEnvio = (marca: MarcaErp, id: string) =>
   pedir<{ cambio: CambioEnvio }>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambio-envio-cancelar', marca, id }) }, '', 'No se pudo cancelar el cambio.')
