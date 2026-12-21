@@ -48,7 +48,7 @@ los cuadraditos y con una tildada aparece «Recibir» (`VariasPos.tsx`). Regla: 
 solicitud conserva su cuenta: lo que está en dos va a la que **salió primero** y el siguiente a la otra; lo de una que ⛔ se tildó,
 cartel rojo. A la mitad, cada una queda en «Seguir recibiendo». ⛔ Usar `escanearCombi` (es del ciclo viejo: ⛔ anota el Destino).
 
-**Imprimir etiqueta (reporte de Lorena #7a889c11, 20-dic)**: en la recepción, el «⋯» de cada renglón (secundario a propósito)
+**Imprimir etiqueta (reporte de Lorena #7a889c11, 20-dic)**: en la recepción, la impresora de cada renglón (ícono solo, secundario a propósito)
 imprime la etiqueta de depósito de esa prenda (la de Reposición: `buildEtiquetasPdf` modo `dep`, sin precio) y el foco vuelve
 al escaneo. El código sale de la variante del catálogo o del `barcode` del renglón (`lib/sesionfotos/etiqueta.ts`); «a mano» ⛔.
 

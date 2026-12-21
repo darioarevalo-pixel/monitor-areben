@@ -38,7 +38,7 @@ nombre, ⛔ por estante). Tabla `conteo_pedidos` en la **base de BDI** con `stor
 
 En la lista, en «Por estante» y arriba del producto abierto; se toca y se abre en grande (`Lightbox`). Sale del catálogo de
 Tienda Nube (`useTnImages`, sólo productos con foto) cruzado por nombre y SKU: `lib/conteo-deposito/fotos.ts`. Stunned se
-busca primero en SU tienda (se cuenta en el depósito de Zattia). Sin foto queda el lugar punteado. Si Tienda Nube ⛔ contesta,
+busca primero en SU tienda (se cuenta en el depósito de Zattia). Sin foto ⛔ se dibuja nada (una caja vacía parecía rota, Bruno 20-dic). Si Tienda Nube ⛔ contesta,
 el conteo sigue igual. Medido 20-dic: Zattia 173 de 225 productos con stock con foto; BDI 263 de 294.
 
 ## Reglas que el código no dice

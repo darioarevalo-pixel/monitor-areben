@@ -561,7 +561,7 @@ export function SolicitudPos({
               const t = tope(i)
               const ne = !dev && noEnc(i) > 0
               const conMenu = pide && !dev && !bloqueoRenglon(s, i)
-              // En la recepción, el «⋯» sólo imprime la etiqueta de la prenda que volvió sin código (Lorena #7a889c11): secundario a propósito.
+              // En la recepción, la impresora del renglón imprime la etiqueta de la prenda que volvió sin código (Lorena #7a889c11): secundario a propósito.
               const eti = dev && enRec ? etiquetaDeItem(i, variantes) : null
               return (
                 <div key={i.vid} className="sfp-fila" style={{ padding: '8px 16px', background: ultimo?.vid === i.vid ? color.brandBg : n > 0 && n < t ? '#fffcf5' : '#fff' }}>
@@ -588,18 +588,10 @@ export function SolicitudPos({
                     {sinSalida ? `${i.qty} u.` : `${n}/${ne ? i.qty : t}`}
                   </b>
                   {eti && (
-                    <div style={{ position: 'relative' }}>
-                      <button type="button" className="sfp-bg" data-menu-boton="" onClick={() => { setMenu(false); setMenuRenglon(menuRenglon === i.vid ? null : i.vid) }} aria-label={`Más acciones de «${i.nombre}»`}>
-                        ⋯
-                      </button>
-                      {menuRenglon === i.vid && (
-                        <div className="sfp-menu" style={{ top: 32, minWidth: 200 }}>
-                          <button type="button" className="sfp-bg" onClick={() => { setMenuRenglon(null); void imprimirEtiqueta(eti) }}>
-                            Imprimir etiqueta
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    // Un solo gesto por renglón ⇒ el ícono solo, con la palabra en el rótulo (Parte 2 §3.3). Bruno 20-dic: «podría tener un botón de la impresora».
+                    <button type="button" className="sfp-bg" style={{ width: 30, height: 30, padding: 0, justifyContent: 'center' }} onClick={() => void imprimirEtiqueta(eti)} aria-label={`Imprimir etiqueta de «${i.nombre} · ${i.variante}»`} title="Imprimir etiqueta">
+                      <IconoImpresora />
+                    </button>
                   )}
                   {conMenu && (
                     <div style={{ position: 'relative' }}>
