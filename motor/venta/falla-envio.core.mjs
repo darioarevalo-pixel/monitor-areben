@@ -50,9 +50,11 @@ export const RESPUESTAS = {
  * El MOTIVO de la falla, de una lista por marca (Bruno 20-dic: «cuando se verifica la falla, habria que tener un boton de motivo de falla, asi
  * podes ver los motivos mas comunes, y armar una devolucion o un porcentaje para cada situacion»). Lo elige Administración al aceptar.
  * 📏 Salen de las fallas de local y depósito escritas a mano (`mediciones/falla-motivos-20dic-lectura.mjs`). Stunned usa la de Zattia (ropa).
+ * 🔑 BDI `marca` = «Despintada o marcada» (Bruno 21-dic, «sin sumar muchos motivos mas»): la despintada entró RENOMBRANDO, ⛔ como motivo
+ *   nuevo — las dos son de superficie y van con la misma propuesta. La CLAVE no cambia: lo ya guardado como `marca` se lee con el nombre nuevo.
  */
 export const MOTIVOS_FALLA = {
-  bdi: { despegada: 'Despegada', pieza: 'Le falta una pieza', rota: 'Rota', marca: 'Marca o detalle', otro: 'Otro' },
+  bdi: { despegada: 'Despegada', pieza: 'Le falta una pieza', rota: 'Rota', marca: 'Despintada o marcada', otro: 'Otro' },
   zattia: { descosido: 'Descosido', pieza: 'Le falta una pieza', roto: 'Roto', cierre: 'Cierre o broche', mancha: 'Mancha', otro: 'Otro' },
 }
 export const motivosDe = (marca) => MOTIVOS_FALLA[marca === 'bdi' ? 'bdi' : 'zattia']
