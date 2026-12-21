@@ -110,7 +110,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   puede: QueSabeElMotor
   /** 🔒 ¿Ve el cambio con envío? (Bruno 17-dic: sólo él, hasta que se pueda terminar). */
   conEnvio?: boolean
-  /** La falla de una clienta, con envío (Tablero 2557 parte 6): hoy sólo Bruno (`veFallaEnvio`). */
+  /** La falla de una clienta, con envío (Tablero 2557 parte 6): abierta al equipo desde el 21-dic (`veFallaEnvio`). */
   conFalla?: boolean
   onCerrar: () => void
   onCambio: (aviso: string) => void

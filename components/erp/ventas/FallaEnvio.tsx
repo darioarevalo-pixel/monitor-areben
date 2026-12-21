@@ -6,7 +6,7 @@
  *   · `RevisarFalla`    Administración: acepta (con el motivo de la falla y si se puede usar) o rechaza con motivo.
  *   · `ResponderFalla`  la oferta, con sus números y el mensaje para copiar; se anota qué eligió la clienta.
  *   · `TarjetaFalla`    en la ficha, con sus pasos.
- * 🔒 Sólo la ve Bruno (`veFallaEnvio`). ⛔ cobra, ⛔ mueve stock, ⛔ manda mensajes: se COPIAN.
+ * Abierta al equipo desde el 21-dic (`veFallaEnvio`). ⛔ cobra, ⛔ mueve stock, ⛔ manda mensajes: se COPIAN.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'

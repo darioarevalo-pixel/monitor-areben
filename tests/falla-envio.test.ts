@@ -8,10 +8,10 @@ const base = { id: 'f1', marca: 'bdi', entrega: 'otra_provincia', uso: null, res
   lineas: [{ n: 1, nombre: 'STAR CASE · 13', cantidad: 1, pagado: 9990, costo: 1456 }], eventos: [] as Array<Record<string, unknown>> }
 
 describe('falla con envío', () => {
-  it('la ve sólo Bruno mientras está cerrada', () => {
+  it('abierta al equipo desde el 21-dic (Bruno: «lo puedan ver todos»): la ve cualquiera; qué puede hacer lo dicen los permisos', () => {
     expect(veFallaEnvio({ admin: true, name: 'Bruno Arevalo' })).toBe(true)
-    expect(veFallaEnvio({ admin: true, name: 'Dario Arevalo' })).toBe(false)
-    expect(veFallaEnvio({ admin: false, name: 'Bruno Arevalo' })).toBe(false)
+    expect(veFallaEnvio({ admin: true, name: 'Dario Arevalo' })).toBe(true)
+    expect(veFallaEnvio({ admin: false, name: 'Local BDI' })).toBe(true)
   })
 
   it('los pasos: por revisar ⇒ la revisa Administración; aceptada ⇒ se anota qué eligió; resuelta ⇒ nada', () => {
