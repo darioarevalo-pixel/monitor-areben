@@ -218,9 +218,9 @@ const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
   const filas: Array<{ k: string; t: string; recibe: string; cuesta: number; extra?: string }> = [
     ...(o.local ? [{ k: 'local', t: 'Cambiar en el local', recibe: `${otra}, en el local`, cuesta: o.local.cuesta ?? 0 }] : []),
     { k: 'cupon', t: 'Cupón', recibe: `Cupón de ${plata(o.cupon.monto)}`, cuesta: o.cupon.cuesta ?? 0 },
-    ...(o.dinero ? [{ k: 'dinero', t: 'Devolver una parte', recibe: `${plata(o.dinero.primera)} por transferencia`, cuesta: o.dinero.primera, extra: o.dinero.techo != null ? `Hasta ${plata(o.dinero.techo)}` : undefined }] : []),
+    ...(o.dinero ? [{ k: 'dinero', t: 'Devolver una parte', recibe: 'Por transferencia', cuesta: o.dinero.primera, extra: o.dinero.techo != null ? `Hasta ${plata(o.dinero.techo)}` : undefined }] : []),
     { k: 'enviar', t: cosa === 'funda' ? 'Enviar otra' : 'Enviar otro', recibe: `${otra}, sin costo`, cuesta: o.enviar?.cuesta ?? 0 },
-    { k: 'todo', t: 'Devolver todo', recibe: `${plata(o.todo.monto)}, con el envío`, cuesta: o.todo.monto },
+    { k: 'todo', t: 'Devolver todo', recibe: 'Con el envío', cuesta: o.todo.monto },
   ]
   const tope = Math.max(...filas.map((x) => x.cuesta), 1), menor = Math.min(...filas.map((x) => x.cuesta))
   return (
