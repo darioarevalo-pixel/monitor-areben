@@ -31,7 +31,7 @@ import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, n
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import { DondeCambia, TarjetaEnvio, VentanaEnvio, type FallaParaEnviar } from './CambioEnvio'
-import { CargarFoto, EnviarPropuesta, RegistrarFalla, ResponderFalla, RevisarFalla, TarjetaFalla, type VentanaFalla } from './FallaEnvio'
+import { CargarFoto, ClientaFalla, EnviarPropuesta, RegistrarFalla, ResponderFalla, RevisarFalla, TarjetaFalla, type VentanaFalla } from './FallaEnvio'
 import { botonFalla, hechosDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
 import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
@@ -627,6 +627,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
 
       {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onCerrar={cerrarDonde} />}
       {/* Bruno 21-dic: la falla arranca SIEMPRE como falla; en el local o con envío se elige con la respuesta. */}
+      <ClientaFalla.Provider value={fila.cliente ?? null}>
       {ventanaFalla?.que === 'registrar' && <RegistrarFalla marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'revisar' && fallaAbierta && <RevisarFalla f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
       {ventanaFalla?.que === 'foto' && fallaAbierta && <CargarFoto f={fallaAbierta} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
@@ -635,6 +636,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         onEnviarOtro={() => { setVentanaFalla(null); setEnviarFalla({ id: fallaAbierta.id, lineas: fallaAbierta.lineas.map((l) => ({ linea_id: l.linea_id, cantidad: l.cantidad })), vuelve: (fallaAbierta.numeros as { vuelve?: boolean } | null)?.vuelve ?? null }) }}
         onCambiarEnLocal={() => { setVentanaFalla(null); irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined, { id: fallaAbierta.id, lineas: fallaAbierta.lineas.map((l) => ({ linea_id: l.linea_id, cantidad: l.cantidad, nombre: l.nombre })) }) }}
         onHecho={conFallaHecha} />}
+      </ClientaFalla.Provider>
       {queDonde === 'envio' && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
       {enviarFalla && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} falla={enviarFalla} onCerrar={() => setEnviarFalla(null)} onHecho={(aviso, c) => {
         // La falla quedó resuelta con el cambio (lo hizo el motor); hasta releer la ficha, se ve así.

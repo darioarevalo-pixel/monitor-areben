@@ -8,7 +8,7 @@
  *   · `TarjetaFalla`    en la ficha, con sus pasos.
  * Abierta al equipo desde el 21-dic (`veFallaEnvio`). ⛔ cobra, ⛔ mueve stock, ⛔ manda mensajes: se COPIAN.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
 import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
@@ -79,6 +79,7 @@ const SubirFotos = ({ fotos, subiendo, subir }: ReturnType<typeof useSubirFotos>
 
 /** El Local la carga: el producto, la foto y una nota. Una venta online entregada, hasta 6 meses. */
 export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: { marca: MarcaErp; ventaId: string; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const nombre = useContext(ClientaFalla)
   const [d, setD] = useState<DatosFallaEnvio | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [elegidos, setElegidos] = useState<Record<string, number>>({})
@@ -125,7 +126,7 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
         </div>
         <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={1000} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
         {/* Con foto, el de recibido; sin foto, el que la pide (Bruno 20-dic: «sino si se tiene la foto, se carga, y el mensaje cambia»). */}
-        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(fotos.length ? 'recibido' : 'foto', { marca: d.venta.marca })} />
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(fotos.length ? 'recibido' : 'foto', { nombre, marca: d.venta.marca })} />
       </>}
     </Dialogo>
   )
@@ -158,6 +159,7 @@ const VentaEnNumeros = ({ f }: { f: FallaEnvio }) => {
 
 /** Administración: acepta (y dice si se puede usar) o rechaza con motivo. */
 export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const nombre = useContext(ClientaFalla)
   const [decision, setDecision] = useState<'aceptar' | 'rechazar' | null>(null)
   const [uso, setUso] = useState<'se_usa' | 'no_se_usa' | null>(null)
   const [motivoFalla, setMotivoFalla] = useState<string | null>(null)
@@ -204,7 +206,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
         {vuelve === false && <div className="mut">Lo que no vuelve queda con falla.</div>}</div>}
       {decision === 'rechazar' && <>
         <div><span className="lbl">Motivo</span><div className="campo"><input autoFocus autoComplete="off" maxLength={500} aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div></div>
-        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('rechazo', { marca: f.marca })} />
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('rechazo', { nombre, marca: f.marca })} />
       </>}
     </Dialogo>
   )
@@ -251,7 +253,11 @@ const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
 }
 
 /** Se le envía la propuesta: el mensaje se copia y se manda por afuera; acá se marca que se envió (Bruno 20-dic). */
+/** El nombre de la clienta de la venta, para los mensajes (Bruno 21-dic: «el nombre lo trae de la venta entonces?»). Lo pone la ficha. */
+export const ClientaFalla = createContext<string | null>(null)
+
 export function EnviarPropuesta({ f, ventaRef, admin = false, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin?: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const nombre = useContext(ClientaFalla)
   const o = f.numeros?.oferta
   const { perfil } = useSesion()
   // Los montos: los de la regla; Administración los cambia caso por caso (Bruno 21-dic). El motor vuelve a controlar topes y permiso.
@@ -271,14 +277,14 @@ export function EnviarPropuesta({ f, ventaRef, admin = false, onCerrar, onHecho 
   }
   return (
     <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
+      {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { nombre, marca: f.marca })} />}
       {admin && o && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
         <div><span className="lbl">Monto del cupón</span>
           <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto del cupón" value={cupon} onChange={(e) => setCupon(e.target.value)} /></div></div>
         {conPlata && <div><span className="lbl">Monto a devolver</span>
           <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto a devolver" value={plata} onChange={(e) => setPlata(e.target.value)} /></div></div>}
       </div>}
-      <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f, admin ? { cupon: nC || null, plata: conPlata ? nP || null : null } : {})} />
+      <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f, admin ? { nombre, cupon: nC || null, plata: conPlata ? nP || null : null } : { nombre })} />
       {/* La propuesta sale sola; los números, al fondo y sólo para los admins (Bruno 20-dic: «para la vista del admin pero en el fondo» · «solo admin los numeros»). */}
       {esAdmin(perfil) && <NumerosPlegados f={f} />}
     </Dialogo>
@@ -292,6 +298,7 @@ export function EnviarPropuesta({ f, ventaRef, admin = false, onCerrar, onHecho 
  */
 export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviarOtro, onCambiarEnLocal }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void
   onEnviarOtro: () => void; onCambiarEnLocal: () => void }) {
+  const nombre = useContext(ClientaFalla)
   const o = f.numeros?.oferta
   // Lo que se le OFRECIÓ manda (Bruno 21-dic: los montos, caso por caso); sin propuesta guardada, los de la regla.
   const ofr = f.numeros?.ofrecido ?? null, primera = ofr?.plata ?? o?.dinero?.primera ?? 0
@@ -331,7 +338,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
     <Dialogo titulo={`Cupón creado · venta ${ventaRef}`} icono="plata" ok="Cerrar" sinCancelar traba={false} trabajando={false} error={null} onCerrar={() => onHecho('Cupón creado.', creado.falla)} onOk={() => onHecho('Cupón creado.', creado.falla)}>
       <div><span className="lbl">Código</span><div className="campo"><input readOnly aria-label="Código del cupón" value={creado.codigo} /></div>
         <div className="mut">{plata(creado.monto)} · un uso · vence el {fecha(creado.vence)} · sin envío</div></div>
-      <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('cupon', { marca: f.marca, oferta: o, monto: creado.monto, codigo: creado.codigo, vence: fecha(creado.vence) })} />
+      <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('cupon', { nombre, marca: f.marca, oferta: o, monto: creado.monto, codigo: creado.codigo, vence: fecha(creado.vence) })} />
     </Dialogo>
   )
   return (
@@ -347,7 +354,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
       {respuesta === 'enviar' && <div className="mut">Sigue en «Cambiar producto»: elegís el producto y el envío, que va a gasto. {vuelveTexto(f)}</div>}
       {respuesta === 'local' && <div className="mut">Sigue en la Caja: lo que devuelve queda con falla.</div>}
       {respuesta && !redirige && <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
-      {respuesta && respuesta !== 'cupon' && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { marca: f.marca, oferta: o, monto: pideMonto ? m : null, vence })} />}
+      {respuesta && respuesta !== 'cupon' && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { nombre, marca: f.marca, oferta: o, monto: pideMonto ? m : null, vence })} />}
       {(respuesta === 'todo' || respuesta === 'dinero') && <div className="mut">Esto queda anotado: la devolución de la plata todavía se hace por afuera.</div>}
     </Dialogo>
   )
@@ -355,6 +362,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
 
 /** La foto que llega después: con ella la falla queda para revisar. */
 export function CargarFoto({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const nombre = useContext(ClientaFalla)
   const [error, setError] = useState<string | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [ref] = useState(nuevaRef)
@@ -368,7 +376,7 @@ export function CargarFoto({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; 
     <Dialogo titulo={`Cargar foto · venta ${ventaRef}`} icono="cambio" ok="Cargar foto" traba={!sf.fotos.length || sf.subiendo > 0} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
       <div><span className="lbl">Foto de la falla</span><SubirFotos {...sf} /></div>
-      {sf.fotos.length > 0 && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { marca: f.marca })} />}
+      {sf.fotos.length > 0 && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { nombre, marca: f.marca })} />}
     </Dialogo>
   )
 }

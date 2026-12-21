@@ -1,6 +1,6 @@
 // LA FALLA CON ENVÍO en el monitor (Tablero 2557 parte 6): quién la ve, los pasos de la ficha, los mensajes y el permiso de cada acción.
 import { describe, expect, it } from 'vitest'
-import { botonFalla, cancelaFalla, fallaSinCostos, hechosDeFalla, mensajeDeOferta, mensajeFalla, motivoTexto, pasosFalla, unidadesDeFalla, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
+import { primerNombre, botonFalla, cancelaFalla, fallaSinCostos, hechosDeFalla, mensajeDeOferta, mensajeFalla, motivoTexto, pasosFalla, unidadesDeFalla, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { ERP_PERMISOS, permisoErpDe } from '../lib/permisos.core.js'
 import { ofertaDe, REGLA_FALLA } from '../motor/venta/falla-envio.core.mjs'
 
@@ -29,7 +29,7 @@ describe('falla con envío', () => {
     expect(pasosFalla(sin).map((p: { t: string }) => p.t)).toEqual(['Registrada', 'Sin foto', 'Por revisar', 'Propuesta', 'Respuesta'])
     expect(botonFalla(sin)).toMatchObject({ abre: 'foto', t: 'Cargar foto', pide: 'cambiar' })
     expect(botonFalla({ ...base, estado: 'revisar' })).toMatchObject({ t: 'Revisar falla' })
-    expect(mensajeFalla('foto', { marca: 'bdi' })).toContain('¿Nos mandás una foto')
+    expect(mensajeFalla('foto', { marca: 'bdi' })).toContain('¿nos podés enviar una foto')
     expect(cancelaFalla({ ...base, estado: 'revisar' })).toBe(true)
     expect(cancelaFalla({ ...base, estado: 'aceptada' })).toBe(true)
     expect(cancelaFalla({ ...base, estado: 'resuelta' })).toBe(false)
@@ -60,6 +60,15 @@ describe('falla con envío', () => {
     expect(mensajeDeOferta(f, { plata: 4000 })).toContain('la devolución de $ 4.000')
   })
 
+  it('el nombre sale de la venta: el primero, prolijo; si no es de una persona, queda [nombre]', () => {
+    expect(primerNombre('MARIA PEREZ')).toBe('Maria')
+    expect(primerNombre('josé luis')).toBe('José')
+    expect(primerNombre('Consumidor final')).toBe(null)
+    expect(primerNombre('')).toBe(null)
+    expect(mensajeFalla('dinero', { marca: 'bdi', nombre: 'MARIA PEREZ', monto: 5600 })).toMatch(/^¡Perfecto, Maria! Ya estamos gestionando la devolución de \$ 5\.600/)
+    expect(mensajeFalla('foto', { marca: 'bdi', nombre: null })).toContain('Hola, [nombre].')
+  })
+
   it('la tarjeta dice cuántos productos tiene la falla', () => {
     expect(unidadesDeFalla({ marca: 'bdi', lineas: [{ cantidad: 1 }] })).toBe('1 funda')
     expect(unidadesDeFalla({ marca: 'bdi', lineas: [{ cantidad: 2 }, { cantidad: 1 }] })).toBe('3 fundas')
@@ -67,8 +76,12 @@ describe('falla con envío', () => {
   })
 
   it('Zattia dice «producto», BDI «funda» (son productos, ⛔ prendas)', () => {
-    expect(mensajeFalla('recibido', { marca: 'zattia' })).toContain('tu producto')
-    expect(mensajeFalla('recibido', { marca: 'bdi' })).toContain('tu funda')
+    expect(mensajeFalla('foto', { marca: 'zattia' })).toContain('tu producto')
+    expect(mensajeFalla('foto', { marca: 'bdi' })).toContain('tu funda')
+    // El artículo y el PRONOMBRE no son lo mismo: «el producto» pero «quedártelo» / «lo devuelvas» (salía «quedárteel»).
+    expect(mensajeFalla('dinero', { marca: 'zattia', monto: 1000 })).toContain('El producto es tuyo, podés quedártelo.')
+    expect(mensajeFalla('todo', { marca: 'zattia', oferta: { todo: { monto: 1 } } })).toContain('no hace falta que lo devuelvas')
+    expect(mensajeFalla('dinero', { marca: 'bdi', monto: 1000 })).toContain('La funda es tuya, podés quedártela.')
     expect(mensajeFalla('recibido', { marca: 'bdi' })).toContain('2 días hábiles')
   })
 
