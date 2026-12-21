@@ -176,6 +176,33 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
   return null
 }
 
+/**
+ * LA DEVOLUCIÓN DE LA PLATA (Bruno 21-dic, sql/125): la clienta eligió plata («Devolver una parte» o «Devolver todo») y la falla queda
+ * «Pendiente de devolución de dinero» hasta que Administración completa la devolución (se hace por afuera, Pago Nube).
+ * «devolucion completada o devolucion parcial completada»: la parcial es la de «Devolver una parte».
+ */
+export const DEVOLUCIONES = { completa: 'Devolución completada', parcial: 'Devolución parcial completada' }
+export const PENDIENTE_DEVOLUCION = 'Pendiente de devolución de dinero'
+export const FORMAS_DEVOLUCION = ['Pago Nube', 'Mercado Pago', 'Transferencia', 'Efectivo']
+/** El tipo que corresponde a lo que eligió la clienta. */
+export const tipoDevolucionDe = (f) => (f?.respuesta === 'todo' ? 'completa' : 'parcial')
+/** El evento de la devolución ya hecha, o null. */
+export const devolucionDe = (f) => (f?.eventos ?? []).find((e) => e.que === 'devuelta') ?? null
+/** ¿Falta devolver la plata? */
+export const pideDevolucion = (f) => f?.estado === 'resuelta' && ['dinero', 'todo'].includes(f?.respuesta) && !devolucionDe(f)
+/** Lo que eligió la clienta en plata (el monto de la respuesta), o null. */
+export const montoADevolver = (f) => { const d = [...(f?.eventos ?? [])].reverse().find((e) => e.que === 'respuesta')?.detalle; return d?.monto != null ? Number(d.monto) : null }
+
+/** Por qué ⛔ se completa la devolución, o null. */
+export function frenoDevolucion(f, { tipo, monto, forma }) {
+  if (devolucionDe(f)) return 'La devolución ya está completada.'
+  if (!pideDevolucion(f)) return 'Esta falla no tiene plata para devolver.'
+  if (!DEVOLUCIONES[tipo]) return 'Falta si fue completa o parcial.'
+  if (!(Number(monto) > 0)) return 'Falta el monto.'
+  if (!FORMAS_DEVOLUCION.includes(forma)) return 'Falta la forma de pago.'
+  return null
+}
+
 /** ¿Al aceptar se dice si el producto vuelve? En BDI ⛔ vuelve nunca (Bruno 14-dic); en Zattia y Stunned lo define Administración. */
 export const pideVuelve = (marca) => marca !== 'bdi'
 /** Si el producto de una falla aceptada vuelve: BDI nunca; el resto, lo que dijo Administración. */

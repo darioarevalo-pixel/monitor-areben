@@ -191,3 +191,53 @@ describe('quién usa el panel (Bruno 21-dic: «es para admin y para administraci
     expect(puedeErp(quien(['administracion']), 'bdi', 'desarmar')).toBe(false)
   })
 })
+
+// La DEVOLUCIÓN de la plata y las CERRADAS (Bruno 21-dic: «si faltan devolucion tienen que aparecer ahi» · «tambien esta bueno el historial»).
+import { cierreDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeReclamoCerrado } from '@/lib/erp/posventa.core.js'
+import { botonFalla, pasosFalla } from '@/lib/erp/falla-envio.core.js'
+import { permisoErpDe } from '@/lib/permisos.core.js'
+
+describe('la falla con plata elegida y todavía sin devolver', () => {
+  const base = { id: 'f9', marca: 'bdi', venta_id: 'v9', venta_numero: 34481, estado: 'resuelta', respuesta: 'dinero', lineas: [{ nombre: 'COCOA CASE · 15' }], creado_en: '2026-12-21T14:23:11Z',
+    eventos: [{ que: 'respuesta', detalle: { respuesta: 'dinero', monto: 7800 }, usuario: 'micaresolani', en: '2026-12-21T21:58:45Z' }] }
+  it('vuelve al panel como «Pendiente de devolución de dinero», con el monto, para Administración', () => {
+    const f = filaDeFalla(base)
+    expect(f.etapa).toBe('Pendiente de devolución de dinero')
+    expect(f.motivo).toBe('Devolver una parte · $ 7.800')
+    expect(f.responsable).toBe('administracion')
+    expect(estadoDe(f, AHORA)).toEqual({ clave: 'devolver', texto: 'Pendiente de devolución de dinero' })
+    expect(enPestania(f, 'revisar', AHORA)).toBe(true)
+    expect(enPestania(f, 'cerradas', AHORA)).toBe(false)
+  })
+  it('en la ficha: el paso y el botón «Completar devolución», con el permiso de Administración', () => {
+    expect(pasosFalla(base).at(-1)).toMatchObject({ k: 'devolucion', t: 'Pendiente de devolución de dinero', ok: false, abre: 'devolver', pide: 'revisar-falla' })
+    expect(botonFalla(base)).toEqual({ abre: 'devolver', t: 'Completar devolución', pide: 'revisar-falla' })
+    expect(permisoErpDe({ method: 'POST', accion: 'falla-devolver' })).toBe('revisar-falla')
+  })
+  it('completada: sale del panel, el paso dice cómo terminó y va a «Cerradas»', () => {
+    const hecha = { ...base, actualizado_en: '2026-12-22T12:00:00Z', eventos: [...base.eventos, { que: 'devuelta', detalle: { tipo: 'parcial', monto: 7800, forma: 'Pago Nube' }, usuario: 'adm', en: '2026-12-22T12:00:00Z' }] }
+    expect(pasosFalla(hecha).at(-1)).toMatchObject({ t: 'Devolución parcial completada', ok: true, abre: null })
+    expect(botonFalla(hecha)).toBeNull()
+    expect(cierreDeFalla(hecha)).toBe('Devolución parcial completada · $ 7.800')
+    const c = filaDeFallaCerrada(hecha)
+    expect(c.estado).toBe('cerrada')
+    expect(estadoDe(c, AHORA)).toEqual({ clave: 'cerrada', texto: 'Devolución parcial completada · $ 7.800' })
+    expect(enPestania(c, 'cerradas', AHORA)).toBe(true)
+    expect(enPestania(c, 'todas', AHORA)).toBe(false)
+  })
+})
+
+describe('«Cerradas»: cómo terminó cada una', () => {
+  it('el cupón, con su monto y código; rechazada y cancelada', () => {
+    const cupon = { estado: 'resuelta', respuesta: 'cupon', eventos: [{ que: 'respuesta', detalle: { respuesta: 'cupon', monto: 10999, codigo: 'BDI-CWQTAR' } }] }
+    expect(cierreDeFalla(cupon)).toBe('Cupón emitido · $ 10.999 · BDI-CWQTAR')
+    expect(cierreDeFalla({ estado: 'rechazada' })).toBe('Falla rechazada')
+    expect(cierreDeFalla({ estado: 'cancelada' })).toBe('Falla cancelada')
+  })
+  it('una incidencia del panel y un reclamo anulado', () => {
+    expect(filaDeIncidenciaCerrada({ id: 'i1', marca: 'zattia', tipo: 'retorno', envio: 'recibir', cierre: 'recibido', creado_en: 'x', cerrado_en: '2026-12-20T10:00:00Z' }).etapa).toBe('Recibida')
+    const r = filaDeReclamoCerrado({ id: 22, estado: 'anulado', orden_tn: '21033', created_at: 'x', updated_at: '2026-12-21T19:07:03Z' }, 'bdi')
+    expect(r).toMatchObject({ estado: 'cerrada', etapa: 'Anulado', ref: 'CB-0022', cerrado_en: '2026-12-21T19:07:03Z' })
+    expect(enPestania(r, 'revisar', AHORA)).toBe(false)
+  })
+})

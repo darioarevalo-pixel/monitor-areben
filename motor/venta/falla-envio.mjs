@@ -7,6 +7,7 @@
  *   ofrecerFalla     se le envió la propuesta (el mensaje lo copia y lo manda quien atiende).
  *   responderFalla   se anota qué eligió la clienta. «No contesta» la deja en pausa (se retoma); lo demás la resuelve.
  *   cancelarFalla    se cargó de más.
+ *   devolverFalla    Administración completa la devolución de la plata (sql/125; se devuelve por afuera, acá queda asentado).
  *
  * ⛔ Mueve stock ni plata: «Enviar otro» y «Cambiar en el local» salen de su CAMBIO (`falla-salida.mjs`, parte 6c); el cupón de Resorty y la
  * devolución de la plata llegan después. El plazo de 6 meses lo
@@ -15,7 +16,7 @@
 import { randomUUID } from 'node:crypto'
 import { enTransaccion } from './cambio-envio.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
-import { entregaDe, frenoPropuesta, frenoRespuesta, frenoRevisar, ofertaDe, pideVuelve, REGLA_FALLA } from './falla-envio.core.mjs'
+import { entregaDe, frenoDevolucion, frenoPropuesta, frenoRespuesta, frenoRevisar, ofertaDe, pideVuelve, REGLA_FALLA } from './falla-envio.core.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -52,6 +53,27 @@ export async function fallasDeVenta(db, ventaId) {
 export async function fallasAbiertas(db, marcas) {
   if (!(await hayFallaEnvio(db))) return []
   return completas(db, await q(db, `${SQL_FALLAS} where f.marca = any($1) and f.estado in ('revisar', 'aceptada') and not f.prueba order by f.creado_en`, [marcas]))
+}
+
+/**
+ * Las que esperan la devolución de la plata (Bruno 21-dic: «si faltan devolucion tienen que aparecer ahi»): resueltas con plata y sin el
+ * evento `devuelta`. Para el panel de Posventa.
+ */
+export async function fallasPorDevolver(db, marcas) {
+  if (!(await hayFallaEnvio(db))) return []
+  return completas(db, await q(db, `${SQL_FALLAS} where f.marca = any($1) and f.estado = 'resuelta' and f.respuesta in ('dinero', 'todo') and not f.prueba
+    and not exists (select 1 from falla_envio_evento e where e.falla_id = f.id and e.que = 'devuelta') order by f.creado_en`, [marcas]))
+}
+/**
+ * Las cerradas de los últimos `dias` (Bruno 21-dic: «si estan cerradas tambien esta bueno el historial, que va a servir para el futuro
+ * panel de estadisticas»): resueltas (sin plata pendiente), rechazadas y canceladas, la más nueva primero.
+ */
+export async function fallasCerradas(db, marcas, { dias = 120, limite = 300 } = {}) {
+  if (!(await hayFallaEnvio(db))) return []
+  return completas(db, await q(db, `${SQL_FALLAS} where f.marca = any($1) and f.estado in ('resuelta', 'rechazada', 'cancelada') and not f.prueba
+    and f.actualizado_en >= now() - make_interval(days => $2::int)
+    and not (f.estado = 'resuelta' and f.respuesta in ('dinero', 'todo') and not exists (select 1 from falla_envio_evento e where e.falla_id = f.id and e.que = 'devuelta'))
+    order by f.actualizado_en desc limit $3`, [marcas, dias, limite]))
 }
 
 async function evento(db, f, { que, detalle = null, ref, usuario }) {
@@ -232,5 +254,17 @@ export const cancelarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   if (!['revisar', 'aceptada'].includes(f.estado)) return falla('CERRADA', 'La falla ya no está abierta')
   await q(db, `update falla_envio set estado = 'cancelada', respuesta = null, actualizado_en = now() where id = $1`, [f.id])
   await evento(db, f, { que: 'cancelada', detalle: { nota: texto(e.nota, 500) }, ...x })
+  return { ok: true }
+})
+
+/**
+ * Administración completa la devolución de la plata: `{ id, marca, usuario, ref, tipo: 'completa' | 'parcial', monto, forma, nota? }`.
+ * Queda el evento `devuelta` (sql/125). ⛔ Cambia el estado (sigue «resuelta») ni mueve plata: la plata sale por afuera.
+ */
+export const devolverFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
+  const freno = frenoDevolucion(f, e ?? {})
+  if (freno) return falla('ENTRADA_INVALIDA', freno, /monto/.test(freno) ? 'monto' : /forma/.test(freno) ? 'forma' : /completa o parcial/.test(freno) ? 'tipo' : undefined)
+  await evento(db, f, { que: 'devuelta', detalle: { tipo: e.tipo, monto: r2(e.monto), forma: e.forma, nota: texto(e.nota, 500) }, ...x })
+  await q(db, 'update falla_envio set actualizado_en = now() where id = $1', [f.id])
   return { ok: true }
 })

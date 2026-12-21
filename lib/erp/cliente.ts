@@ -1617,7 +1617,7 @@ export type DatosFallaEnvio = {
   entrega: EntregaFalla; provincia?: string | null; productos: Array<{ linea_id: string; nombre: string; precio: number; quedan: number }>
 }
 export const leerFallaEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosFallaEnvio>(null, `&vista=falla-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
-export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'falla-revisar' | 'falla-ofrecer' | 'falla-responder' | 'falla-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
+export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'falla-revisar' | 'falla-ofrecer' | 'falla-responder' | 'falla-cancelar' | 'falla-devolver', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ falla: FallaEnvio }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
 
 // ── POSVENTA (Bruno 21-dic-2026; `api/_erp-posventa.js`, motor sql/123) ──
@@ -1636,9 +1636,14 @@ export type Incidencia = {
   origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero'; ref?: string; etapa?: string; abrir?: AbrirPosventa
   /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
   vuelta?: VentaARecibir; depositos?: string[]
+  /** Sólo en «Cerradas»: cuándo terminó. */
+  cerrado_en?: string | null
 }
 export const leerPosventa = (marca: MarcaErp, leer = false) =>
   pedir<{ incidencias: Incidencia[]; faltan?: string[] }>(null, `&vista=posventa&marca=${marca}${leer ? '&leer=1' : ''}&nc=${Date.now()}`, 'No se pudieron leer las incidencias.')
+/** La pestaña «Cerradas» (Bruno 21-dic): lo que terminó, para el historial. */
+export const leerPosventaCerradas = (marca: MarcaErp) =>
+  pedir<{ cerradas: Incidencia[]; faltan?: string[] }>(null, `&vista=posventa&marca=${marca}&cerradas=1&nc=${Date.now()}`, 'No se pudieron leer las cerradas.')
 /** Lo que dice el Correo de un código, al tipearlo (sólo lectura; null = no lo encuentra). */
 export const leerCodigoCorreo = (marca: MarcaErp, codigo: string) =>
   pedir<{ lectura: LecturaCorreo | null }>(null, `&vista=posventa-correo&marca=${marca}&codigo=${encodeURIComponent(codigo)}&nc=${Date.now()}`, 'No se pudo consultar al Correo.')
