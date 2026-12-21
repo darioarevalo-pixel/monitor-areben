@@ -674,7 +674,9 @@ function POS() {
         rs[i] = { ...rs[i], stock, cantidad: rs[i].cantidad + 1 }
         return { ...b, renglones: rs }
       }
-      const pf = precioYFoto(variante.product_id, variante.sku)
+      const pf0 = precioYFoto(variante.product_id, variante.sku)
+      // 🔴 #cd9acd08 (Darío, 17-dic): el producto importado hoy ⛔ está en la lista de esta compu ⇒ sin precio. Va el del ERP que trajo el escaneo.
+      const pf = pf0.precio == null && stock.precio && stock.precio > 0 ? { ...pf0, precio: stock.precio, fueraDeTn: false } : pf0
       return { ...b, renglones: [...b.renglones, { variante, stock, cantidad: 1, rebaja: null, ...pf, precioLista: pf.precio, foto: fotoDe(variante) }] }
     })
     const web = avisoWeb(variante, stock, enCarrito)

@@ -125,6 +125,29 @@ export async function stockDelLibro(store, linea, productId, sizeId) {
 }
 
 /**
+ * El precio de lista del LOCAL de un producto, del ERP (`precio_vigente`, lista `local` = el `retailer_price` de antes). Para la prenda
+ * que la Caja ⛔ tiene en su lista (reporte #cd9acd08, Darío 17-dic: el producto importado hoy salía sin precio hasta que la lista de la
+ * computadora se renovaba; la bermuda de la venta #33169 se cobró a mano $9.000 de más). ⛔ Stunned: su precio es el de SU tienda
+ * (`lib/caja/precio.ts`) y la prenda nueva ya se resuelve con `precioSinEspejo`. Sin precio o sin conexión ⇒ null. ⛔ Lanza.
+ * @returns {Promise<number | null>}
+ */
+export async function precioLocalDelErp(store, linea, productId) {
+  if (linea === 'stunned' || !(Number(productId) > 0)) return null
+  const marca = store === 'bdi' ? 'bdi' : store === 'zattia' ? 'zattia' : null
+  if (!marca) return null
+  try {
+    const r = await conMotor(store, async (db) => {
+      const { rows } = await db.query(`select precio from precio_vigente where marca = $1 and product_id = $2 and lista = 'local' and precio > 0 limit 1`, [marca, String(productId)])
+      return { precio: rows.length ? Number(rows[0].precio) : null }
+    })
+    return r && r.precio > 0 ? r.precio : null
+  } catch (e) {
+    console.error('[caja] precio local del ERP:', e && e.message)
+    return null
+  }
+}
+
+/**
  * El stock del libro de varias variantes de un producto, con UNA conexión: `{ por: { [sizeId]: { local, deposito, evento } } }`.
  * Sin poder leerlo devuelve `{ error }`. ⛔ Lanza.
  */

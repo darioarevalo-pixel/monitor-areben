@@ -119,7 +119,7 @@ import { cortesDeCaja } from './_caja-corte.js'
 import { claveDe } from '../lib/ubicaciones-local/core.core.js'
 import { MARCA_POR_DEFECTO, ladoDelEspejo, marcaDeCaja, tokenDe } from '../lib/caja/marcas.core.js'
 import { exigirConjuntos, marcaDe as marcaDeConjunto } from '../lib/caja/conjuntos.core.js'
-import { productoGift, anotarEnMotor, autorizarPinDeVenta, avisoDelMotor, conjuntosDeCaja, cuentasRealesDeCaja, eventoActivo, faltanEnElLibro, preciosLocalStunned, registrarEnErp, repasarMotor, stockDelProductoLibro, stockDelLibro } from './_caja-motor.js'
+import { productoGift, anotarEnMotor, autorizarPinDeVenta, avisoDelMotor, conjuntosDeCaja, cuentasRealesDeCaja, eventoActivo, faltanEnElLibro, precioLocalDelErp, preciosLocalStunned, registrarEnErp, repasarMotor, stockDelProductoLibro, stockDelLibro } from './_caja-motor.js'
 import { pidePinDeVenta } from '../lib/caja/pin-venta.core.js'
 import { errorDelPuesto, faltaColumnaDeposito, puestoDe } from '../lib/caja/puesto.core.js'
 import { ANTES_MANUAL_MS, AVISO_SIN_PAGO_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce, intentoDeCruce, sumarIntento } from '../lib/caja/cruce.core.js'
@@ -784,6 +784,9 @@ export default async function handler(req, res) {
             : puesto === 'evento' ? { local: l.evento, deposito: l.local + l.deposito, fuente: 'erp' }
             : { local: l.local, deposito: l.deposito, fuente: 'erp' }
           stock.atras = await estantesDe(sb, store, variante.sku)
+          // El precio del ERP, por si la lista de la Caja todavía ⛔ tiene el producto (importado hoy; #cd9acd08). Lo usa sólo si le falta.
+          const precioErp = await precioLocalDelErp(store, lineaVar, variante.product_id)
+          if (precioErp) stock.precio = precioErp
           return res.status(200).json({ variante, stock })
         }
         try {
