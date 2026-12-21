@@ -622,6 +622,16 @@ Administración) y «Corregir una venta pasada» (fecha + motivo obligatorios en
 lectura con caché que la Caja, `cortesDeCaja`), ⛔ `ERP_STUNNED_PRUEBA` (1-nov). Sin poder leer los cortes ⇒ 503 y ⛔ se guarda.
 Se mira el corte en la FECHA DE LA VENTA (`ocurrida_en`; sin fecha, ahora) — Bruno 1-nov: una venta de antes del corte cargada
 después ya está en GN ⇒ de prueba (⛔ se descuenta dos veces).
+- 🎯 **Posventa (Bruno 21-dic; maqueta https://claude.ai/artifact/RhE5QPUjgGuvmYgu7tTMyc)**: las incidencias abiertas y los envíos que
+esperamos (de clientes y de proveedores), juntas por pedido. `components/erp/posventa/PosventaErp.tsx`, `api/_erp-posventa.js`, núcleo
+`lib/erp/posventa.core.js`; guarda el motor (`motor/posventa/incidencia.mjs`, sql/123: `incidencia` + `incidencia_evento`). Parte 1 = la
+carga A MANO; las fuentes que ya existen (cambio con envío, falla, A recibir, reclamos) todavía ⛔ se juntan acá.
+🔑 **El Correo, con DOS consultas** (medido 21-dic): la pieza `HC-#########-AR` va por `action=ondnc` (trae la historia siempre); el código
+largo de Tienda Nube por `action=ecommerce` (sólo si Envío Nube vinculó el HC: en el #7632, ⛔). Con Correo el código es obligatorio salvo
+«Sin código todavía» (queda en rojo, «Falta el código»). Andreani ⛔ se consulta: abre su página (`/envio/<n>`). La lectura se refresca al
+abrir la pantalla, de a 6 y a lo sumo 24, si pasaron 2 h (`HORAS_LECTURA`); «Demorado» = 7 días sin un paso nuevo.
+🔴 **⛔ Mueve stock ni plata**: «Recibir», «Entregado», «No volvió» sólo cierran la incidencia. Permiso `posventa` (cargar, código, cerrar y ver
+la lista): VACÍO = sólo Admin, hasta que Darío verifique las palabras (las A de la maqueta). Test `erp-posventa`.
 
 ## Pendiente
 

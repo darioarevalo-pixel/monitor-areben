@@ -8,7 +8,7 @@ describe('ERP › menú y direcciones', () => {
     // Stock 9 → 4 (diseño §9): las nueve de antes son VISTAS de cuatro pestañas.
     const todas = SECCIONES_ERP.flatMap((s) => s.pestanias.flatMap((p) => p.vistas?.map((v) => v.key) ?? [p.key]))
     expect(new Set(todas).size).toBe(todas.length)
-    expect(todas.sort()).toEqual(['ajustes', 'cajas', 'cambio', 'cargar-gasto', 'chequeo', 'cheques', 'clientes', 'cobros', 'comparacion', 'conciliacion', 'cuenta-corriente', 'cuentas', 'estructura', 'factura', 'facturacion', 'gastos', 'ingresos', 'mover', 'movimientos', 'por-producto', 'precios', 'productos', 'proveedores', 'redondeo', 'reglas', 'rutas', 'stock', 'tokens', 'transferencias', 'ventas', 'vincular'])
+    expect(todas.sort()).toEqual(['ajustes', 'cajas', 'cambio', 'cargar-gasto', 'chequeo', 'cheques', 'clientes', 'cobros', 'comparacion', 'conciliacion', 'cuenta-corriente', 'cuentas', 'estructura', 'factura', 'facturacion', 'gastos', 'ingresos', 'mover', 'movimientos', 'por-producto', 'posventa', 'precios', 'productos', 'proveedores', 'redondeo', 'reglas', 'rutas', 'stock', 'tokens', 'transferencias', 'ventas', 'vincular'])
     expect(SECCIONES_ERP.find((s) => s.key === 'stock')!.pestanias.map((p) => p.key)).toEqual(['stock', 'transferencias', 'ajustes', 'diferencias'])
   })
 
@@ -56,7 +56,7 @@ describe('ERP › menú y direcciones', () => {
   })
 
   it('las secciones del diseño, en su orden', () => {
-    expect(SECCIONES_ERP.map((s) => s.titulo)).toEqual(['Inicio', 'Ventas', 'Stock', 'Productos', 'Clientes', 'Configuración'])
+    expect(SECCIONES_ERP.map((s) => s.titulo)).toEqual(['Inicio', 'Ventas', 'Stock', 'Posventa', 'Productos', 'Clientes', 'Configuración'])
   })
 
   it('cada dirección abre lo suyo; sin pestaña, la primera', () => {

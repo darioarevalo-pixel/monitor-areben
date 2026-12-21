@@ -157,6 +157,7 @@ import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambi
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
+import { ACCIONES_POSVENTA, accionPosventa, datosPosventa } from './_erp-posventa.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
@@ -2489,6 +2490,15 @@ export default async function handler(req, res) {
       if (!MARCAS_FALLA_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
       const r = req.method === 'GET' ? await datosFallaEnvio({ marca, id: String(req.query.id || '') }, { conMotor })
         : await accionFalla({ accion: body.accion, body, usuario: perfil.name, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados), numeros: esAdmin(perfil) }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
+    // POSVENTA (Bruno 21-dic): las incidencias abiertas y los envíos que esperamos, con el Correo. `api/_erp-posventa.js`. El permiso ya lo pidió la puerta.
+    const pidePosventa = req.method === 'GET' ? req.query.vista === 'posventa' : ACCIONES_POSVENTA.includes(body.accion)
+    if (pidePosventa) {
+      const r = req.method === 'GET'
+        ? await datosPosventa({ marca: String(req.query.marca || ''), leer: req.query.leer === '1', prueba: req.query.prueba === '1' }, { conMotor })
+        : await accionPosventa({ accion: body.accion, body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor })
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }

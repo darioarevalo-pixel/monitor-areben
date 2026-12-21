@@ -1603,3 +1603,19 @@ export type DatosFallaEnvio = {
 export const leerFallaEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosFallaEnvio>(null, `&vista=falla-envio&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
 export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'falla-revisar' | 'falla-ofrecer' | 'falla-responder' | 'falla-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ falla: FallaEnvio }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
+
+// ── POSVENTA (Bruno 21-dic-2026; `api/_erp-posventa.js`, motor sql/123) ──
+export type LecturaCorreo = {
+  pieza: string | null; situacion: string; entregado: boolean; volvio: boolean
+  historia: Array<{ fecha: string; planta: string; historia: string; estado: string }>
+}
+export type Incidencia = {
+  id: string; marca: 'bdi' | 'zattia' | 'stunned'; tipo: string; envio: 'recibir' | 'despachado' | 'proveedor'; estado: 'abierta' | 'cerrada'; cierre: string | null
+  venta_id: string | null; pedido: string | null; cliente: string | null; proveedor: string | null; producto: string | null; motivo: string | null; nota: string | null
+  responsable: string; transporte: 'correo' | 'andreani' | 'cadete' | 'otro'; codigo: string | null; sin_codigo: boolean
+  correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string; creado_en: string; andreani: string | null
+}
+export const leerPosventa = (marca: MarcaErp, leer = false) =>
+  pedir<{ incidencias: Incidencia[] }>(null, `&vista=posventa&marca=${marca}${leer ? '&leer=1' : ''}&nc=${Date.now()}`, 'No se pudieron leer las incidencias.')
+export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar', marca: MarcaErp, body: Record<string, unknown>) =>
+  pedir<{ ok: true; incidencia: Incidencia; correo?: 'leido' | 'no-encontrado' }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')

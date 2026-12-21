@@ -20,7 +20,7 @@ vi.mock('@/lib/permisos', () => ({ puedeVer: (_p: unknown, m: string) => admin |
 // Lo que el servidor dijo que NO (`vista=permisos`); vacío = todo (el admin).
 let negados: string[] = []
 vi.mock('@/lib/erp/usePuedeErp', () => ({ usePuedeErp: () => (p: string) => !negados.includes(p) }))
-const LOCAL_NO = ['configurar', 'facturacion', 'proveedores', 'costos']
+const LOCAL_NO = ['configurar', 'facturacion', 'proveedores', 'costos', 'posventa']
 for (const [archivo, nombre] of [['CambioCaja', 'CambioCaja'], ['FacturaCaja', 'FacturaCaja'], ['Facturacion', 'Facturacion'], ['stock/StockErp', 'StockErp'], ['ConciliacionDia', 'ConciliacionDia'], ['AjustesStock', 'AjustesStock'], ['PedidosSinPagar', 'PedidosSinPagar'], ['PreciosProducto', 'PreciosProducto'], ['ReglasComerciales', 'ReglasComerciales'], ['RutasCobro', 'RutasCobro'], ['ventas/VentasErp', 'VentasErp'], ['ventas/CargarGasto', 'CargarGasto']]) {
   vi.doMock(`@/components/erp/${archivo}`, () => ({ [nombre]: () => <div data-pantalla={nombre} /> }))
 }
@@ -80,7 +80,7 @@ describe('Areben Gestión › el armazón propio', () => {
       // 🎨 30-oct (Bruno): menú de grupos; el abierto (Stock) muestra sus ítems con su dirección, y ⛔ hay sección Caja.
       ['Inicio', '/erp'], ['Ventas', '/erp/ventas'], ['Stock', '/erp/stock'],
       ['Stock', '/erp/stock/stock'], ['Transferencias', '/erp/stock/transferencias'], ['Ingresos y ajustes', '/erp/stock/ajustes'], ['Diferencias', '/erp/stock/diferencias'],
-      ['Productos', '/erp/productos'], ['Clientes', '/erp/clientes'], ['Configuración', '/erp/configuracion'],
+      ['Posventa', '/erp/posventa'], ['Productos', '/erp/productos'], ['Clientes', '/erp/clientes'], ['Configuración', '/erp/configuracion'],
       ['Volver al monitor', '/inicio'],
     ])
     // La barra de abajo del celular (Areben Gestión en el celular, tanda 1): las 4 primeras; el resto va en «Más».
