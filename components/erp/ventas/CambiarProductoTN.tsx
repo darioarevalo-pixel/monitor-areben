@@ -247,7 +247,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
               {cuentas.formas.map((f: string) => <button key={f} className={`tile ${cuentas.forma === f ? 'on' : ''}`} onClick={() => set((e) => ({ ...e, forma: f }))}><Cu k={f === 'Efectivo' ? 'billete' : 'banco'} tono="ok" tam="s" />{f}<span className="pc">−{f === 'Efectivo' ? 15 : 10}%</span></button>)}
             </div></div>
           )}
-          {pagado && (cuentas.sube || E.bonif) && (
+          {(cuentas.puedeBonificar || E.bonif) && (
             <>
               <label className={`sw ${E.bonif ? 'on' : ''}`}><Cu k="regalo" tono="pk" tam="s" /><span className="x">Bonificar la diferencia<small>{plata(cuentas.bruto)}</small></span>
                 <input type="checkbox" checked={E.bonif} onChange={(ev) => { const v = ev.target.checked; set((e) => ({ ...e, bonif: v, bonifM: null })) }} /><span className="tg" /></label>

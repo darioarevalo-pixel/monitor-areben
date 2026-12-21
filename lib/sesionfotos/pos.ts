@@ -360,6 +360,17 @@ export function sinDevolver(s: SolicitudPos): Array<ItemSolicitud & { falta: num
   return (s.items || []).map((i) => ({ ...i, falta: faltaRecibir(s, i) })).filter((x) => x.falta > 0)
 }
 
+/**
+ * Lo «Sin devolver» que todavía se puede recibir: el de las solicitudes que salieron por Areben Gestión (con `lados`).
+ * 🔑 Reporte de Bruno #060eadf1 («limpiar vista a devolver de sesiones viejas, así arranca todo limpio»): las de la
+ * época de GN (sin `lados`, con la venta de GN en `ventas`) ⛔ tienen salida en el ERP a la que devolver, así que
+ * recibirlas ⛔ vuelve nada al stock. Medido 20-dic: eran las ÚNICAS en la pestaña (Zattia 12 u. del 10/7 y del 12/8,
+ * BDI 1 u. del 28/7). Siguen en Cerradas, con su «sin devolver» en la fila y en la ficha, como historia.
+ */
+export function sinDevolverEnErp(s: SolicitudPos): Array<ItemSolicitud & { falta: number }> {
+  return s.lados ? sinDevolver(s) : []
+}
+
 /** ¿Se puede eliminar? Sólo un admin, y sólo mientras no tenga salida. */
 export const puedeEliminar = (s: SolicitudPos, admin: boolean): boolean => admin && !conSalida(s)
 

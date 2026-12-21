@@ -68,6 +68,27 @@ describe('cuentasCambio', () => {
     expect(c.ahora).toBe(16754.7)
   })
 
+  it('pedido SIN PAGAR que sube: se puede BONIFICAR, antes del % del medio de pago (#c4203369)', () => {
+    const sinPagar = { ...pedido, envio: 3000, total: 15224.7 }
+    const lineas = [{ precio: 7990, cantidad: 1 }, { precio: 9990, cantidad: 1 }]
+    expect(cuentasCambio({ pedido: sinPagar, lineas, progresivo: 2697, pagado: false }).puedeBonificar).toBe(true)
+    // «Toda» (la ventana manda el máximo): el total queda como estaba.
+    const toda = cuentasCambio({ pedido: sinPagar, lineas, progresivo: 2697, pagado: false, bonificacion: Number.MAX_SAFE_INTEGER })
+    expect(toda.bonificacion).toBe(1700)
+    expect(toda.ahora).toBe(15224.7)
+    expect(toda.medio).toBe(1358.3)
+    // La mitad: base 15.283 − 850 = 14.433, −10% = 12.989,70, + envío 3.000.
+    const mitad = cuentasCambio({ pedido: sinPagar, lineas, progresivo: 2697, pagado: false, bonificacion: 850 })
+    expect(mitad.ahora).toBe(15989.7)
+    expect(mitad.pideForma).toBe(false)
+  })
+
+  it('un cambio que BAJA ⛔ ofrece bonificar, pagado o no', () => {
+    expect(cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: false }).puedeBonificar).toBe(false)
+    expect(cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: false, bonificacion: 500 }).bonificacion).toBe(0)
+    expect(cuentasCambio({ pedido, lineas: [{ precio: 7990, cantidad: 1 }], progresivo: 0, pagado: true }).puedeBonificar).toBe(false)
+  })
+
   it('cupón del pedido: el % se vuelve a aplicar sobre lo que queda; el de monto fijo queda igual', () => {
     const pct = { ...pedido, promo: 0, subtotal: 10000, total: 8100, medio: { monto: 900, nombre: 'Transferencia', pct: 10 }, cupon: { monto: 1000, codigo: 'BDI-AB12', tipo: 'percentage', valor: 10 } }
     expect(cuentasCambio({ pedido: pct, lineas: [{ precio: 8000, cantidad: 1 }], progresivo: 0, pagado: true }).cup).toBe(800)

@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { estadoDe, ordenarModelo, visiblesDeGrupo } from '@/lib/conteo-deposito/core'
+import { FotoConteo } from './Foto'
 import { nombreGrupo, ordenDeposito, skuDeProducto } from '@/lib/conteo-estandar/core'
 import type { CdepProducto, CdepState } from '@/lib/conteo-deposito/tipos'
 import { ChipEstado } from '@/components/conteos/comunes'
@@ -26,6 +27,7 @@ export function Estante({
   onSet,
   onTerminarGrupo,
   onAbrir,
+  fotos,
 }: {
   products: CdepProducto[]
   /** «Todos»: también los que el sistema tiene en 0. Vive afuera para que no se pierda al abrir un producto. */
@@ -36,6 +38,8 @@ export function Estante({
   /** Devuelve el primer talle en blanco si no se pudo terminar (la casilla recibe el foco). */
   onTerminarGrupo: (productos: CdepProducto[], grupo: string) => Promise<string | null>
   onAbrir: (pid: string) => void
+  /** La foto de cada producto por `pid` (del catálogo de Tienda Nube). */
+  fotos?: Record<string, string | null>
 }) {
   const grupos = useMemo(() => ordenDeposito(products).map((g) => ({ ...g, nombre: nombreGrupo(g.grupo) })), [products])
   const [grupo, setGrupo] = useState<string>('')
@@ -163,7 +167,7 @@ export function Estante({
       ) : (
         <div ref={contRef} onFocus={() => setEscribiendo(true)} onBlur={() => setEscribiendo(false)} style={{ display: 'flex', flexDirection: 'column', gap: space[3], maxWidth: 640 }}>
           {visibles.map((p) => (
-            <Tarjeta key={p.pid} prod={p} st={state[p.pid]} estado={estadoDe(state, p.pid)} onSet={onSet} onAbrir={onAbrir} onEnter={saltar} />
+            <Tarjeta key={p.pid} prod={p} st={state[p.pid]} estado={estadoDe(state, p.pid)} onSet={onSet} onAbrir={onAbrir} onEnter={saltar} foto={fotos?.[p.pid]} />
           ))}
         </div>
       )}
@@ -183,6 +187,7 @@ function Tarjeta({
   onSet,
   onAbrir,
   onEnter,
+  foto,
 }: {
   prod: CdepProducto
   st: CdepState[string] | undefined
@@ -190,6 +195,7 @@ function Tarjeta({
   onSet: (prod: CdepProducto, vid: string, val: string) => void
   onAbrir: (pid: string) => void
   onEnter: (e: React.KeyboardEvent<HTMLInputElement>) => void
+  foto: string | null | undefined
 }) {
   const vars = prod.variants.slice().sort((a, b) => ordenarModelo(a.size, b.size))
   const sku = skuDeProducto(prod)
@@ -218,6 +224,7 @@ function Tarjeta({
         >
           {sku || 'sin SKU'}
         </span>
+        <FotoConteo src={foto} nombre={prod.name} />
         <b style={{ color: color.ink, fontSize: font.base, flex: 1, minWidth: 120 }}>{prod.name}</b>
         <ChipEstado e={estado} />
         <Button size="sm" variant="ghost" onClick={() => onAbrir(prod.pid)}>
