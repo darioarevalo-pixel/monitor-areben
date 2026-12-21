@@ -9,14 +9,16 @@ import { Button, Modal, Notice, Esqueleto } from '@/components/ui'
 import { useSesion } from '@/components/SesionProvider'
 import { FichaVenta } from '@/components/erp/ventas/FichaVenta'
 import { VentanaARecibir, type AccionVuelta } from '@/components/erp/stock/ARecibir'
-import { leerListaDeVentas, type AbrirPosventa, type FilaVentaLista, type Incidencia, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
+import { leerVentaDeLista, type AbrirPosventa, type FilaVentaLista, type Incidencia, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
-import { diaArgentino } from '@/lib/envios/portal.core.js'
+import { ReclamoEnPanel } from '@/components/reclamos/Reclamos'
+import { puedeVer } from '@/lib/permisos'
+import { numeroReclamo } from '@/lib/erp/posventa.core.js'
 
 type IrACaja = (que: 'cambio' | 'factura', ventaId?: string, falla?: Parameters<React.ComponentProps<typeof FichaVenta>['irACaja']>[2]) => void
 
-/** La ficha de la venta, la MISMA de Ventas, leída sola por su día (⛔ la lista entera). */
+/** La ficha de la venta, la MISMA de Ventas, con su fila leída sola (`venta-una`: ⛔ la lista del día, que tardaba ~7-10 s). */
 export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }: {
   marca: MarcaErp; abrir: Extract<AbrirPosventa, { a: 'venta' }>; irACaja?: IrACaja; onIr?: (a: AbrirPosventa) => void
   onCerrar: () => void; onCambio: (aviso: string) => void
@@ -27,12 +29,11 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   const [version, setVersion] = useState(0)
   useEffect(() => {
     let vivo = true
-    const dia = diaArgentino(abrir.cuando ? new Date(abrir.cuando).getTime() : Date.now())
-    leerListaDeVentas(marca, dia, dia)
+    leerVentaDeLista(marca, abrir.id)
       .then((d) => { if (vivo) setDatos({ fila: d.filas.find((f: FilaVentaLista) => f.id === abrir.id) ?? null, puede: d.puede }) })
       .catch((e) => { if (vivo) setError((e as Error).message) })
     return () => { vivo = false }
-  }, [marca, abrir.id, abrir.cuando, version])
+  }, [marca, abrir.id, version])
   const conEnvio = MARCAS_CAMBIO_ENVIO.includes(marca) && veCambioEnvio(perfil)
   const conFalla = MARCAS_FALLA_ENVIO.includes(marca) && veFallaEnvio(perfil)
   const enVentas = () => { onCerrar(); onIr?.(abrir) }
@@ -49,6 +50,19 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
       onCerrar={onCerrar} onCambio={(aviso) => { onCambio(aviso); setVersion((v) => v + 1) }}
       // Cobrar y editar viven en la lista de Ventas: se abren allá, con la venta.
       abrirVentana={enVentas} irACaja={(que, id, falla) => { onCerrar(); irACaja?.(que, id, falla) }} />
+  )
+}
+
+/** Reclamos (Post-venta › Reclamos, Administración) puede abrirse acá: el mismo permiso que esa pestaña (`postventa`). */
+export const puedeAbrirReclamo = (perfil: Parameters<typeof puedeVer>[0], marca: MarcaErp) => puedeVer(perfil, marca, 'postventa')
+
+/** Post-venta › Reclamos: la MISMA pantalla de Administración, con el reclamo solo (la fila, sus botones y el detalle abierto). */
+export function ReclamoPanel({ id, onCerrar }: { id: number; onCerrar: (cambio: boolean) => void }) {
+  const [cambio, setCambio] = useState(false)
+  return (
+    <Modal abierto ancho="xl" onCerrar={() => onCerrar(cambio)} titulo={`Reclamo ${numeroReclamo(id)}`} pie={<Button variant="outline" onClick={() => onCerrar(cambio)}>Cerrar</Button>}>
+      <ReclamoEnPanel id={id} onCambio={() => setCambio(true)} />
+    </Modal>
   )
 }
 

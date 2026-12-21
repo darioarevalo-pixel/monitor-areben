@@ -77,9 +77,11 @@ async function postear(body: Record<string, unknown>): Promise<Record<string, un
  */
 export type Listado = { filas: ReclamoRow[]; hayMas: boolean }
 
-export async function leerReclamos(marca: Marca, opts?: { estado?: EstadoReclamo; soloPendientes?: boolean }): Promise<Listado> {
+export async function leerReclamos(marca: Marca, opts?: { estado?: EstadoReclamo; soloPendientes?: boolean; id?: number }): Promise<Listado> {
   const qs = [
     `store=${marca}`,
+    // Posventa › el panel abre UN reclamo: se pide ése solo (⛔ los 200 más nuevos, que además pueden no traerlo).
+    opts?.id != null ? `id=${opts.id}` : '',
     opts?.estado ? `estado=${opts.estado}` : '',
     opts?.soloPendientes ? 'pendientes=1' : '',
     `nc=${Date.now()}`,

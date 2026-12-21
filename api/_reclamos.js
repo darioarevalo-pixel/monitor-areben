@@ -417,6 +417,8 @@ export default async function handler(req, res) {
       const limit = Math.min(parseInt(req.query.limit, 10) || 200, 500);
       let q = supabase.from('devoluciones').select(COLS).eq('store', store).order('created_at', { ascending: false }).limit(limit + 1);
       if (ESTADOS.includes(req.query.estado)) q = q.eq('estado', req.query.estado);
+      // Posventa › el panel abre UN reclamo (`ReclamoEnPanel`): el mismo listado, con la misma llave, filtrado a ése.
+      if (/^\d+$/.test(String(req.query.id ?? ''))) q = q.eq('id', parseInt(req.query.id, 10));
       // Lo que le falta algo: sirve para el aviso de "hay N reclamos con plata sin devolver".
       if (req.query.pendientes === '1') q = q.or('reintegro_estado.eq.pendiente,stock_estado.eq.pendiente,tn_stock_estado.eq.pendiente');
       const { data, error } = await q;

@@ -8,7 +8,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink, EmptyState, Esqueleto, Field, Input, Modal, Notice, Select, color } from '@/components/ui'
-import { FichaEnPanel, ARecibirEnPanel } from './ResolverPosventa'
+import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, puedeAbrirReclamo } from './ResolverPosventa'
+import { useSesion } from '@/components/SesionProvider'
 import type { AccionVuelta } from '@/components/erp/stock/ARecibir'
 import { accionPosventa, leerCodigoCorreo, leerPosventa, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
 import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, porPedido } from '@/lib/erp/posventa.core.js'
@@ -17,6 +18,8 @@ import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorr
 type Envio = Exclude<Incidencia['envio'], 'revisar'>
 /** Las filas de otras pantallas (parte 2): de dónde vienen y el botón que las abre allá. ⛔ Se cierran acá. */
 const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir' }
+/** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla ya la dice (A recibir decía «A recibir» dos veces). */
+const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) ? i.etapa : null].filter(Boolean).join(' · ')
 const botonAbrir = (i: Incidencia) => (i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
@@ -105,7 +108,7 @@ const Marca = ({ m }: { m: string }) => (
 
 export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; onIr?: (a: AbrirPosventa) => void; irACaja?: React.ComponentProps<typeof FichaEnPanel>['irACaja'] }) {
   // Bruno 21-dic: «ver y resolver ahi … lo mismo, pero centralizado» ⇒ la pantalla de origen se abre ACÁ (`ResolverPosventa`).
-  const [resolver, setResolver] = useState<{ i: Incidencia; que: 'venta' | AccionVuelta } | null>(null)
+  const [resolver, setResolver] = useState<{ i: Incidencia; que: 'venta' | 'reclamo' | AccionVuelta } | null>(null)
   const [vuelta, setVuelta] = useState(0)
   const [hecho, setHecho] = useState<string | null>(null)
   const [todas, setTodas] = useState<Incidencia[] | null>(null)
@@ -183,7 +186,9 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
         onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
       {resolver?.que === 'venta' && resolver.i.abrir?.a === 'venta' && <FichaEnPanel marca={marca} abrir={resolver.i.abrir} irACaja={irACaja} onIr={onIr}
         onCerrar={() => { setResolver(null); setVuelta((n) => n + 1) }} onCambio={setHecho} />}
-      {resolver && resolver.que !== 'venta' && <ARecibirEnPanel marca={marca} i={resolver.i} accion={resolver.que}
+      {resolver?.que === 'reclamo' && resolver.i.abrir?.a === 'reclamos' && resolver.i.abrir.id != null && <ReclamoPanel id={resolver.i.abrir.id}
+        onCerrar={(cambio) => { setResolver(null); if (cambio) setVuelta((n) => n + 1) }} />}
+      {resolver && resolver.que !== 'venta' && resolver.que !== 'reclamo' && <ARecibirEnPanel marca={marca} i={resolver.i} accion={resolver.que}
         onCerrar={() => setResolver(null)} onHecho={(m) => { setResolver(null); setHecho(m); setVuelta((n) => n + 1) }} />}
       {nueva && <NuevaIncidencia marca={marca} linea={linea} onCerrar={() => setNueva(false)} onGuardada={(inc) => { alGuardar(inc); setNueva(false) }} />}
     </div>
@@ -198,7 +203,7 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
       style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1fr) auto', gap: 14, alignItems: 'center', padding: '14px 16px', borderTop: '1px solid var(--mo-line)', cursor: 'pointer' }}>
       <Icono tipo={i.tipo} />
       <div style={{ minWidth: 0 }}><Tipo tipo={i.tipo} /><div style={{ fontSize: 13, color: color.ink2, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.producto || i.motivo || ''}</div>
-        {i.origen && <div style={{ fontSize: 12, color: color.mut, marginTop: 2 }}>{ORIGEN_TEXTO[i.origen]} · {i.ref} · {i.etapa}</div>}</div>
+        {i.origen && <div style={{ fontSize: 12, color: color.mut, marginTop: 2 }}>{vieneDe(i)}</div>}</div>
       <div style={{ minWidth: 0 }}>
         {i.transporte ? <><div style={{ fontSize: 12.5, fontWeight: 600, color: color.ink2 }}>{TRANSPORTE_TEXTO[i.transporte]}</div>
           <div style={mono}>{i.codigo || '—'}</div></> : <div style={{ fontSize: 13, color: color.mut }}>—</div>}
@@ -218,8 +223,9 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
 
 function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver }: {
   i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
-  onResolver: (que: 'venta' | AccionVuelta) => void
+  onResolver: (que: 'venta' | 'reclamo' | AccionVuelta) => void
 }) {
+  const { perfil } = useSesion()
   // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
   const puedeCargar = puedeCargarla && !i.origen
   const [cierre, setCierre] = useState<string | null>(null)
@@ -246,6 +252,7 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
   const pie = i.origen === 'a_recibir' && i.vuelta ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
       <Button variant="soft" tone="danger" onClick={() => onResolver('no_volvio')}>No volvió</Button><Button variant="solid" tone="brand" onClick={() => onResolver('recibir')}>Recibir</Button></>
     : i.abrir?.a === 'venta' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button></>
+    : i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button></>
     : i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
     : !puedeCargar ? <Button variant="outline" onClick={onCerrar}>Cerrar</Button> : cierre ? (
     <><Button variant="outline" onClick={() => setCierre(null)}>Cancelar</Button>
@@ -265,7 +272,7 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
         <div style={{ display: 'grid', gap: 16, alignContent: 'start' }}>
           <dl style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '8px 12px', margin: 0, alignItems: 'baseline' }}>
             <dt style={dt}>Marca</dt><dd style={dd}><Marca m={i.marca} /></dd>
-            {i.origen && <><dt style={dt}>Viene de</dt><dd style={dd}>{ORIGEN_TEXTO[i.origen]} · {i.ref} · {i.etapa}</dd></>}
+            {i.origen && <><dt style={dt}>Viene de</dt><dd style={dd}>{vieneDe(i)}</dd></>}
             {i.producto && <><dt style={dt}>Producto</dt><dd style={dd}>{i.producto}</dd></>}
             {i.motivo && <><dt style={dt}>Motivo</dt><dd style={dd}>{i.motivo}</dd></>}
             {i.responsable && <><dt style={dt}>Responsable</dt><dd style={dd}>{RESPONSABLE_TEXTO[i.responsable as keyof typeof RESPONSABLE_TEXTO]}</dd></>}

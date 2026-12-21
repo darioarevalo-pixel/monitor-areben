@@ -114,17 +114,18 @@ describe('las filas de otras pantallas', () => {
     expect(enPestania(f, 'revisar')).toBe(true)
     expect(filaDeFalla({ ...f, estado: 'aceptada', lineas: [] }).etapa).toBe('Aceptada')
   })
-  it('el reclamo en tránsito (R-0051) ⇒ «A recibir» con su código de vuelta; el borrador ⇒ «Para revisar»', () => {
+  it('el reclamo en tránsito (CB-0051) ⇒ «A recibir» con su código de vuelta; el borrador ⇒ «Para revisar»', () => {
     const r = filaDeReclamo({ id: 51, orden_tn: '21134', cliente: 'Giuliana Toto', motivo: 'otro', estado: 'en_transito', compensacion: 'otro_producto', via_retorno: 'andreani',
       seguimiento_vuelta: '360003093028640', items: [{ producto: 'SHINY CASE (iPhone 13)' }], created_at: '2026-09-07T14:01:37Z' }, 'bdi')
-    expect(r).toMatchObject({ origen: 'reclamo', ref: 'R-0051', envio: 'recibir', tipo: 'cambio', transporte: 'andreani', codigo: '360003093028640', pedido: '21134', abrir: { a: 'reclamos' } })
+    expect(r).toMatchObject({ origen: 'reclamo', ref: 'CB-0051', envio: 'recibir', tipo: 'cambio', transporte: 'andreani', codigo: '360003093028640', pedido: '21134', abrir: { a: 'reclamos', id: 51 } })
     const b = filaDeReclamo({ id: 23, orden_tn: '21100', motivo: 'no_esperaba', estado: 'borrador', items: [], created_at: '2026-08-27T00:00:00Z' }, 'bdi')
     expect(b).toMatchObject({ envio: 'revisar', tipo: 'devolucion', transporte: null, codigo: null, etapa: 'Sin escribirle' })
     expect(filaDeReclamo({ id: 9, estado: 'en_revision', motivo: 'falla', created_at: 'x' }, 'zattia').tipo).toBe('falla')
     // Resuelto con lo nuevo saliendo y sin retorno ⇒ «Despachados»
     expect(filaDeReclamo({ id: 8, estado: 'resuelto', via_retorno: null, seguimiento_ida: 'HC123456789AR', envio_nuevo_estado: 'pendiente', compensacion: 'otra_unidad', created_at: 'x' }, 'bdi'))
       .toMatchObject({ envio: 'despachado', tipo: 'cambio', transporte: 'correo', codigo: 'HC123456789AR' })
-    expect(numeroReclamo(7)).toBe('R-0007')
+    // El mismo número que Reclamos (`lib/reclamos/tipos.ts`): `CB-` desde el 13-nov; el panel decía `R-`.
+    expect(numeroReclamo(7)).toBe('CB-0007')
   })
   it('el cambio con envío en curso ⇒ lo que vuelve y lo que sale, del mismo pedido; si ⛔ vuelve, sólo lo que sale', () => {
     const c = { id: 'c1', venta_id: 'v9', marca: 'zattia', camino: 'primero', transporte: 'Correo Argentino', pedido: '7650', cliente: 'Paula', creado_en: '2026-12-19T00:00:00Z',
