@@ -135,7 +135,7 @@ const Dato = ({ t, v, sub, tono }: { t: string; v: string; sub?: string; tono?: 
 
 /**
  * La venta en números, para decidir (sólo Administración: Bruno 20-dic, «lo tiene que ver solo el admin»). Todo sobre el producto con falla.
- * Palabras: «Envío» es lo que pagó la clienta y «Costo de envío» lo que nos cuesta (AREBEN-COMUN §5).
+ * Palabras: «Envío» es lo que pagó la clienta y «Costo de envío» lo que nos cuesta (AREBEN-COMUN §5). La ganancia ya resta la comisión.
  */
 const VentaEnNumeros = ({ f }: { f: FallaEnvio }) => {
   const pagado = f.lineas.reduce((s, l) => s + l.pagado * l.cantidad, 0), costo = f.lineas.reduce((s, l) => s + (l.costo ?? 0) * l.cantidad, 0)
@@ -143,11 +143,11 @@ const VentaEnNumeros = ({ f }: { f: FallaEnvio }) => {
   const ganancia = pagado - costo - (pagado + (local ? 0 : envio)) * 0.025
   return (
     <div className="fe-numeros" aria-label="La venta en números">
-      <Dato t="Pagó" v={plata(pagado)} sub={f.lineas.length > 1 || f.lineas[0]?.cantidad > 1 ? 'por los productos con falla' : `por ${cosaDe(f.marca) === 'funda' ? 'la funda' : 'el producto'}`} />
+      <Dato t="Pagó" v={plata(pagado)} />
       <Dato t="Costo" v={costo > 0 ? plata(costo) : 'Sin costo'} />
-      <Dato t="Ganancia de la venta" v={plata(ganancia)} sub="menos comisión" tono={ganancia > 0 ? 'ok' : 'ro'} />
+      <Dato t="Ganancia de la venta" v={plata(ganancia)} tono={ganancia > 0 ? 'ok' : 'ro'} />
       <Dato t="Envío" v={local ? '—' : plata(envio)} sub={local ? 'Retiro en el local' : entregaDeFalla(f)} />
-      {!local && costoEnvio > 0 && <Dato t="Costo de envío" v={plata(costoEnvio)} sub="lo que nos costó" />}
+      {!local && costoEnvio > 0 && <Dato t="Costo de envío" v={plata(costoEnvio)} />}
     </div>
   )
 }
@@ -217,10 +217,10 @@ const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
   const cosa = cosaDe(f.marca), otra = cosa === 'funda' ? 'Otra funda' : 'Otro producto'
   const filas: Array<{ k: string; t: string; recibe: string; cuesta: number; extra?: string }> = [
     ...(o.local ? [{ k: 'local', t: 'Cambiar en el local', recibe: `${otra}, en el local`, cuesta: o.local.cuesta ?? 0 }] : []),
-    { k: 'cupon', t: 'Cupón', recibe: `Cupón de ${plata(o.cupon.monto)}`, cuesta: o.cupon.cuesta ?? 0, extra: 'estimado: lo que compra, a costo' },
-    ...(o.dinero ? [{ k: 'dinero', t: 'Devolver una parte', recibe: `${plata(o.dinero.primera)} por transferencia`, cuesta: o.dinero.primera, extra: o.dinero.techo != null ? `Administración, hasta ${plata(o.dinero.techo)}` : undefined }] : []),
-    { k: 'enviar', t: cosa === 'funda' ? 'Enviar otra' : 'Enviar otro', recibe: `${otra}, sin costo`, cuesta: o.enviar?.cuesta ?? 0, extra: 'costo + costo de envío' },
-    { k: 'todo', t: 'Devolver todo', recibe: `${plata(o.todo.monto)}, con el envío`, cuesta: o.todo.monto, extra: 'sólo si lo pide' },
+    { k: 'cupon', t: 'Cupón', recibe: `Cupón de ${plata(o.cupon.monto)}`, cuesta: o.cupon.cuesta ?? 0 },
+    ...(o.dinero ? [{ k: 'dinero', t: 'Devolver una parte', recibe: `${plata(o.dinero.primera)} por transferencia`, cuesta: o.dinero.primera, extra: o.dinero.techo != null ? `Hasta ${plata(o.dinero.techo)}` : undefined }] : []),
+    { k: 'enviar', t: cosa === 'funda' ? 'Enviar otra' : 'Enviar otro', recibe: `${otra}, sin costo`, cuesta: o.enviar?.cuesta ?? 0 },
+    { k: 'todo', t: 'Devolver todo', recibe: `${plata(o.todo.monto)}, con el envío`, cuesta: o.todo.monto },
   ]
   const tope = Math.max(...filas.map((x) => x.cuesta), 1), menor = Math.min(...filas.map((x) => x.cuesta))
   return (
@@ -232,8 +232,8 @@ const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
           <div className="fe-barra"><i style={{ width: `${Math.max(2, (x.cuesta / tope) * 100)}%` }} /></div>
           <div className="fe-salida-s"><span>{x.recibe}</span>{x.extra && <span>{x.extra}</span>}</div>
         </div>))}
-      {regla?.propuesta && <div className="mut">Porcentajes en prueba: cupón {regla.cupon}% · parte {regla.plata}%. Se definen con las primeras fallas.</div>}
-      {o.sin_costo && <div className="recalc wa">Un producto no tiene costo cargado: los costos dan de menos.</div>}
+      {regla?.propuesta && <div className="mut">Porcentajes en prueba: cupón {regla.cupon}% · parte {regla.plata}%</div>}
+      {o.sin_costo && <div className="recalc wa">Producto sin costo cargado.</div>}
     </div>
   )
 }
