@@ -340,8 +340,7 @@ export function CompletarDevolucionV({ d, ventaRef, onCerrar, onHecho }: { d: De
         <div className="tiles dos">{(['parcial', 'completa'] as const).map((k) => (
           <button key={k} type="button" className={`tile bajo ${tipo === k ? 'on' : ''}`} aria-pressed={tipo === k} onClick={() => setTipo(k)}><span>{DEVOLUCIONES[k]}</span></button>))}</div></div>
       <div><span className="lbl">Monto devuelto</span>
-        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto devuelto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
-        <div className="mut">Sólo lo de los productos, sin el envío.</div></div>
+        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto devuelto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div></div>
       <div><span className="lbl">Forma de pago</span>
         <div className="tiles dos">{FORMAS_DEVOLUCION.map((k) => (
           <button key={k} type="button" className={`tile bajo ${forma === k ? 'on' : ''}`} aria-pressed={forma === k} onClick={() => setForma(k)}><span>{k}</span></button>))}</div></div>
