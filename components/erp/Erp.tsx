@@ -248,6 +248,8 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const [hojaMas, setHojaMas] = useState(false)
   // `Erp` se REMONTA al cambiar de sección (un `useState` se perdía en el camino): el pedido vive en el módulo y la lista lo suelta.
   const [aAbrir, setAAbrirEstado] = useState<AAbrir>(() => pedidoDeBusqueda)
+  // Posventa › «Abrir en A recibir»: Stock abre en Pedidos cancelados › A recibir (se monta de nuevo con cada pedido).
+  const [aRecibirN, setARecibirN] = useState(0)
   const setAAbrir = (v: AAbrir) => { pedidoDeBusqueda = v; setAAbrirEstado(v) }
   // Cada pedido de la búsqueda remonta la lista que lo recibe (ya montada, no volvería a leer ni a mirar `abrir`).
   const [pedidoN, setPedidoN] = useState(0)
@@ -497,7 +499,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {vista === 'factura' && <FacturaCaja key={aFacturar ?? 'buscar'} ventaInicial={aFacturar} />}
             {pestania === 'cambio' && <CambioCaja key={`${cambioDe ?? 'buscar'}/${fallaDe?.id ?? ''}`} ventaInicial={cambioDe} falla={fallaDe} />}
             {pestania === 'cajas' && <CajasErp key={marca} />}
-            {vista === 'stock' && <StockErp key={marca} ajustar={ajustarPrenda} irA={(p, v) => ir('stock', p, v)} />}
+            {vista === 'stock' && <StockErp key={`${marca}/${aRecibirN}`} ajustar={ajustarPrenda} irA={(p, v) => ir('stock', p, v)} abrirARecibir={aRecibirN > 0} />}
             {vista === 'movimientos' && <MovimientosStock key={marca} ajustar={ajustarPrenda} />}
             {/* 🔑 Línea con la transferencia en el ERP (Bruno, 30-oct): una sola lista, la de los documentos, con «Mover» adentro. */}
             {vista === 'transferencias' && corteLeido && (transferenciaEnErp ? <MoverYRecibir key={lineaVista} unificada /> : <TransferenciasStock key={marca} />)}
@@ -505,7 +507,12 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {itemActual?.junta && vista && (
               <ListasJuntas key={`${seccion.key}/${pestania}`} etiqueta={itemActual.junta} partes={vistasDeAca} valor={vista} onCambio={(k) => ir(seccion.key, pestania, k)} render={parteJunta} />
             )}
-            {pestania === 'posventa' && <PosventaErp key={`${marca}/${lineaVista}`} marca={marca === 'bdi' ? 'bdi' : 'zattia'} linea={lineaVista} puedeCargar={puede('posventa')} />}
+            {pestania === 'posventa' && <PosventaErp key={`${marca}/${lineaVista}`} marca={marca === 'bdi' ? 'bdi' : 'zattia'} linea={lineaVista} puedeCargar={puede('posventa')} onIr={(a) => {
+              // Cada fila de otra pantalla se abre allá (parte 2, Bruno 21-dic): la ficha de la venta, A recibir o Reclamos (fuera de Areben Gestión).
+              if (a.a === 'venta') { setPedidoN((n) => n + 1); setAAbrir({ tipo: 'venta', id: a.id, numero: a.numero ?? 0, periodo: periodoDeVenta(a.cuando ?? new Date().toISOString(), diaArgentino(Date.now())) ?? 'mes' }); ir('ventas', 'ventas') }
+              else if (a.a === 'a-recibir') { setARecibirN((n) => n + 1); ir('stock', 'stock') }
+              else router.push('/postventa?tab=reclamos')
+            }} />}
             {pestania === 'productos' && <ProductosErp />}
             {pestania === 'precios' && <PreciosErp key={marca} />}
             {pestania === 'vincular' && <VincularTN key={`${marca}/${lineaVista}`} />}

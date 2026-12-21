@@ -8,11 +8,14 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink, EmptyState, Esqueleto, Field, Input, Modal, Notice, Select, Tabs, color } from '@/components/ui'
-import { accionPosventa, leerPosventa, type Incidencia, type MarcaErp } from '@/lib/erp/cliente'
+import { accionPosventa, leerPosventa, type AbrirPosventa, type Incidencia, type MarcaErp } from '@/lib/erp/cliente'
 import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, porPedido } from '@/lib/erp/posventa.core.js'
 import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorreo, enlaceAndreani, frenoCodigo } from '@/motor/posventa/incidencia.core.mjs'
 
-type Envio = Incidencia['envio']
+type Envio = Exclude<Incidencia['envio'], 'revisar'>
+/** Las filas de otras pantallas (parte 2): de dónde vienen y el botón que las abre allá. ⛔ Se cierran acá. */
+const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir' }
+const botonAbrir = (i: Incidencia) => (i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
 const PATH: Record<string, string> = {
@@ -32,7 +35,7 @@ const TONO: Record<string, [string, string]> = {
 /** Color y paso de la pista de cada estado. */
 const ESTADO: Record<string, [string, string, number]> = {
   camino: ['#eff8ff', '#175cd3', 2], sucursal: ['#fffaeb', '#b54708', 3], vuelve: ['#fdf2fa', '#c11574', 3], entregado: ['#ecfdf3', '#067647', 3],
-  demorado: ['#fef3f2', '#d92d20', 1], falta: ['#fef3f2', '#d92d20', 0], 'sin-datos': ['#f2f4f7', '#475467', 0],
+  demorado: ['#fef3f2', '#d92d20', 1], revisar: ['#fffaeb', '#b54708', 0], falta: ['#fef3f2', '#d92d20', 0], 'sin-datos': ['#f2f4f7', '#475467', 0],
 }
 const MARCA: Record<string, [string, string]> = { bdi: ['BDI', '#0ea5e9'], zattia: ['Zattia', '#ec4899'], stunned: ['Stunned', '#65a30d'] }
 const INICIALES: Record<string, string> = { administracion: 'AD', deposito: 'DE', local: 'LO', bruno: 'BA' }
@@ -77,7 +80,7 @@ const Marca = ({ m }: { m: string }) => (
   </span>
 )
 
-export default function PosventaErp({ marca, linea, puedeCargar }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean }) {
+export default function PosventaErp({ marca, linea, puedeCargar, onIr }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; onIr?: (a: AbrirPosventa) => void }) {
   const [todas, setTodas] = useState<Incidencia[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [leyendo, setLeyendo] = useState(false)
@@ -86,18 +89,19 @@ export default function PosventaErp({ marca, linea, puedeCargar }: { marca: Marc
   const [abierta, setAbierta] = useState<string | null>(null)
   const [nueva, setNueva] = useState(false)
   const [ahora, setAhora] = useState(() => Date.now())
-  const recibir = (xs: Incidencia[]) => { setTodas(xs); setAhora(Date.now()); setError(null) }
+  const [faltan, setFaltan] = useState<string[]>([])
+  const recibir = (r: { incidencias: Incidencia[]; faltan?: string[] }) => { setTodas(r.incidencias); setFaltan(r.faltan ?? []); setAhora(Date.now()); setError(null) }
 
   const actualizar = async () => {
     setLeyendo(true)
-    try { recibir((await leerPosventa(marca, true)).incidencias) } catch (e) { setError((e as Error).message) } finally { setLeyendo(false) }
+    try { recibir(await leerPosventa(marca, true)) } catch (e) { setError((e as Error).message) } finally { setLeyendo(false) }
   }
   // Primero lo guardado (rápido); después, lo que hace rato no se le pregunta al Correo.
   useEffect(() => {
     let vivo = true
     leerPosventa(marca)
-      .then((r) => { if (vivo) recibir(r.incidencias); return leerPosventa(marca, true) })
-      .then((r) => { if (vivo) recibir(r.incidencias) })
+      .then((r) => { if (vivo) recibir(r); return leerPosventa(marca, true) })
+      .then((r) => { if (vivo) recibir(r) })
       .catch((e) => { if (vivo) setError((e as Error).message) })
     return () => { vivo = false }
   }, [marca])
@@ -126,6 +130,7 @@ export default function PosventaErp({ marca, linea, puedeCargar }: { marca: Marc
       </div>
       <Tabs variant="underline" items={tabs} value={pestania} onChange={setPestania} />
       {error && <Notice tone="danger">{error}</Notice>}
+      {faltan.length > 0 && <Notice tone="warning">No se pudo leer: {faltan.join(' · ')}.</Notice>}
       {todas === null ? <Esqueleto forma="tarjetas" filas={4} />
         : !grupos.length ? <EmptyState title="Sin incidencias." />
           : grupos.map((g) => (
@@ -139,7 +144,7 @@ export default function PosventaErp({ marca, linea, puedeCargar }: { marca: Marc
             </section>
           ))}
       {actual && <Detalle i={actual} grupo={(todas ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
-        marca={marca} puedeCargar={puedeCargar} ahora={ahora} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta} />}
+        marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta} />}
       {nueva && <NuevaIncidencia marca={marca} linea={linea} onCerrar={() => setNueva(false)} onGuardada={(inc) => { alGuardar(inc); setNueva(false) }} />}
     </div>
   )
@@ -153,10 +158,11 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
     <div role="button" tabIndex={0} onClick={onAbrir} onKeyDown={(ev) => { if (ev.key === 'Enter') onAbrir() }}
       style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1fr) auto', gap: 14, alignItems: 'center', padding: '14px 16px', borderTop: '1px solid var(--mo-line)', cursor: 'pointer' }}>
       <Icono tipo={i.tipo} />
-      <div style={{ minWidth: 0 }}><Tipo tipo={i.tipo} /><div style={{ fontSize: 13, color: color.ink2, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.producto || i.motivo || ''}</div></div>
+      <div style={{ minWidth: 0 }}><Tipo tipo={i.tipo} /><div style={{ fontSize: 13, color: color.ink2, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.producto || i.motivo || ''}</div>
+        {i.origen && <div style={{ fontSize: 12, color: color.mut, marginTop: 2 }}>{ORIGEN_TEXTO[i.origen]} · {i.ref} · {i.etapa}</div>}</div>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: color.ink2 }}>{TRANSPORTE_TEXTO[i.transporte]}</div>
-        <div style={mono}>{i.codigo || '—'}</div>
+        {i.transporte ? <><div style={{ fontSize: 12.5, fontWeight: 600, color: color.ink2 }}>{TRANSPORTE_TEXTO[i.transporte]}</div>
+          <div style={mono}>{i.codigo || '—'}</div></> : <div style={{ fontSize: 13, color: color.mut }}>—</div>}
         {e.texto && <Pista clave={e.clave} />}
       </div>
       <div>
@@ -165,15 +171,17 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ textAlign: 'right', fontSize: 12, color: color.mut }}><b style={{ display: 'block', fontSize: 18, lineHeight: 1.1, color: e.clave === 'demorado' ? color.danger : color.ink }}>{dias}</b>días</div>
-        <span title={RESPONSABLE_TEXTO[i.responsable as keyof typeof RESPONSABLE_TEXTO]} style={{ width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, background: 'var(--mo-bg2)', color: color.ink2 }}>{INICIALES[i.responsable] ?? '—'}</span>
+        <span title={i.responsable ? RESPONSABLE_TEXTO[i.responsable as keyof typeof RESPONSABLE_TEXTO] : undefined} style={{ width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, background: 'var(--mo-bg2)', color: color.ink2 }}>{(i.responsable && INICIALES[i.responsable]) || '—'}</span>
       </div>
     </div>
   )
 }
 
-function Detalle({ i, grupo, marca, puedeCargar, ahora, onCerrar, onGuardada, onOtra }: {
-  i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
+function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra }: {
+  i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
 }) {
+  // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
+  const puedeCargar = puedeCargarla && !i.origen
   const [cierre, setCierre] = useState<string | null>(null)
   const [nota, setNota] = useState('')
   const [codigo, setCodigo] = useState<string | null>(null)
@@ -191,8 +199,9 @@ function Detalle({ i, grupo, marca, puedeCargar, ahora, onCerrar, onGuardada, on
       if (accion === 'posventa-cerrar') onCerrar(); else setCodigo(null)
     } catch (x) { setError((x as Error).message) } finally { setGuardando(false) }
   }
-  const cierres = CIERRES_DE[i.envio] as string[]
-  const pie = !puedeCargar ? <Button variant="outline" onClick={onCerrar}>Cerrar</Button> : cierre ? (
+  const cierres = (i.origen ? [] : CIERRES_DE[i.envio as Envio]) as string[]
+  const pie = i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && <Button onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
+    : !puedeCargar ? <Button variant="outline" onClick={onCerrar}>Cerrar</Button> : cierre ? (
     <><Button variant="outline" onClick={() => setCierre(null)}>Cancelar</Button>
       <Button tone={cierre === 'no_volvio' ? 'danger' : 'brand'} loading={guardando} disabled={pideNota && !nota.trim()} onClick={() => void guardar('posventa-cerrar', { cierre, nota: nota.trim() || null })}>{CIERRE_TEXTO[cierre as keyof typeof CIERRE_TEXTO]}</Button></>
   ) : (
@@ -206,11 +215,12 @@ function Detalle({ i, grupo, marca, puedeCargar, ahora, onCerrar, onGuardada, on
         <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
           <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 16px', margin: 0, fontSize: 13 }}>
             <dt style={{ color: color.mut }}>Marca</dt><dd style={{ margin: 0 }}><Marca m={i.marca} /></dd>
+            {i.origen && <><dt style={{ color: color.mut }}>Viene de</dt><dd style={{ margin: 0 }}>{ORIGEN_TEXTO[i.origen]} · {i.ref} · {i.etapa}</dd></>}
             {i.producto && <><dt style={{ color: color.mut }}>Producto</dt><dd style={{ margin: 0 }}>{i.producto}</dd></>}
             {i.motivo && <><dt style={{ color: color.mut }}>Motivo</dt><dd style={{ margin: 0 }}>{i.motivo}</dd></>}
-            <dt style={{ color: color.mut }}>Responsable</dt><dd style={{ margin: 0 }}>{RESPONSABLE_TEXTO[i.responsable as keyof typeof RESPONSABLE_TEXTO]}</dd>
+            {i.responsable && <><dt style={{ color: color.mut }}>Responsable</dt><dd style={{ margin: 0 }}>{RESPONSABLE_TEXTO[i.responsable as keyof typeof RESPONSABLE_TEXTO]}</dd></>}
             {i.nota && <><dt style={{ color: color.mut }}>Nota</dt><dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{i.nota}</dd></>}
-            <dt style={{ color: color.mut }}>Cargada</dt><dd style={{ margin: 0 }}>{fecha(i.creado_en)} · {i.usuario}</dd>
+            <dt style={{ color: color.mut }}>Cargada</dt><dd style={{ margin: 0 }}>{fecha(i.creado_en)}{i.usuario && <> · {i.usuario}</>}</dd>
           </dl>
           {grupo.length > 0 && (
             <div>
@@ -228,7 +238,7 @@ function Detalle({ i, grupo, marca, puedeCargar, ahora, onCerrar, onGuardada, on
           )}
         </div>
         <div style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
-          <h3 style={{ fontSize: 14, margin: 0 }}>{TRANSPORTE_TEXTO[i.transporte]}{i.codigo && <> · <span style={mono}>{i.codigo}</span></>}</h3>
+          {i.transporte && <h3 style={{ fontSize: 14, margin: 0 }}>{TRANSPORTE_TEXTO[i.transporte]}{i.codigo && <> · <span style={mono}>{i.codigo}</span></>}</h3>}
           {e.texto && !i.andreani && <div><Estado clave={e.clave} texto={e.texto} /></div>}
           {i.andreani && <div><ButtonLink href={i.andreani} target="_blank" rel="noopener" size="sm" variant="outline">Andreani ↗</ButtonLink></div>}
           {e.clave === 'demorado' && <Notice tone="danger">{antiguedadSinPaso(i, ahora)} días sin movimiento.</Notice>}

@@ -11,8 +11,13 @@
  * Guarda el MOTOR (`motor/posventa/incidencia.mjs`, sql/123). El Correo se lee acá (consulta pública, la misma de Seguimiento de envíos) y la
  * lectura se le pasa al motor. ⛔ Mueve stock ni plata: «Recibir» sólo cierra la incidencia.
  */
-import { cuerpoCorreo, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { createClient } from '@supabase/supabase-js'
+import { conLectura, cuerpoCorreo, filaDeARecibir, filaDeFalla, filaDeReclamo, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
+import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
+import { ventasARecibir } from './_erp-stock.js'
+import { cfgFor } from './_reclamos.js'
 
 export const ACCIONES_POSVENTA = ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar']
 export const MARCAS_POSVENTA = ['bdi', 'zattia']
@@ -51,27 +56,92 @@ async function enTandas(items, n, fn) {
   return out
 }
 
+// ── PARTE 2: lo que ya existe en otras pantallas (⛔ se guarda acá; cada fila abre su pantalla) ──
+
+/** El pedido de Tienda Nube y la clienta de cada venta (para agrupar con lo demás del mismo pedido). */
+const SQL_DE_VENTAS = `select v.id::text, v.numero::int as numero, v.ocurrida_en, o.numero::text as pedido, c.nombre as cliente
+  from venta v left join cliente c on c.id = v.cliente_id
+  left join tn_orden o on v.origen = 'tn' and o.tienda = split_part(v.origen_ref, ':', 1) and o.tn_id::text = split_part(v.origen_ref, ':', 2)
+  where v.id = any($1::uuid[])`
+/** Los cambios con envío en curso. Las columnas nuevas, por `to_jsonb` (como el motor): una base sin la 121 ⛔ se cae. */
+const SQL_CAMBIOS_EN_CURSO = `select c.id::text, c.venta_id::text, c.marca, c.motivo, c.camino, c.transporte, c.creado_en, to_jsonb(c) as j,
+    (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'nombre', l.nombre) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
+  from cambio_envio c where c.estado = 'en_curso' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)`
+
+async function deLaBaseErp(pg, marca) {
+  const { hayFallaEnvio, fallasAbiertas } = await import('../motor/venta/falla-envio.mjs')
+  const fallas = (await hayFallaEnvio(pg)) ? await fallasAbiertas(pg, LINEAS_DE[marca]) : []
+  const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
+  const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_EN_CURSO, [LINEAS_DE[marca]])).rows : []
+  const aRecibir = (await ventasARecibir(pg)).filter((v) => LINEAS_DE[marca].includes(v.marca))
+  const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id)])]
+  const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
+  const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
+  return [
+    ...fallas.map((f) => filaDeFalla({ ...f, ...deVenta(f.venta_id) })),
+    ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
+      salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
+      sale: lineas.filter((l) => l.lado === 'sale'), entra: lineas.filter((l) => l.lado === 'entra') })),
+    ...aRecibir.map(filaDeARecibir),
+  ]
+}
+
+/** Los reclamos abiertos (Supabase `devoluciones` de la marca). */
+async function reclamosAbiertos(marca, deps) {
+  if (deps.reclamos) return deps.reclamos(marca)
+  const { url, key } = cfgFor(marca)
+  if (!url || !key) return []
+  const { data, error } = await createClient(url, key).from('devoluciones')
+    .select('id, orden_tn, cliente, motivo, estado, compensacion, via_retorno, seguimiento_vuelta, seguimiento_ida, envio_nuevo_estado, retorno_decidido, items, created_at')
+    .eq('store', marca).in('estado', ESTADOS_ABIERTOS).order('created_at', { ascending: true }).limit(300)
+  if (error) throw new Error(error.message)
+  return (data ?? []).map((r) => filaDeReclamo(r, marca))
+}
+
+/** Lo leído al Correo para las filas de otras pantallas, por código: ⛔ se guarda en la base, vive lo que viva la función. */
+const LEIDO = new Map()
+
+/** Las filas de las otras pantallas; si una no se puede leer, el panel sigue con las demás y lo dice (`faltan`). */
+async function otrasFuentes(marca, deps) {
+  const faltan = []
+  const erp = await deps.conMotor(marca, 'Posventa · otras pantallas', (pg) => deLaBaseErp(pg, marca)).catch((e) => ({ status: 500, error: e.message }))
+  if (erp?.status) faltan.push('Cambios, fallas y A recibir')
+  const rec = await reclamosAbiertos(marca, deps).catch(() => null)
+  if (!rec) faltan.push('Reclamos')
+  return { filas: [...(erp?.status ? [] : erp), ...(rec ?? [])], faltan }
+}
+
 /** Las abiertas de la marca (Zattia trae también Stunned). Con `leer`, antes actualiza las del Correo que hace rato no se leen. */
 export async function datosPosventa({ marca, leer = false, prueba = false }, deps) {
   if (!MARCAS_POSVENTA.includes(marca)) return mal('Todavía no disponible.')
   const { hayIncidencias, incidenciasAbiertas, leidaDelCorreo } = await import('../motor/posventa/incidencia.mjs')
   const listar = () => deps.conMotor(marca, 'Posventa · lista', async (pg) => ((await hayIncidencias(pg)) ? { incidencias: await incidenciasAbiertas(pg, marca, { prueba }) } : mal('Todavía no disponible.', 409, 'FALTA_LA_TABLA')))
-  let r = await listar()
-  if (r.status || !leer) return r.status ? r : { incidencias: r.incidencias.map(paraPantalla) }
+  const [primera, otras] = await Promise.all([listar(), otrasFuentes(marca, deps)])
+  let r = primera
+  if (r.status) return r
   const ahora = deps.ahora ?? Date.now()
+  const vigente = (x) => x && ahora - x.en < HORAS_LECTURA * 3_600_000
+  // Lo de otras pantallas: lo leído hace poco, puesto; con `leer`, lo que falta se le pregunta al Correo (⛔ se guarda).
+  let externas = otras.filas.map((f) => (vigente(LEIDO.get(f.codigo)) ? conLectura(f, LEIDO.get(f.codigo).lectura, new Date(LEIDO.get(f.codigo).en).toISOString()) : f))
+  if (!leer) return { incidencias: [...r.incidencias.map(paraPantalla), ...externas.map(paraPantalla)], faltan: otras.faltan }
   const pendientes = r.incidencias.filter((i) => pideLectura(i, ahora)).slice(0, LECTURAS_POR_PEDIDO)
-  if (pendientes.length) {
-    const leidas = (await enTandas(pendientes, A_LA_VEZ, async (i) => ({ i, lectura: await preguntarAlCorreo(i.codigo, { fetch: deps.fetch, ahora }) }))).filter((x) => x.lectura)
+  const codigosExternos = [...new Set(externas.filter((f) => f.transporte === 'correo' && cuerpoCorreo(f.codigo) && !f.correo).map((f) => f.codigo))].slice(0, Math.max(0, LECTURAS_POR_PEDIDO - pendientes.length))
+  const [leidas, leidosExt] = await Promise.all([
+    enTandas(pendientes, A_LA_VEZ, async (i) => ({ i, lectura: await preguntarAlCorreo(i.codigo, { fetch: deps.fetch, ahora }) })),
+    enTandas(codigosExternos, A_LA_VEZ, async (codigo) => ({ codigo, lectura: await preguntarAlCorreo(codigo, { fetch: deps.fetch, ahora }) })),
+  ])
+  for (const { codigo, lectura } of leidosExt) if (lectura) LEIDO.set(codigo, { lectura, en: ahora })
+  externas = externas.map((f) => { const x = leidosExt.find((l) => l.codigo === f.codigo && l.lectura); return x ? conLectura(f, x.lectura, new Date(ahora).toISOString()) : f })
+  const conLect = leidas.filter((x) => x.lectura)
+  if (conLect.length) {
     const leida_en = new Date(ahora).toISOString()
-    if (leidas.length) {
-      await deps.conMotor(marca, 'Posventa · Correo', async (pg) => {
-        for (const { i, lectura } of leidas) await leidaDelCorreo(pg, { id: i.id, codigo: i.codigo, lectura, leida_en })
-      })
-      r = await listar()
-      if (r.status) return r
-    }
+    await deps.conMotor(marca, 'Posventa · Correo', async (pg) => {
+      for (const { i, lectura } of conLect) await leidaDelCorreo(pg, { id: i.id, codigo: i.codigo, lectura, leida_en })
+    })
+    r = await listar()
+    if (r.status) return r
   }
-  return { incidencias: r.incidencias.map(paraPantalla), leidas: pendientes.length }
+  return { incidencias: [...r.incidencias.map(paraPantalla), ...externas.map(paraPantalla)], leidas: pendientes.length + codigosExternos.length, faltan: otras.faltan }
 }
 
 /** La línea de la incidencia: en Zattia puede ser Stunned; ⛔ otra. */

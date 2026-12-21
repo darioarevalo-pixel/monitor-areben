@@ -67,7 +67,7 @@ function bajarCsv(filas: FilaStock[], marca: MarcaErp, titulos: Record<string, [
 /** 📱 Qué es cada columna en la tarjeta del celular (artifact aprobado 29-oct): el dato grande es el DISPONIBLE; cada depósito, chico y con su nombre («Local 3»). */
 const movilDe = (k: string): MovilColumna => (k === 'p' ? 'titulo' : k === 'disp' ? 'dato' : k === 't' || k.startsWith('dep:') ? 'chico' : 'oculta')
 
-export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedida | null; ajustar: (p: PrendaAAjustar) => void; /** Atajos de arriba (§9): saltan a Ajustes y a Mover y recibir sin pasar por las pestañas. */ irA?: (pestania: string, vista: string) => void }) {
+export function StockErp({ pedida = null, ajustar, irA, abrirARecibir = false }: { pedida?: PrendaPedida | null; ajustar: (p: PrendaAAjustar) => void; /** Atajos de arriba (§9): saltan a Ajustes y a Mover y recibir sin pasar por las pestañas. */ irA?: (pestania: string, vista: string) => void; /** Posventa (21-dic): abre en Pedidos cancelados › A recibir. */ abrirARecibir?: boolean }) {
   const { marca: delShell, perfil } = useSesion()
   const marca: MarcaErp = delShell === 'bdi' ? 'bdi' : 'zattia'
   // 10-nov (caminado con «Ver como»): Ajustar, Nuevo ajuste y Mover son `ajustar` (Depósito); Local y Consulta los veían y el servidor
@@ -80,7 +80,7 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   const [datos, setDatos] = useState<(ListaDeStock & { clave: string }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Bruno 25-nov: abre con TODO el stock; «Con stock» y «Sin stock» son filtros.
-  const [vista, setVista] = useState<string>(VISTA_INICIAL)
+  const [vista, setVista] = useState<string>(abrirARecibir ? 'bol' : VISTA_INICIAL)
   const [q, setQ] = useState('')
   const linea = useLineaErp()
   // Stock a costo (Bruno, 9-nov): el servidor saca el costo a quien no lo puede ver y la tarjeta ⛔ aparece.
@@ -108,7 +108,7 @@ export function StockErp({ pedida = null, ajustar, irA }: { pedida?: PrendaPedid
   const [ventana, setVentana] = useState<{ pedido: PedidoCancelado; accion: 'desempaquetado' | 'no_encontrado' } | null>(null)
   const [hecho, setHecho] = useState<string | null>(null)
   // 🔑 Bruno 12-dic (punto 6): «Pedidos cancelados» tiene dos vistas: Empaquetados (los pedidos de Tienda Nube) y A recibir (las ventas anuladas).
-  const [subCancelados, setSubCancelados] = useState<'paquetes' | 'recibir'>('paquetes')
+  const [subCancelados, setSubCancelados] = useState<'paquetes' | 'recibir'>(abrirARecibir ? 'recibir' : 'paquetes')
   const [ventanaVuelta, setVentanaVuelta] = useState<{ venta: VentaARecibir; accion: AccionVuelta } | null>(null)
   const clave = `${marca}|${vuelta}`
   useEffect(() => {

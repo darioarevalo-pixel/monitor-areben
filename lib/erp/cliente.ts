@@ -1609,13 +1609,17 @@ export type LecturaCorreo = {
   pieza: string | null; situacion: string; entregado: boolean; volvio: boolean
   historia: Array<{ fecha: string; planta: string; historia: string; estado: string }>
 }
+/** Dónde se abre una fila que viene de otra pantalla (parte 2): la ficha de la venta, Pedidos cancelados › A recibir o Reclamos. */
+export type AbrirPosventa = { a: 'venta'; id: string; numero: number | null; cuando: string | null } | { a: 'a-recibir' } | { a: 'reclamos' }
 export type Incidencia = {
-  id: string; marca: 'bdi' | 'zattia' | 'stunned'; tipo: string; envio: 'recibir' | 'despachado' | 'proveedor'; estado: 'abierta' | 'cerrada'; cierre: string | null
-  venta_id: string | null; pedido: string | null; cliente: string | null; proveedor: string | null; producto: string | null; motivo: string | null; nota: string | null
-  responsable: string; transporte: 'correo' | 'andreani' | 'cadete' | 'otro'; codigo: string | null; sin_codigo: boolean
-  correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string; creado_en: string; andreani: string | null
+  id: string; marca: 'bdi' | 'zattia' | 'stunned'; tipo: string; envio: 'recibir' | 'despachado' | 'proveedor' | 'revisar'; estado: 'abierta' | 'cerrada'; cierre?: string | null
+  venta_id?: string | null; pedido: string | null; cliente: string | null; proveedor: string | null; producto: string | null; motivo: string | null; nota: string | null
+  responsable: string | null; transporte: 'correo' | 'andreani' | 'cadete' | 'otro' | null; codigo: string | null; sin_codigo: boolean
+  correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string | null; creado_en: string; andreani: string | null
+  /** Sólo en las filas de otras pantallas: de dónde vienen, su número allá, en qué están allá y dónde se abren. */
+  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir'; ref?: string; etapa?: string; abrir?: AbrirPosventa
 }
 export const leerPosventa = (marca: MarcaErp, leer = false) =>
-  pedir<{ incidencias: Incidencia[] }>(null, `&vista=posventa&marca=${marca}${leer ? '&leer=1' : ''}&nc=${Date.now()}`, 'No se pudieron leer las incidencias.')
+  pedir<{ incidencias: Incidencia[]; faltan?: string[] }>(null, `&vista=posventa&marca=${marca}${leer ? '&leer=1' : ''}&nc=${Date.now()}`, 'No se pudieron leer las incidencias.')
 export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ ok: true; incidencia: Incidencia; correo?: 'leido' | 'no-encontrado' }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
