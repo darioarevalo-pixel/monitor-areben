@@ -282,7 +282,8 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
   const o = f.numeros?.oferta
   const [respuesta, setRespuesta] = useState<NonNullable<FallaEnvio['respuesta']> | null>(null)
   const [monto, setMonto] = useState('')
-  const [codigo, setCodigo] = useState('')
+  // El cupón lo crea Resorty al guardar (parte 6d, Bruno 21-dic): ⛔ se escribe. Creado, el diálogo queda abierto con el código y el mensaje.
+  const [creado, setCreado] = useState<{ codigo: string; vence: string | null; monto: number; falla: FallaEnvio } | null>(null)
   const [nota, setNota] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -294,20 +295,32 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
   }
   const m = Number(monto.replace(/\D/g, '')) || 0
   const pideMonto = respuesta === 'cupon' || respuesta === 'dinero'
-  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'cupon' && !codigo.trim()) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? o.dinero.primera) || (m > o.dinero.primera && !admin)))
+  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? o.dinero.primera) || (m > o.dinero.primera && !admin)))
   const vence = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('es-AR') }, [])
+  const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) : vence)
   const redirige = respuesta === 'enviar' || respuesta === 'local'
   const guardar = async () => {
     if (respuesta === 'enviar') return onEnviarOtro()
     if (respuesta === 'local') return onCambiarEnLocal()
     setTrabajando(true); setError(null)
     try {
-      const r = await accionFallaEnvio('falla-responder', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, respuesta, monto: pideMonto ? m : null, codigo: codigo.trim() || null, nota: nota.trim() || null })
+      const r = await accionFallaEnvio('falla-responder', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, respuesta, monto: pideMonto ? m : null, nota: nota.trim() || null })
+      if (respuesta === 'cupon') {
+        const d = [...r.falla.eventos].reverse().find((e) => e.que === 'respuesta')?.detalle as { codigo?: string; vence?: string | null; monto?: number } | undefined
+        if (d?.codigo) return setCreado({ codigo: d.codigo, vence: d.vence ?? null, monto: Number(d.monto) || m, falla: r.falla })
+      }
       onHecho(respuesta === 'no_contesta' ? 'Queda en pausa: se retoma cuando conteste.' : `Anotado: ${RESPUESTAS[respuesta!]}.`, r.falla)
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
+  if (creado) return (
+    <Dialogo titulo={`Cupón creado · venta ${ventaRef}`} icono="plata" ok="Cerrar" sinCancelar traba={false} trabajando={false} error={null} onCerrar={() => onHecho('Cupón creado.', creado.falla)} onOk={() => onHecho('Cupón creado.', creado.falla)}>
+      <div><span className="lbl">Código</span><div className="campo"><input readOnly aria-label="Código del cupón" value={creado.codigo} /></div>
+        <div className="mut">{plata(creado.monto)} · un uso · vence el {fecha(creado.vence)} · sin envío</div></div>
+      <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('cupon', { marca: f.marca, oferta: o, monto: creado.monto, codigo: creado.codigo, vence: fecha(creado.vence) })} />
+    </Dialogo>
+  )
   return (
-    <Dialogo titulo={`Cargar respuesta · venta ${ventaRef}`} icono="plata" ok={respuesta === 'enviar' ? (cosaDe(f.marca) === 'funda' ? 'Enviar otra' : 'Enviar otro') : respuesta === 'local' ? 'Ir a la Caja' : 'Guardar'} traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Cargar respuesta · venta ${ventaRef}`} icono="plata" ok={respuesta === 'enviar' ? (cosaDe(f.marca) === 'funda' ? 'Enviar otra' : 'Enviar otro') : respuesta === 'local' ? 'Ir a la Caja' : respuesta === 'cupon' ? 'Crear cupón' : 'Guardar'} traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       <div><span className="lbl">Respuesta</span>
         <div className="tiles dos">{opciones.map((k) => (
           <button key={k} type="button" className={`tile bajo ${respuesta === k ? 'on' : ''}`} aria-pressed={respuesta === k} onClick={() => elegir(k)}>
@@ -315,12 +328,11 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
       {pideMonto && <div><span className="lbl">{respuesta === 'cupon' ? 'Monto del cupón' : 'Monto a devolver'}</span>
         <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
         {respuesta === 'dinero' && o?.dinero && m > o.dinero.primera && <div className="mut">{admin && o.dinero.techo != null ? `Hasta ${plata(o.dinero.techo)}.` : 'Más que la primera oferta lo autoriza Administración.'}</div>}</div>}
-      {respuesta === 'cupon' && <div><span className="lbl">Código del cupón</span><div className="campo"><input autoComplete="off" maxLength={60} aria-label="Código del cupón" value={codigo} onChange={(e) => setCodigo(e.target.value)} /></div>
-        <div className="mut">Por ahora se crea a mano en Tienda Nube: un uso, un año, sin envío.</div></div>}
+      {respuesta === 'cupon' && <div className="mut">Un uso · un año · sin envío</div>}
       {respuesta === 'enviar' && <div className="mut">Sigue en «Cambiar producto»: elegís el producto y el envío, que va a gasto. {vuelveTexto(f)}</div>}
       {respuesta === 'local' && <div className="mut">Sigue en la Caja: lo que devuelve queda con falla.</div>}
       {respuesta && !redirige && <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
-      {respuesta && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { marca: f.marca, oferta: o, monto: pideMonto ? m : null, codigo: codigo.trim() || null, vence })} />}
+      {respuesta && respuesta !== 'cupon' && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { marca: f.marca, oferta: o, monto: pideMonto ? m : null, vence })} />}
       {(respuesta === 'todo' || respuesta === 'dinero') && <div className="mut">Esto queda anotado: la devolución de la plata todavía se hace por afuera.</div>}
     </Dialogo>
   )
