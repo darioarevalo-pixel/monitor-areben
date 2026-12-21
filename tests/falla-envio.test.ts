@@ -40,7 +40,7 @@ describe('falla con envío', () => {
     const util = mensajeDeOferta({ ...base, estado: 'aceptada', uso: 'se_usa', numeros: { oferta: o } })
     expect(util).toContain('presenta una falla estética')
     expect(util).toContain('un cupón de $ 20.000 para nuestra tienda online')
-    expect(util).toContain('la devolución de $ 6.000 a través del medio de pago')
+    expect(util).toContain('la devolución de $ 6.000 a través de la forma de pago')
     expect(util).toContain('Podés quedártela')
     expect(util).toContain('Contanos qué elegís y lo resolvemos.')
     expect(util).not.toMatch(/🎁|💵|enseguida/)
