@@ -8,6 +8,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink, EmptyState, Esqueleto, Field, Input, Modal, Notice, Select, color } from '@/components/ui'
+import { FichaEnPanel, ARecibirEnPanel } from './ResolverPosventa'
+import type { AccionVuelta } from '@/components/erp/stock/ARecibir'
 import { accionPosventa, leerCodigoCorreo, leerPosventa, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
 import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, porPedido } from '@/lib/erp/posventa.core.js'
 import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorreo, enlaceAndreani, frenoCodigo } from '@/motor/posventa/incidencia.core.mjs'
@@ -101,7 +103,11 @@ const Marca = ({ m }: { m: string }) => (
   </span>
 )
 
-export default function PosventaErp({ marca, linea, puedeCargar, onIr }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; onIr?: (a: AbrirPosventa) => void }) {
+export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; onIr?: (a: AbrirPosventa) => void; irACaja?: React.ComponentProps<typeof FichaEnPanel>['irACaja'] }) {
+  // Bruno 21-dic: «ver y resolver ahi … lo mismo, pero centralizado» ⇒ la pantalla de origen se abre ACÁ (`ResolverPosventa`).
+  const [resolver, setResolver] = useState<{ i: Incidencia; que: 'venta' | AccionVuelta } | null>(null)
+  const [vuelta, setVuelta] = useState(0)
+  const [hecho, setHecho] = useState<string | null>(null)
   const [todas, setTodas] = useState<Incidencia[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pestania, setPestania] = useState('todas')
@@ -120,7 +126,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr }: { marca
       .then((r) => { if (vivo) recibir(r) })
       .catch((e) => { if (vivo) setError((e as Error).message) })
     return () => { vivo = false }
-  }, [marca])
+  }, [marca, vuelta])
 
   const deLinea = useMemo(() => (todas ?? []).filter((i) => !linea || i.marca === linea), [todas, linea])
   const buscadas = useMemo(() => {
@@ -158,6 +164,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr }: { marca
         })}
       </div>
       {error && <Notice tone="danger">{error}</Notice>}
+      {hecho && <Notice tone="success" onClose={() => setHecho(null)}>{hecho}</Notice>}
       {faltan.length > 0 && <Notice tone="warning">No se pudo leer: {faltan.join(' · ')}.</Notice>}
       {todas === null ? <Esqueleto forma="tarjetas" filas={4} />
         : !grupos.length ? <EmptyState title="Sin incidencias." />
@@ -172,7 +179,12 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr }: { marca
             </section>
           ))}
       {actual && <Detalle i={actual} grupo={(todas ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
-        marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta} />}
+        marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
+        onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
+      {resolver?.que === 'venta' && resolver.i.abrir?.a === 'venta' && <FichaEnPanel marca={marca} abrir={resolver.i.abrir} irACaja={irACaja} onIr={onIr}
+        onCerrar={() => { setResolver(null); setVuelta((n) => n + 1) }} onCambio={setHecho} />}
+      {resolver && resolver.que !== 'venta' && <ARecibirEnPanel marca={marca} i={resolver.i} accion={resolver.que}
+        onCerrar={() => setResolver(null)} onHecho={(m) => { setResolver(null); setHecho(m); setVuelta((n) => n + 1) }} />}
       {nueva && <NuevaIncidencia marca={marca} linea={linea} onCerrar={() => setNueva(false)} onGuardada={(inc) => { alGuardar(inc); setNueva(false) }} />}
     </div>
   )
@@ -204,8 +216,9 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
   )
 }
 
-function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra }: {
+function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver }: {
   i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
+  onResolver: (que: 'venta' | AccionVuelta) => void
 }) {
   // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
   const puedeCargar = puedeCargarla && !i.origen
@@ -229,7 +242,11 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
   const cierres = (i.origen ? [] : CIERRES_DE[i.envio as Envio]) as string[]
   const editable = puedeCargar && (i.transporte === 'correo' || i.transporte === 'andreani')
   // Maqueta v3: «Editar» a la izquierda (hoy edita el código, lo único que se corrige); a la derecha Cerrar incidencia · No volvió · el principal.
-  const pie = i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
+  // Lo de otra pantalla se resuelve ACÁ con la misma pantalla de allá: la ficha de la venta, o Recibir / No volvió de A recibir.
+  const pie = i.origen === 'a_recibir' && i.vuelta ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
+      <Button variant="soft" tone="danger" onClick={() => onResolver('no_volvio')}>No volvió</Button><Button variant="solid" tone="brand" onClick={() => onResolver('recibir')}>Recibir</Button></>
+    : i.abrir?.a === 'venta' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button></>
+    : i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
     : !puedeCargar ? <Button variant="outline" onClick={onCerrar}>Cerrar</Button> : cierre ? (
     <><Button variant="outline" onClick={() => setCierre(null)}>Cancelar</Button>
       <Button variant="solid" tone={cierre === 'no_volvio' ? 'danger' : 'brand'} loading={guardando} disabled={pideNota && !nota.trim()} onClick={() => void guardar('posventa-cerrar', { cierre, nota: nota.trim() || null })}>{CIERRE_TEXTO[cierre as keyof typeof CIERRE_TEXTO]}</Button></>

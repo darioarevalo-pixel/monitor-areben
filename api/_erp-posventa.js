@@ -11,6 +11,8 @@
  * Guarda el MOTOR (`motor/posventa/incidencia.mjs`, sql/123). El Correo se lee acá (consulta pública, la misma de Seguimiento de envíos) y la
  * lectura se le pasa al motor. ⛔ Mueve stock ni plata: «Recibir» sólo cierra la incidencia.
  */
+import { depositosDe } from '../motor/stock/deposito.mjs'
+import { depositosALaVista } from '../lib/erp/stock-lista.core.js'
 import { createClient } from '@supabase/supabase-js'
 import { conLectura, cuerpoCorreo, filaDeARecibir, filaDeFalla, filaDeReclamo, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
 import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
@@ -74,6 +76,7 @@ async function deLaBaseErp(pg, marca) {
   const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
   const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_EN_CURSO, [LINEAS_DE[marca]])).rows : []
   const aRecibir = (await ventasARecibir(pg)).filter((v) => LINEAS_DE[marca].includes(v.marca))
+  const depositos = aRecibir.length ? depositosALaVista(marca, (await Promise.all(LINEAS_DE[marca].map((linea) => depositosDe(pg, { linea })))).flat()) : []
   const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id)])]
   const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
   const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
@@ -82,7 +85,8 @@ async function deLaBaseErp(pg, marca) {
     ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
       salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
       sale: lineas.filter((l) => l.lado === 'sale'), entra: lineas.filter((l) => l.lado === 'entra') })),
-    ...aRecibir.map(filaDeARecibir),
+    // Para resolverla en el panel con la MISMA ventana de Stock › A recibir (Bruno 21-dic: «se puede hacer lo mismo, pero centralizado»).
+    ...aRecibir.map((v) => ({ ...filaDeARecibir(v), vuelta: v, depositos })),
   ]
 }
 
