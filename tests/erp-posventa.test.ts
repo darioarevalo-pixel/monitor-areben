@@ -241,3 +241,13 @@ describe('«Cerradas»: cómo terminó cada una', () => {
     expect(enPestania(r, 'revisar', AHORA)).toBe(false)
   })
 })
+
+describe('el vencimiento del cupón en el mensaje (21-dic: decía 20/12/2027 y Tienda Nube vence el 21)', () => {
+  it('la fecha sola de Resorty se muestra tal cual; una hora real, en hora argentina', async () => {
+    const { fechaVenceCupon } = await import('@/lib/erp/falla-envio.core.js')
+    expect(fechaVenceCupon('2027-12-21T00:00:00.000Z')).toBe('21/12/2027')
+    expect(fechaVenceCupon('2027-12-21')).toBe('21/12/2027')
+    expect(fechaVenceCupon('2027-01-05T02:59:00.000Z')).toBe('4/1/2027')
+    expect(fechaVenceCupon(null)).toBeNull()
+  })
+})
