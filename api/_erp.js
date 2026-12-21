@@ -1333,6 +1333,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     const r = await registrarCambio(db, {
       origen: 'caja', origen_ref: c.id, marca: marcaVenta, usuario: usuario || 'erp', prueba, deposito: 'local',
       ...(c.modo === 'erp' ? { venta_original_id: c.ventaId } : {}),
+      ...(c.fallaId ? { falla_id: c.fallaId } : {}),
       ...(original_gn ? { original_gn } : {}),
       ...(autoriza ? { autoriza } : {}),
       ...(c.desestimar ? { devolucion: { forma: 'desestima' } } : {}),
@@ -2475,7 +2476,7 @@ export default async function handler(req, res) {
       if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
       if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
       const usuario = perfil.name
-      const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || '') }, { conMotor })
+      const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || ''), falla: req.query.falla ? String(req.query.falla) : null }, { conMotor })
         : body.accion === 'cambio-envio-crear' ? await crearCambioEnvioErp({ body, usuario }, { conMotor }) : await cancelarCambioEnvioErp({ body, usuario }, { conMotor })
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)

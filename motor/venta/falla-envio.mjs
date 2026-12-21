@@ -8,13 +8,14 @@
  *   responderFalla   se anota qué eligió la clienta. «No contesta» la deja en pausa (se retoma); lo demás la resuelve.
  *   cancelarFalla    se cargó de más.
  *
- * ⛔ Mueve stock ni plata (parte 6a/6b): enviar otro, el cupón de Resorty y la devolución de la plata llegan después. El plazo de 6 meses lo
+ * ⛔ Mueve stock ni plata: «Enviar otro» y «Cambiar en el local» salen de su CAMBIO (`falla-salida.mjs`, parte 6c); el cupón de Resorty y la
+ * devolución de la plata llegan después. El plazo de 6 meses lo
  * controla el monitor (la fecha de entrega sale de Tienda Nube en vivo) y queda en `detalle`.
  */
 import { randomUUID } from 'node:crypto'
 import { enTransaccion } from './cambio-envio.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
-import { entregaDe, frenoRespuesta, frenoRevisar, ofertaDe, REGLA_FALLA } from './falla-envio.core.mjs'
+import { entregaDe, frenoRespuesta, frenoRevisar, ofertaDe, pideVuelve, REGLA_FALLA } from './falla-envio.core.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -142,7 +143,8 @@ async function sobreFalla(db, e, fn) {
 }
 
 /**
- * Administración: `{ id, marca, usuario, ref, decision: 'aceptar' | 'rechazar', uso?: 'se_usa' | 'no_se_usa', motivo_falla?, motivo_texto?, motivo? }`.
+ * Administración: `{ id, marca, usuario, ref, decision: 'aceptar' | 'rechazar', uso?: 'se_usa' | 'no_se_usa', motivo_falla?, motivo_texto?, motivo?, vuelve? }`.
+ * `vuelve` (Zattia y Stunned): si el producto vuelve cuando se manda otro (en `numeros.vuelve`); BDI ⛔ vuelve.
  * Al aceptar se calcula la oferta con la regla de HOY y queda guardada con sus números y el MOTIVO de la falla (en `numeros`: ⛔ migración).
  * `motivo` es el del rechazo.
  */
@@ -158,10 +160,11 @@ export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   const regla = REGLA_FALLA[f.marca] ?? REGLA_FALLA.bdi
   const oferta = ofertaDe({ lineas: f.lineas, envio: f.detalle?.envio ?? 0, envioCosto: f.detalle?.envio_costo ?? 0, entrega: f.entrega, uso: e.uso, regla, cobro: f.detalle?.cobro ?? null })
   const motivo = { k: e.motivo_falla, ...(e.motivo_falla === 'otro' ? { texto: texto(e.motivo_texto, 120) } : {}) }
-  const numeros = { regla: { cupon: regla.cupon, plata: regla.plata, costoLista: regla.costoLista, propuesta: !!regla.propuesta }, oferta, motivo }
+  const numeros = { regla: { cupon: regla.cupon, plata: regla.plata, costoLista: regla.costoLista, propuesta: !!regla.propuesta }, oferta, motivo,
+    ...(pideVuelve(f.marca) ? { vuelve: e.vuelve === true } : {}) }
   await q(db, `update falla_envio set estado = 'aceptada', uso = $2, numeros = $3::jsonb, revisado_por = $4, revisado_en = now(), actualizado_en = now() where id = $1`,
     [f.id, e.uso, JSON.stringify(numeros), x.usuario])
-  await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso, motivo }, ...x })
+  await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso, motivo, ...(pideVuelve(f.marca) ? { vuelve: e.vuelve === true } : {}) }, ...x })
   return { ok: true }
 })
 

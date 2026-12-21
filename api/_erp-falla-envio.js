@@ -4,7 +4,7 @@
  *
  *   GET  ?recurso=erp&vista=falla-envio&marca=…&id=<venta>          lo que abre «Registrar falla»: productos, plazo y entrega
  *   POST { accion: 'falla-registrar', marca, ventaId, ref, fotos: [url], nota?, lineas: [{ lineaId, cantidad }] }
- *   POST { accion: 'falla-revisar', marca, id, ref, decision: 'aceptar' | 'rechazar', uso?, motivoFalla?, motivoTexto?, motivo? }   (permiso `revisar-falla`)
+ *   POST { accion: 'falla-revisar', marca, id, ref, decision: 'aceptar' | 'rechazar', uso?, motivoFalla?, motivoTexto?, motivo?, vuelve? }   (permiso `revisar-falla`)
  *   POST { accion: 'falla-responder', marca, id, ref, respuesta, monto?, codigo?, nota? }
  *   POST { accion: 'falla-foto', marca, id, ref, fotos }   la foto que llega después
  *   POST { accion: 'falla-cancelar', marca, id, ref, nota? }
@@ -98,7 +98,7 @@ export async function accionFalla({ accion, body, usuario, admin = false, numero
   const id = String(body.id || '')
   if (!UUID.test(id)) return mal('Falla inválida')
   const e = { id, marca, usuario, ref: ref(body) }
-  const r = await deps.conMotor(marca, `Falla · ${accion}`, (pg) => accion === 'falla-revisar' ? m.revisarFalla(pg, { ...e, decision: body.decision, uso: body.uso, motivo_falla: body.motivoFalla, motivo_texto: body.motivoTexto, motivo: body.motivo })
+  const r = await deps.conMotor(marca, `Falla · ${accion}`, (pg) => accion === 'falla-revisar' ? m.revisarFalla(pg, { ...e, decision: body.decision, uso: body.uso, motivo_falla: body.motivoFalla, motivo_texto: body.motivoTexto, motivo: body.motivo, ...(typeof body.vuelve === 'boolean' ? { vuelve: body.vuelve } : {}) })
     : accion === 'falla-responder' ? m.responderFalla(pg, { ...e, respuesta: body.respuesta, monto: body.monto, codigo: body.codigo, nota: body.nota, admin })
       : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
       : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, e)

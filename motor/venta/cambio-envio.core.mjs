@@ -62,13 +62,19 @@ export function leerPrecarga(v) {
 /**
  * Por qué ⛔ se puede ese retorno, o null. La inversa la hace sólo Andreani. En Zattia y Stunned «No vuelve» va sólo si el envío sale más caro
  * que el producto (Bruno 14-dic); en BDI, siempre. `sale`: lo que tenía la clienta.
+ * @param {{ marca: any, camino: any, transporte: any, envio: any, sale: any, motivo?: string | null, detalle?: any }} x
  */
-export function frenoRetorno({ marca, camino, transporte, envio, sale }) {
+export function frenoRetorno({ marca, camino, transporte, envio, sale, motivo = null, detalle = null }) {
   if (camino === 'inversa' && transporte && transporte !== 'Andreani') return 'La logística inversa es sólo por Andreani.'
-  if (camino !== 'novuelve' || marca === 'bdi') return null
+  // En una falla, si vuelve lo decide Administración al revisarla (Bruno 19-dic: «en Zattia lo define Administración»).
+  if (camino !== 'novuelve' || marca === 'bdi' || esFalla({ motivo, detalle })) return null
   const producto = suma((sale ?? []).map((s) => ({ n: num(s.precio) * num(s.cantidad) })), 'n')
   return envio != null && num(envio) > producto ? null : 'No vuelve: sólo si el envío sale más caro que el producto.'
 }
+/** ¿Es el «Enviar otro» de una FALLA (parte 6c)? Lleva el motivo y la falla de donde salió. */
+export const esFalla = (c) => c?.motivo === MOTIVO_FALLA && !!c?.detalle?.falla?.id
+export const MOTIVO_FALLA = 'Falla'
+
 /** ¿Este cambio todavía espera el producto viejo? */
 export const esperaVuelta = (c) => c.estado === 'en_curso' && c.camino !== 'novuelve' && !c.recibido_en && !c.no_volvio_en
 /** Por qué todavía ⛔ se recibe el viejo, o null. */
@@ -101,10 +107,13 @@ export function leerDestino(d) {
 
 /**
  * Cómo está la plata de un cambio. Puro.
- * @param {{ estado: string, envio?: number|null, forma?: string|null, diferencia: number, medio_pct?: number, eventos?: any[] }} c
+ * @param {{ estado: string, envio?: number|null, forma?: string|null, diferencia: number, medio_pct?: number, eventos?: any[], motivo?: string|null, detalle?: any }} c
  *   `diferencia`: a lista (> 0 la clienta debe, < 0 le queda a favor). `eventos`: las filas de `cambio_envio_pago`, la más vieja primero.
  */
-export function plataDelCambio({ estado, envio = null, forma = null, diferencia, medio_pct = 0, eventos = [] }) {
+export function plataDelCambio({ estado, envio = null, forma = null, diferencia, medio_pct = 0, eventos = [], motivo = null, detalle = null }) {
+  // Una FALLA (parte 6c): el envío va a cargo nuestro (⛔ se le cobra: es un gasto al cerrar) y la diferencia de un modelo más caro se puede
+  // bonificar (Bruno 19-dic: «aca se puede bonificar la diferencia tambien, como opcional»). Lo que le queda a favor sigue el camino de siempre.
+  const deFalla = esFalla({ motivo, detalle }), bonifica = deFalla && !!detalle?.falla?.bonifica
   const de = (que) => eventos.filter((x) => x.que === que)
   const todos = de('cobro'), cobros = todos.filter((x) => !cubre(x))
   const pagado = { total: suma(cobros, 'monto'), envio: suma(cobros, 'monto_envio'), diferencia: suma(cobros, 'monto_diferencia') }
@@ -116,10 +125,11 @@ export function plataDelCambio({ estado, envio = null, forma = null, diferencia,
   const ultimo = (que) => eventos.findLast((x) => x.que === que)
   const resuelve = estado === 'cancelado' ? null : ultimo('saldo') ?? ultimo('desestimado') ?? ultimo('pide_plata') ?? null
   const resuelto = resuelve ? (resuelve.monto_lista == null ? pesos(Math.max(-num(diferencia), 0)) : num(resuelve.monto_lista)) : 0
-  const neta = pesos(num(diferencia) + resuelto), debe = neta > 0
+  const bruta = pesos(num(diferencia) + resuelto), bonificado = bonifica && bruta > 0 ? bruta : 0
+  const neta = pesos(bruta - bonificado), debe = neta > 0
 
   const restante = pesos(Math.max(neta - cubierto, 0)), d = diferenciaConForma(restante, forma)
-  const faltaEnvio = enCurso && envio != null ? pesos(Math.max(num(envio) - pagado.envio, 0)) : 0
+  const faltaEnvio = enCurso && envio != null && !deFalla ? pesos(Math.max(num(envio) - pagado.envio, 0)) : 0
   const faltaDif = enCurso && restante > 0 && forma ? pesos(Math.max(d.monto - pagado.diferencia, 0)) : 0
   const transferencia = { envio: faltaEnvio, diferencia: forma === 'Transferencia' ? faltaDif : 0 }
 
@@ -132,6 +142,8 @@ export function plataDelCambio({ estado, envio = null, forma = null, diferencia,
   const aDevolver = estado === 'cancelado' ? pesos(Math.max(pagado.total - devuelto, 0)) : 0
   return {
     pagado, devuelto,
+    /** Falla: el envío es nuestro y lo bonificado de la diferencia (a lista). */
+    falla: deFalla ? { envio_nuestro: envio == null ? null : num(envio), bonificado } : null,
     /** Pagado con saldo a favor o gift card, a precio de lista; y lo que todavía pueden cubrir. */
     cubierto, por_cubrir: enCurso ? pesos(Math.max(restante - pagado.diferencia / (1 - d.porcentaje / 100), 0)) : 0,
     diferencia: debe ? { lista: neta, forma, ...d } : null,

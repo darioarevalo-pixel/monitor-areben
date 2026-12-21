@@ -143,6 +143,9 @@ export const respuestasDe = (f) => Object.keys(RESPUESTAS).filter((k) => k !== '
 export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { admin = false } = {}) {
   if (f.estado !== 'aceptada') return f.estado === 'revisar' ? 'Primero la tiene que aceptar Administración.' : 'La falla ya no está abierta.'
   if (!RESPUESTAS[respuesta]) return 'Falta qué eligió.'
+  // Las dos que mandan producto salen de su CAMBIO (parte 6c): ⛔ se anotan sueltas.
+  if (respuesta === 'enviar') return 'Enviar otro se carga haciendo el cambio con envío.'
+  if (respuesta === 'local') return 'Cambiar en el local se carga haciendo el cambio en la Caja.'
   if (!respuestasDe(f).includes(respuesta)) return respuesta === 'mal_preparado' ? 'No es una respuesta de la falla.' : respuesta === 'dinero' ? 'Si no se puede usar, no hay devolución parcial.' : 'Es de otra provincia: no se le ofrece el local.'
   const o = f.numeros?.oferta
   if (respuesta === 'dinero') {
@@ -161,14 +164,21 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
   return null
 }
 
+/** ¿Al aceptar se dice si el producto vuelve? En BDI ⛔ vuelve nunca (Bruno 14-dic); en Zattia y Stunned lo define Administración. */
+export const pideVuelve = (marca) => marca !== 'bdi'
+/** Si el producto de una falla aceptada vuelve: BDI nunca; el resto, lo que dijo Administración. */
+export const vuelveDe = (f) => (f?.marca === 'bdi' ? false : typeof f?.numeros?.vuelve === 'boolean' ? f.numeros.vuelve : null)
+
 /** Por qué ⛔ se acepta o rechaza, o null. */
-export function frenoRevisar(f, { decision, uso = null, motivo = null, motivo_falla = null, motivo_texto = null }) {
+export function frenoRevisar(f, { decision, uso = null, motivo = null, motivo_falla = null, motivo_texto = null, vuelve = null }) {
   if (f.estado !== 'revisar') return 'Ya está revisada.'
   if (!(f.fotos ?? []).length) return 'Falta la foto de la falla.'
   if (decision === 'aceptar') {
     if (!motivosDe(f.marca)[motivo_falla]) return 'Falta el motivo de la falla.'
     if (motivo_falla === 'otro' && !String(motivo_texto ?? '').trim()) return 'Falta cuál es el motivo.'
-    return USOS[uso] ? null : 'Falta si se puede usar.'
+    if (!USOS[uso]) return 'Falta si se puede usar.'
+    // Si vuelve, lo dice Administración en Zattia y Stunned (Bruno 19-dic); en BDI ⛔ vuelve nunca (Bruno 14-dic).
+    return pideVuelve(f.marca) && typeof vuelve !== 'boolean' ? 'Falta si el producto vuelve.' : null
   }
   if (decision === 'rechazar') return String(motivo ?? '').trim() ? null : 'Falta el motivo.'
   return 'Falta aceptar o rechazar.'

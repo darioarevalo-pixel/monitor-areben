@@ -183,6 +183,8 @@ type Entrada = {
   alQuedarUltima?: () => void
   /** Las categorías de la prenda (las promos por categoría, como en la venta). Sin esto, sólo las promos sin categoría. */
   categoriasDe?: (productId: number) => string[]
+  /** «Cambiar en el local» de una FALLA (parte 6c): lo que vuelve va a «Fallado» (lo hace el motor). */
+  fallaId?: string | null
   /** Hay promo bancaria de crédito HOY (la Agenda, como en la venta): el crédito va con su descuento. */
   promoCreditoHoy?: boolean
 }
@@ -200,7 +202,7 @@ export const esUltima = (stock: Stock | undefined, cantidad: number) => !!stock 
 /** Cómo se nombra una línea en un aviso. */
 const nombreDe = (l: string) => ETIQUETA_LINEA[l as Linea] ?? l
 
-export function useCambio({ store, config, precioDe, esStunned, enOferta, stockDe, alQuedarUltima, categoriasDe, promoCreditoHoy = false }: Entrada) {
+export function useCambio({ store, config, precioDe, esStunned, enOferta, stockDe, alQuedarUltima, categoriasDe, promoCreditoHoy = false, fallaId = null }: Entrada) {
   /** Las líneas de esta Caja que ya venden por el ERP (su corte): las únicas que cambian sin venta del ERP. Sin config, ninguna. */
   const erpLineas = useMemo(() => config?.erp_lineas ?? [], [config])
   /** La marca de una prenda en esta Caja (la de Zattia trae a Stunned de la mano). */
@@ -713,7 +715,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     const suelta = devueltas.map((d) => ({ productId: d.productId, sizeId: d.sizeVendido, cantidad: d.cantidad, sku: d.sku, ...volvio(d), ...(venta.origen.tipo === 'suelto' ? { precio: Number(d.precio) } : {}) }))
     const porLinea = devueltas.map((d) => ({ lineaId: d.lineaId as string, cantidad: d.cantidad, ...volvio(d) }))
     const r = await cambiarVenta(store, venta.origen.tipo === 'erp'
-      ? { ...comun, ventaId: venta.origen.ventaId, devueltas: porLinea }
+      ? { ...comun, ventaId: venta.origen.ventaId, devueltas: porLinea, ...(fallaId ? { fallaId } : {}) }
       : venta.origen.tipo === 'varias'
         ? { ...comun, varias: true, devueltas: porLinea }
       : venta.origen.tipo === 'gn'

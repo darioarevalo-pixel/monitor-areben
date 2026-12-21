@@ -15,12 +15,13 @@ import { cargarEnBolsas, reservadoOnlineDe } from '../tn/armado.mjs'
 import { DEPOSITOS_TN } from '../tn/stock.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
 import { anotar, sobre, soltarPlata } from './cambio-envio-plata.mjs'
-import { frenoRetorno, leerDestino, leerPrecarga, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
+import { fallaParaSalir, reabrirFalla, resolverFalla } from './falla-salida.mjs'
+import { esFalla, frenoRetorno, leerDestino, leerPrecarga, MOTIVO_FALLA, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
 
 /** Por marca, los retornos, el más común primero. BDI abre los tres (Bruno 18-dic: si la funda vuelve, se recibe igual). Cuándo va cada uno: `frenoRetorno`. */
 export const CAMINOS_DE = { bdi: ['novuelve', 'inversa', 'primero'], zattia: ['inversa', 'primero', 'novuelve'], stunned: ['inversa', 'primero', 'novuelve'] }
 export const TRANSPORTES = ['Correo Argentino', 'Andreani']
-/** «Falla» entra con su propia parte (la 6). */
+/** «Falla» entra sólo desde una falla aceptada (parte 6c, `falla_id`): ⛔ se elige en la ventana común. */
 export const MOTIVOS = ['Variante', 'No le gustó', 'Otro']
 const MAX_LINEAS = 30
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -73,7 +74,9 @@ export async function crearCambioEnvio(db, e) {
   if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién lo hace', 'usuario')
   if (!UUID.test(texto(e?.venta_id))) return falla('ENTRADA_INVALIDA', 'Falta la venta', 'venta_id')
   if (!CAMINOS_DE[marca]) return falla('ENTRADA_INVALIDA', 'Falta la marca', 'marca')
-  if (!MOTIVOS.includes(e.motivo)) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
+  const deFalla = e.motivo === MOTIVO_FALLA
+  if (!MOTIVOS.includes(e.motivo) && !deFalla) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
+  if (deFalla && !UUID.test(texto(e.falla_id))) return falla('ENTRADA_INVALIDA', 'Falta la falla', 'falla_id')
   if (!CAMINOS_DE[marca].includes(e.camino)) return falla('ENTRADA_INVALIDA', 'Ese retorno no corresponde', 'camino')
   if (!TRANSPORTES.includes(e.transporte)) return falla('ENTRADA_INVALIDA', 'Falta el transporte', 'transporte')
   const envio = e.envio == null || e.envio === '' ? null : pesos(e.envio)
@@ -119,7 +122,19 @@ export async function crearCambioEnvio(db, e) {
       filas.push({ lado: 'sale', n: i + 1, venta_linea_id: l.id, product_id: l.product_id, size_id: l.size_id, sku: l.sku, barcode: l.barcode, nombre: texto(s.nombre), cantidad: Number(s.cantidad), precio: pesos(l.importe / l.cantidad) })
     }
 
-    const freno = frenoRetorno({ marca, camino: e.camino, transporte: e.transporte, envio, sale: filas })
+    // Enviar otro de una FALLA (parte 6c): la falla aceptada, de esta venta, y lo que cambia es lo que tiene la falla.
+    let deLaFalla = null
+    if (deFalla) {
+      const r = await fallaParaSalir(db, { falla_id: e.falla_id, venta_id: v.id, sale: filas.map((x) => ({ linea_id: x.venta_linea_id, cantidad: x.cantidad })) })
+      if (!r.ok) return r
+      const vuelve = marca === 'bdi' ? false : r.vuelve
+      if (vuelve === false && e.camino !== 'novuelve') return falla('RETORNO', 'En esta falla el producto no vuelve.', 'camino')
+      if (vuelve === true && e.camino === 'novuelve') return falla('RETORNO', 'En esta falla el producto vuelve.', 'camino')
+      if (!r.ok) return r
+      deLaFalla = r
+    }
+    const detalle = deFalla ? { ...(e.detalle ?? {}), falla: { id: deLaFalla.id, bonifica: !!e.bonifica } } : e.detalle
+    const freno = frenoRetorno({ marca, camino: e.camino, transporte: e.transporte, envio, sale: filas, motivo: e.motivo, detalle })
     if (freno) return falla('RETORNO', freno, 'camino')
     const nuevas = await separar(db, v, entra)
     if (!nuevas.ok) return nuevas
@@ -128,7 +143,8 @@ export async function crearCambioEnvio(db, e) {
     const id = randomUUID()
     await q(db, `insert into cambio_envio (id, empresa_id, marca, venta_id, motivo, camino, transporte, envio, direccion, deposito, detalle, ref, prueba, usuario)
       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
-    [id, v.empresa_id, marca, v.id, e.motivo, e.camino, e.transporte, envio, d?.texto ?? (texto(e.direccion) || null), DEPOSITO_ONLINE[marca], e.detalle ? JSON.stringify(e.detalle) : null, ref, v.prueba, usuario])
+    [id, v.empresa_id, marca, v.id, e.motivo, e.camino, e.transporte, envio, d?.texto ?? (texto(e.direccion) || null), DEPOSITO_ONLINE[marca], detalle ? JSON.stringify(detalle) : null, ref, v.prueba, usuario])
+    if (deLaFalla) await resolverFalla(db, deLaFalla, { respuesta: 'enviar', detalle: { cambio_id: id, bonifica: !!e.bonifica }, ref: `cambio:${ref}`, usuario })
     // `destino` es de la 108: sin ella queda la dirección escrita en `direccion`.
     if (d && await tieneDestino(db)) await q(db, 'update cambio_envio set destino = $2::jsonb where id = $1', [id, JSON.stringify(d.destino)])
     if (precarga || precarga_vuelta) await q(db, 'update cambio_envio set precarga = $2, precarga_vuelta = $3 where id = $1', [id, precarga, precarga_vuelta])
@@ -225,7 +241,10 @@ export async function cancelarCambioEnvio(db, { id, marca, usuario }) {
     const plata = await soltarPlata(db, { cambio_id: c.id, usuario: quien })
     if (!plata.ok) return plata
     await q(db, `update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where id = $1`, [c.id, quien])
-    return { ok: true, cambio: await unCambio(db, c.id) }
+    const cancelado = await unCambio(db, c.id)
+    // El «Enviar otro» de una falla: la falla vuelve a esperar la respuesta (se puede elegir otra salida).
+    if (esFalla(cancelado)) await reabrirFalla(db, cancelado.detalle.falla.id, { respuesta: 'enviar', detalle: { cambio_cancelado: c.id }, ref: `cambio-cancelado:${c.id}`, usuario: quien })
+    return { ok: true, cambio: cancelado }
   })
 }
 
@@ -270,3 +289,4 @@ export async function cambiosEnvioDeVenta(db, ventaId) {
   if (!UUID.test(texto(ventaId)) || !(await hayCambioEnvio(db))) return []
   return completos(db, await q(db, `${SQL_CAMBIOS} where c.venta_id = $1 order by c.creado_en`, [ventaId]))
 }
+

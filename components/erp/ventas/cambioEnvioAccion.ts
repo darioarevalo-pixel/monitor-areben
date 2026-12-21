@@ -5,7 +5,7 @@ import { plataDe } from '@/lib/erp/cambio-envio.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { useGuardar } from './DiferenciaVenta'
 
-export type QuePlata = 'envio' | 'forma' | 'cobro' | 'cobromp' | 'plata' | 'saldo' | 'desestimar' | 'devuelta' | 'etiqueta' | 'enviar' | 'recibir' | 'novolvio' | 'agregar' | { conectar: PagoParaElegir } | { sacar: number }
+export type QuePlata = 'envio' | 'forma' | 'cobro' | 'cobromp' | 'favor' | 'plata' | 'saldo' | 'desestimar' | 'devuelta' | 'etiqueta' | 'enviar' | 'recibir' | 'novolvio' | 'agregar' | { conectar: PagoParaElegir } | { sacar: number }
 /** `marca` es la base (bdi | zattia); `linea`, la tienda de la venta (Stunned vive en la base de Zattia). */
 export type PropsPlata = { marca: MarcaErp; linea: string; c: CambioEnvio; ventaRef: string; cliente: string; autoriza: boolean; onCerrar: () => void; onHecho: (aviso: string, c: CambioEnvio) => void }
 
