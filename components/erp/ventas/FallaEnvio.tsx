@@ -3,14 +3,14 @@
  * LA FALLA DE UNA CLIENTA, CON ENVÍO (Bruno 18/19/20-dic-2026, Tablero 2557 parte 6; árbol https://claude.ai/artifact/LZUyrgZx4sM1Cu4sBVz5gL).
  * Las ventanas de la ficha de la venta:
  *   · `RegistrarFalla`  el Local: qué producto, la FOTO (obligatoria) y una nota. Queda «Por revisar».
- *   · `RevisarFalla`    Administración: acepta (y dice si se puede usar) o rechaza con motivo.
+ *   · `RevisarFalla`    Administración: acepta (con el motivo de la falla y si se puede usar) o rechaza con motivo.
  *   · `ResponderFalla`  la oferta, con sus números y el mensaje para copiar; se anota qué eligió la clienta.
  *   · `TarjetaFalla`    en la ficha, con sus pasos.
  * 🔒 Sólo la ve Bruno (`veFallaEnvio`). ⛔ cobra, ⛔ mueve stock, ⛔ manda mensajes: se COPIAN.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
+import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { imgAThumb, subirBlob } from '@/lib/imagenes'
 import { Cu, I } from './CambiarProductoTN'
@@ -128,15 +128,26 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
   )
 }
 
-/** Lo que pagó y lo que nos cuesta: lo mira Administración antes de decidir. */
-const Numeros = ({ f }: { f: FallaEnvio }) => {
+/** Un número grande con su nombre: lo que mira Administración de un vistazo. */
+const Dato = ({ t, v, sub, tono }: { t: string; v: string; sub?: string; tono?: 'ok' | 'ro' }) => (
+  <div className={`fe-dato ${tono ?? ''}`}><span>{t}</span><b className="num">{v}</b>{sub && <small>{sub}</small>}</div>
+)
+
+/**
+ * La venta en números, para decidir (sólo Administración: Bruno 20-dic, «lo tiene que ver solo el admin»). Todo sobre el producto con falla.
+ * Palabras: «Envío» es lo que pagó la clienta y «Costo de envío» lo que nos cuesta (AREBEN-COMUN §5).
+ */
+const VentaEnNumeros = ({ f }: { f: FallaEnvio }) => {
   const pagado = f.lineas.reduce((s, l) => s + l.pagado * l.cantidad, 0), costo = f.lineas.reduce((s, l) => s + (l.costo ?? 0) * l.cantidad, 0)
+  const local = f.entrega === 'local', envio = Number(f.detalle?.envio ?? 0), costoEnvio = Number(f.detalle?.envio_costo ?? 0)
+  const ganancia = pagado - costo - (pagado + (local ? 0 : envio)) * 0.025
   return (
-    <div className="cuentas">
-      <div className="r"><span>Pagado por {f.lineas.length > 1 || f.lineas[0]?.cantidad > 1 ? 'los productos' : `${cosaDe(f.marca) === 'funda' ? 'la funda' : 'el producto'}`}</span><span className="num">{plata(pagado)}</span></div>
-      <div className="r"><span>Costo</span><span className="num">{costo > 0 ? plata(costo) : 'Sin costo'}</span></div>
-      <div className="r"><span>Envío que pagó</span><span className="num">{f.entrega === 'local' ? 'Retiro en el local' : plata(f.detalle?.envio ?? 0)}</span></div>
-      <div className="r"><span>Entrega</span><b>{entregaDeFalla(f)}</b></div>
+    <div className="fe-numeros" aria-label="La venta en números">
+      <Dato t="Pagó" v={plata(pagado)} sub={f.lineas.length > 1 || f.lineas[0]?.cantidad > 1 ? 'por los productos con falla' : `por ${cosaDe(f.marca) === 'funda' ? 'la funda' : 'el producto'}`} />
+      <Dato t="Costo" v={costo > 0 ? plata(costo) : 'Sin costo'} />
+      <Dato t="Ganancia de la venta" v={plata(ganancia)} sub="menos comisión" tono={ganancia > 0 ? 'ok' : 'ro'} />
+      <Dato t="Envío" v={local ? '—' : plata(envio)} sub={local ? 'Retiro en el local' : entregaDeFalla(f)} />
+      {!local && costoEnvio > 0 && <Dato t="Costo de envío" v={plata(costoEnvio)} sub="lo que nos costó" />}
     </div>
   )
 }
@@ -145,15 +156,18 @@ const Numeros = ({ f }: { f: FallaEnvio }) => {
 export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
   const [decision, setDecision] = useState<'aceptar' | 'rechazar' | null>(null)
   const [uso, setUso] = useState<'se_usa' | 'no_se_usa' | null>(null)
+  const [motivoFalla, setMotivoFalla] = useState<string | null>(null)
+  const [motivoTextoFalla, setMotivoTextoFalla] = useState('')
   const [motivo, setMotivo] = useState('')
+  const motivos = motivosDe(f.marca) as Record<string, string>
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
-  const traba = !decision || (decision === 'aceptar' ? !uso : !motivo.trim())
+  const traba = !decision || (decision === 'aceptar' ? !uso || !motivoFalla || (motivoFalla === 'otro' && !motivoTextoFalla.trim()) : !motivo.trim())
   const guardar = async () => {
     setTrabajando(true); setError(null)
     try {
-      const r = await accionFallaEnvio('falla-revisar', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, decision, uso, motivo: motivo.trim() || null })
+      const r = await accionFallaEnvio('falla-revisar', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, decision, uso, motivoFalla, motivoTexto: motivoTextoFalla.trim() || null, motivo: motivo.trim() || null })
       onHecho(decision === 'aceptar' ? 'Falla aceptada.' : 'Falla rechazada.', r.falla)
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
@@ -162,11 +176,16 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
       <Fotos urls={f.fotos} />
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
       {f.nota && <div className="mut">«{f.nota}» · {f.usuario}</div>}
-      <Numeros f={f} />
+      <VentaEnNumeros f={f} />
       <div className="tiles dos">
         <button type="button" className={`tile bajo ${decision === 'aceptar' ? 'on' : ''}`} aria-pressed={decision === 'aceptar'} onClick={() => setDecision('aceptar')}><Cu k="check" tono="ok" tam="s" />Aceptar</button>
         <button type="button" className={`tile bajo ${decision === 'rechazar' ? 'on' : ''}`} aria-pressed={decision === 'rechazar'} onClick={() => setDecision('rechazar')}><Cu k="x" tono="ro" tam="s" />Rechazar</button>
       </div>
+      {/* Bruno 20-dic: «cuando se verifica la falla, habria que tener un boton de motivo de falla, asi podes ver los motivos mas comunes». */}
+      {decision === 'aceptar' && <div><span className="lbl">Motivo de la falla</span>
+        <div className="tiles tres">{Object.entries(motivos).map(([k, t]) => (
+          <button key={k} type="button" className={`tile bajo ${motivoFalla === k ? 'on' : ''}`} aria-pressed={motivoFalla === k} onClick={() => setMotivoFalla(k)}>{t}</button>))}</div>
+        {motivoFalla === 'otro' && <div className="campo" style={{ marginTop: 8 }}><input autoFocus autoComplete="off" maxLength={120} aria-label="Cuál es el motivo" placeholder="Cuál es el motivo" value={motivoTextoFalla} onChange={(e) => setMotivoTextoFalla(e.target.value)} /></div>}</div>}
       {decision === 'aceptar' && <div><span className="lbl">¿Se puede usar?</span>
         <div className="tiles dos">{(['se_usa', 'no_se_usa'] as const).map((k) => (
           <button key={k} type="button" className={`tile bajo ${uso === k ? 'on' : ''}`} aria-pressed={uso === k} onClick={() => setUso(k)}>{USOS[k]}</button>))}</div>
@@ -179,28 +198,45 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
   )
 }
 
-/** Los números de la propuesta, plegados: se abren sólo si se quieren ver. */
+/** Los costos de cada salida, plegados al fondo: se abren sólo si se quieren ver. */
 function NumerosPlegados({ f }: { f: FallaEnvio }) {
   const [ver, setVer] = useState(false)
   return <>
-    <button type="button" className="b" style={{ height: 'auto', alignSelf: 'flex-start' }} aria-expanded={ver} onClick={() => setVer((x) => !x)}><I k={ver ? 'sube' : 'baja'} c="ic16" />{ver ? 'Ocultar números' : 'Ver números'}</button>
-    {ver && <CostosOferta f={f} />}
+    <button type="button" className="b" style={{ height: 'auto', alignSelf: 'flex-start' }} aria-expanded={ver} onClick={() => setVer((x) => !x)}><I k={ver ? 'sube' : 'baja'} c="ic16" />{ver ? 'Ocultar costos' : 'Ver costos'}</button>
+    {ver && <CostosDeCadaSalida f={f} />}
   </>
 }
 
-/** Lo que cuesta cada camino de la oferta. */
-const CostosOferta = ({ f }: { f: FallaEnvio }) => { const o = f.numeros?.oferta; return <>
-      {o && <div className="cuentas">
-        {o.local && <div className="r"><span>Cambiar en el local</span><span className="num">nos cuesta {plata(o.local.cuesta)}</span></div>}
-        <div className="r"><span>Cupón de {plata(o.cupon.monto)}</span><span className="num">nos cuesta unos {plata(o.cupon.cuesta)}</span></div>
-        {o.dinero && <div className="r"><span>Devolver una parte</span><span className="num">{plata(o.dinero.primera)} · hasta {plata(o.dinero.techo)}</span></div>}
-        <div className="r"><span>Enviar otro</span><span className="num">nos cuesta {plata(o.enviar.cuesta)}</span></div>
-        <div className="r"><span>Devolver todo, sólo si lo pide</span><span className="num">{plata(o.todo.monto)}</span></div>
-        <div className="r"><span>En esa venta ganamos</span><span className="num">{plata(o.gana)}</span></div>
-        {f.numeros?.regla.propuesta && <div className="mut">Los porcentajes son una propuesta: cupón {f.numeros.regla.cupon}%, dinero desde {f.numeros.regla.plata}%.</div>}
-        {o.sin_costo && <div className="recalc wa">Un producto no tiene costo cargado: lo que cuesta sale de menos.</div>}
-      </div>}
-  </> }
+/**
+ * Lo que nos cuesta cada salida, en el orden en que se ofrece (Bruno 19-dic: «nuestro mejor plan, luego viene enviar, y luego devolver en
+ * dinero»), con una barra contra devolver todo y la de menor costo marcada. Sólo Administración.
+ */
+const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
+  const o = f.numeros?.oferta, regla = f.numeros?.regla
+  if (!o || o.gana == null) return null
+  const cosa = cosaDe(f.marca), otra = cosa === 'funda' ? 'Otra funda' : 'Otro producto'
+  const filas: Array<{ k: string; t: string; recibe: string; cuesta: number; extra?: string }> = [
+    ...(o.local ? [{ k: 'local', t: 'Cambiar en el local', recibe: `${otra}, en el local`, cuesta: o.local.cuesta ?? 0 }] : []),
+    { k: 'cupon', t: 'Cupón', recibe: `Cupón de ${plata(o.cupon.monto)}`, cuesta: o.cupon.cuesta ?? 0, extra: 'estimado: lo que compra, a costo' },
+    ...(o.dinero ? [{ k: 'dinero', t: 'Devolver una parte', recibe: `${plata(o.dinero.primera)} por transferencia`, cuesta: o.dinero.primera, extra: o.dinero.techo != null ? `Administración, hasta ${plata(o.dinero.techo)}` : undefined }] : []),
+    { k: 'enviar', t: cosa === 'funda' ? 'Enviar otra' : 'Enviar otro', recibe: `${otra}, sin costo`, cuesta: o.enviar?.cuesta ?? 0, extra: 'costo + costo de envío' },
+    { k: 'todo', t: 'Devolver todo', recibe: `${plata(o.todo.monto)}, con el envío`, cuesta: o.todo.monto, extra: 'sólo si lo pide' },
+  ]
+  const tope = Math.max(...filas.map((x) => x.cuesta), 1), menor = Math.min(...filas.map((x) => x.cuesta))
+  return (
+    <div className="fe-salidas" aria-label="Costo de cada salida">
+      <div className="fe-salidas-cab"><span className="lbl">Costo de cada salida</span><span className="mut">Ganancia de la venta: <b className="num">{plata(o.gana)}</b></span></div>
+      {filas.map((x) => (
+        <div key={x.k} className={`fe-salida ${x.cuesta === menor ? 'menor' : ''}`}>
+          <div className="fe-salida-t"><b>{x.t}</b>{x.cuesta === menor && <span className="pill t-ok">Menor costo</span>}<span className="num">{plata(x.cuesta)}</span></div>
+          <div className="fe-barra"><i style={{ width: `${Math.max(2, (x.cuesta / tope) * 100)}%` }} /></div>
+          <div className="fe-salida-s"><span>{x.recibe}</span>{x.extra && <span>{x.extra}</span>}</div>
+        </div>))}
+      {regla?.propuesta && <div className="mut">Porcentajes en prueba: cupón {regla.cupon}% · parte {regla.plata}%. Se definen con las primeras fallas.</div>}
+      {o.sin_costo && <div className="recalc wa">Un producto no tiene costo cargado: los costos dan de menos.</div>}
+    </div>
+  )
+}
 
 /** Se le envía la propuesta: el mensaje se copia y se manda por afuera; acá se marca que se envió (Bruno 20-dic). */
 export function EnviarPropuesta({ f, ventaRef, admin, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
@@ -240,7 +276,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: F
   }
   const m = Number(monto.replace(/\D/g, '')) || 0
   const pideMonto = respuesta === 'cupon' || respuesta === 'dinero'
-  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'cupon' && !codigo.trim()) || (respuesta === 'dinero' && !!o?.dinero && (m > o.dinero.techo || (m > o.dinero.primera && !admin)))
+  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'cupon' && !codigo.trim()) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? o.dinero.primera) || (m > o.dinero.primera && !admin)))
   const vence = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('es-AR') }, [])
   const guardar = async () => {
     setTrabajando(true); setError(null)
@@ -257,7 +293,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho }: { f: F
             <span>{RESPUESTAS[k]}</span></button>))}</div></div>
       {pideMonto && <div><span className="lbl">{respuesta === 'cupon' ? 'Monto del cupón' : 'Monto a devolver'}</span>
         <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
-        {respuesta === 'dinero' && o?.dinero && m > o.dinero.primera && <div className="mut">{admin ? `Hasta ${plata(o.dinero.techo)}.` : 'Más que la primera oferta lo autoriza Administración.'}</div>}</div>}
+        {respuesta === 'dinero' && o?.dinero && m > o.dinero.primera && <div className="mut">{admin && o.dinero.techo != null ? `Hasta ${plata(o.dinero.techo)}.` : 'Más que la primera oferta lo autoriza Administración.'}</div>}</div>}
       {respuesta === 'cupon' && <div><span className="lbl">Código del cupón</span><div className="campo"><input autoComplete="off" maxLength={60} aria-label="Código del cupón" value={codigo} onChange={(e) => setCodigo(e.target.value)} /></div>
         <div className="mut">Por ahora se crea a mano en Tienda Nube: un uso, un año, sin envío.</div></div>}
       {respuesta && <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
@@ -294,7 +330,7 @@ export function TarjetaFalla({ f, puede, abrir, onCancelar }: { f: FallaEnvio; p
   const pasos = pasosFalla(f) as Paso[]
   const ahora = pasos.findIndex((p) => !p.ok)
   const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${f.respuesta === 'cupon' ? 'Cupón emitido' : RESPUESTAS[f.respuesta!]}` : 'Falla'
-  const dato = [entregaDeFalla(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
+  const dato = [entregaDeFalla(f), motivoTexto(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
   return (
     <section className="seg-c" aria-label="Falla">
       <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div>

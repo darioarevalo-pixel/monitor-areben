@@ -41,6 +41,18 @@ export const RESPUESTAS = {
   cupon: 'Cupón', dinero: 'Devolver una parte', enviar: 'Enviar otro', todo: 'Devolver todo', local: 'Cambiar en el local',
   mal_preparado: 'Pedido mal preparado', no_contesta: 'No contesta',
 }
+/**
+ * El MOTIVO de la falla, de una lista por marca (Bruno 20-dic: «cuando se verifica la falla, habria que tener un boton de motivo de falla, asi
+ * podes ver los motivos mas comunes, y armar una devolucion o un porcentaje para cada situacion»). Lo elige Administración al aceptar.
+ * 📏 Salen de las fallas de local y depósito escritas a mano (`mediciones/falla-motivos-20dic-lectura.mjs`). Stunned usa la de Zattia (ropa).
+ */
+export const MOTIVOS_FALLA = {
+  bdi: { despegada: 'Despegada', pieza: 'Le falta una pieza', rota: 'Rota', marca: 'Marca o detalle', otro: 'Otro' },
+  zattia: { descosido: 'Descosido', pieza: 'Le falta una pieza', roto: 'Roto', cierre: 'Cierre o broche', mancha: 'Mancha', otro: 'Otro' },
+}
+export const motivosDe = (marca) => MOTIVOS_FALLA[marca === 'bdi' ? 'bdi' : 'zattia']
+/** Cómo se lee el motivo guardado: «Otro» lleva su texto. */
+export const motivoTexto = (f) => { const m = f?.numeros?.motivo; if (!m) return null; return m.k === 'otro' ? (m.texto || 'Otro') : motivosDe(f.marca)[m.k] ?? m.k }
 export const ESTADOS_FALLA = { revisar: 'Por revisar', aceptada: 'Aceptada', rechazada: 'Rechazada', resuelta: 'Resuelta', cancelada: 'Cancelada' }
 
 /**
@@ -131,10 +143,14 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
 }
 
 /** Por qué ⛔ se acepta o rechaza, o null. */
-export function frenoRevisar(f, { decision, uso = null, motivo = null }) {
+export function frenoRevisar(f, { decision, uso = null, motivo = null, motivo_falla = null, motivo_texto = null }) {
   if (f.estado !== 'revisar') return 'Ya está revisada.'
   if (!(f.fotos ?? []).length) return 'Falta la foto de la falla.'
-  if (decision === 'aceptar') return USOS[uso] ? null : 'Falta si se puede usar.'
+  if (decision === 'aceptar') {
+    if (!motivosDe(f.marca)[motivo_falla]) return 'Falta el motivo de la falla.'
+    if (motivo_falla === 'otro' && !String(motivo_texto ?? '').trim()) return 'Falta cuál es el motivo.'
+    return USOS[uso] ? null : 'Falta si se puede usar.'
+  }
   if (decision === 'rechazar') return String(motivo ?? '').trim() ? null : 'Falta el motivo.'
   return 'Falta aceptar o rechazar.'
 }

@@ -135,12 +135,13 @@ async function sobreFalla(db, e, fn) {
 }
 
 /**
- * Administración: `{ id, marca, usuario, ref, decision: 'aceptar' | 'rechazar', uso?: 'se_usa' | 'no_se_usa', motivo? }`. Al aceptar se calcula la
- * oferta con la regla de HOY y queda guardada con sus números.
+ * Administración: `{ id, marca, usuario, ref, decision: 'aceptar' | 'rechazar', uso?: 'se_usa' | 'no_se_usa', motivo_falla?, motivo_texto?, motivo? }`.
+ * Al aceptar se calcula la oferta con la regla de HOY y queda guardada con sus números y el MOTIVO de la falla (en `numeros`: ⛔ migración).
+ * `motivo` es el del rechazo.
  */
 export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   const freno = frenoRevisar(f, e)
-  if (freno) return falla(f.estado !== 'revisar' ? 'YA_REVISADA' : 'ENTRADA_INVALIDA', freno, e.decision === 'aceptar' ? 'uso' : e.decision === 'rechazar' ? 'motivo' : 'decision')
+  if (freno) return falla(f.estado !== 'revisar' ? 'YA_REVISADA' : 'ENTRADA_INVALIDA', freno, /motivo de la falla|cuál es el motivo/.test(freno) ? 'motivo_falla' : e.decision === 'aceptar' ? 'uso' : e.decision === 'rechazar' ? 'motivo' : 'decision')
   if (e.decision === 'rechazar') {
     const motivo = texto(e.motivo, 500)
     await q(db, `update falla_envio set estado = 'rechazada', motivo_rechazo = $2, revisado_por = $3, revisado_en = now(), actualizado_en = now() where id = $1`, [f.id, motivo, x.usuario])
@@ -149,10 +150,11 @@ export const revisarFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
   }
   const regla = REGLA_FALLA[f.marca] ?? REGLA_FALLA.bdi
   const oferta = ofertaDe({ lineas: f.lineas, envio: f.detalle?.envio ?? 0, envioCosto: f.detalle?.envio_costo ?? 0, entrega: f.entrega, uso: e.uso, regla })
-  const numeros = { regla: { cupon: regla.cupon, plata: regla.plata, costoLista: regla.costoLista, propuesta: !!regla.propuesta }, oferta }
+  const motivo = { k: e.motivo_falla, ...(e.motivo_falla === 'otro' ? { texto: texto(e.motivo_texto, 120) } : {}) }
+  const numeros = { regla: { cupon: regla.cupon, plata: regla.plata, costoLista: regla.costoLista, propuesta: !!regla.propuesta }, oferta, motivo }
   await q(db, `update falla_envio set estado = 'aceptada', uso = $2, numeros = $3::jsonb, revisado_por = $4, revisado_en = now(), actualizado_en = now() where id = $1`,
     [f.id, e.uso, JSON.stringify(numeros), x.usuario])
-  await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso }, ...x })
+  await evento(db, f, { que: 'aceptada', detalle: { uso: e.uso, motivo }, ...x })
   return { ok: true }
 })
 

@@ -2782,7 +2782,7 @@ export default async function handler(req, res) {
       const marca = String(req.query.marca || ''), id = String(req.query.id || '')
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cambiosEnvio, fallasEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined, conFalla ? fallasEnvioDe({ marca, id }, { conMotor }) : undefined])
+      const [r, cambiosEnvio, fallasEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined, conFalla ? fallasEnvioDe({ marca, id, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados) }, { conMotor }) : undefined])
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
