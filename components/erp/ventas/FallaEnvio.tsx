@@ -182,7 +182,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
         <button type="button" className={`tile bajo ${decision === 'rechazar' ? 'on' : ''}`} aria-pressed={decision === 'rechazar'} onClick={() => setDecision('rechazar')}><Cu k="x" tono="ro" tam="s" />Rechazar</button>
       </div>
       {/* Bruno 20-dic: «cuando se verifica la falla, habria que tener un boton de motivo de falla, asi podes ver los motivos mas comunes». */}
-      {decision === 'aceptar' && <div><span className="lbl">Motivo de la falla</span>
+      {decision === 'aceptar' && <div><span className="lbl">Motivo</span>
         <div className="tiles tres">{Object.entries(motivos).map(([k, t]) => (
           <button key={k} type="button" className={`tile bajo ${motivoFalla === k ? 'on' : ''}`} aria-pressed={motivoFalla === k} onClick={() => setMotivoFalla(k)}>{t}</button>))}</div>
         {motivoFalla === 'otro' && <div className="campo" style={{ marginTop: 8 }}><input autoFocus autoComplete="off" maxLength={120} aria-label="Cuál es el motivo" placeholder="Cuál es el motivo" value={motivoTextoFalla} onChange={(e) => setMotivoTextoFalla(e.target.value)} /></div>}</div>}
