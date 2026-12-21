@@ -12,6 +12,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
 import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
+import { esAdmin } from '@/lib/permisos.core.js'
+import { useSesion } from '@/components/SesionProvider'
+import { gananciaDe } from '@/motor/venta/falla-envio.core.mjs'
 import { imgAThumb, subirBlob } from '@/lib/imagenes'
 import { Cu, I } from './CambiarProductoTN'
 import { Dialogo } from './DiferenciaVenta'
@@ -135,12 +138,13 @@ const Dato = ({ t, v, sub, tono }: { t: string; v: string; sub?: string; tono?: 
 
 /**
  * La venta en números, para decidir (sólo Administración: Bruno 20-dic, «lo tiene que ver solo el admin»). Todo sobre el producto con falla.
- * Palabras: «Envío» es lo que pagó la clienta y «Costo de envío» lo que nos cuesta (AREBEN-COMUN §5). La ganancia ya resta la comisión.
+ * Palabras: «Envío» es lo que pagó la clienta y «Costo de envío» lo que nos cuesta (AREBEN-COMUN §5). La ganancia resta la comisión real, lo de
+ * Tienda Nube y lo que dejó el envío (`gananciaDe`); ⛔ impuestos.
  */
 const VentaEnNumeros = ({ f }: { f: FallaEnvio }) => {
   const pagado = f.lineas.reduce((s, l) => s + l.pagado * l.cantidad, 0), costo = f.lineas.reduce((s, l) => s + (l.costo ?? 0) * l.cantidad, 0)
   const local = f.entrega === 'local', envio = Number(f.detalle?.envio ?? 0), costoEnvio = Number(f.detalle?.envio_costo ?? 0)
-  const ganancia = pagado - costo - (pagado + (local ? 0 : envio)) * 0.025
+  const ganancia = gananciaDe({ pagado, costo, envio, envioCosto: costoEnvio, local, cobro: f.detalle?.cobro ?? null })
   return (
     <div className="fe-numeros" aria-label="La venta en números">
       <Dato t="Pagó" v={plata(pagado)} />
@@ -160,6 +164,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
   const [motivoTextoFalla, setMotivoTextoFalla] = useState('')
   const [motivo, setMotivo] = useState('')
   const motivos = motivosDe(f.marca) as Record<string, string>
+  const verNumeros = esAdmin(useSesion().perfil)
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
@@ -176,7 +181,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
       <Fotos urls={f.fotos} />
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
       {f.nota && <div className="mut">«{f.nota}» · {f.usuario}</div>}
-      <VentaEnNumeros f={f} />
+      {verNumeros && <VentaEnNumeros f={f} />}
       <div className="tiles dos">
         <button type="button" className={`tile bajo ${decision === 'aceptar' ? 'on' : ''}`} aria-pressed={decision === 'aceptar'} onClick={() => setDecision('aceptar')}><Cu k="check" tono="ok" tam="s" />Aceptar</button>
         <button type="button" className={`tile bajo ${decision === 'rechazar' ? 'on' : ''}`} aria-pressed={decision === 'rechazar'} onClick={() => setDecision('rechazar')}><Cu k="x" tono="ro" tam="s" />Rechazar</button>
@@ -239,8 +244,9 @@ const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
 }
 
 /** Se le envía la propuesta: el mensaje se copia y se manda por afuera; acá se marca que se envió (Bruno 20-dic). */
-export function EnviarPropuesta({ f, ventaRef, admin, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+export function EnviarPropuesta({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin?: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
   const o = f.numeros?.oferta
+  const { perfil } = useSesion()
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
@@ -253,8 +259,8 @@ export function EnviarPropuesta({ f, ventaRef, admin, onCerrar, onHecho }: { f: 
     <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
       <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f)} />
-      {/* La propuesta sale sola; los números y la regla, al fondo y sólo para Administración (Bruno 20-dic: «para la vista del admin pero en el fondo, la decision sale automatica»). */}
-      {admin && <NumerosPlegados f={f} />}
+      {/* La propuesta sale sola; los números, al fondo y sólo para los admins (Bruno 20-dic: «para la vista del admin pero en el fondo» · «solo admin los numeros»). */}
+      {esAdmin(perfil) && <NumerosPlegados f={f} />}
     </Dialogo>
   )
 }

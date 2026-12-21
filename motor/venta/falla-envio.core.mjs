@@ -87,18 +87,36 @@ const abajo = (n) => Math.floor(n / 100) * 100
 const r2 = (n) => Math.round(Number(n) * 100) / 100
 
 /**
+ * La GANANCIA del producto con falla en esa venta (Bruno 20-dic: «calculemos mejor los ganancias, inicialmente mas cerca a todo»): lo pagado
+ * menos el costo, menos la comisión real de los cobros y lo que se quedó Tienda Nube, y más (o menos) lo que dejó el envío (lo que pagó la
+ * clienta menos el costo de envío). Lo de la venta entera se reparte por lo pagado del producto sobre lo cobrado. ⛔ Impuestos: se cargan por mes.
+ * Sin `cobro` (una falla de antes), la cuenta vieja: 2,5% de comisión.
+ * @param {{ pagado: number, costo: number, envio?: number, envioCosto?: number, local?: boolean, cobro?: { total: number, comision: number, plataforma: number, sin_comision?: number } | null }} x
+ *   `sin_comision`: lo cobrado con tarjeta, Mercado Pago o Pago Nube que ⛔ tiene su comisión cargada.
+ */
+export function gananciaDe({ pagado, costo, envio = 0, envioCosto = 0, local = false, cobro = null }) {
+  if (!cobro || !(Number(cobro.total) > 0)) return r2(pagado - costo - (pagado + (local ? 0 : envio)) * COMISION)
+  // Los cargos del cobro, por la parte de la plata que es de este producto; lo que dejó el envío, por su parte de los productos.
+  const total = Number(cobro.total), env = local ? 0 : Number(envio) || 0, productos = total - env > 0 ? total - env : total
+  // Un cobro electrónico sin su comisión cargada (la cuenta sin tasa) ⛔ cuenta como gratis: 2,5% de lo cobrado.
+  const cargos = (Number(cobro.comision) || 0) + (Number(cobro.plataforma) || 0) + (Number(cobro.sin_comision) || 0) * COMISION
+  const envioNeto = local ? 0 : env - (Number(envioCosto) || 0)
+  return r2(pagado - costo - cargos * Math.min(1, pagado / total) + envioNeto * Math.min(1, pagado / productos))
+}
+
+/**
  * La oferta, con lo que cuesta cada final. Todo sobre los productos CON FALLA (⛔ el pedido entero).
- * @param {{ lineas: Array<{ pagado: number, costo?: number|null, cantidad: number }>, envio?: number, envioCosto?: number, entrega: string, uso?: string|null, regla: { cupon: number, plata: number, costoLista: number } }} x
+ * @param {{ lineas: Array<{ pagado: number, costo?: number|null, cantidad: number }>, envio?: number, envioCosto?: number, entrega: string, uso?: string|null, regla: { cupon: number, plata: number, costoLista: number }, cobro?: { total: number, comision: number, plataforma: number } | null }} x
  *   `envio`: lo que PAGÓ de envío en la compra (0 si fue gratis o retiró): entra en «Devolver todo». `envioCosto`: lo que nos costó ese envío;
  *   es la referencia de lo que cuesta mandar otro (Bruno 19-dic: «cargar con el costo del envio inicial como el de referencia»). Sin él, lo pagado.
  */
-export function ofertaDe({ lineas, envio = 0, envioCosto = 0, entrega, uso = null, regla }) {
+export function ofertaDe({ lineas, envio = 0, envioCosto = 0, entrega, uso = null, regla, cobro = null }) {
   const pagado = r2(lineas.reduce((s, l) => s + Number(l.pagado) * l.cantidad, 0))
   const costo = r2(lineas.reduce((s, l) => s + Number(l.costo ?? 0) * l.cantidad, 0))
   const sinCosto = lineas.some((l) => !(Number(l.costo) > 0))
   const local = entrega === 'local', env = local ? 0 : Math.max(0, Number(envio) || 0)
   const referencia = local ? 0 : Math.max(0, Number(envioCosto) || 0) || env
-  const gana = r2(pagado - costo - (pagado + env) * COMISION)
+  const gana = gananciaDe({ pagado, costo, envio: env, envioCosto, local, cobro })
   const cupon = cien(pagado * Math.min(LIMITE_CUPON, Number(regla.cupon) || 0) / 100)
   const enviarOtro = r2(costo + referencia)
   const techo = uso === 'se_usa' ? Math.max(0, abajo(Math.min(gana, local ? gana : enviarOtro))) : 0
@@ -130,7 +148,8 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
   if (respuesta === 'dinero') {
     const m = Number(monto)
     if (!(m > 0)) return 'Falta el monto.'
-    if (o?.dinero && m > o.dinero.techo + 0.5) return `El techo es $ ${Math.round(o.dinero.techo).toLocaleString('es-AR')}.`
+    // ⛔ dice el techo: es un número sólo para los admins (Bruno 20-dic).
+    if (o?.dinero && m > o.dinero.techo + 0.5) return 'Pasa el máximo para devolver.'
     if (o?.dinero && m > o.dinero.primera + 0.5 && !admin) return 'Más que la primera oferta lo autoriza Administración.'
   }
   if (respuesta === 'cupon') {

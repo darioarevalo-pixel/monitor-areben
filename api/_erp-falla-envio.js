@@ -10,7 +10,8 @@
  *   POST { accion: 'falla-cancelar', marca, id, ref, nota? }
  *
  * Guarda el MOTOR (`motor/venta/falla-envio.mjs`, sql/122). Del navegador llegan IDs: el nombre, lo pagado, el costo y la entrega los lee el
- * servidor. ⛔ Mueve stock ni plata. Los COSTOS (costo, ganancia, techo, regla) salen sólo para Administración (`fallaSinCostos`, Bruno 20-dic).
+ * servidor. ⛔ Mueve stock ni plata. Los COSTOS (costo, ganancia, techo, regla) salen sólo para los ADMINS (`fallaSinCostos`; Bruno 20-dic:
+ * «solo admin los numeros»: ⛔ el rol Administración, que sí acepta, rechaza y autoriza más dinero).
  */
 import { fechasDe } from './_erp-cambio-envio.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
@@ -71,8 +72,8 @@ export async function datosFallaEnvio({ marca, id }, deps) {
 
 const ref = (b) => (typeof b?.ref === 'string' && b.ref.trim() ? b.ref.trim().slice(0, 120) : null)
 
-/** Lo que llega de la ventana, controlado de nuevo. `admin`: el permiso `revisar-falla` en esa marca (lo calcula `api/_erp.js`). */
-export async function accionFalla({ accion, body, usuario, admin = false }, deps) {
+/** Lo que llega de la ventana, controlado de nuevo. `admin`: el permiso `revisar-falla` en esa marca; `numeros`: es admin (lo calcula `api/_erp.js`). */
+export async function accionFalla({ accion, body, usuario, admin = false, numeros = false }, deps) {
   const marca = String(body?.marca || '')
   if (!ref(body)) return mal('Falta la referencia.')
   const m = await import('../motor/venta/falla-envio.mjs')
@@ -92,7 +93,7 @@ export async function accionFalla({ accion, body, usuario, admin = false }, deps
     }
     const r = await deps.conMotor(marca, 'Falla · registrar', (pg) => m.registrarFalla(pg, { ref: ref(body), marca, venta_id: id, usuario, fotos: body.fotos, nota: body.nota,
       envio_nombre: d.envio_nombre, detalle: { entregada: d.entregada, vence: d.vence }, lineas }))
-    return r.ok ? { falla: admin ? r.falla : fallaSinCostos(r.falla) } : r.status ? r : delMotor(r)
+    return r.ok ? { falla: numeros ? r.falla : fallaSinCostos(r.falla) } : r.status ? r : delMotor(r)
   }
   const id = String(body.id || '')
   if (!UUID.test(id)) return mal('Falla inválida')
@@ -102,14 +103,14 @@ export async function accionFalla({ accion, body, usuario, admin = false }, deps
       : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
       : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, e)
         : m.cancelarFalla(pg, { ...e, nota: body.nota }))
-  return r.ok ? { falla: admin ? r.falla : fallaSinCostos(r.falla) } : r.status ? r : delMotor(r)
+  return r.ok ? { falla: numeros ? r.falla : fallaSinCostos(r.falla) } : r.status ? r : delMotor(r)
 }
 
-/** Para la ficha: las fallas de la venta; los costos, sólo para Administración. Si ⛔ se pueden leer, ninguna (la ficha ⛔ se rompe). */
-export async function fallasEnvioDe({ marca, id, admin = false }, deps) {
+/** Para la ficha: las fallas de la venta; los costos, sólo para los admins. Si ⛔ se pueden leer, ninguna (la ficha ⛔ se rompe). */
+export async function fallasEnvioDe({ marca, id, numeros = false }, deps) {
   try {
     const r = await deps.conMotor(marca, 'Falla · ficha', async (pg) => ({ fallas: await (await import('../motor/venta/falla-envio.mjs')).fallasDeVenta(pg, id) }))
-    return (r.fallas ?? []).map((f) => (admin ? f : fallaSinCostos(f)))
+    return (r.fallas ?? []).map((f) => (numeros ? f : fallaSinCostos(f)))
   } catch (e) {
     console.error('[erp] falla-envio: ficha', e?.message ?? e)
     return []

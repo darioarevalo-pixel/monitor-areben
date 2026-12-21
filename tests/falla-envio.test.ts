@@ -73,12 +73,13 @@ describe('falla con envío', () => {
 
   it('los costos salen sólo para Administración; el mensaje a la clienta sigue igual (Bruno 20-dic)', () => {
     const oferta = ofertaDe({ lineas: base.lineas, envio: 8918, envioCosto: 8918, entrega: 'otra_provincia', uso: 'se_usa', regla: REGLA_FALLA.bdi })
-    const f = { ...base, estado: 'aceptada', uso: 'se_usa', detalle: { ...base.detalle, envio: 8918, envio_costo: 8918 }, numeros: { regla: { ...REGLA_FALLA.bdi }, oferta, motivo: { k: 'despegada' } } }
+    const f = { ...base, estado: 'aceptada', uso: 'se_usa', detalle: { ...base.detalle, envio: 8918, envio_costo: 8918, cobro: { total: 28898, comision: 900, plataforma: 300 } }, numeros: { regla: { ...REGLA_FALLA.bdi }, oferta, motivo: { k: 'despegada' } } }
     const sin = fallaSinCostos(f)
     const texto = JSON.stringify(sin)
     expect(sin.lineas[0].costo).toBeNull()
     expect(sin.numeros.regla).toBeUndefined()
     expect(sin.detalle.envio_costo).toBeUndefined()
+    expect(sin.detalle.cobro).toBeUndefined()
     for (const k of ['gana', 'costo', 'techo', 'cuesta', 'envio_referencia', 'costoLista']) expect(texto).not.toMatch(new RegExp(`"${k}":(?!null)`))
     expect(mensajeDeOferta(sin)).toBe(mensajeDeOferta(f))
     expect(motivoTexto(sin)).toBe('Despegada')

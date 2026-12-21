@@ -2487,7 +2487,7 @@ export default async function handler(req, res) {
       if (!veFallaEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
       if (!MARCAS_FALLA_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
       const r = req.method === 'GET' ? await datosFallaEnvio({ marca, id: String(req.query.id || '') }, { conMotor })
-        : await accionFalla({ accion: body.accion, body, usuario: perfil.name, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados) }, { conMotor })
+        : await accionFalla({ accion: body.accion, body, usuario: perfil.name, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados), numeros: esAdmin(perfil) }, { conMotor })
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
@@ -2782,7 +2782,7 @@ export default async function handler(req, res) {
       const marca = String(req.query.marca || ''), id = String(req.query.id || '')
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cambiosEnvio, fallasEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined, conFalla ? fallasEnvioDe({ marca, id, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados) }, { conMotor }) : undefined])
+      const [r, cambiosEnvio, fallasEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined, conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined])
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)

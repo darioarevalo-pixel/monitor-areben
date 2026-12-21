@@ -1587,7 +1587,7 @@ export type FallaEnvio = {
   uso: 'se_usa' | 'no_se_usa' | null; fotos: string[]; nota: string | null; motivo_rechazo: string | null
   respuesta: 'cupon' | 'dinero' | 'enviar' | 'todo' | 'local' | 'mal_preparado' | 'no_contesta' | null
   numeros: { regla?: { cupon: number; plata: number; costoLista: number; propuesta: boolean }; oferta: OfertaFalla | null; motivo?: { k: string; texto?: string } | null } | null
-  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number; provincia?: string | null } | null
+  detalle: { entregada?: string | null; vence?: string | null; envio?: number; envio_costo?: number; provincia?: string | null; cobro?: { total: number; comision: number; plataforma: number; sin_comision?: number } | null } | null
   usuario: string; creado_en: string; revisado_por: string | null; revisado_en: string | null; ofrecida_en?: string | null
   lineas: Array<{ n: number; linea_id: string; nombre: string; cantidad: number; pagado: number; costo: number | null }>
   eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
