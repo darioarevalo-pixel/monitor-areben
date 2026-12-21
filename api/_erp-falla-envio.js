@@ -5,7 +5,7 @@
  *   GET  ?recurso=erp&vista=falla-envio&marca=…&id=<venta>          lo que abre «Registrar falla»: productos, plazo y entrega
  *   POST { accion: 'falla-registrar', marca, ventaId, ref, fotos: [url], nota?, lineas: [{ lineaId, cantidad }] }
  *   POST { accion: 'falla-revisar', marca, id, ref, decision: 'aceptar' | 'rechazar', uso?, motivoFalla?, motivoTexto?, motivo?, vuelve? }   (permiso `revisar-falla`)
- *   POST { accion: 'falla-responder', marca, id, ref, respuesta, monto?, codigo?, nota? }
+ *   POST { accion: 'falla-responder', marca, id, ref, respuesta, monto?, nota? }   el cupón lo crea Resorty (RESORTY_FALLA_TOKEN)
  *   POST { accion: 'falla-foto', marca, id, ref, fotos }   la foto que llega después
  *   POST { accion: 'falla-cancelar', marca, id, ref, nota? }
  *
@@ -17,6 +17,7 @@ import { fechasDe } from './_erp-cambio-envio.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
 import { ENTREGADAS_FALLA, fallaSinCostos, plazoDeFalla } from '../lib/erp/falla-envio.core.js'
 import { entregaDe } from '../motor/venta/falla-envio.core.mjs'
+import { cuponResorty } from '../motor/venta/falla-cupon.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
@@ -99,7 +100,8 @@ export async function accionFalla({ accion, body, usuario, admin = false, numero
   if (!UUID.test(id)) return mal('Falla inválida')
   const e = { id, marca, usuario, ref: ref(body) }
   const r = await deps.conMotor(marca, `Falla · ${accion}`, (pg) => accion === 'falla-revisar' ? m.revisarFalla(pg, { ...e, decision: body.decision, uso: body.uso, motivo_falla: body.motivoFalla, motivo_texto: body.motivoTexto, motivo: body.motivo, ...(typeof body.vuelve === 'boolean' ? { vuelve: body.vuelve } : {}) })
-    : accion === 'falla-responder' ? m.responderFalla(pg, { ...e, respuesta: body.respuesta, monto: body.monto, codigo: body.codigo, nota: body.nota, admin })
+    // El CUPÓN lo crea Resorty (parte 6d, Bruno 21-dic): ⛔ código escrito; si Resorty falla, se reintenta.
+    : accion === 'falla-responder' ? m.responderFalla(pg, { ...e, respuesta: body.respuesta, monto: body.monto, nota: body.nota, admin }, { crearCupon: deps.cuponFalla ?? cuponResorty(process.env) })
       : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
       : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, e)
         : m.cancelarFalla(pg, { ...e, nota: body.nota }))
