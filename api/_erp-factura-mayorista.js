@@ -136,14 +136,15 @@ export async function facturasDeClientePanel({ clienteId = '', usuario = null },
 
 /**
  * En qué quedó la facturación de la venta de un pedido (la hoja: «Facturado ✓» / «Facturado $X de $Y»). La entera está en
- * `venta_id` = la venta; cada parte en `<venta>:parte:<uuid>` (con `venta_ref`); sus NC llevan el mismo `venta_id`.
+ * `venta_id` = la venta; cada parte en `<venta>:parte:<uuid>` (con `venta_ref`); sus NC llevan el mismo `venta_id`. La pasada a
+ * otra empresa (`refacturarVenta`), en `<venta>:refactura:<uuid>`.
  * @param {any} sb @param {{ ambiente: string, ventaId: string, total: number }} p
  */
 export async function facturacionDeVenta(sb, { ambiente, ventaId, total }) {
   if (!UUID.test(String(ventaId))) return facturacionDelPedido([], total)
   const { data, error } = await sb.from('facturas').select('id, tipo, clase, total, asociado_id, pto_vta, numero, fecha')
     .eq('ambiente', ambiente).eq('estado', 'autorizada')
-    .or(`venta_id.eq.${ventaId},venta_id.like."${ventaId}:parte:*",venta_ref.eq.${ventaId}`)
+    .or(`venta_id.eq.${ventaId},venta_id.like."${ventaId}:parte:*",venta_id.like."${ventaId}:refactura:*",venta_ref.eq.${ventaId}`)
   if (error) throw new Error(`facturas: ${error.message}`)
   return facturacionDelPedido(data || [], total)
 }

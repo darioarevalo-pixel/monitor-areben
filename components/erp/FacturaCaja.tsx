@@ -22,7 +22,7 @@ import { useSesion } from '@/components/SesionProvider'
 import { marcaParaPOS, usarMarcaCaja } from '@/lib/caja/marca'
 import { descargarFactura, numeroComprobante, type FacturaEmitida } from '@/lib/arca/factura-pdf'
 import { bajarFacturaTicket, imprimirFacturaTicket, vaEnTicket } from '@/lib/arca/factura-ticket'
-import { buscarClientas, leerPadronCaja, buscarVentas, facturarCambio, facturarVenta, leerCorteDeLinea, leerFichaDeVenta, type CambioFacturado, type Clienta, type FichaDeVenta, type MarcaErp, type PedidoFactura, type VentaPropia } from '@/lib/erp/cliente'
+import { buscarClientas, leerPadronCaja, buscarVentas, facturarCambio, facturarVenta, leerCorteDeLinea, leerFichaDeVenta, refacturarVenta, simularRefactura, type CambioFacturado, type Clienta, type FacturaActual, type FichaDeVenta, type MarcaErp, type PedidoFactura, type VentaPropia } from '@/lib/erp/cliente'
 import { NOMBRE_MARCA } from '@/lib/erp/venta.core.js'
 import { seOfreceParaFacturar } from '@/lib/erp/factura.core.js'
 
@@ -68,6 +68,9 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
   const [cambioHecho, setCambioHecho] = useState<{ nc: FacturaEmitida | null; factura: FacturaEmitida | null; yaEstaban: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [trabajando, setTrabajando] = useState(false)
+  /** «Facturar a otra empresa» (Darío 21-dic): la factura que se reemplaza (null = cerrado) y lo que salió. */
+  const [otra, setOtra] = useState<{ actual: FacturaActual } | null>(null)
+  const [otraHecha, setOtraHecha] = useState<{ nc: FacturaEmitida | null; factura: FacturaEmitida } | null>(null)
 
   async function correr(fn: () => Promise<void>, fallo: string) {
     setTrabajando(true)
@@ -82,7 +85,7 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
   }
 
   const limpiarA = () => { setCondicion(''); setRazonSocial(''); setDomicilio(''); setBuscaClienta(''); setClientas([]); setDeFicha(null); setArca(null) }
-  const limpiar = () => { setFicha(null); setClase('B'); setDoc(''); setNombre(''); limpiarA(); setHecha(null); setPlanCambio(null); setCambioHecho(null) }
+  const limpiar = () => { setFicha(null); setClase('B'); setDoc(''); setNombre(''); limpiarA(); setHecha(null); setPlanCambio(null); setCambioHecho(null); setOtra(null); setOtraHecha(null) }
 
   /** Completa la A con la ficha elegida (lo que la ficha ⛔ tiene queda como estaba). */
   const usarFicha = (c: Clienta) => {
@@ -245,6 +248,52 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
     }, 'No se pudo facturar.')
   }
 
+  /** Abre «Facturar a otra empresa»: trae cuál factura se reemplaza y deja el formulario vacío (A por defecto). */
+  const abrirOtra = () => correr(async () => {
+    if (!ficha) return
+    const r = await simularRefactura(store, ficha.venta.id)
+    setOtraHecha(null); setHecha(null)
+    setClase('A'); setDoc(''); setNombre(''); limpiarA()
+    setOtra({ actual: r.actual })
+  }, 'No se pudo leer la factura.')
+
+  async function facturarOtra() {
+    if (!ficha || !otra) return
+    const a = otra.actual
+    const pedido: PedidoFactura = {
+      ventaId: ficha.venta.id, clase, ...(docLimpio ? { doc: docLimpio } : {}), ...(nombreB ? { nombre: nombreB } : {}),
+      ...(clase === 'A' ? { condicion: condicion || undefined, razonSocial: razonSocial.trim(), domicilio: domicilio.trim() } : {}),
+    }
+    const comprobante = (x: NonNullable<FacturaActual>) => `${x.tipo === 1 ? 'A' : 'B'} ${String(x.ptoVta).padStart(5, '0')}-${String(x.numero).padStart(8, '0')}`
+    const ok = await confirmar({
+      titulo: `¿Pasar la factura de la venta #${ficha.venta.numero} a otra empresa?`,
+      mensaje: (
+        <div>
+          {a?.vigente && <ConfirmDetalle label={`Nota de crédito (anula la ${comprobante(a)})`} valor={<MoneyText value={a.total} />} />}
+          <ConfirmDetalle label={`Factura ${clase} nueva`} valor={<MoneyText value={a?.total ?? 0} />} />
+          <ConfirmDetalle label="Para" valor={clase === 'A' ? `${razonSocial.trim()} · CUIT ${docLimpio} · ${condicion === 'ri' ? 'Responsable inscripto' : 'Monotributista'}` : docLimpio ? `${nombreB || 'Consumidor final'} · ${docLimpio}` : 'Consumidor final sin identificar'} />
+          {clase === 'A' && <ConfirmDetalle label="Domicilio" valor={domicilio.trim()} />}
+          {a && !a.vigente && <p style={{ marginTop: space[2] }}>La {comprobante(a)} ya tiene su nota de crédito: sale sólo la factura nueva.</p>}
+          <p style={{ marginTop: space[3] }}>La venta, el stock y la cuenta no cambian. No se puede eliminar.</p>
+        </div>
+      ),
+      ok: 'Facturar a otra empresa',
+      tono: 'warning',
+    })
+    if (!ok) return
+    await correr(async () => {
+      try {
+        const r = await refacturarVenta(store, pedido)
+        setOtraHecha({ nc: r.nc, factura: r.factura })
+        setOtra(null)
+        if (r.avisos.length) setError(r.avisos.join(' · '))
+      } finally {
+        setFicha(await leerFichaDeVenta(store, ficha.venta.id))
+        alCambiar?.()
+      }
+    }, 'No se pudo facturar a otra empresa.')
+  }
+
   /** La factura que ya tiene la venta, para el PDF: el servidor devuelve la MISMA, ⛔ pide otra a ARCA. */
   const reimprimir = () => correr(async () => {
     if (!ficha) return
@@ -295,6 +344,15 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
           {(cambioHecho.nc ?? cambioHecho.factura)?.ambiente !== 'produccion' && ' (de prueba, sin validez fiscal)'}.{' '}
           {cambioHecho.nc && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(cambioHecho.nc!)}>{rotulo(cambioHecho.nc, 'Descargar la nota de crédito')}</Button>}{' '}
           {cambioHecho.factura && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(cambioHecho.factura!)}>{rotulo(cambioHecho.factura)}</Button>}
+        </Notice>
+      )}
+
+      {otraHecha && (
+        <Notice tone="success" onClose={() => setOtraHecha(null)}>
+          Listo: {[otraHecha.nc && `nota de crédito ${numeroComprobante(otraHecha.nc)}`, `factura ${numeroComprobante(otraHecha.factura)}`].filter(Boolean).join(' y ')}
+          {otraHecha.factura.ambiente !== 'produccion' && ' (de prueba, sin validez fiscal)'}.{' '}
+          {otraHecha.nc && <Button variant="outline" disabled={trabajando} onClick={() => void bajar(otraHecha.nc!)}>{rotulo(otraHecha.nc, 'Descargar la nota de crédito')}</Button>}{' '}
+          <Button variant="outline" disabled={trabajando} onClick={() => void bajar(otraHecha.factura)}>{rotulo(otraHecha.factura)}</Button>
         </Notice>
       )}
 
@@ -363,11 +421,19 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
           ) : ficha.facturada ? (
             <Notice tone="neutral">
               Esta venta ya tiene factura.{' '}
-              <Button variant="outline" disabled={trabajando} onClick={() => void reimprimir()}>Descargar PDF</Button>
+              <Button variant="outline" disabled={trabajando} onClick={() => void reimprimir()}>Descargar PDF</Button>{' '}
+              {ficha.venta.estado === 'confirmada' && !otra && (
+                <Button variant="outline" disabled={trabajando} onClick={() => void abrirOtra()}>Facturar a otra empresa</Button>
+              )}
             </Notice>
           ) : null}
           {/* Ya facturada: sólo el PDF (arriba). El formulario ofrecía «Facturar» otra vez (caminado 16-oct, #235). */}
-          {ficha.venta.tipo !== 'cambio' && !ficha.facturada && (<>
+          {otra && (
+            <Notice tone="info" onClose={() => setOtra(null)}>
+              {otra.actual?.vigente ? 'Sale una nota de crédito que anula la factura actual y una factura nueva por el mismo importe.' : 'Sale una factura nueva por el mismo importe.'}
+            </Notice>
+          )}
+          {ficha.venta.tipo !== 'cambio' && (!ficha.facturada || otra) && (<>
           <div style={{ display: 'flex', gap: space[2], marginTop: space[3], flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <Field label="¿A quién se factura?">
               <Select value={clase} onChange={(e) => { setClase(e.target.value as 'A' | 'B'); limpiarA() }}>
@@ -421,7 +487,7 @@ export function FacturaCaja({ ventaInicial = null, cajaInicial = null, store: st
                 </Select>
               </Field>
             )}
-            <Button disabled={trabajando || faltaDato} onClick={() => void facturar()}>Facturar</Button>
+            <Button disabled={trabajando || faltaDato} onClick={() => void (otra ? facturarOtra() : facturar())}>{otra ? 'Facturar a otra empresa' : 'Facturar'}</Button>
           </div>
           </>)}
         </SectionCard>

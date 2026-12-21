@@ -346,6 +346,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const menu: AccionMenu[] = esPedido ? [] : [
     ...(puedeErp('facturar-venta') && ficha?.facturada && v?.estado === 'anulada' && !ficha.acreditadaEntera ? [{ key: 'nc', label: 'Hacer nota de crédito', icono: 'factura' as const, tone: 'danger' as const, onClick: () => void hacerNC() }] : []),
     ...(puedeErp('facturar-venta') && !fila.facturada && !fila.anulada && fila.tipo === 'venta' ? [{ key: 'fac', label: 'Facturar', icono: 'factura' as const, onClick: () => irACaja('factura', fila.id) }] : []),
+    // «Facturar a otra empresa» (Darío 21-dic): la misma ventana de Facturar, que con la venta ya facturada lo ofrece.
+    ...(puedeErp('facturar-venta') && fila.facturada && !fila.anulada && fila.tipo === 'venta' ? [{ key: 'fac-otra', label: 'Facturar a otra empresa', icono: 'factura' as const, onClick: () => irACaja('factura', fila.id) }] : []),
     // Corregir precio y forma de pago usan lo de `venta-extra` (correcciones, cuentas reales): esperan a que llegue.
     ...(puede.corregir && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'precio', label: 'Corregir precio…', icono: 'lapiz' as const, disabled: !extra || !ficha, onClick: abrirCorregir }] : []),
     ...(puede.corregirProductos && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && !['tn', 'ml', 'mayorista'].includes(fila.origen) ? [{ key: 'productos', label: 'Corregir productos…', icono: 'lapiz' as const, onClick: () => setCorrigiendoProductos(true) }] : []),

@@ -58,6 +58,7 @@
  *        el cambio en el local: cobra la diferencia con el descuento de la forma de pago y, con transferencia,
  *        contesta `esperando` hasta que llega el pago (la pantalla repite el MISMO pedido)
  *   POST {recurso:'erp', accion:'facturar-venta', marca, ventaId, clase:'A'|'B', doc?, nombre?, condicion?, razonSocial?, domicilio?, reimprimir?}
+ *   POST {recurso:'erp', accion:'refacturar-venta', marca, ventaId, clase, doc?, …, simular?}   «Facturar a otra empresa»: NC de la vigente + factura nueva
  *   POST {recurso:'erp', accion:'facturar-cambio', marca, ventaId, simular?}   NC por lo devuelto + factura por lo nuevo
  *        la factura A PEDIDO de una venta propia (la Caja): una, con su CAE, y atada a la venta en el motor
  *   POST {recurso:'erp', accion:'nota-credito-venta', marca, ventaId}  la NC de una venta propia ANULADA con factura
@@ -122,7 +123,7 @@ import { configPg } from '../lib/pg.core.js'
 import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
-import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta } from '../lib/erp/factura.core.js'
+import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, ultimaFacturaAtada, claveDeRefactura, vivasYAcreditadas, puedeRefacturar } from '../lib/erp/factura.core.js'
 import { cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
 import { cuentaRealDe, mailAlerta, pasoLaEspera, titularDe } from '../lib/caja/otra-cuenta.core.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
@@ -166,7 +167,7 @@ import { pagosDeDiferencias } from './_pagos-diferencias.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
-import { conFacturacion, enviarFacturaPanel, facturaLibrePanel, facturarPedidoPanel, facturasDeClientePanel, padronDelPanel, partePedidoPanel } from './_erp-factura-mayorista.js'
+import { conFacturacion, enviarFacturaPanel, facturaLibrePanel, facturarPedidoPanel, facturasDeClientePanel, padronDelPanel, partePedidoPanel, repoConExtras } from './_erp-factura-mayorista.js'
 import { puedeAnularPedido } from '../lib/crm/anular-pedido.core.js'
 import { ACCIONES_PEDIDO, accionDePedido, estadoDePedidosDelPanel, pedidoDelPanel, pedidosAbiertosDelPanel, pedidosDelPanel, pedidosSinClienteDelPanel, preparadosSinPagarDelPanel, productosParaElPanel } from './_erp-pedido.js'
 import { resultadoDelMes } from './_erp-inicio.js'
@@ -1466,7 +1467,10 @@ export async function facturarVentaPropia({ marca, body, usuario }, deps = {}) {
     const [f] = (await db.query('select * from venta_ficha where id = $1', [p.ventaId])).rows
     const clave = f ? claveDeFactura(f) : null
     let ya = null
-    for (const k of f ? clavesDeFactura(f) : []) if ((ya = await buscar(k))) break
+    // Reimprimir una venta pasada a otra empresa: la factura NUEVA (la última atada), ⛔ la de la clave de la venta.
+    const ultima = body?.reimprimir && f ? ultimaFacturaAtada(f.facturas) : null
+    if (ultima && (f.facturas || []).filter((x) => x.tipo === 'factura').length > 1) ya = await leerFacturaPorId(sb, ultima.factura_id, deps)
+    if (!ya) for (const k of f ? clavesDeFactura(f) : []) if ((ya = await buscar(k))) break
     if (body?.reimprimir && !ya) return { status: 404, error: 'No se encontró la factura de esta venta en este modo de ARCA (prueba o real).' }
     if (ya && !body?.reimprimir) {
       const otra = distintaDeLaPedida(ya, p)
@@ -1541,11 +1545,144 @@ export async function notaDeCreditoDeVenta({ marca, body, usuario }, deps = {}) 
     if (!f) return { status: 404, error: 'La venta no existe.' }
     const frena = puedeHacerNC(f)
     if (frena) return { status: 409, error: frena }
-    const factura = (f.facturas || []).find((x) => x.tipo === 'factura')
+    // La VIGENTE: con «Facturar a otra empresa» la venta tiene dos y la vieja ya está acreditada.
+    const factura = ultimaFacturaAtada(f.facturas)
     const r = await notaDeCredito({ facturaId: factura.factura_id, usuario, desdeVenta: true }, deps)
     if (r.status) return r
     const sinAtar = await atarFactura(db, { venta: f, facturaId: r.autorizada.id, tipo: 'nc' })
     return { ok: true, ambiente: r.ambiente, autorizada: r.autorizada, sinAtar }
+  })
+}
+
+/** Una fila de `facturas` por su id (⛔ rechazada), o null. */
+async function leerFacturaPorId(sb, id, deps = {}) {
+  if (deps.leerFacturaId) return deps.leerFacturaId(id)
+  const { data, error } = await sb.from('facturas').select('*').eq('id', String(id)).neq('estado', 'rechazada').maybeSingle()
+  if (error) throw new Error(`facturas: ${error.message}`)
+  return data
+}
+
+/** Todas las filas de `facturas` de una venta: las atadas en el motor y las NC que las acreditan. */
+async function facturasDeLaVenta(sb, f, deps = {}) {
+  if (deps.facturasDeVenta) return deps.facturasDeVenta(f)
+  const ids = (f.facturas || []).map((x) => String(x.factura_id)).filter(Boolean)
+  if (!ids.length) return []
+  const cols = 'id, ambiente, marca, venta_id, tipo, pto_vta, numero, fecha, total, doc_tipo, doc_nro, cond_iva, estado, cae, cae_vence, clase, renglones, cliente_id, asociado_id'
+  const a = await sb.from('facturas').select(cols).in('id', ids)
+  if (a.error) throw new Error(`facturas: ${a.error.message}`)
+  const b = await sb.from('facturas').select(cols).in('asociado_id', ids).in('tipo', [CBTE.NC_A, CBTE.NC_B])
+  if (b.error) throw new Error(`facturas (notas de crédito): ${b.error.message}`)
+  const porId = new Map([...(a.data || []), ...(b.data || [])].map((x) => [String(x.id), x]))
+  return [...porId.values()]
+}
+
+/**
+ * «FACTURAR A OTRA EMPRESA» (Darío 21-dic, caso Juan Dotti: la factura A a Distrioeste la quería a Technostation; también la B a
+ * consumidor final que después pide A). Dos comprobantes, en orden: la NC de la factura VIGENTE entera (`notaDeCredito`, atada a
+ * la venta) y una factura NUEVA por el MISMO importe al receptor nuevo, con su propia clave (`claveDeRefactura`: la base deja una
+ * factura por clave) y atada a la misma venta. 🔑 La venta, el stock y la cuenta corriente ⛔ se tocan.
+ * - Todo lo que puede frenar se mira ANTES de la NC (venta, factura, ARCA conectada, la ficha del receptor nuevo).
+ * - Si la NC sale y la factura nueva ⛔: la venta queda sin factura vigente y se dice. Volver a pedirlo hace SÓLO la factura
+ *   (sin viva y con una acreditada entera, `puedeRefacturar` deja).
+ * - La ficha: el receptor nuevo queda guardado (`guardarCliente`, una por CUIT: así el PDF lleva su razón social). Una venta CON
+ *   cliente sigue a su nombre (⛔ se mueve la cuenta corriente); una SIN cliente queda a nombre del nuevo, como en la Caja.
+ * `body.simular`: qué factura se acreditaría, ⛔ pide nada.
+ */
+export async function refacturarVenta({ marca, body, usuario }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  const simular = body?.simular === true
+  const p = simular ? { ventaId: String(body?.ventaId ?? ''), tipo: null, receptor: { docTipo: null, docNro: null } } : leerFacturar(body)
+  if (p.error) return { status: 400, error: p.error }
+  if (!/^[0-9a-f-]{36}$/i.test(p.ventaId)) return { status: 400, error: 'Venta inválida' }
+  const { ambiente, error: errorAmbiente } = ambienteSeguro()
+  if (!ambiente) return { status: 409, error: errorAmbiente }
+  const b = deps.b || (() => { const { url, key } = cfgDeMarca(marca); return createClient(url, key) })()
+  const sb = deps.sb || (deps.repo ? null : baseFacturacion())
+  const repo = deps.repo || repoFacturas(sb)
+  const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conMotor(marca, 'Facturar a otra empresa', fn)
+
+  return correr(async (db) => {
+    const [f] = (await db.query('select * from venta_ficha where id = $1', [p.ventaId])).rows
+    const filas = f ? (await facturasDeLaVenta(sb, f, deps)).filter((x) => x.ambiente === ambiente) : []
+    const { vivas, acreditadas } = vivasYAcreditadas(filas)
+    const frena = puedeRefacturar(f, { vivas, acreditadas, pedida: p })
+    if (frena && !(simular && frena === 'La factura ya está a ese nombre.')) return { status: f ? 409 : 404, error: frena }
+    const [viva] = vivas
+    // El importe: el de la factura que se reemplaza (respeta «sin el envío»); sin viva, el de la última acreditada.
+    const base = viva || [...acreditadas].sort((x, y) => String(x.fecha).localeCompare(String(y.fecha))).at(-1)
+    const actual = base ? { tipo: Number(base.tipo), ptoVta: Number(base.pto_vta), numero: Number(base.numero), total: Number(base.total), docNro: Number(base.doc_nro), vigente: !!viva } : null
+    if (simular) return { ok: true, simulado: true, actual }
+
+    const arca = arcaDe(deps, sb)
+    if (!arca) return { status: 409, error: SIN_ARCA }
+
+    // La ficha del receptor nuevo ANTES de la NC: si ⛔ se guarda, ⛔ sale nada.
+    let receptorPdf = null, avisoFicha = null, clienteId = f.cliente_id ?? null
+    if (p.cliente) {
+      if (f.cliente_id) {
+        const { guardarCliente } = await import('../motor/venta/registrar.mjs')
+        const esA = p.tipo === CBTE.FACTURA_A
+        const datos = esA
+          ? { nombre: p.cliente.razonSocial, razon_social: p.cliente.razonSocial, condicion_iva: p.receptor.condicionIva, domicilio: p.cliente.domicilio }
+          : { nombre: p.cliente.nombre }
+        const r = await guardarCliente(db, { empresa_id: f.empresa_id, doc: String(p.receptor.docNro), ...datos })
+        if (!r.ok) return { status: 409, error: `No se pudo guardar la empresa nueva: ${r.error.mensaje}. No salió nada.` }
+        receptorPdf = { nombre: r.cliente.razon_social || r.cliente.nombre, domicilio: r.cliente.domicilio || null }
+      } else {
+        const antes = await fichaDeLaClienta(db, { venta: f, pedida: p, usuario })
+        if (antes.error) return { status: 409, error: antes.error.replace('La factura no salió.', 'No salió nada.') }
+        receptorPdf = antes.receptor
+        avisoFicha = antes.aviso
+      }
+    }
+
+    const avisos = []
+    let nc = null
+    if (viva) {
+      const r = await notaDeCredito({ facturaId: viva.id, usuario, desdeVenta: true }, { ...deps, sb, repo, arca })
+      if (r.status) return { status: r.status, error: `No salió la nota de crédito: ${r.error}. No se hizo nada.` }
+      nc = r.autorizada
+      const sin = await atarFactura(db, { venta: f, facturaId: nc.id, tipo: 'nc' })
+      if (sin) avisos.push(sin)
+    }
+
+    const hoy = diaArgentino(Date.now())
+    const ventaId = claveDeRefactura(String(f.id))
+    const sinEnvio = !!envioDeVenta(f) && Math.round(actual.total * 100) < Math.round(Number(f.total) * 100)
+    const nombres = await nombresDeVariantes(b, (f.lineas || []).map((l) => l.product_id))
+    const renglones = Array.isArray(base?.renglones) && base.renglones.length ? base.renglones : renglonesDeVenta(f, nombres, { sinEnvio })
+    const extras = new Map([[ventaId, { clase: 'venta', renglones, cliente_id: clienteId }]])
+    const ptoVta = ptoVtaDe(ambiente, marcaDePuntoDeVenta(marca, f.marca), process.env)
+    const ncTexto = nc ? `Salió la nota de crédito ${String(nc.numero)}, pero la factura nueva no` : 'La factura nueva no salió'
+    let r
+    try {
+      r = await facturarLote({
+        arca, repo: repoConExtras(repo, extras), ambiente, marca, ptoVta, tipo: p.tipo,
+        comprobantes: [{ ventaId, mes: hoy.slice(0, 7), tipo: p.tipo, fecha: hoy, total: actual.total, receptor: p.receptor }],
+        reglas: { umbralIdentificar: UMBRAL_IDENTIFICAR, hoy },
+        lote: globalThis.crypto.randomUUID(), usuario,
+      })
+    } catch (e) {
+      return { status: 409, error: `${ncTexto}: ${e instanceof Error ? e.message : String(e)}. Volvé a tocar «Facturar a otra empresa» para hacer sólo la factura.`, nc }
+    }
+    const [hecha] = r.autorizadas
+    if (!hecha) {
+      const motivos = [...r.rechazadas, ...r.noSalen].flatMap((x) => x.motivos || []).join(' · ') || 'sin motivo'
+      return { status: 409, error: `${ncTexto} (ARCA: ${motivos}). Volvé a tocar «Facturar a otra empresa» para hacer sólo la factura.`, nc }
+    }
+    const sin = await atarFactura(db, { venta: f, facturaId: hecha.id, tipo: 'factura' })
+    if (sin) avisos.push(sin)
+    if (avisoFicha) avisos.push(avisoFicha)
+    const numero = f.detalle?.gn_number ?? f.numero
+    const receptor = receptorPdf || await receptorDeFicha(db, { empresaId: f.empresa_id, factura: hecha })
+    const ncFila = nc ? await leerFacturaPorId(sb, nc.id, deps) : null
+    const receptorViejo = viva ? await receptorDeFicha(db, { empresaId: f.empresa_id, factura: viva }) : null
+    return {
+      ok: true,
+      nc: ncFila ? filaParaPdf(ncFila, { numero, renglones, receptor: receptorViejo }) : null,
+      factura: filaParaPdf(hecha, { numero, renglones, receptor }),
+      avisos,
+    }
   })
 }
 
@@ -1706,7 +1843,7 @@ export async function facturarCambio({ marca, body, usuario }, deps = {}) {
   return correr(async (db) => {
     const [cambio] = (await db.query('select * from venta_ficha where id = $1', [ventaId])).rows
     const [original] = cambio?.venta_original_id ? (await db.query('select * from venta_ficha where id = $1', [cambio.venta_original_id])).rows : []
-    const atada = (original?.facturas || []).find((x) => x.tipo === 'factura')
+    const atada = ultimaFacturaAtada(original?.facturas)
     const facturaOriginal = atada ? await leerFactura(atada.factura_id) : null
     const frena = puedeFacturarCambio(cambio, original, { ambiente, facturaOriginal })
     if (frena) return { status: cambio ? 409 : 404, error: frena }
@@ -2977,6 +3114,11 @@ export default async function handler(req, res) {
     if (body.accion === 'facturar-cambio') {
       const r = await facturarCambio({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+
+    if (body.accion === 'refacturar-venta') {
+      const r = await refacturarVenta({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      return res.status(r.status || 200).json(r.status ? { error: r.error, ...(r.nc ? { nc: r.nc } : {}) } : r)
     }
 
     if (body.accion === 'facturar-venta') {

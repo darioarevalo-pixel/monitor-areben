@@ -426,6 +426,13 @@ export type PedidoFactura = {
 export const facturarVenta = (marca: MarcaErp, p: PedidoFactura) =>
   pedir<{ ok: true; yaEstaba: boolean; sinAtar: string | null; sinFicha?: string | null; factura: FacturaEmitida }>(post({ accion: 'facturar-venta', marca, ...p }), '', 'No se pudo facturar.')
 
+/** «Facturar a otra empresa»: la NC de la factura vigente y una factura nueva por el mismo importe al receptor nuevo. */
+export type FacturaActual = { tipo: number; ptoVta: number; numero: number; total: number; docNro: number; vigente: boolean } | null
+export const simularRefactura = (marca: MarcaErp, ventaId: string) =>
+  pedir<{ ok: true; simulado: true; actual: FacturaActual }>(post({ accion: 'refacturar-venta', marca, ventaId, simular: true }), '', 'No se pudo leer la factura.')
+export const refacturarVenta = (marca: MarcaErp, p: PedidoFactura) =>
+  pedir<{ ok: true; nc: FacturaEmitida | null; factura: FacturaEmitida; avisos: string[] }>(post({ accion: 'refacturar-venta', marca, ...p }), '', 'No se pudo facturar a otra empresa.')
+
 /** Facturar un CAMBIO: NC por lo devuelto + factura por lo nuevo, con el receptor de la factura original. */
 export type CambioFacturado =
   | { ok: true; simulado: true; clase: 'A' | 'B'; nc: number; factura: number; ncYa: boolean; facturaYa: boolean; sinFacturaOriginal?: boolean }
