@@ -212,7 +212,10 @@ export function RespuestaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Dev
       {r === 'plata' && decide && <div><span className="lbl">¿Vuelve el producto?</span>
         {admin ? <Tiles op={[['si', 'Vuelve', 'retorno', 'in'], ['no', 'No vuelve', 'casa', 'wa']]} valor={vuelve == null ? null : vuelve ? 'si' : 'no'} poner={(k) => setVuelve(k === 'si')} />
           : <div className="recalc wa">Sin costo cargado: lo dice Administración.</div>}</div>}
-      {r === 'plata' && vuelve === true && <div className="recalc"><b>Vuelve.</b> Sigue el Local con la etiqueta de Correo Argentino.</div>}
+      {r === 'plata' && vuelve === true && <>
+        <div className="recalc"><b>Vuelve.</b> Sigue el Local con la etiqueta de Correo Argentino.</div>
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('como', { nombre, marca: d.marca, monto: d.numeros.pagado })} />
+      </>}
       {r === 'plata' && vuelve === false && <>
         <div className="recalc wa"><b>No vuelve:</b> {decide ? 'lo dijo Administración.' : d.numeros.por} Queda {ESTADOS_DEVOLUCION.pendiente}.</div>
         <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('queda', { nombre, marca: d.marca, monto: d.numeros.pagado })} />
