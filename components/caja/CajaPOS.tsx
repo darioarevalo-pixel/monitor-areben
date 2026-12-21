@@ -1384,8 +1384,15 @@ function POS() {
     setBor((b) => ({ ...b, falla: true, descuentoVenta: null, email: '' }))
   }
   async function salirDeFalla() {
-    if (bor.renglones.some((r) => r.fallaId != null)) {
-      setErrorFalla('Hay productos cargados en Post-venta que falta descontar: tocá «Registrar falla» de nuevo.')
+    // 🔴 21-dic (Bruno: «tenemos que solucionar urgente»): una falla cargada en Post-venta que el stock ⛔ deja descontar
+    // (QUEDA_NEGATIVO: el libro tiene 0) trababa el POS entero: ⛔ salir, ⛔ ✕, y el pedido se guarda en el navegador ⇒ ni
+    // recargando. Ahora se sale con confirmación: la falla queda en Post-venta › Fallas del local, sin descontar.
+    const pendientes = bor.renglones.filter((r) => r.fallaId != null)
+    if (pendientes.length > 0) {
+      const nombres = pendientes.map((r) => `${r.variante.product_name} ${r.variante.size_name}`).join(', ')
+      if (!(await preguntar({ titulo: 'Salir de falla', mensaje: `${nombres}: cargada en Post-venta, falta descontar el stock. Se ve en Post-venta › Fallas del local.`, ok: 'Salir de falla', tono: 'warning' }))) return
+      setErrorFalla(null)
+      setBor((b) => ({ ...b, renglones: [], falla: false }))
       return
     }
     if (bor.renglones.length > 0 && !(await preguntar({ titulo: 'Salir de falla', mensaje: `Se ${prendas === 1 ? 'saca el producto' : `sacan los ${prendas} productos`} del pedido. No se cargó ninguna falla.`, ok: 'Salir de falla', tono: 'warning' }))) return
@@ -1412,18 +1419,28 @@ function POS() {
     const errores: string[] = []
     const ajustes: number[] = []
     let hechas = 0
-    for (const r of rs) {
-      const res = await registrarFallaPOS(storeCaja() as Marca, r, ctx)
-      if (res.ok) {
-        hechas += r.cantidad
-        if (res.erpAjuste) ajustes.push(res.erpAjuste)
-      } else {
-        quedan.push({ ...r, fallaId: res.fallaId, fallaBarcode: res.barcode })
-        errores.push(`${r.variante.product_name} ${r.variante.size_name}: ${res.error}`)
+    // 🔴 `finally`: si algo tira en el medio (se corta la red), «Registrar falla» ⛔ queda apagado para siempre y callado.
+    let hecho = 0
+    try {
+      for (const r of rs) {
+        hecho++
+        const res = await registrarFallaPOS(storeCaja() as Marca, r, ctx)
+        if (res.ok) {
+          hechas += r.cantidad
+          if (res.erpAjuste) ajustes.push(res.erpAjuste)
+        } else {
+          quedan.push({ ...r, fallaId: res.fallaId, fallaBarcode: res.barcode })
+          errores.push(`${r.variante.product_name} ${r.variante.size_name}: ${res.error}`)
+        }
       }
+    } catch (e) {
+      errores.push((e as Error).message || 'No se pudo: volvé a intentar.')
+      // El que tiró y los que no llegaron a intentarse quedan en el pedido, como estaban.
+      quedan.push(...rs.slice(Math.max(0, hecho - 1)))
+    } finally {
+      setRegistrandoFalla(false)
     }
     setBor((b) => ({ ...b, renglones: quedan, falla: quedan.length > 0 }))
-    setRegistrandoFalla(false)
     if (hechas > 0) {
       avisar('ok')
       setAviso({ tono: 'success', texto: `${hechas === 1 ? 'Falla registrada' : `${hechas} fallas registradas`}${ajustes.length ? ` · ajuste ${ajustes.map((a) => `A-${a}`).join(', ')} en Areben Gestión` : ''}. Se ve en Post-venta › Fallas del local.` })
