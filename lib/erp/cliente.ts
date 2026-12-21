@@ -676,6 +676,8 @@ export type ExtraDeVenta = {
   cambiosEnvio?: CambioEnvio[]
   /** Las fallas con envío de la venta (motor sql/122); ⛔ viene = este usuario todavía ⛔ las ve. */
   fallasEnvio?: FallaEnvio[]
+  /** Los redespachos de la venta (Bruno 21-dic, punto 1010); 🔴 todavía ⛔ los manda el servidor: sólo la maqueta. */
+  redespachos?: Redespacho[]
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   /** Lo que se cambió cuando era pedido (motor sql/103). */
@@ -1635,3 +1637,33 @@ export const leerCodigoCorreo = (marca: MarcaErp, codigo: string) =>
   pedir<{ lectura: LecturaCorreo | null }>(null, `&vista=posventa-correo&marca=${marca}&codigo=${encodeURIComponent(codigo)}&nc=${Date.now()}`, 'No se pudo consultar al Correo.')
 export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ ok: true; incidencia: Incidencia; correo?: 'leido' | 'no-encontrado' }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
+/** EL REDESPACHO (Bruno 21-dic, `lib/erp/redespacho.core.js`). 🔴 MAQUETA: sin tabla ni API todavía; lo contesta el servidor de la maqueta. */
+export type Redespacho = {
+  id: string; marca: string; venta_id: string; estado: 'en_curso' | 'cerrado' | 'cancelado'
+  motivo: 'no_retiro' | 'perdido' | 'falla'; retorno: 'vuelve' | 'no_vuelve'
+  /** De dónde sale (`SALE_DE`): Zattia, el Local. */
+  deposito: string
+  transporte: string; envio: number | null; seguimiento: string | null
+  /** El número de precarga que da el correo al cotizar (como el cambio con envío): sirve hasta la etiqueta. */
+  precarga: string | null
+  transporte_vuelta: string | null; seguimiento_vuelta: string | null
+  enviado_en: string | null; preparado_en: string | null; salio_en: string | null
+  recibido_en: string | null; recibido_deposito: string | null; recibido_estado: 'vender' | 'falla' | null; no_volvio_en: string | null
+  /** Se inicia siempre, al guardar, y lo sigue Administración (Bruno 21-dic). `a`: a quién se reclama (lo elige Administración). */
+  reclamo: { a: string | null; codigo: string | null; monto: number; estado: 'pendiente' | 'presentado' | 'recuperado' | 'perdido' }
+  usuario: string; creado_en: string
+  lineas: Array<{ n: number; linea_id: string; nombre: string; cantidad: number }>
+  eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
+}
+export type DatosRedespacho = {
+  venta: { id: string; numero: number; pedido: string | null; marca: string }
+  /** Lo que se le mandó: el transporte y el código del envío original (el que vuelve, si vuelve). */
+  envio: { transporte: string | null; seguimiento: string | null; estado: string | null }
+  /** Lo que pagó la clienta (productos + envío): el monto propuesto del reclamo. */
+  pagado: number
+  freno: string | null
+  productos: Array<{ linea_id: string; nombre: string; valores: string[]; sku: string | null; cantidad: number; disponible: number }>
+}
+export const leerRedespacho = (marca: MarcaErp, ventaId: string) => pedir<DatosRedespacho>(null, `&vista=redespacho&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
+export const accionRedespacho = (accion: 'redespacho-crear' | 'redespacho-etiqueta' | 'redespacho-preparar' | 'redespacho-recibir' | 'redespacho-no-volvio' | 'redespacho-reclamo' | 'redespacho-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
+  pedir<{ redespacho: Redespacho }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')

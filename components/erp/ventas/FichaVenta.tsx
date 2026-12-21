@@ -17,7 +17,7 @@ import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type Redespacho, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, descuentoDeLinea, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
@@ -35,6 +35,8 @@ import { CargarFoto, ClientaFalla, EnviarPropuesta, RegistrarFalla, ResponderFal
 import { botonFalla, hechosDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
 import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
+import { EtiquetaRedespacho, NoVolvioRedespacho, PrepararRedespacho, ReclamoRedespacho, RecibirRedespacho, TarjetaRedespacho, VentanaRedespacho, type VentanaRed } from './Redespacho'
+import { hechosDeRedespacho } from '@/lib/erp/redespacho.core.js'
 import './cambio-tn.css'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { NOMBRE_MEDIO } from '@/lib/erp/cobros.core.js'
@@ -103,7 +105,7 @@ function ListaHechos({ hechos }: { hechos: Hecho[] }) {
   )
 }
 
-export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
+export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
   accionInicial?: 'anular' | 'cambiar' | 'cobrar'
@@ -112,6 +114,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   conEnvio?: boolean
   /** La falla de una clienta, con envío (Tablero 2557 parte 6): abierta al equipo desde el 21-dic (`veFallaEnvio`). */
   conFalla?: boolean
+  /** 🔒 El REDESPACHO (Bruno 21-dic, punto 1010): todavía MAQUETA, sin tabla ni API ⇒ apagado en producción. */
+  conRedespacho?: boolean
   onCerrar: () => void
   onCambio: (aviso: string) => void
   abrirVentana: (tipo: 'cobro' | 'editar') => void
@@ -182,6 +186,15 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const conFallaHecha = (aviso: string, f: FallaEnvio) => {
     setExtra((x) => (x ? { ...x, fallasEnvio: [f, ...(x.fallasEnvio ?? []).filter((k) => k.id !== f.id)] } : x))
     setVentanaFalla(null)
+    onCambio(aviso)
+  }
+  // El REDESPACHO (Bruno 21-dic): volver a mandar lo mismo; entrada propia, ⛔ dentro de «Cambiar producto».
+  const [ventanaRed, setVentanaRed] = useState<{ que: 'nuevo' | VentanaRed; id?: string } | null>(null)
+  const redespachos = extra?.redespachos ?? []
+  const redAbierto = ventanaRed?.id ? redespachos.find((r) => r.id === ventanaRed.id) ?? null : null
+  const conRed = (aviso: string, r: Redespacho) => {
+    setExtra((x) => (x ? { ...x, redespachos: [r, ...(x.redespachos ?? []).filter((k) => k.id !== r.id)] } : x))
+    setVentanaRed(null)
     onCambio(aviso)
   }
   const cambiar = () => (eligeDonde ? setDonde('pregunta') : pedidoTN && !enElLocal ? setCambiandoTN(true) : aLaCaja())
@@ -371,6 +384,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     ...pasosFalla.map(({ f, b }) => ({ key: `falla-${f.id}`, label: b!.t, icono: 'cambios' as const, onClick: () => setVentanaFalla({ que: b!.abre, id: f.id }) })),
     ...(registraFalla ? [{ key: 'falla', label: 'Registrar falla', icono: 'cambios' as const, onClick: () => setVentanaFalla({ que: 'registrar' }) }] : []),
   ]
+  // Una venta online con envío que ya salió (o volvió), sin otro redespacho en curso.
+  const retiraLaVenta = esPedido ? null : extra?.tn ? extra.tn.envioTipo === 'pickup' : extra?.entrega ? extra.entrega.tipo === 'retira' : null
+  // Sólo un pedido que SALIÓ y ⛔ se entregó (Bruno 21-dic: «la opcion redespacho solo aparece si el pedido no se entrego»). El servidor lo vuelve a
+  // mirar con el Correo (`fechasDe`): lo que volvió también dice «ENTREGADO».
+  const redespacha = conRedespacho && !esPedido && !!pedidoTN && !fila.anulada && fila.estadoKey === 'despachado' && retiraLaVenta !== true && !redespachos.some((r) => r.estado === 'en_curso') && puedeErp('cambiar')
+  const masRed: AccionMenu[] = redespacha ? [{ key: 'redespacho', label: 'Redespachar', icono: 'envios' as const, onClick: () => setVentanaRed({ que: 'nuevo' }) }] : []
   const cambiosVistos = [...(enCambio ? [enCambio] : []), ...conPlata]
   const masEnvio: AccionMenu[] = [
     ...cambiosVistos.filter((c) => c.plata?.favor?.estado === 'a_decidir' && puedeErp('cobrar')).map((c) =>
@@ -388,11 +407,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           : dif?.estado === 'a_devolver' && cobraDif ? { label: 'Devolver la plata', onClick: () => abrirDif('plata') }
           : dif?.estado === 'pendiente_devolucion' && puedeErp('registrar-devolucion') ? { label: 'Registrar devolución', onClick: () => abrirDif('devuelta') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...masEnvio, ...masFalla, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
+        mas: [...verEnTn, ...masEnvio, ...masFalla, ...masRed, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
-  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(extra?.cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d, cuando: cuandoCorto }), ...hechosDeFalla(fallas, { plata })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
+  const hechos: Hecho[] = ficha ? ([...historialDeVenta(ficha, { ...extra, tn: extra?.tn ?? undefined }), ...hechosDeCambioEnvio(extra?.cambiosEnvio, { plata, deposito: (d: string) => NOMBRE_DEPOSITO[d as keyof typeof NOMBRE_DEPOSITO] ?? d, cuando: cuandoCorto }), ...hechosDeFalla(fallas, { plata }), ...hechosDeRedespacho(redespachos, { plata })] as Hecho[]).sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando)) : []
   const nota = extra?.nota ?? fila.nota
   // El importe de cada producto YA tiene restado su descuento (`nueva-venta.core.js`); el del pago (efectivo, transferencia…)
   // es aparte: base − monto de cada pago. Se detallan los dos.
@@ -478,6 +497,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         {cambiosVistos.map((c) => <BotonesEnvio key={c.id} c={c} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} />)}
         {pasosFalla.map(({ f, b }) => <button key={f.id} type="button" className="b p" onClick={() => setVentanaFalla({ que: b!.abre, id: f.id })}><I k={b!.abre === 'revisar' ? 'check' : b!.abre === 'foto' ? 'camara' : b!.abre === 'ofrecer' ? 'pide' : 'plata'} c="ic16" />{b!.t}</button>)}
         {registraFalla && <button type="button" className="b suave" onClick={() => setVentanaFalla({ que: 'registrar' })}><I k="cambio" c="ic16" />Registrar falla</button>}
+        {redespacha && <button type="button" className="b suave" onClick={() => setVentanaRed({ que: 'nuevo' })}><I k="camion" c="ic16" />Redespachar</button>}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
         {puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
@@ -579,6 +599,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
                 trabaPlata={SALIDO.includes(fila.estadoKey) ? 'Ya salió.' : null} onProducto={cambiar} abrir={abrirDif} />
             )}
             {fallas.filter((f) => f.estado !== 'cancelada').map((f) => <TarjetaFalla key={f.id} f={f} puede={puedeErp} abrir={(que) => setVentanaFalla({ que, id: f.id })} onCancelar={puedeErp('cambiar') ? () => void cancelarFalla(f) : null} />)}
+            {redespachos.filter((r) => r.estado !== 'cancelado').map((r) => <TarjetaRedespacho key={r.id} r={r} puede={puedeErp} abrir={(que) => setVentanaRed({ que, id: r.id })} onCancelar={null} />)}
             {cambiosVistos.map((c) => (
               <TarjetaEnvio key={c.id} c={c} trabajando={trabajando} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} onCancelar={c === enCambio && !c.enviado_en && puedeErp('cambiar') ? () => void cancelarEnvio() : null}>
                 <CuentaEnvio c={c} posibles={c.id === esperaPago?.id ? posiblesEnvio : []} cobra={puedeErp('cobrar')} trabajando={trabajando} conectar={(p) => setVentanaEnvio({ que: { conectar: p }, id: c.id })}
@@ -637,6 +658,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         onCambiarEnLocal={() => { setVentanaFalla(null); irACaja('cambio', fila.numero != null ? String(fila.numero) : undefined, { id: fallaAbierta.id, lineas: fallaAbierta.lineas.map((l) => ({ linea_id: l.linea_id, cantidad: l.cantidad, nombre: l.nombre })) }) }}
         onHecho={conFallaHecha} />}
       </ClientaFalla.Provider>
+      {ventanaRed?.que === 'nuevo' && <VentanaRedespacho marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaRed(null)} onHecho={conRed} />}
+      {redAbierto && ventanaRed && ventanaRed.que !== 'nuevo' && (() => {
+        const p = { r: redAbierto, marca, ventaRef: fila.ref, onCerrar: () => setVentanaRed(null), onHecho: conRed }
+        return { etiqueta: <EtiquetaRedespacho {...p} />, preparar: <PrepararRedespacho {...p} />, recibir: <RecibirRedespacho {...p} />, novolvio: <NoVolvioRedespacho {...p} />, reclamo: <ReclamoRedespacho {...p} /> }[ventanaRed.que]
+      })()}
       {queDonde === 'envio' && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
       {enviarFalla && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} falla={enviarFalla} onCerrar={() => setEnviarFalla(null)} onHecho={(aviso, c) => {
         // La falla quedó resuelta con el cambio (lo hizo el motor); hasta releer la ficha, se ve así.
