@@ -245,6 +245,51 @@ export function DesestimarSaldo({ c }: { c: Cambio }) {
   )
 }
 
+/**
+ * 🎁 Bruno (21-dic): «Bonificar la diferencia» ⇒ la clienta se lleva lo nuevo sin pagar la diferencia. SIEMPRE con el PIN de la
+ * encargada y el motivo (obligatorio, queda en la ficha del cambio). Sin venta, la encargada ya autorizó al empezar: se usa ese PIN.
+ */
+export function BonificarDiferencia({ c }: { c: Cambio }) {
+  const [personas, setPersonas] = useState<{ usuario: string; nombre: string }[] | null>(null)
+  const pidePin = c.bonificaDif && c.tipo !== 'suelto'
+  useEffect(() => {
+    if (!pidePin || personas) return
+    let vivo = true
+    leerEncargadas('zattia').then((r) => vivo && setPersonas(r.encargadas ?? [])).catch(() => vivo && setPersonas([]))
+    return () => { vivo = false }
+  }, [pidePin, personas])
+  if (!(c.diferencia > 0)) return null
+  const e = c.encargada
+  return (
+    <div style={{ display: 'grid', gap: space[2] }}>
+      <label style={{ display: 'flex', gap: space[1], alignItems: 'center' }}>
+        <input type="checkbox" checked={c.bonifica} disabled={!!c.espera} onChange={(ev) => c.setBonifica(ev.target.checked)} />
+        Bonificar la diferencia ({plata(c.diferencia)})
+      </label>
+      {c.bonificaDif && (
+        <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          {pidePin && (
+            <>
+              <Field label="Encargada">
+                {personas && personas.length > 0
+                  ? <Select value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })}><option value="">Elegir…</option>{personas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nombre}</option>)}</Select>
+                  : <Input value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })} placeholder="Su usuario del monitor" autoComplete="off" />}
+              </Field>
+              <Field label="PIN de 4 dígitos">
+                <Input type="password" inputMode="numeric" maxLength={4} value={e.pin} onChange={(ev) => c.setEncargada({ ...e, pin: ev.target.value.replace(/\D/g, '').slice(0, 4) })} autoComplete="off" style={{ letterSpacing: '0.4em', width: 120 }} />
+              </Field>
+            </>
+          )}
+          <Field label="Motivo" required style={{ flex: 1, minWidth: 220 }}>
+            <Input value={c.motivoBonifica} maxLength={200} onChange={(ev) => c.setMotivoBonifica(ev.target.value)} autoComplete="off" />
+          </Field>
+        </div>
+      )}
+      {c.bonificaDif && (c.faltaPin || c.faltaMotivo) && <Notice tone="action">Para bonificar la diferencia, la encargada pone su PIN y se escribe el motivo.</Notice>}
+    </div>
+  )
+}
+
 /** El pedido del cambio (la tarjeta fija de la derecha): lo que devuelve, lo que se lleva y el total siempre abajo. */
 export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c: Cambio; onCobro: () => void; puedeCobrar: boolean }) {
   const fila = (izq: React.ReactNode, der: React.ReactNode, fuerte = false) => (
@@ -354,7 +399,9 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
       }>
       {espera ? <EsperaCambio c={c} /> : <div style={{ display: 'grid', gap: space[3] }}>
         <div style={{ fontSize: font.lg }}>
-          {diferencia > 0
+          {diferencia > 0 && c.bonificaDif
+            ? <>A pagar: <b>{plata(0)}</b> <span style={{ fontSize: font.base }}>(diferencia de {plata(diferencia)} bonificada)</span></>
+            : diferencia > 0
             ? <>
               {saldoUsado > 0 && <>Con saldo a favor: <b>{plata(saldoUsado)}</b> · </>}
               {resto > 0 && (cobrado.total > 0 && cobrado.total - saldoUsado !== resto
@@ -406,8 +453,9 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
             {c.preguntaCuotas && <SiNo pregunta="¿En 6 cuotas?" valor={c.seisCuotas} onCambio={c.setSeisCuotas} />}
           </div>
         )}
+        <BonificarDiferencia c={c} />
         <DesestimarSaldo c={c} />
-        {((aFavor > 0 && !c.desestimaSaldo) || diferencia > 0) && (
+        {((aFavor > 0 && !c.desestimaSaldo) || (diferencia > 0 && !c.bonificaDif)) && (
           <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'flex-end' }}>
             {/* El saldo se busca por DNI: se tipea, así que se muestra a quién pertenece antes de usarlo. */}
             <Field label={aFavor > 0 ? 'DNI o CUIT de la clienta' : '¿Tiene saldo a favor? DNI o CUIT'}>

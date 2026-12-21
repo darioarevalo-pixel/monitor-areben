@@ -120,7 +120,7 @@ import { aLaListaDeLaCaja } from '../motor/venta/armar.mjs'
 import { esEntregadoSinCobrarTN } from '../motor/venta/pago-tn.mjs'
 import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, sinCostos } from '../lib/erp/precio.core.js'
 import { configPg } from '../lib/pg.core.js'
-import { armarFicha, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
+import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, ultimaFacturaAtada, claveDeRefactura, vivasYAcreditadas, puedeRefacturar } from '../lib/erp/factura.core.js'
@@ -1159,7 +1159,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
   // Zattia desde su corte. Lo decide `marcaDelCambio` adentro, con la línea del PRODUCTO.
   // Sin ticket, el PIN de la encargada se verifica ACÁ (⛔ un `autoriza` armado en el navegador), antes de abrir el cambio.
   let autoriza = null
-  if (c.modo === 'sin_ticket' || c.desestimar) {
+  if (c.modo === 'sin_ticket' || c.desestimar || c.bonificar) {
     const a = await autorizarConPin({ marca, persona: c.pin.persona, pin: c.pin.pin }, { conMotor })
     if (!a.autoriza) return { status: a.status || 403, error: a.error || 'PIN incorrecto' }
     autoriza = a.autoriza
@@ -1301,6 +1301,19 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     // El cobro con las reglas de HOY de la Caja: el descuento de la forma de pago lo pone el servidor.
     /** @type {{ pagos: any[], total: number, espera: number }} */
     let cobrado
+    // 🎁 «Bonificar la diferencia» (Bruno 21-dic): la diferencia ENTERA se baja de lo que se lleva (`bonificarNuevas`) ⇒ el motor ve un
+    // cambio sin diferencia y sin pagos. Va DESPUÉS de las bikinis (se exigen a su precio). Queda en `detalle.bonificacion` con el motivo.
+    let bonificacion = null
+    if (c.bonificar) {
+      if (!(diferencia > 0)) return { status: 400, error: 'No hay diferencia para bonificar.' }
+      try {
+        c.nuevas = bonificarNuevas(c.nuevas, diferencia)
+      } catch (e) {
+        return { status: 400, error: e.message }
+      }
+      bonificacion = { monto: diferencia, motivo: c.bonificar.motivo, autoriza: autoriza ? autoriza.usuario : null }
+      diferencia = 0
+    }
     try {
       cobrado = cobroDelCambio({ diferencia, pagos: c.pagos, reglas, nuevas: c.nuevas, saldo: c.saldo })
     } catch (e) {
@@ -1343,7 +1356,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       ...(c.desestimar ? { devolucion: { forma: 'desestima' } } : {}),
       devueltas, nuevas: c.nuevas, pagos: cobrado.pagos,
       ...(c.cliente ? { cliente: c.cliente } : {}),
-      ...(mp || conjuntosNuevos.length ? { detalle: { ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}) } } : {}),
+      ...(mp || conjuntosNuevos.length || bonificacion ? { detalle: { ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}), ...(bonificacion ? { bonificacion } : {}) } } : {}),
     })
     if (!r.ok) return errorDelMotor(r)
     const alerta = mp && (mp.cruce === 'comprobante' || mp.cruce === 'otra_cuenta') && !r.ya_existia
