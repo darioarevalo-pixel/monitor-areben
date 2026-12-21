@@ -9,6 +9,7 @@
  *   POST { accion: 'falla-responder', marca, id, ref, respuesta, monto?, nota? }   el cupón lo crea Resorty (RESORTY_FALLA_TOKEN)
  *   POST { accion: 'falla-foto', marca, id, ref, fotos }   la foto que llega después
  *   POST { accion: 'falla-cancelar', marca, id, ref, nota? }
+ *   POST { accion: 'falla-devolver', marca, id, ref, tipo: 'completa' | 'parcial', monto, forma, nota? }   la plata devuelta por afuera (permiso `revisar-falla`; sql/125)
  *
  * Guarda el MOTOR (`motor/venta/falla-envio.mjs`, sql/122). Del navegador llegan IDs: el nombre, lo pagado, el costo y la entrega los lee el
  * servidor. ⛔ Mueve stock ni plata. Los COSTOS (costo, ganancia, techo, regla) salen sólo para los ADMINS (`fallaSinCostos`; Bruno 20-dic:
@@ -23,7 +24,7 @@ import { cuponResorty } from '../motor/venta/falla-cupon.mjs'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
-export const ACCIONES_FALLA = ['falla-registrar', 'falla-foto', 'falla-revisar', 'falla-ofrecer', 'falla-responder', 'falla-cancelar']
+export const ACCIONES_FALLA = ['falla-registrar', 'falla-foto', 'falla-revisar', 'falla-ofrecer', 'falla-responder', 'falla-cancelar', 'falla-devolver']
 
 const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, o.tienda, o.tn_id::text, o.numero::text as numero_tn, o.estado as estado_tn,
     o.envio_tipo, o.envio::float, o.envio_costo::float, o.envio_provincia,
@@ -106,6 +107,8 @@ export async function accionFalla({ accion, body, usuario, admin = false, numero
       : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
       // Los montos los cambia Administración (Bruno 21-dic: «caso por caso»); el motor vuelve a controlar topes y permiso.
       : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, { ...e, cupon: body.cupon ?? null, plata: body.plata ?? null, admin })
+      // La DEVOLUCIÓN de la plata (Bruno 21-dic): la completa Administración; ⛔ mueve plata, deja asentado que ya se devolvió.
+      : accion === 'falla-devolver' ? m.devolverFalla(pg, { ...e, tipo: body.tipo, monto: body.monto, forma: body.forma, nota: body.nota })
         : m.cancelarFalla(pg, { ...e, nota: body.nota }))
   return r.ok ? { falla: numeros ? r.falla : fallaSinCostos(r.falla) } : r.status ? r : delMotor(r)
 }

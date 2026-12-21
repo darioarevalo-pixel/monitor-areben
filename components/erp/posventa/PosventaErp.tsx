@@ -13,8 +13,9 @@ import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, precargarVenta, puedeAbrir
 import { useSesion } from '@/components/SesionProvider'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import type { AccionVuelta } from '@/components/erp/stock/ARecibir'
-import { accionPosventa, leerCodigoCorreo, leerPosventa, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
-import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, porPedido } from '@/lib/erp/posventa.core.js'
+import { accionPosventa, leerCodigoCorreo, leerPosventa, leerPosventaCerradas, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
+import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, filaDeIncidenciaCerrada, porPedido } from '@/lib/erp/posventa.core.js'
+import { PENDIENTE_DEVOLUCION } from '@/motor/venta/falla-envio.core.mjs'
 import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorreo, enlaceAndreani, frenoCodigo } from '@/motor/posventa/incidencia.core.mjs'
 
 type Envio = Exclude<Incidencia['envio'], 'revisar'>
@@ -22,7 +23,7 @@ type Envio = Exclude<Incidencia['envio'], 'revisar'>
 const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho' }
 /** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla ya la dice (A recibir decía «A recibir» dos veces). */
 const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) ? i.etapa : null].filter(Boolean).join(' · ')
-const botonAbrir = (i: Incidencia) => (i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
+const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
 const PATH: Record<string, string> = {
@@ -42,7 +43,7 @@ const TONO: Record<string, [string, string]> = {
 /** Color y paso de la pista de cada estado. */
 const ESTADO: Record<string, [string, string, number]> = {
   camino: ['#eff8ff', '#175cd3', 2], sucursal: ['#fffaeb', '#b54708', 3], vuelve: ['#fdf2fa', '#c11574', 3], entregado: ['#ecfdf3', '#067647', 3],
-  demorado: ['#fef3f2', '#d92d20', 1], revisar: ['#fffaeb', '#b54708', 0], falta: ['#fef3f2', '#d92d20', 0], 'sin-datos': ['#f2f4f7', '#475467', 1],
+  demorado: ['#fef3f2', '#d92d20', 1], revisar: ['#fffaeb', '#b54708', 0], devolver: ['#fef3f2', '#d92d20', 0], cerrada: ['#ecfdf3', '#067647', 3], falta: ['#fef3f2', '#d92d20', 0], 'sin-datos': ['#f2f4f7', '#475467', 1],
 }
 const MARCA: Record<string, [string, string]> = { bdi: ['BDI', '#0ea5e9'], zattia: ['Zattia', '#ec4899'], stunned: ['Stunned', '#65a30d'] }
 const INICIALES: Record<string, string> = { administracion: 'AD', deposito: 'DE', local: 'LO', bruno: 'BA' }
@@ -63,6 +64,7 @@ const larga = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-d
 /** La fecha de abajo del estado (maqueta v3, columna `f`). */
 function cuandoDe(i: Incidencia, clave: string, ahora: number) {
   const ult = i.correo?.historia?.[0]?.fecha
+  if (clave === 'cerrada') return corta(i.cerrado_en ?? i.creado_en, ahora)
   if (i.envio === 'revisar') return `desde ${corta(i.creado_en, ahora)}`
   if (clave === 'demorado' && i.ultimo_movimiento_en) return `último ${corta(i.ultimo_movimiento_en, ahora)}`
   if (ult) return corta(ult, ahora)
@@ -124,6 +126,14 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
   const [nueva, setNueva] = useState(false)
   const [ahora, setAhora] = useState(() => Date.now())
   const [faltan, setFaltan] = useState<string[]>([])
+  // «Cerradas» (Bruno 21-dic): su propia lista, leída aparte para no demorar lo abierto.
+  const [cerradas, setCerradas] = useState<Incidencia[] | null>(null)
+  const [faltanCerradas, setFaltanCerradas] = useState<string[]>([])
+  useEffect(() => {
+    let vivo = true
+    leerPosventaCerradas(marca).then((r) => { if (vivo) { setCerradas(r.cerradas); setFaltanCerradas(r.faltan ?? []) } }).catch(() => { if (vivo) setFaltanCerradas(['Cerradas']) })
+    return () => { vivo = false }
+  }, [marca, vuelta])
   const recibir = (r: { incidencias: Incidencia[]; faltan?: string[] }) => { setTodas(r.incidencias); setFaltan(r.faltan ?? []); setAhora(Date.now()); setError(null) }
 
   // Primero lo guardado (rápido); después, lo que hace rato no se le pregunta al Correo.
@@ -136,18 +146,25 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
     return () => { vivo = false }
   }, [marca, vuelta])
 
-  const deLinea = useMemo(() => (todas ?? []).filter((i) => !linea || i.marca === linea), [todas, linea])
+  const enCerradas = pestania === 'cerradas'
+  const lista = enCerradas ? cerradas : todas
+  const deLinea = useMemo(() => (lista ?? []).filter((i) => !linea || i.marca === linea), [lista, linea])
+  const cerradasDeLinea = useMemo(() => (cerradas ?? []).filter((i) => !linea || i.marca === linea), [cerradas, linea])
+  const abiertasDeLinea = useMemo(() => (todas ?? []).filter((i) => !linea || i.marca === linea), [todas, linea])
   const buscadas = useMemo(() => {
     const t = q.trim().toLowerCase().replace(/^#/, '')
     return t ? deLinea.filter((i) => [i.pedido, i.cliente, i.proveedor, i.codigo, i.producto].join(' ').toLowerCase().includes(t)) : deLinea
   }, [deLinea, q])
   const grupos = porPedido(buscadas.filter((i) => enPestania(i, pestania, ahora))) as Array<{ clave: string; pedido: string | null; cliente: string | null; proveedor: string | null; marca: string; incidencias: Incidencia[] }>
-  const tabs = PESTANIAS.map((p) => ({ ...p, n: deLinea.filter((i) => enPestania(i, p.key, ahora)).length }))
-  const actual = abierta ? (todas ?? []).find((i) => i.id === abierta) ?? null : null
+  const tabs = PESTANIAS.map((p) => ({ ...p, n: (p.key === 'cerradas' ? cerradasDeLinea : abiertasDeLinea).filter((i) => enPestania(i, p.key, ahora)).length }))
+  const actual = abierta ? (lista ?? []).find((i) => i.id === abierta) ?? null : null
   // Al abrir el detalle de un caso con venta, su ficha se empieza a leer ya (⛔ espera al botón).
   const ventaDelActual = actual?.abrir?.a === 'venta' ? actual.abrir.id : null
   useEffect(() => { if (ventaDelActual) { precargarVenta(marca, ventaDelActual).catch(() => {}); precargarFichaDeVenta(marca, ventaDelActual) } }, [marca, ventaDelActual])
-  const alGuardar = (inc: Incidencia) => setTodas((xs) => (inc.estado === 'abierta' ? [...(xs ?? []).filter((x) => x.id !== inc.id), inc] : (xs ?? []).filter((x) => x.id !== inc.id)))
+  const alGuardar = (inc: Incidencia) => {
+    setTodas((xs) => (inc.estado === 'abierta' ? [...(xs ?? []).filter((x) => x.id !== inc.id), inc] : (xs ?? []).filter((x) => x.id !== inc.id)))
+    if (inc.estado === 'cerrada') setCerradas((xs) => [filaDeIncidenciaCerrada({ ...inc, cerrado_en: new Date().toISOString() }) as Incidencia, ...(xs ?? []).filter((x) => x.id !== inc.id)])
+  }
 
   if (error && !todas) return <Notice tone="danger">{error}</Notice>
   return (
@@ -176,9 +193,9 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
       </div>
       {error && <Notice tone="danger">{error}</Notice>}
       {hecho && <Notice tone="success" onClose={() => setHecho(null)}>{hecho}</Notice>}
-      {faltan.length > 0 && <Notice tone="warning">No se pudo leer: {faltan.join(' · ')}.</Notice>}
-      {todas === null ? <Esqueleto forma="tarjetas" filas={4} />
-        : !grupos.length ? <EmptyState title="Sin incidencias." />
+      {(enCerradas ? faltanCerradas : faltan).length > 0 && <Notice tone="warning">No se pudo leer: {(enCerradas ? faltanCerradas : faltan).join(' · ')}.</Notice>}
+      {lista === null ? <Esqueleto forma="tarjetas" filas={4} />
+        : !grupos.length ? <EmptyState title={enCerradas ? 'Sin incidencias cerradas.' : 'Sin incidencias.'} />
           : grupos.map((g) => (
             <section key={g.clave} style={{ background: 'var(--mo-surface)', border: '1px solid var(--mo-line)', borderRadius: 16, overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', background: 'var(--mo-bg)', borderBottom: '1px solid var(--mo-line)', fontSize: 13, color: color.ink2, flexWrap: 'wrap' }}>
@@ -189,7 +206,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
               {g.incidencias.map((i) => <Fila key={i.id} i={i} ahora={ahora} onAbrir={() => setAbierta(i.id)} />)}
             </section>
           ))}
-      {actual && <Detalle i={actual} grupo={(todas ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
+      {actual && <Detalle i={actual} grupo={(lista ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
         marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
         desarma={desarma} onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
       {resolver?.que === 'venta' && resolver.i.abrir?.a === 'venta' && <FichaEnPanel marca={marca} abrir={resolver.i.abrir} irACaja={irACaja} onIr={onIr}
@@ -238,7 +255,7 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
 }) {
   const { perfil } = useSesion()
   // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
-  const puedeCargar = puedeCargarla && !i.origen
+  const puedeCargar = puedeCargarla && !i.origen && i.estado !== 'cerrada'
   const [cierre, setCierre] = useState<string | null>(null)
   const [nota, setNota] = useState('')
   const [codigo, setCodigo] = useState<string | null>(null)
@@ -260,7 +277,10 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
   const editable = puedeCargar && (i.transporte === 'correo' || i.transporte === 'andreani')
   // Maqueta v3: «Editar» a la izquierda (hoy edita el código, lo único que se corrige); a la derecha Cerrar incidencia · No volvió · el principal.
   // Lo de otra pantalla se resuelve ACÁ con la misma pantalla de allá: la ficha de la venta, o Recibir / No volvió de A recibir.
-  const pie = i.origen === 'a_recibir' && i.vuelta ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
+  const pie = i.estado === 'cerrada' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
+      {i.abrir?.a === 'venta' && <Button variant="solid" tone="brand" onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button>}
+      {i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) && <Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button>}</>
+    : i.origen === 'a_recibir' && i.vuelta ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
       <Button variant="soft" tone="danger" disabled={!desarma} title={desarma ? undefined : 'Sin permiso'} onClick={() => onResolver('no_volvio')}>No volvió</Button><Button variant="solid" tone="brand" disabled={!desarma} title={desarma ? undefined : 'Sin permiso'} onClick={() => onResolver('recibir')}>Recibir</Button></>
     : i.abrir?.a === 'venta' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button></>
     : i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button></>

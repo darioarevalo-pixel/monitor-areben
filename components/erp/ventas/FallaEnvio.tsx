@@ -5,12 +5,13 @@
  *   · `RegistrarFalla`  el Local: qué producto, la FOTO (obligatoria) y una nota. Queda «Por revisar».
  *   · `RevisarFalla`    Administración: acepta (con el motivo de la falla y si se puede usar) o rechaza con motivo.
  *   · `ResponderFalla`  la oferta, con sus números y el mensaje para copiar; se anota qué eligió la clienta.
+ *   · `CompletarDevolucion` Administración: la plata elegida ya se devolvió (por afuera). Bruno 21-dic, sql/125.
  *   · `TarjetaFalla`    en la ficha, con sus pasos.
  * Abierta al equipo desde el 21-dic (`veFallaEnvio`). ⛔ cobra, ⛔ mueve stock, ⛔ manda mensajes: se COPIAN.
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
+import { DEVOLUCIONES, FORMAS_DEVOLUCION, RESPUESTAS, USOS, cancelaFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
@@ -382,7 +383,42 @@ export function CargarFoto({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; 
 }
 
 type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: string }
-export type VentanaFalla = 'foto' | 'revisar' | 'ofrecer' | 'responder'
+/**
+ * La plata que eligió la clienta ya se devolvió (Bruno 21-dic: «devolucion completada o devolucion parcial completada»). La devolución se hace
+ * por afuera (Pago Nube); acá queda asentada y la falla sale de «Pendiente de devolución de dinero». Parcial = «Devolver una parte».
+ */
+export function CompletarDevolucion({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+  const [tipo, setTipo] = useState<'completa' | 'parcial'>(tipoDevolucionDe(f))
+  const [monto, setMonto] = useState(String(montoADevolver(f) ?? ''))
+  const [forma, setForma] = useState<string | null>(null)
+  const [nota, setNota] = useState('')
+  const [trabajando, setTrabajando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [ref] = useState(nuevaRef)
+  const m = Number(monto.replace(/\D/g, '')) || 0
+  const guardar = async () => {
+    setTrabajando(true); setError(null)
+    try {
+      const r = await accionFallaEnvio('falla-devolver', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, tipo, monto: m, forma, nota: nota.trim() || null })
+      onHecho(`${DEVOLUCIONES[tipo]}.`, r.falla)
+    } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
+  }
+  return (
+    <Dialogo titulo={`Completar devolución · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={!(m > 0) || !forma} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+      <div><span className="lbl">Devolución</span>
+        <div className="tiles dos">{(['parcial', 'completa'] as const).map((k) => (
+          <button key={k} type="button" className={`tile bajo ${tipo === k ? 'on' : ''}`} aria-pressed={tipo === k} onClick={() => setTipo(k)}><span>{DEVOLUCIONES[k]}</span></button>))}</div></div>
+      <div><span className="lbl">Monto devuelto</span>
+        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto devuelto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div></div>
+      <div><span className="lbl">Forma de pago</span>
+        <div className="tiles dos">{FORMAS_DEVOLUCION.map((k) => (
+          <button key={k} type="button" className={`tile bajo ${forma === k ? 'on' : ''}`} aria-pressed={forma === k} onClick={() => setForma(k)}><span>{k}</span></button>))}</div></div>
+      <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
+    </Dialogo>
+  )
+}
+
+export type VentanaFalla = 'foto' | 'revisar' | 'ofrecer' | 'responder' | 'devolver'
 /** En la ficha: la falla con sus pasos. */
 export function TarjetaFalla({ f, puede, abrir, onCancelar }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: VentanaFalla) => void; onCancelar: (() => void) | null }) {
   const pasos = pasosFalla(f) as Paso[]

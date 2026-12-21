@@ -3,6 +3,7 @@
  * lo monta `api/_erp.js`, que ya pidió el permiso (`ver` para leer, `posventa` para cargar y cerrar).
  *
  *   GET  ?recurso=erp&vista=posventa&marca=…[&leer=1]   las incidencias abiertas; con `leer`, antes le pregunta al Correo por las que lo piden
+ *   GET  ?recurso=erp&vista=posventa&marca=…&cerradas=1  lo que terminó en los últimos DIAS_CERRADAS días (pestaña «Cerradas», Bruno 21-dic)
  *   POST { accion: 'posventa-cargar', marca, linea?, ref, envio, tipo?, transporte, codigo?, sin_codigo?, pedido?, cliente?, proveedor?, producto?,
  *          motivo?, nota?, responsable }
  *   POST { accion: 'posventa-codigo', marca, id, ref, codigo }
@@ -12,7 +13,7 @@
  * lectura se le pasa al motor. ⛔ Mueve stock ni plata: «Recibir» sólo cierra la incidencia.
  */
 import { createClient } from '@supabase/supabase-js'
-import { conLectura, cuerpoCorreo, filaDeFalla, filaDeReclamo, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
 import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
@@ -68,8 +69,9 @@ const SQL_CAMBIOS_EN_CURSO = `select c.id::text, c.venta_id::text, c.marca, c.mo
   from cambio_envio c where c.estado = 'en_curso' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)`
 
 async function deLaBaseErp(pg, marca) {
-  const { hayFallaEnvio, fallasAbiertas } = await import('../motor/venta/falla-envio.mjs')
-  const fallas = (await hayFallaEnvio(pg)) ? await fallasAbiertas(pg, LINEAS_DE[marca]) : []
+  const { hayFallaEnvio, fallasAbiertas, fallasPorDevolver } = await import('../motor/venta/falla-envio.mjs')
+  // Las abiertas y las resueltas con plata sin devolver (Bruno 21-dic: «faltan trabajar en esas ordenes»).
+  const fallas = (await hayFallaEnvio(pg)) ? [...await fallasAbiertas(pg, LINEAS_DE[marca]), ...await fallasPorDevolver(pg, LINEAS_DE[marca])] : []
   // Los reclamos a terceros abiertos (sql/124, los del redespacho): Zattia trae también los de Stunned.
   const terceros = (await Promise.all(LINEAS_DE[marca].map(async (l) => (await import('../motor/venta/reclamo-tercero.mjs')).reclamosAbiertos(pg, l)))).flat()
   const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
@@ -86,6 +88,61 @@ async function deLaBaseErp(pg, marca) {
     // ⛔ Stock › Pedidos cancelados › A recibir (Bruno 21-dic, tarde: «habria que ver todos esos pedidos cancelados, pero no que esten
     // ahi, pq sino ensucian la vista»): se revisan en Stock, ⛔ en el panel. `filaDeARecibir` y la ventana quedan por si vuelven.
   ]
+}
+
+// ── CERRADAS (Bruno 21-dic: «si estan cerradas tambien esta bueno el historial, que va a servir para el futuro panel de estadisticas») ──
+
+const SQL_INCIDENCIAS_CERRADAS = `select i.id::text, i.marca, i.tipo, i.envio, i.estado, i.cierre, i.venta_id::text, i.pedido, i.cliente, i.proveedor, i.producto, i.motivo, i.nota,
+    i.responsable, i.transporte, i.codigo, i.sin_codigo, i.usuario, i.creado_en, i.cerrado_en
+  from incidencia i where i.marca = any($1) and i.estado = 'cerrada' and not i.prueba and i.cerrado_en >= now() - make_interval(days => $2::int) order by i.cerrado_en desc limit 300`
+const SQL_CAMBIOS_CERRADOS = `select c.id::text, c.venta_id::text, c.marca, c.motivo, c.camino, c.transporte, c.creado_en, c.actualizado_en, to_jsonb(c) as j
+  from cambio_envio c where c.estado = 'cerrado' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)
+    and c.actualizado_en >= now() - make_interval(days => $2::int) order by c.actualizado_en desc limit 300`
+
+async function cerradasDeLaBaseErp(pg, marca) {
+  const { hayFallaEnvio, fallasCerradas } = await import('../motor/venta/falla-envio.mjs')
+  const { hayIncidencias } = await import('../motor/posventa/incidencia.mjs')
+  const marcas = LINEAS_DE[marca]
+  const fallas = (await hayFallaEnvio(pg)) ? await fallasCerradas(pg, marcas, { dias: DIAS_CERRADAS }) : []
+  const incidencias = (await hayIncidencias(pg)) ? (await pg.query(SQL_INCIDENCIAS_CERRADAS, [marcas, DIAS_CERRADAS])).rows : []
+  const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
+  const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_CERRADOS, [marcas, DIAS_CERRADAS])).rows : []
+  const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id)])]
+  const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
+  const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
+  return [
+    ...incidencias.map((i) => filaDeIncidenciaCerrada({ ...i, creado_en: new Date(i.creado_en).toISOString(), cerrado_en: i.cerrado_en ? new Date(i.cerrado_en).toISOString() : null })),
+    ...fallas.map((f) => filaDeFallaCerrada({ ...f, ...deVenta(f.venta_id), actualizado_en: f.actualizado_en ? new Date(f.actualizado_en).toISOString() : null })),
+    ...cambios.map(({ j, ...c }) => filaDeCambioCerrado({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, sale: [], entra: [],
+      actualizado_en: c.actualizado_en ? new Date(c.actualizado_en).toISOString() : null })),
+  ]
+}
+
+/** Los reclamos cerrados o anulados de los últimos DIAS_CERRADAS días (Supabase `devoluciones`). */
+async function reclamosCerrados(marca, deps) {
+  if (deps.reclamosCerrados) return deps.reclamosCerrados(marca)
+  const { url, key } = cfgFor(marca)
+  if (!url || !key) return []
+  const desde = new Date((deps.ahora ?? Date.now()) - DIAS_CERRADAS * 86_400_000).toISOString()
+  const { data, error } = await createClient(url, key).from('devoluciones')
+    .select('id, orden_tn, cliente, motivo, estado, compensacion, via_retorno, seguimiento_vuelta, seguimiento_ida, envio_nuevo_estado, retorno_decidido, items, created_at, updated_at')
+    .eq('store', marca).in('estado', ['cerrado', 'anulado']).gte('updated_at', desde).order('updated_at', { ascending: false }).limit(300)
+  if (error) throw new Error(error.message)
+  return (data ?? []).map((r) => filaDeReclamoCerrado(r, marca))
+}
+
+/** La pestaña «Cerradas»: todo lo que terminó, lo más nuevo primero. Si una fuente ⛔ se lee, sigue con las demás y lo dice (`faltan`). */
+export async function datosPosventaCerradas({ marca }, deps) {
+  if (!MARCAS_POSVENTA.includes(marca)) return mal('Todavía no disponible.')
+  const faltan = []
+  const [erp, rec] = await Promise.all([
+    deps.conMotor(marca, 'Posventa · cerradas', (pg) => cerradasDeLaBaseErp(pg, marca)).catch((e) => ({ status: 500, error: e.message })),
+    reclamosCerrados(marca, deps).catch(() => null),
+  ])
+  if (erp?.status) faltan.push('Incidencias, cambios y fallas')
+  if (!rec) faltan.push('Reclamos')
+  const cerradas = [...(erp?.status ? [] : erp), ...(rec ?? [])].sort((a, b) => String(b.cerrado_en ?? '').localeCompare(String(a.cerrado_en ?? '')))
+  return { cerradas: cerradas.map(paraPantalla), faltan }
 }
 
 /** Los reclamos abiertos (Supabase `devoluciones` de la marca). */
