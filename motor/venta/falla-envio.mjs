@@ -180,11 +180,26 @@ export const ofrecerFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
 /**
  * Lo que eligió la clienta: `{ id, marca, usuario, ref, respuesta, monto?, codigo?, nota?, admin? }`. `admin`: lo dice el servidor según el
  * permiso (Administración puede pasar la primera oferta en dinero, hasta el techo).
+ *
+ * `io.crearCupon({ falla_id, marca, monto })` (parte 6d, Bruno 21-dic): el CUPÓN lo crea Resorty (`lib/venta/falla-cupon.mjs`) y el código
+ * ⛔ se escribe a mano. Se llama recién pasado el freno, con la falla tomada. Si Resorty ⛔ lo crea, ⛔ se anota nada y se reintenta
+ * (Bruno: «reintentar, sin código a mano»); Resorty es idempotente por falla, así que el reintento trae el MISMO código.
+ * Sin `io.crearCupon`, el código viene escrito como antes.
  */
-export const responderFalla = (db, e) => sobreFalla(db, e, async (f, x) => {
-  const freno = frenoRespuesta(f, e, { admin: !!e.admin })
+export const responderFalla = (db, e, io = {}) => sobreFalla(db, e, async (f, x) => {
+  const resorty = e.respuesta === 'cupon' && typeof io.crearCupon === 'function'
+  const freno = frenoRespuesta(f, e, { admin: !!e.admin, resorty })
   if (freno) return falla('ENTRADA_INVALIDA', freno, /monto|máximo|cupón llega/i.test(freno) ? 'monto' : /código/.test(freno) ? 'codigo' : 'respuesta')
-  const detalle = { respuesta: e.respuesta, monto: e.monto != null && e.monto !== '' ? r2(e.monto) : null, codigo: texto(e.codigo, 60), nota: texto(e.nota, 500) }
+  const monto = e.monto != null && e.monto !== '' ? r2(e.monto) : null
+  let codigo = texto(e.codigo, 60), vence = null
+  if (resorty) {
+    let c
+    try { c = await io.crearCupon({ falla_id: f.id, marca: f.marca, monto }) } catch (err) { c = { ok: false, mensaje: String(err?.message ?? err) } }
+    if (!c?.ok || !c.codigo) return falla('SIN_RESORTY', c?.repetido_otro ? c.mensaje : 'No se pudo crear el cupón. Probá de nuevo.', c?.repetido_otro ? 'monto' : undefined)
+    codigo = texto(c.codigo, 60)
+    vence = c.vence ?? null
+  }
+  const detalle = { respuesta: e.respuesta, monto, codigo, ...(resorty ? { vence, por: 'resorty' } : {}), nota: texto(e.nota, 500) }
   await q(db, `update falla_envio set respuesta = $2, estado = $3, actualizado_en = now() where id = $1`, [f.id, e.respuesta, e.respuesta === 'no_contesta' ? 'aceptada' : 'resuelta'])
   await evento(db, f, { que: 'respuesta', detalle, ...x })
   return { ok: true }

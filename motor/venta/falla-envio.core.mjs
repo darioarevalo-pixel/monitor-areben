@@ -140,7 +140,7 @@ export const respuestasDe = (f) => Object.keys(RESPUESTAS).filter((k) => k !== '
  * Por qué ⛔ se anota esa respuesta, o null. `admin`: Administración (puede llegar al techo). `monto`: el dinero, o el valor del cupón.
  * @param {{ estado: string, uso?: string|null, entrega: string, numeros?: any }} f
  */
-export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { admin = false } = {}) {
+export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { admin = false, resorty = false } = {}) {
   if (f.estado !== 'aceptada') return f.estado === 'revisar' ? 'Primero la tiene que aceptar Administración.' : 'La falla ya no está abierta.'
   if (!RESPUESTAS[respuesta]) return 'Falta qué eligió.'
   // Las dos que mandan producto salen de su CAMBIO (parte 6c): ⛔ se anotan sueltas.
@@ -159,7 +159,8 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
     const m = Number(monto)
     if (!(m > 0)) return 'Falta el monto del cupón.'
     if (o && m > o.pagado * LIMITE_CUPON / 100 + 0.5) return `El cupón llega hasta el ${LIMITE_CUPON}% de lo que pagó.`
-    if (!String(codigo ?? '').trim()) return 'Falta el código del cupón.'
+    // `resorty`: el código lo crea Resorty DESPUÉS de este freno (Bruno 21-dic, parte 6d) ⇒ ⛔ se pide escrito.
+    if (!resorty && !String(codigo ?? '').trim()) return 'Falta el código del cupón.'
   }
   return null
 }
