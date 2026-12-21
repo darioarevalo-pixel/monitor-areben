@@ -23,7 +23,7 @@ import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { bikiniDePartes, conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, tallesDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import type { Config, Stock, Variante } from '@/lib/caja/cliente'
 import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type SalidaCambio, type VentaGnCambio } from '@/lib/erp/cliente'
-import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, nuevasDelCambio } from '@/lib/erp/venta.core.js'
+import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, MOTIVO_MIN, nuevasDelCambio } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
 import { deVentas } from '@/lib/erp/ticket-erp'
 import { ETIQUETA_LINEA, esStunned as skuEsStunned, type Linea } from '@/lib/lineas'
@@ -227,6 +227,9 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const [encargada, setEncargada] = useState({ persona: '', pin: '' })
   /** Bruno (14-nov): la clienta DEJA lo que queda a favor ⇒ ⛔ se guarda saldo ni se pide la clienta, pero sí el PIN de la encargada. */
   const [desestima, setDesestima] = useState(false)
+  /** 🎁 Bruno (21-dic): «Bonificar la diferencia» ⇒ la diferencia ENTERA en $0, con el PIN de la encargada y el motivo (obligatorio). */
+  const [bonifica, setBonifica] = useState(false)
+  const [motivoBonifica, setMotivoBonifica] = useState('')
   const [id, setId] = useState(nuevoId)
   /** El cambio que está en pantalla (para descartar la respuesta de uno que ya ⛔ está) y si la ventana pide la lista larga. */
   const idVivo = useRef<string | null>(id)
@@ -272,6 +275,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     setUsaSaldo(false)
     setEncargada({ persona: '', pin: '' })
     setDesestima(false)
+    setBonifica(false)
+    setMotivoBonifica('')
     setPreguntaBikini(null)
     setDecididas({})
     const nuevo = nuevoId()
@@ -585,8 +590,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const reglas = config?.reglas ?? null
   const docLimpio = clienta.doc.replace(/\D/g, '')
   // El saldo sólo vale para el DNI con que se buscó (si se cambia el DNI, se vuelve a buscar).
-  const saldoUsado = usaSaldo && saldo && saldo.doc === docLimpio && diferencia > 0 ? Math.min(saldo.monto, diferencia) : 0
-  const resto = Math.round((diferencia - saldoUsado) * 100) / 100
+  /** Se bonifica sólo lo que SUBE: sin diferencia a cobrar, el tilde ⛔ cuenta. */
+  const bonificaDif = bonifica && diferencia > 0
+  const saldoUsado = !bonificaDif && usaSaldo && saldo && saldo.doc === docLimpio && diferencia > 0 ? Math.min(saldo.monto, diferencia) : 0
+  const resto = bonificaDif ? 0 : Math.round((diferencia - saldoUsado) * 100) / 100
   let cuenta: number | null = null
   let errorCobro: string | null = null
   // Las respuestas del crédito, como en la venta: la promo bancaria de HOY (Agenda) y las 6 cuotas.
@@ -617,7 +624,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   // 🔑 El descuento de la forma de pago, con el MISMO cálculo que el servidor (`cobroDelCambio` = `cobro()` de la Caja).
   let cobrado: { pagos: Array<{ cuenta: number | string; monto: number }>; total: number; espera: number } = { pagos: [], total: 0, espera: 0 }
   try {
-    if (reglas && diferencia > 0 && (pedidos.length || !(resto > 0))) cobrado = cobroDelCambio({ diferencia, pagos: pedidos, reglas, nuevas: filas, saldo: saldoUsado })
+    if (reglas && diferencia > 0 && !bonificaDif && (pedidos.length || !(resto > 0))) cobrado = cobroDelCambio({ diferencia, pagos: pedidos, reglas, nuevas: filas, saldo: saldoUsado })
   } catch (e) {
     errorCobro = e instanceof Error ? e.message : 'No se pudo calcular el cobro.'
   }
@@ -637,7 +644,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const desestimaSaldo = desestima && aFavor > 0
   const pideClienta = (aFavor > 0 && !desestimaSaldo) || saldoUsado > 0
   const faltaClienta = pideClienta && !(docLimpio.length >= 7 && clienta.nombre.trim().length >= 3)
-  const faltaPin = (tipo === 'suelto' || desestimaSaldo) && !(encargada.persona.trim() && /^\d{4}$/.test(encargada.pin))
+  const faltaPin = (tipo === 'suelto' || desestimaSaldo || bonificaDif) && !(encargada.persona.trim() && /^\d{4}$/.test(encargada.pin))
   /**
    * 🩱 La regla del MOTOR (`conjuntoIncompleto`, la del 409 CONJUNTO_INCOMPLETO) corrida antes del cobro, con lo que hay en pantalla:
    * una parte sola vuelve sólo si sale la misma parte en otro talle. Sólo con la venta del ERP (sabe qué renglones van juntos).
@@ -652,7 +659,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       new Map(vendidas.map((l) => [l.clave, devueltas.filter((d) => d.vendida === l.clave).map((d) => ({ size_id: d.sizeId, cantidad: d.cantidad }))])),
     )
     : null
-  const listo = !!venta && devueltas.length > 0 && !problemaBikini && !sinPrecio && !sinPrecioDevuelta && !errorCobro && (diferencia <= 0 || cobrado.total > 0) && !(preguntaCuotas && seisCuotas == null) && !faltaClienta && !faltaPin
+  const faltaMotivo = bonificaDif && motivoBonifica.trim().length < MOTIVO_MIN
+  const listo = !!venta && devueltas.length > 0 && !problemaBikini && !sinPrecio && !sinPrecioDevuelta && !errorCobro && (diferencia <= 0 || cobrado.total > 0 || bonificaDif) && !faltaMotivo && !(preguntaCuotas && seisCuotas == null) && !faltaClienta && !faltaPin
   /** El modo de la venta que se cambia: de prueba o real (el motor ⛔ mezcla uno con otro). El suelto es de una línea que ya cortó ⇒ real. */
   const deEnsayo = origen == null || origen.tipo === 'suelto' || origen.tipo === 'varias' ? false : origen.prueba
 
@@ -708,6 +716,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       pagos: resto > 0 ? pedidos : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado, ...(verTodos.current ? { todos: true } : {}),
       cliente: pideClienta ? { doc: clienta.doc, nombre: clienta.nombre, whatsapp: clienta.whatsapp || null } : null,
       ...(desestimaSaldo ? { desestimar: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
+      ...(bonificaDif ? { bonificar: { motivo: motivoBonifica.trim() }, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...extra,
     }
     // El talle que volvió viaja sólo cuando ⛔ es el del ticket: es el que entra al stock (Bruno 19-dic).
@@ -744,7 +753,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
 
   return {
     venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
-    saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, hecho, setHecho, error, setError, trabajando, correr,
+    saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, bonifica, setBonifica, bonificaDif, motivoBonifica, setMotivoBonifica, faltaMotivo, hecho, setHecho, error, setError, trabajando, correr,
     empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,

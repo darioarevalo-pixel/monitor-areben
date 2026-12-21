@@ -178,6 +178,23 @@ describe('cambio sin ticket, por el corte de la línea', () => {
     expect(registrarCambio.mock.calls[0][1].devolucion).toBeUndefined()
   })
 
+  it('🎁 BONIFICAR LA DIFERENCIA (Bruno, 21-dic): al motor va SIN diferencia ni pagos, con la bonificación y el motivo en el detalle', async () => {
+    cortes = HOY
+    const r = await cambio('zattia', { sinTicket: true, pin: '1234', pinPersona: 'Encargada', bonificar: { motivo: 'Clienta habitual' }, total: 0,
+      devueltas: [{ productId: 3, sizeId: 10, cantidad: 1, precio: 10000 }], items: [{ product_id: 1, size_id: 10, cantidad: 1, precio: 15000 }] })
+    expect(r).toMatchObject({ ok: true, total: 0 })
+    const e = registrarCambio.mock.calls[0][1]
+    expect(e.pagos).toEqual([])
+    expect(e.nuevas[0]).toMatchObject({ importe: 10000, rebaja: 5000 })
+    expect(e.detalle.bonificacion).toEqual({ monto: 5000, motivo: 'Clienta habitual', autoriza: 'Encargada' })
+    // Sin diferencia a cobrar ⛔ hay qué bonificar.
+    registrarCambio.mockClear()
+    const sin = await cambio('zattia', { sinTicket: true, pin: '1234', pinPersona: 'Encargada', bonificar: { motivo: 'xxx' },
+      devueltas: [{ productId: 3, sizeId: 10, cantidad: 1, precio: 10000 }], items: [{ product_id: 1, size_id: 10, cantidad: 1, precio: 10000 }] })
+    expect(sin).toMatchObject({ status: 400, error: 'No hay diferencia para bonificar.' })
+    expect(registrarCambio).not.toHaveBeenCalled()
+  })
+
   it('Zattia y BDI antes de su corte ⛔ — dicen dónde se hacen', async () => {
     cortes = HOY
     expect(await sinTicket('zattia', 2, [4])).toMatchObject({ status: 400, error: 'Los cambios de Zattia sin venta de Areben Gestión todavía se hacen en Gestión Nube.' })

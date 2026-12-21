@@ -855,6 +855,40 @@ describe('caja · a dónde va el ticket: por el CORTE de su línea (`erp_corte`)
     expect(gn.posts).toHaveLength(0)
   })
 
+  // 🎁 La venta en $0 (Bruno 21-dic, `lib/caja/cero.core.js`): el descuento a mano al 100 % daba «Pago 1: queda en $0».
+  it('🎁 venta en $0: descuento a mano al 100 %, sin forma de pago, con PIN de la encargada y motivo; al ERP con el motivo en la nota', async () => {
+    conSesion(CAJERA)
+    base.productos = [STU]
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
+    const cero = { ...VENTA, pagos: [], total: 0, pagaCon: null, descuentoVenta: { tipo: 'pct', valor: 100 } }
+    // Sin motivo o sin encargada ⛔ se guarda.
+    expect((await correr(req('POST', {}, cero))).code).toBe(400)
+    expect((await correr(req('POST', {}, { ...cero, cero: { motivo: 'Regalo de cumpleaños' } }))).code).toBe(400)
+    autorizarPinDeVenta.mockResolvedValueOnce({ status: 403, error: 'PIN incorrecto' })
+    expect((await correr(req('POST', {}, { ...cero, cero: { motivo: 'Regalo de cumpleaños' }, encargada: { persona: 'encargada', pin: '9999' } }))).code).toBe(403)
+    expect(base.ventas.has(ID)).toBe(false)
+    const r = await correr(req('POST', {}, { ...cero, cero: { motivo: ' Regalo de cumpleaños ' }, encargada: { persona: 'encargada', pin: '1234' } }))
+    expect(r.code).toBe(200)
+    const fila = base.ventas.get(ID) as Fila
+    expect(fila).toMatchObject({ destino: 'erp', estado: 'en_erp', subtotal: 25490, total: 0, pagos: [] })
+    expect(fila.a_mano).toMatchObject({ venta: 25490, cero: { motivo: 'Regalo de cumpleaños', autoriza: 'encargada' }, nota: 'Venta en $0 · Motivo: Regalo de cumpleaños · Autorizó: encargada' })
+    expect(registrarEnErp).toHaveBeenCalled()
+    expect(gn.posts).toHaveLength(0)
+  })
+
+  it('🔴 venta en $0: ⛔ con forma de pago, ⛔ a GN, y ⛔ si queda algo a pagar', async () => {
+    conSesion(CAJERA)
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
+    base.productos = [STU]
+    const pin = { cero: { motivo: 'Regalo' }, encargada: { persona: 'encargada', pin: '1234' } }
+    expect((await correr(req('POST', {}, { ...VENTA, ...pin, total: 0, pagaCon: null, descuentoVenta: { tipo: 'pct', valor: 100 } }))).code).toBe(400)
+    expect((await correr(req('POST', {}, { ...VENTA, ...pin, descuentoVenta: { tipo: 'pct', valor: 50 } }))).code).toBe(400)
+    base.productos = [ZAT]
+    expect((await correr(req('POST', {}, { ...VENTA, ...pin, pagos: [], total: 0, pagaCon: null, descuentoVenta: { tipo: 'pct', valor: 100 } }))).code).toBe(400)
+    expect(base.ventas.has(ID)).toBe(false)
+    expect(gn.posts).toHaveLength(0)
+  })
+
   it('🔴 publicidad: con todo a favor ⛔ se cobra con una forma de pago, ⛔ va a GN, y ⛔ se suma un descuento a mano', async () => {
     conSesion(CAJERA)
     corte.cortes = { stunned: '2026-10-28T23:40:27Z' }

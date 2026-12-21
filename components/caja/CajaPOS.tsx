@@ -108,6 +108,8 @@ import { BandaFalla, PedidoFalla, RenglonesFalla } from '@/components/caja/parte
 import { useAltoDeArriba } from '@/components/caja/useAltoDeArriba'
 import { BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
 import { aFavorDeCanje, cubreTodo, descuentoDePublicidad, faltaEnPublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
+import { cobroEnCero } from '@/lib/caja/cero.core.js'
+import { ModalVentaEnCero } from '@/components/caja/VentaEnCero'
 import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
@@ -985,6 +987,17 @@ function POS() {
     }
   })()
   const giftCubre = !!restoGift?.cubre
+  // 🎁 La venta en $0 (Bruno 21-dic, `lib/caja/cero.core.js`): con el descuento a mano el total da $0 ⇒ ⛔ hay forma de pago; la
+  // registra la encargada con su PIN y un motivo. La publicidad y la gift card tienen su camino.
+  const enCero = (() => {
+    if (enPublicidad || usos.length || !filas || !reglas) return null
+    try {
+      return cobroEnCero({ filas, reglas, descuentoVenta })
+    } catch {
+      return null
+    }
+  })()
+  const [pideCero, setPideCero] = useState(false)
   const filasC = restoGift ? restoGift.filas : filas
   const descuentoC = restoGift ? restoGift.descuentoVenta : descuentoVenta
   const aPagarC = aPagar != null ? Math.round((aPagar - usadoGift) * 100) / 100 : null
@@ -1062,6 +1075,7 @@ function POS() {
       leerGift({ items, usadas: giftPagos, conDescuento: descuentoManual != null })
       leerSaldo({ items, saldo: saldoPago })
       const saldo = saldoPago?.monto ?? 0
+      if (enCero) return { c: enCero, pedidos: [], error: null }
       if (restoGift?.cubre) return { c: cobroConGift({ filas, canjes: giftPagos, saldo, resto: restoGift, pagos: [], reglas: rg }), pedidos: [], error: null }
       if (pagos.some((p) => p.medio == null)) return { c: null, pedidos: [], error: null }
       // Un solo pago: el armado de la forma de pago (con la traba de feria). Varios: lo que repartió la cajera.
@@ -1211,9 +1225,11 @@ function POS() {
     setRepartoElegido(null)
   }
 
-  async function confirmar(encargada?: { persona: string; pin: string }) {
+  async function confirmar(encargada?: { persona: string; pin: string }, cero?: { motivo: string }) {
     // Con todo a favor (publicidad) ⛔ hay cobro: se registra con total $0 y sin pagos.
     if (!c && !publicidadCubre) return
+    // La venta en $0 viaja SIEMPRE con su motivo (el PIN, en `encargada`): sin él, se vuelve a pedir.
+    if (enCero && !cero) { setPideCero(true); return }
     setEnviando(true)
     setAviso(null)
     // Un id que esta computadora ya cobró ⛔ se manda: el pedido de ahora es otra venta.
@@ -1229,10 +1245,11 @@ function POS() {
         id,
         // El nombre, el talle y la foto van para el ticket por mail; la plata ⛔ los mira.
         items: bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name, sku: r.variante.sku ?? null, linea: esStunnedVariante(r.variante) ? 'stunned' : 'zattia', foto: r.foto, precioLista: r.precioLista ?? null, repetida: r.repetida ?? null })),
-        pagos: publicidadCubre ? [] : pedidos,
+        pagos: publicidadCubre || enCero ? [] : pedidos,
         ...(giftPagos.length ? { giftPagos } : {}),
         ...(saldoPago ? { saldoPago } : {}),
-        total: publicidadCubre ? 0 : (c?.total ?? 0),
+        total: publicidadCubre || enCero ? 0 : (c?.total ?? 0),
+        ...(enCero && cero ? { cero } : {}),
         descuentoVenta: enPublicidad ? null : descuentoManual,
         publicidad: enPublicidad && bor.publicidad && aFavorN != null ? (canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }) : null,
         email: bor.email.trim() || null,
@@ -1328,7 +1345,8 @@ function POS() {
 
   // La bikini cuenta UNA (Bruno 26-nov: «Pedido · 4 productos» con 2 bikinis ⛔).
   const prendas = grupos.reduce((s, g) => s + (g.bikini ? g.bikini.cantidad : bor.renglones[g.indices[0]].cantidad), 0)
-  const puedeCobrar = !soloMirar && !enFalla && bor.renglones.length > 0 && !sinPrecio && (!enPublicidad || (publicidadLista && !publicidadCubre))
+  const puedeCobrar = !soloMirar && !enFalla && !enCero && bor.renglones.length > 0 && !sinPrecio && (!enPublicidad || (publicidadLista && !publicidadCubre))
+  const puedeRegistrarCero = !soloMirar && !enFalla && !!enCero && bor.renglones.length > 0 && !sinPrecio && !enviando
   /** Publicidad que cubre toda la compra: «Registrar publicidad» en lugar del cobro (total $0, ⛔ forma de pago). */
   const puedeRegistrarPublicidad = !soloMirar && publicidadCubre && bor.renglones.length > 0 && !sinPrecio && !enviando
   // Si el pedido se vacía o queda una prenda sin precio, se vuelve al pedido.
@@ -1567,6 +1585,10 @@ pendientes
   const modalesJSX = (
     <>
       {/* Acá, ⛔ en `modalesCambioJSX`: la vista de celular ⛔ monta ése. */}
+      {pideCero && enCero && (
+        <ModalVentaEnCero store={storeCaja() as MarcaErp} trabajando={enviando} onCerrar={() => setPideCero(false)}
+          onRegistrar={(encargada, motivo) => { setPideCero(false); void confirmar(encargada, { motivo }) }} />
+      )}
       {sinStock && (
         <ModalSinStock
           faltan={sinStock.faltan}
@@ -2225,6 +2247,10 @@ pendientes
               <Button size="lg" tone="success" variant="solid" disabled={!puedeRegistrarPublicidad} onClick={() => void confirmar()} style={{ height: 52 }}>
                 {enviando ? 'Registrando…' : 'Registrar publicidad'}
               </Button>
+            ) : enCero ? (
+              <Button size="lg" tone="success" variant="solid" disabled={!puedeRegistrarCero} onClick={() => setPideCero(true)} style={{ height: 52 }}>
+                {enviando ? 'Registrando…' : 'Registrar venta en $0'}
+              </Button>
             ) : (
             <Button size="lg" tone="success" variant="solid" disabled={!puedeCobrar} onClick={abrirCobro} style={{ height: 52 }}>
               Continuar al cobro
@@ -2441,12 +2467,16 @@ pendientes
                     {bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(aCobrar) : aPagarC != null ? plata(aPagarC) : '—'}
                   </span>
                 </div>
-                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? 'Si se lleva más, se cobra la diferencia.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
+                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? 'Si se lleva más, se cobra la diferencia.' : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
                 {sinPrecio && <Notice tone="warning">Producto sin precio: escribirlo en el renglón.</Notice>}
                 {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? 'Escaneá las bikinis acordadas.' : faltaEnPublicidad(bor.publicidad?.persona, aFavorN)}</span>}
                 {publicidadCubre ? (
                   <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeRegistrarPublicidad} onClick={() => void confirmar()} style={{ height: 52 }}>
                     {enviando ? 'Registrando…' : 'Registrar publicidad'}
+                  </Button>
+                ) : enCero ? (
+                  <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeRegistrarCero} onClick={() => setPideCero(true)} style={{ height: 52 }}>
+                    {enviando ? 'Registrando…' : 'Registrar venta en $0'}
                   </Button>
                 ) : !mostrarCobro && (
                   <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeCobrar} onClick={abrirCobro} style={{ height: 52 }}>

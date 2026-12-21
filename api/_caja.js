@@ -138,6 +138,7 @@ const DIAS_PUBLICIDAD = 120
 import { MAX_LOTE, csvDeLote, enmascarado, esCodigo, estadoGift, generarCodigos, normalizarCodigo } from '../lib/caja/gift.core.js'
 import { cobroConGift, errorDeGift, filasConGift, leerGift, leerSaldo, promosSinGift } from '../lib/caja/gift-cobro.core.js'
 import { CUENTA_GIFT, CUENTA_SALDO } from '../lib/caja/core.core.js'
+import { cobroEnCero, leerCero, notaConCero } from '../lib/caja/cero.core.js'
 import { saldoDeClienta } from './_erp.js'
 
 // 🔑 La marca es CONFIGURACIÓN (rediseño, fase 5 + V4): el nombre, el local, el depósito, el modo Local,
@@ -1492,6 +1493,10 @@ export default async function handler(req, res) {
         if (!puedeUsarPOS(turno, perfil)) return res.status(403).json({ error: `La caja la abrió ${turno.abierto_por || 'otra cuenta'}: sólo esa cuenta puede cobrar.`, otraCuenta: true })
         const reglas = await reglasDeHoy((await leerConfig()).reglas)
         let filas, c, payload, espera, conPromo, descuentoVenta, publicidad, publicidadCubre = false
+        // 🎁 La venta en $0 (Bruno 21-dic, `lib/caja/cero.core.js`): sin forma de pago, con el PIN de la encargada y motivo.
+        let enCero = null
+        const pideCero = leerCero(b.cero)
+        if (pideCero && 'error' in pideCero) return res.status(400).json({ error: pideCero.error })
         let gift = null, saldoUso = null
         try {
           gift = leerGift({ items: b.items, usadas: b.giftPagos, conDescuento: b.descuentoVenta != null || b.publicidad != null })
@@ -1562,18 +1567,22 @@ export default async function handler(req, res) {
           const resto = usado > 0 ? filasConGift({ filas, usado, reglas, descuentoVenta }) : null
           const aCobrar = resto ? resto.filas : filas
           const giftCubre = !!resto && resto.cubre
-          if (reglas.medios && !publicidadCubre && !giftCubre) exigirFeria({ filas: aCobrar, pagos: b.pagos || [], reglas })
+          enCero = !publicidad && !resto ? cobroEnCero({ filas, reglas, descuentoVenta }) : null
+          if (enCero && !pideCero) throw new Error('La venta queda en $0: la autoriza la encargada con su PIN y lleva motivo.')
+          if (pideCero && !enCero) throw new Error('La venta no queda en $0: se cobra.')
+          if (enCero && (b.pagos || []).length) throw new Error('La venta en $0 va sin forma de pago.')
+          if (reglas.medios && !publicidadCubre && !giftCubre && !enCero) exigirFeria({ filas: aCobrar, pagos: b.pagos || [], reglas })
           // 🔴 A6 (11-oct): cada pago a la cuenta que corresponde HOY (modo feria, la de transferencias, la
           // promo de crédito de la Agenda, el mínimo de 6 cuotas). La Agenda se lee sólo si hace falta.
-          if (reglas.medios && !publicidadCubre && !giftCubre) {
+          if (reglas.medios && !publicidadCubre && !giftCubre && !enCero) {
             const usaPromo = (b.pagos || []).some((p) => Number(p && p.cuenta) === reglas.medios.credito.promo)
             exigirCuentas({ filas: aCobrar, pagos: b.pagos || [], reglas, descuentoVenta: resto ? resto.descuentoVenta : publicidad ? descuentoDePublicidad(publicidad, filas.reduce((t, f) => t + f.importe, 0)) : descuentoVenta, promoCreditoHoy: usaPromo ? await promoCreditoHoy() : false })
           }
-          c = resto ? cobroConGift({ filas, canjes: gift ? gift.canjes : [], saldo: saldoUso ? saldoUso.monto : 0, resto, pagos: b.pagos || [], reglas }) : publicidad ? cobroConPublicidad({ filas, pagos: b.pagos || [], reglas, publicidad }) : cobro({ filas, pagos: b.pagos, reglas, descuentoVenta })
+          c = enCero ? enCero : resto ? cobroConGift({ filas, canjes: gift ? gift.canjes : [], saldo: saldoUso ? saldoUso.monto : 0, resto, pagos: b.pagos || [], reglas }) : publicidad ? cobroConPublicidad({ filas, pagos: b.pagos || [], reglas, publicidad }) : cobro({ filas, pagos: b.pagos, reglas, descuentoVenta })
           espera = montoAEsperar(c.pagos, reglas)
           // Con todo a favor ⛔ hay pagos y GN ⛔ toma una venta sin pagos: ésa va SÓLO al ERP (se frena abajo si fuera a GN). `payload` es NOT NULL.
           // Con gift card, la venta va SÓLO al ERP (se frena abajo): el payload guarda las tarjetas, ⛔ la venta de GN.
-          payload = gift || saldoUso ? { ...(gift ? { gift } : {}), ...(saldoUso ? { saldo: saldoUso } : {}) } : publicidadCubre ? { publicidad: true } : armarVentaGN({ filas, pagos: c.pagos, modoLocal: marca.modoLocal, integrationId: id, fecha: fechaLocal(new Date()), email, cajera: perfil.name || null })
+          payload = gift || saldoUso ? { ...(gift ? { gift } : {}), ...(saldoUso ? { saldo: saldoUso } : {}) } : publicidadCubre ? { publicidad: true } : enCero ? { cero: true } : armarVentaGN({ filas, pagos: c.pagos, modoLocal: marca.modoLocal, integrationId: id, fecha: fechaLocal(new Date()), email, cajera: perfil.name || null })
         } catch (e) {
           return res.status(400).json({ error: e.message })
         }
@@ -1622,6 +1631,7 @@ export default async function handler(req, res) {
         if (aDonde.error) return res.status(400).json({ error: aDonde.error, mixto: true })
         if (gift && (aDonde.destino !== 'erp' || aDonde.marca !== store)) return res.status(400).json({ error: 'La gift card es de Zattia: los productos de Stunned se cobran aparte.' })
         if (saldoUso && (aDonde.destino !== 'erp' || aDonde.marca !== store)) return res.status(400).json({ error: 'El saldo a favor es de Zattia: los productos de Stunned se cobran aparte.' })
+        if (enCero && aDonde.destino !== 'erp') return res.status(400).json({ error: 'La venta en $0 se registra sólo en Areben Gestión, y esta marca todavía vende por Gestión Nube.' })
         if (publicidadCubre && aDonde.destino !== 'erp') return res.status(400).json({ error: 'Lo que tiene a favor cubre toda la compra: eso se registra sólo en Areben Gestión, y esta marca todavía vende por Gestión Nube.' })
         // Lo que va a GN sin su token ⛔ se guarda: la venta quedaría cobrada y sin salir.
         if (aDonde.destino !== 'erp' && !token) return res.status(500).json({ error: FALTA_TOKEN_GN })
@@ -1640,6 +1650,14 @@ export default async function handler(req, res) {
             if (!('autoriza' in a)) return res.status(a.status).json({ error: a.error, sinStock: true, faltan })
             autoriza = a.autoriza
           }
+        }
+        // 🎁 La venta en $0: el PIN de la encargada SIEMPRE (⛔ depende de la llave del stock) y el motivo, a la ficha de la venta.
+        if (enCero) {
+          if (!b.encargada) return res.status(400).json({ error: 'La venta en $0 la autoriza la encargada con su PIN.' })
+          const a = await autorizarPinDeVenta(store, b.encargada.persona, b.encargada.pin)
+          if (!('autoriza' in a)) return res.status(a.status).json({ error: a.error })
+          aMano.cero = { motivo: pideCero.motivo, autoriza: a.autoriza.usuario }
+          aMano.nota = notaConCero(aMano.cero, aMano.nota ?? null)
         }
         const pagosConNombre = c.pagos.map(p => ({ ...p, nombre: nombreParaTicket(p.cuenta, reglas) }))
         const fila = {
