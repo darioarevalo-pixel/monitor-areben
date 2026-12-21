@@ -2933,6 +2933,16 @@ export default async function handler(req, res) {
       delete r.tiempos
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
+    if (req.method === 'GET' && req.query.vista === 'venta-una') {
+      // Posventa › el panel (Bruno 21-dic): la fila de UNA venta, armada igual que en la lista (`listaDeVentas` con `ids`), sin los pedidos
+      // de TN ni el resto del día: el panel esperaba ~7-10 s la lista entera para abrir una ficha (medido 21-dic en producción).
+      const marca = String(req.query.marca || ''), id = String(req.query.id || '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Venta inválida' })
+      const r = await listaDeVentas({ marca, ids: [id] }, { compradores: compradoresTn, conCambiosEnvio: veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) })
+      if (r.tiempos) res.setHeader('Server-Timing', Object.entries(r.tiempos).map(([k, v]) => `${k};dur=${v}`).join(', '))
+      delete r.tiempos
+      return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+    }
     if (req.method === 'GET' && req.query.vista === 'ventas-anteriores') {
       const r = await ventasAnteriores({ marca: String(req.query.marca || ''), linea: String(req.query.linea || ''), antes: String(req.query.antes || ''), limite: Number(req.query.limite) || 300 })
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)

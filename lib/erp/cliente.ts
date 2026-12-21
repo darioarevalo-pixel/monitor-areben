@@ -629,6 +629,10 @@ export const leerListaDeVentas = (marca: MarcaErp, desde: string, hasta: string,
     .then((d) => { ultimaLista.set(consulta, d); return d }))
 }
 
+/** Posventa › el panel: la fila de UNA venta (`venta-una`), armada como en la lista. */
+export const leerVentaDeLista = (marca: MarcaErp, id: string) =>
+  pedir<ListaDeVentas>(null, `&vista=venta-una&marca=${marca}&id=${id}&nc=${Date.now()}`, 'No se pudo leer la venta.')
+
 /** El buscador en TODAS las fechas (`buscarEnVentas`): ids de las del período y las filas de otras fechas (las 100 más nuevas). */
 export type BusquedaDeVentas = { ids: string[]; filas: FilaVentaLista[]; cortado: boolean }
 export const buscarEnVentas = (marca: MarcaErp, q: string, desde: string, hasta: string, linea: '' | 'zattia' | 'stunned' = '') =>
@@ -1621,7 +1625,7 @@ export type LecturaCorreo = {
   historia: Array<{ fecha: string; planta: string; historia: string; estado: string }>
 }
 /** Dónde se abre una fila que viene de otra pantalla (parte 2): la ficha de la venta, Pedidos cancelados › A recibir o Reclamos. */
-export type AbrirPosventa = { a: 'venta'; id: string; numero: number | null; cuando: string | null } | { a: 'a-recibir' } | { a: 'reclamos' }
+export type AbrirPosventa = { a: 'venta'; id: string; numero: number | null; cuando: string | null } | { a: 'a-recibir' } | { a: 'reclamos'; id?: number }
 export type Incidencia = {
   id: string; marca: 'bdi' | 'zattia' | 'stunned'; tipo: string; envio: 'recibir' | 'despachado' | 'proveedor' | 'revisar'; estado: 'abierta' | 'cerrada'; cierre?: string | null
   venta_id?: string | null; pedido: string | null; cliente: string | null; proveedor: string | null; producto: string | null; motivo: string | null; nota: string | null

@@ -219,7 +219,8 @@ export async function listaDeVentas({ marca, desde, hasta, pedidos = [], tnLeida
   marcar('ventas')
   // §17: las anuladas que esperan el desarme (o volver) entran SIEMPRE, sean del mes que sean: hasta escanearlas, alguien
   // tiene que hacer algo. Sin la 028 (otra base) la vista ⛔ está y ⛔ hay ninguna.
-  const pendientes028 = deps.sb || ids ? { data: [] } : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
+  // Con `ids` (el buscador, la ficha de Posventa) se leen las de ESAS ventas: la fila tiene que salir igual que en la lista.
+  const pendientes028 = deps.sb ? { data: [] } : ids ? await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta').in('venta_id', ids) : await sb.from('venta_vuelta_pendiente').select('venta_id, vuelta')
   const vueltas = new Map((pendientes028.error ? [] : pendientes028.data).map((x) => [x.venta_id, x.vuelta]))
   // «Pendiente de devolución» (Bruno 14-dic, motor sql/104): también de cualquier mes, hasta que Administración la registra.
   const aDevolver = deps.sb ? new Map() : await devolucionesPendientes(sb)

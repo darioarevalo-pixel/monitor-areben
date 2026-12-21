@@ -76,7 +76,12 @@ const ESTADO_TONE: Record<EstadoReclamo, Tone> = {
 // Los estados que siguen pidiendo algo de alguien viven en el núcleo (`ESTADOS_ABIERTOS`): los
 // lee también el aviso del sidebar, y dos listas es el modo de falla propio de este módulo.
 
-function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
+/**
+ * `solo`: Posventa › el panel (Bruno 21-dic: «ver y resolver ahi … las opciones tienen que ser casi identicas») monta ESTA pantalla con un
+ * reclamo solo —la misma fila, los mismos botones y el detalle abierto—: ⛔ se copia la lógica, que acá decide plata.
+ * `onCambio`: le avisa al panel que algo se escribió, para releer su lista al cerrar.
+ */
+function ReclamosInner({ modo, solo, onCambio }: { modo: 'local' | 'admin'; solo?: number; onCambio?: () => void }) {
   const { marca, perfil } = useSesion()
   const esAdmin = modo === 'admin'
   const toast = useToast()
@@ -88,7 +93,7 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
   const [filtro, setFiltro] = useState<'abiertos' | 'dormidos' | 'todos'>('abiertos')
   const [decidiendo, setDecidiendo] = useState<ReclamoRow | null>(null)
   /** Qué fila tiene abierto el resumen de lo decidido y la traza. */
-  const [expandido, setExpandido] = useState<number | null>(null)
+  const [expandido, setExpandido] = useState<number | null>(solo ?? null)
   /**
    * 🔴 **El servidor tuvo que cortar la lista** (D12 de la auditoría del 28-ago-2026). Las tres
    * pestañas filtran **en el cliente**, sobre lo que bajó: con 200 reclamos por mes, al segundo mes
@@ -153,8 +158,9 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
 
   const recargar = useCallback(async () => {
     setCargando(true); setError(null)
-    try { const d = await leerReclamos(marca); setFilas(d.filas); setCortado(d.hayMas) } catch (e) { setError((e as Error).message) } finally { setCargando(false) }
-  }, [marca])
+    try { const d = await leerReclamos(marca, { id: solo }); setFilas(d.filas); setCortado(d.hayMas) } catch (e) { setError((e as Error).message) } finally { setCargando(false) }
+    onCambio?.()
+  }, [marca, solo, onCambio])
 
   // El setState va DENTRO del await, no en el cuerpo del effect: el linter del repo rechaza el
   // setState síncrono en un effect (dispara renders en cascada). Mismo patrón que Cambios.
@@ -162,7 +168,7 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
     let vivo = true
     ;(async () => {
       try {
-        const d = await leerReclamos(marca)
+        const d = await leerReclamos(marca, { id: solo })
         if (vivo) { setFilas(d.filas); setCortado(d.hayMas) }
       } catch (e) {
         if (vivo) setError((e as Error).message)
@@ -171,7 +177,7 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
       }
     })()
     return () => { vivo = false }
-  }, [marca])
+  }, [marca, solo])
 
   const buscar = async () => {
     const n = numero.trim()
@@ -739,10 +745,11 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
   }
 
   const visibles = useMemo(() => {
+    if (solo != null) return filas.filter((f) => f.id === solo)
     if (filtro === 'todos') return filas
     const abiertos = filas.filter((f) => ESTADOS_ABIERTOS.includes(f.estado))
     return filtro === 'dormidos' ? abiertos.filter((f) => alertasDe(f).length > 0) : abiertos
-  }, [filas, filtro])
+  }, [filas, filtro, solo])
 
   const totales = useMemo(() => {
     const abiertos = filas.filter((f) => ESTADOS_ABIERTOS.includes(f.estado))
@@ -764,6 +771,8 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
         />
       )}
 
+      {/* 🔑 Posventa › el panel monta ESTA pantalla con un solo reclamo (`solo`): lo de arriba de la lista es de la sección, ⛔ del caso. */}
+      {solo == null && (<>
       {esAdmin && (
         <div style={{ display: 'flex', gap: space[3], flexWrap: 'wrap', marginBottom: space[4] }}>
           <KpiCard label="Reclamos abiertos" value={String(totales.abiertos)} />
@@ -1019,10 +1028,11 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
         />
         <Button variant="outline" onClick={() => void recargar()} disabled={cargando}>Recargar</Button>
       </Toolbar>
+      </>)}
 
       {error && <Notice tone="danger">{error}</Notice>}
 
-      {cortado && (
+      {cortado && solo == null && (
         <Notice tone="warning" style={{ marginBottom: space[3] }}>
           Hay <b>más reclamos de los que entran en esta lista</b>: se están mostrando los más nuevos.
           Los tres filtros de arriba trabajan sobre lo que bajó, así que puede faltar alguno de los
@@ -1032,7 +1042,9 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
 
       {!cargando && !visibles.length ? (
         <Card padding={4}>
-          <EmptyState title="No hay reclamos" hint="Buscá una orden arriba para abrir el primero." />
+          {solo != null
+            ? <EmptyState title={`No se encontró el reclamo ${numeroReclamo(solo)}`} hint="Puede haberse cerrado o anulado: recargá el panel." />
+            : <EmptyState title="No hay reclamos" hint="Buscá una orden arriba para abrir el primero." />}
         </Card>
       ) : (
         <TableWrap>
@@ -1433,7 +1445,7 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
         </TableWrap>
       )}
 
-      {esAdmin && !!totales.sinAnular && (
+      {esAdmin && solo == null && !!totales.sinAnular && (
         <Notice tone="warning" style={{ marginTop: space[3] }}>
           Hay {totales.sinAnular} venta{totales.sinAnular === 1 ? '' : 's'} sin anular en Gestión Nube.
           Mientras no se anulen, esas ventas siguen contando y el stock no vuelve.
@@ -1450,3 +1462,5 @@ function ReclamosInner({ modo }: { modo: 'local' | 'admin' }) {
 
 export function Devoluciones() { return <ReclamosInner modo="admin" /> }
 export function ReclamosLocal() { return <ReclamosInner modo="local" /> }
+/** Posventa › el panel: el reclamo `id`, con la pantalla de Administración (la misma de Post-venta › Reclamos). */
+export function ReclamoEnPanel({ id, onCambio }: { id: number; onCambio?: () => void }) { return <ReclamosInner modo="admin" solo={id} onCambio={onCambio} /> }
