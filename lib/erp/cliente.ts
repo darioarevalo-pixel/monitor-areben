@@ -680,6 +680,8 @@ export type ExtraDeVenta = {
   cambiosEnvio?: CambioEnvio[]
   /** Las fallas con envío de la venta (motor sql/122); ⛔ viene = este usuario todavía ⛔ las ve. */
   fallasEnvio?: FallaEnvio[]
+  /** Los redespachos de la venta (Bruno 21-dic, punto 1010); 🔴 todavía ⛔ los manda el servidor: sólo la maqueta. */
+  redespachos?: Redespacho[]
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   /** Lo que se cambió cuando era pedido (motor sql/103). */
@@ -1491,6 +1493,8 @@ export type CambioEnvio = {
   id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero'; transporte: string
   envio: number | null; direccion: string | null; deposito: string; usuario: string; creado_en: string; cancelado_por: string | null; cancelado_en: string | null
   sale: LineaCambioEnvio[]; entra: LineaCambioEnvio[]; diferencia: number
+  /** Sólo el REDESPACHO: su reclamo a terceros (sql/124), o null sin la tabla. */
+  reclamo?: { id: string; a: string | null; codigo: string | null; monto: number; estado: 'pendiente' | 'presentado' | 'recuperado' | 'perdido'; usuario: string; creado_en: string; actualizado_en: string } | null
   /** La etiqueta, «Enviar a preparar» y la salida (motor sql/108). ⛔ vienen sin la migración. */
   seguimiento?: string | null; numero?: number | null; destino?: DestinoCambioEnvio | null; enviado_en?: string | null; preparado_en?: string | null; cerrado_en?: string | null
   /** Su plata (motor sql/107; `plataDelCambio`). ⛔ vienen de un servidor viejo. */
@@ -1628,7 +1632,7 @@ export type Incidencia = {
   responsable: string | null; transporte: 'correo' | 'andreani' | 'cadete' | 'otro' | null; codigo: string | null; sin_codigo: boolean
   correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string | null; creado_en: string; andreani: string | null
   /** Sólo en las filas de otras pantallas: de dónde vienen, su número allá, en qué están allá y dónde se abren. */
-  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir'; ref?: string; etapa?: string; abrir?: AbrirPosventa
+  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero'; ref?: string; etapa?: string; abrir?: AbrirPosventa
   /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
   vuelta?: VentaARecibir; depositos?: string[]
 }
@@ -1639,3 +1643,44 @@ export const leerCodigoCorreo = (marca: MarcaErp, codigo: string) =>
   pedir<{ lectura: LecturaCorreo | null }>(null, `&vista=posventa-correo&marca=${marca}&codigo=${encodeURIComponent(codigo)}&nc=${Date.now()}`, 'No se pudo consultar al Correo.')
 export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ ok: true; incidencia: Incidencia; correo?: 'leido' | 'no-encontrado' }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
+/** EL REDESPACHO (Bruno 21-dic, `lib/erp/redespacho.core.js`, `api/_erp-redespacho.js`): un cambio con envío motivo «Redespacho» traducido por `aRedespacho`. */
+export type Redespacho = {
+  id: string; marca: string; venta_id: string; estado: 'en_curso' | 'cerrado' | 'cancelado'
+  motivo: 'no_retiro' | 'perdido'; retorno: 'vuelve' | 'no_vuelve'
+  /** De dónde sale (`SALE_DE`): Zattia, el Local. */
+  deposito: string
+  transporte: string; envio: number | null; seguimiento: string | null
+  /** El número de precarga que da el correo al cotizar (como el cambio con envío): sirve hasta la etiqueta. */
+  precarga: string | null
+  transporte_vuelta: string | null; seguimiento_vuelta: string | null
+  enviado_en: string | null; preparado_en: string | null; salio_en: string | null
+  recibido_en: string | null; recibido_deposito: string | null; recibido_estado: 'vender' | 'falla' | null; no_volvio_en: string | null
+  /** Se inicia siempre, al guardar, y lo sigue Administración (Bruno 21-dic). `a`: a quién se reclama (lo elige Administración). */
+  reclamo: { id: string; a: string | null; codigo: string | null; monto: number; estado: 'pendiente' | 'presentado' | 'recuperado' | 'perdido' } | null
+  usuario: string; creado_en: string
+  lineas: Array<{ n: number; linea_id: string; nombre: string; cantidad: number }>
+  eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
+}
+export type DatosRedespacho = {
+  venta: { id: string; numero: number; pedido: string | null; marca: string }
+  /** Lo que se le mandó: el transporte y el código del envío original (el que vuelve, si vuelve). */
+  envio: { transporte: string | null; seguimiento: string | null; estado: string | null }
+  /** Lo que pagó la clienta (productos + envío): el monto propuesto del reclamo. */
+  pagado: number
+  /** De dónde sale (Zattia y Stunned, el Local). */
+  deposito: string | null
+  freno: string | null
+  productos: Array<{ linea_id: string; nombre: string; valores: string[]; sku: string | null; cantidad: number; disponible: number }>
+}
+export const leerRedespacho = (marca: MarcaErp, ventaId: string) => pedir<DatosRedespacho>(null, `&vista=redespacho&marca=${marca}&id=${ventaId}`, 'No se pudo leer la venta.')
+export type AccionRedespacho = 'redespacho-crear' | 'redespacho-etiqueta' | 'redespacho-preparar' | 'redespacho-recibir' | 'redespacho-no-volvio' | 'redespacho-reclamo' | 'redespacho-cancelar'
+/** Lo propio (crear y el reclamo) va por `redespacho-*`; lo demás, por las acciones del cambio con envío. Devuelve el redespacho como quedó. */
+const DEL_CAMBIO: Partial<Record<AccionRedespacho, string>> = {
+  'redespacho-etiqueta': 'cambio-envio-etiqueta', 'redespacho-preparar': 'cambio-envio-enviar', 'redespacho-recibir': 'cambio-envio-recibir',
+  'redespacho-no-volvio': 'cambio-envio-no-volvio', 'redespacho-cancelar': 'cambio-envio-cancelar',
+}
+export async function accionRedespacho(accion: AccionRedespacho, marca: MarcaErp, body: Record<string, unknown>) {
+  const { aRedespacho } = await import('./redespacho.core.js')
+  const r = await pedir<{ cambio: CambioEnvio }>(post({ accion: DEL_CAMBIO[accion] ?? accion, marca, ...body }), '', 'No se pudo guardar.')
+  return { redespacho: aRedespacho(r.cambio) as Redespacho, cambio: r.cambio }
+}

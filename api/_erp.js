@@ -158,6 +158,8 @@ import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambi
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
+import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_erp-redespacho.js'
+import { veRedespacho } from '../lib/erp/redespacho.core.js'
 import { ACCIONES_POSVENTA, accionPosventa, datosPosventa, preguntarAlCorreo } from './_erp-posventa.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
@@ -2627,6 +2629,18 @@ export default async function handler(req, res) {
       if (!MARCAS_FALLA_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
       const r = req.method === 'GET' ? await datosFallaEnvio({ marca, id: String(req.query.id || '') }, { conMotor })
         : await accionFalla({ accion: body.accion, body, usuario: perfil.name, admin: puedeErp(perfil, marca, 'revisar-falla', aprobaciones, guardados), numeros: esAdmin(perfil) }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
+    // El REDESPACHO (Bruno 21-dic, punto 1010): `api/_erp-redespacho.js`. Lo demás (etiqueta, enviar, recibir, cancelar) va por las acciones del cambio.
+    const pideRedespacho = req.method === 'GET' ? req.query.vista === 'redespacho' : body.accion === 'redespacho-crear' || body.accion === 'redespacho-reclamo'
+    if (pideRedespacho) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veRedespacho(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const usuario = perfil.name || perfil.user || 'sin nombre'
+      const r = req.method === 'GET' ? await datosRedespacho({ marca, id: String(req.query.id || '') }, { conMotor })
+        : body.accion === 'redespacho-crear' ? await crearRedespachoErp({ body, usuario }, { conMotor }) : await reclamoRedespachoErp({ body, usuario }, { conMotor })
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }

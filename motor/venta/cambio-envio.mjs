@@ -16,7 +16,8 @@ import { DEPOSITOS_TN } from '../tn/stock.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
 import { anotar, sobre, soltarPlata } from './cambio-envio-plata.mjs'
 import { fallaParaSalir, reabrirFalla, resolverFalla } from './falla-salida.mjs'
-import { esFalla, frenoRetorno, leerDestino, leerPrecarga, MOTIVO_FALLA, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
+import { esFalla, frenoRetorno, leerDestino, leerPrecarga, leerSeguimiento, MOTIVO_FALLA, MOTIVO_REDESPACHO, MOTIVOS_DE_REDESPACHO, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
+import { abrirReclamo } from './reclamo-tercero.mjs'
 
 /** Por marca, los retornos, el más común primero. BDI abre los tres (Bruno 18-dic: si la funda vuelve, se recibe igual). Cuándo va cada uno: `frenoRetorno`. */
 export const CAMINOS_DE = { bdi: ['novuelve', 'inversa', 'primero'], zattia: ['inversa', 'primero', 'novuelve'], stunned: ['inversa', 'primero', 'novuelve'] }
@@ -66,6 +67,9 @@ export async function disponibleParaEnviar(db, marca) {
  * precarga?, precarga_vuelta?, sale: [{ linea_id, cantidad, nombre }], entra: [{ product_id, size_id, cantidad, precio, nombre, agregado? }] }`.
  * Entra una unidad por cada una que cambia; lo de más va con `agregado`. El plazo de 30 días lo controla
  * el monitor (la fecha de entrega sale de Tienda Nube en vivo) y queda en `detalle`.
+ * El REDESPACHO (motivo «Redespacho»): `redespacho: { motivo: 'no_retiro' | 'perdido' }`, camino `inversa` (Con retorno, con
+ * `seguimiento_vuelta`: el código del paquete que vuelve) o `novuelve` (Sin retorno), `envio` (nuestro) y `reclamo_monto`. ⛔ lleva `entra`:
+ * entra lo MISMO que sale, al precio con que se vendió (la diferencia da 0). Que el pedido ⛔ se haya entregado lo controla el monitor.
  * @param {import('pg').ClientBase} db
  */
 export async function crearCambioEnvio(db, e) {
@@ -74,8 +78,10 @@ export async function crearCambioEnvio(db, e) {
   if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién lo hace', 'usuario')
   if (!UUID.test(texto(e?.venta_id))) return falla('ENTRADA_INVALIDA', 'Falta la venta', 'venta_id')
   if (!CAMINOS_DE[marca]) return falla('ENTRADA_INVALIDA', 'Falta la marca', 'marca')
-  const deFalla = e.motivo === MOTIVO_FALLA
-  if (!MOTIVOS.includes(e.motivo) && !deFalla) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
+  const deFalla = e.motivo === MOTIVO_FALLA, deRed = e.motivo === MOTIVO_REDESPACHO
+  if (!MOTIVOS.includes(e.motivo) && !deFalla && !deRed) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
+  const red = deRed ? leerRedespacho(e) : null
+  if (red?.ok === false) return red
   if (deFalla && !UUID.test(texto(e.falla_id))) return falla('ENTRADA_INVALIDA', 'Falta la falla', 'falla_id')
   if (!CAMINOS_DE[marca].includes(e.camino)) return falla('ENTRADA_INVALIDA', 'Ese retorno no corresponde', 'camino')
   if (!TRANSPORTES.includes(e.transporte)) return falla('ENTRADA_INVALIDA', 'Falta el transporte', 'transporte')
@@ -83,18 +89,20 @@ export async function crearCambioEnvio(db, e) {
   if (envio != null && !(envio > 0 && envio < 10_000_000)) return falla('ENTRADA_INVALIDA', 'El envío no es un monto válido', 'envio')
   const d = e.destino == null ? null : leerDestino(e.destino)
   if (d?.ok === false) return falla('ENTRADA_INVALIDA', `Falta ${d.falta}`, `destino.${d.campo}`)
-  const sale = Array.isArray(e.sale) ? e.sale : [], entra = Array.isArray(e.entra) ? e.entra : []
-  if (!sale.length || !entra.length || sale.length > MAX_LINEAS || entra.length > MAX_LINEAS) return falla('ENTRADA_INVALIDA', 'Faltan los productos', 'sale')
+  const sale = Array.isArray(e.sale) ? e.sale : []
+  // El redespacho manda lo mismo: `entra` sale de `sale` (con el producto y el precio de la venta, más abajo).
+  let entra = deRed ? [] : Array.isArray(e.entra) ? e.entra : []
+  if (!sale.length || (!deRed && !entra.length) || sale.length > MAX_LINEAS || entra.length > MAX_LINEAS) return falla('ENTRADA_INVALIDA', 'Faltan los productos', 'sale')
   if (!sale.every((s) => UUID.test(texto(s?.linea_id)) && entero(s.cantidad) && texto(s.nombre))) return falla('ENTRADA_INVALIDA', 'Un producto que cambia está incompleto', 'sale')
-  if (!entra.every(lineaNuevaValida)) return falla('ENTRADA_INVALIDA', ENTRA_MAL, 'entra')
+  if (!deRed && !entra.every(lineaNuevaValida)) return falla('ENTRADA_INVALIDA', ENTRA_MAL, 'entra')
   const unidades = (l) => l.reduce((s, x) => s + Number(x.cantidad), 0)
-  if (unidades(sale) !== unidades(entra.filter((x) => !x.agregado))) return falla('ENTRADA_INVALIDA', 'Tienen que entrar tantas unidades como las que cambian', 'entra')
+  if (!deRed && unidades(sale) !== unidades(entra.filter((x) => !x.agregado))) return falla('ENTRADA_INVALIDA', 'Tienen que entrar tantas unidades como las que cambian', 'entra')
   const precarga = leerPrecarga(e.precarga), precarga_vuelta = e.camino === 'primero' ? leerPrecarga(e.precarga_vuelta) : null
   if (texto(e.precarga) && !precarga || texto(e.precarga_vuelta) && e.camino === 'primero' && !precarga_vuelta) return falla('ENTRADA_INVALIDA', 'El código de precarga no es válido', 'precarga')
   if (!(await hayCambioEnvio(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
   // Todo lo que ⛔ es «No vuelve» en BDI necesita la 121.
   const con121 = await hayVuelta(db)
-  if (!con121 && (marca !== 'bdi' || e.camino !== 'novuelve' || entra.some((x) => x.agregado) || precarga)) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
+  if (!con121 && (deRed || marca !== 'bdi' || e.camino !== 'novuelve' || entra.some((x) => x.agregado) || precarga)) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
 
   return enTransaccion(db, async () => {
     const [v] = await q(db, 'select id::text, empresa_id, marca, numero::int, tipo, estado, origen, prueba from venta where id = $1 for update', [e.venta_id])
@@ -133,7 +141,8 @@ export async function crearCambioEnvio(db, e) {
       if (!r.ok) return r
       deLaFalla = r
     }
-    const detalle = deFalla ? { ...(e.detalle ?? {}), falla: { id: deLaFalla.id, bonifica: !!e.bonifica } } : e.detalle
+    if (deRed) entra = filas.map((f) => ({ product_id: f.product_id, size_id: f.size_id, cantidad: f.cantidad, precio: f.precio, nombre: f.nombre }))
+    const detalle = deFalla ? { ...(e.detalle ?? {}), falla: { id: deLaFalla.id, bonifica: !!e.bonifica } } : deRed ? { ...(e.detalle ?? {}), redespacho: { motivo: red.motivo } } : e.detalle
     const freno = frenoRetorno({ marca, camino: e.camino, transporte: e.transporte, envio, sale: filas, motivo: e.motivo, detalle })
     if (freno) return falla('RETORNO', freno, 'camino')
     const nuevas = await separar(db, v, entra)
@@ -149,11 +158,29 @@ export async function crearCambioEnvio(db, e) {
     if (d && await tieneDestino(db)) await q(db, 'update cambio_envio set destino = $2::jsonb where id = $1', [id, JSON.stringify(d.destino)])
     if (precarga || precarga_vuelta) await q(db, 'update cambio_envio set precarga = $2, precarga_vuelta = $3 where id = $1', [id, precarga, precarga_vuelta])
     await guardarLineas(db, id, filas)
+    if (deRed) {
+      if (red.seguimiento_vuelta) await q(db, 'update cambio_envio set seguimiento_vuelta = $2 where id = $1', [id, red.seguimiento_vuelta])
+      // El reclamo se abre SIEMPRE (Bruno 21-dic) y lo sigue Administración.
+      await abrirReclamo(db, { empresa_id: v.empresa_id, marca, venta_id: v.id, cambio_id: id, monto: red.reclamo_monto, ref: `redespacho:${ref}`, prueba: v.prueba, usuario })
+    }
     return { ok: true, cambio: await unCambio(db, id) }
   })
 }
 
 const ENTRA_MAL = 'Un producto nuevo está incompleto'
+
+/** Lo propio del redespacho, controlado. */
+function leerRedespacho(e) {
+  const motivo = texto(e.redespacho?.motivo)
+  if (!MOTIVOS_DE_REDESPACHO[motivo]) return falla('ENTRADA_INVALIDA', 'Falta el motivo del redespacho', 'redespacho.motivo')
+  if (!['inversa', 'novuelve'].includes(e.camino)) return falla('ENTRADA_INVALIDA', 'Falta si vuelve', 'camino')
+  if (e.envio == null || e.envio === '') return falla('ENTRADA_INVALIDA', 'Falta el envío', 'envio')
+  const seguimiento_vuelta = e.camino === 'inversa' ? leerSeguimiento(e.seguimiento_vuelta) : null
+  if (e.camino === 'inversa' && !seguimiento_vuelta) return falla('ENTRADA_INVALIDA', 'Falta el código de seguimiento del que vuelve', 'seguimiento_vuelta')
+  const m = e.reclamo_monto
+  if (m == null || m === '' || !(Number(m) >= 0 && Number(m) < 100_000_000)) return falla('ENTRADA_INVALIDA', 'Falta el monto del reclamo', 'reclamo_monto')
+  return { ok: true, motivo, seguimiento_vuelta, reclamo_monto: pesos(m) }
+}
 const lineaNuevaValida = (x) => entero(x?.product_id) && entero(x.size_id) && entero(x.cantidad) && Number(x.precio) >= 0 && x.precio != null && !!texto(x.nombre)
 
 /** Controla que lo nuevo sea de la marca y que haya, y arma sus renglones. Adentro de la transacción: dos a la vez ⛔ separan la misma última unidad. */
