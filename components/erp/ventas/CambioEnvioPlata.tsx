@@ -297,14 +297,14 @@ function Favor(p: PropsPlata) {
   if (sigue && elige === 'desestimar') return <Desestimar {...p} />
   if (sigue && elige) return <AFavor {...p} saldo={elige === 'saldo'} />
   const OPC = [
-    { k: 'plata' as const, t: `Devolver la plata · ${plata(f.plata)}`, i: 'baja', tono: 'in' },
-    { k: 'saldo' as const, t: `Dejar saldo a favor · ${plata(f.lista)}`, i: 'regalo', tono: 'ok' },
-    { k: 'desestimar' as const, t: 'Desestimar saldo', i: 'x', tono: 'ne' },
+    { k: 'plata' as const, t: 'Devolver la plata', m: plata(f.plata), i: 'baja', tono: 'in' },
+    { k: 'saldo' as const, t: 'Dejar saldo a favor', m: plata(f.lista), i: 'regalo', tono: 'ok' },
+    { k: 'desestimar' as const, t: 'Desestimar saldo', m: null, i: 'x', tono: 'ne' },
   ]
-  const ok = OPC.find((o) => o.k === elige)?.t.split(' · ')[0] ?? 'Devolver la plata'
+  const ok = OPC.find((o) => o.k === elige)?.t ?? 'Devolver la plata'
   return (
     <Dialogo titulo={`Saldo a favor · ${plata(f.lista)}`} icono="regalo" ok={ok} traba={!elige} trabajando={false} error={null} onCerrar={p.onCerrar} onOk={() => setSigue(true)}>
-      <div className="tiles">{OPC.map((o) => <button type="button" key={o.k} aria-pressed={elige === o.k} className={`tile bajo ${elige === o.k ? 'on' : ''}`} onClick={() => setElige(o.k)}><Cu k={o.i} tono={o.tono} tam="s" />{o.t}</button>)}</div>
+      <div className="tiles">{OPC.map((o) => <button type="button" key={o.k} aria-pressed={elige === o.k} className={`tile bajo ${elige === o.k ? 'on' : ''}`} onClick={() => setElige(o.k)}><Cu k={o.i} tono={o.tono} tam="s" /><span>{o.t}</span>{o.m && <span className="num" style={{ whiteSpace: 'nowrap' }}>{o.m}</span>}</button>)}</div>
     </Dialogo>
   )
 }
