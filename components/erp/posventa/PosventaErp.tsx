@@ -112,6 +112,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
   // Bruno 21-dic: «ver y resolver ahi … lo mismo, pero centralizado» ⇒ la pantalla de origen se abre ACÁ (`ResolverPosventa`).
   // A recibir: Recibir / No volvió los hace quien desarma (Local y Depósito), igual que en Stock: sin permiso, apagados («Sin permiso»).
   const desarma = usePuedeErp(marca)('desarmar')
+  const cambioEnFicha = useRef(false)
   const [resolver, setResolver] = useState<{ i: Incidencia; que: 'venta' | 'reclamo' | AccionVuelta } | null>(null)
   const [vuelta, setVuelta] = useState(0)
   const [hecho, setHecho] = useState<string | null>(null)
@@ -192,7 +193,10 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
         marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
         desarma={desarma} onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
       {resolver?.que === 'venta' && resolver.i.abrir?.a === 'venta' && <FichaEnPanel marca={marca} abrir={resolver.i.abrir} irACaja={irACaja} onIr={onIr}
-        onCerrar={() => { setResolver(null); setVuelta((n) => n + 1) }} onCambio={setHecho} />}
+        // La lista se relee al cerrar SÓLO si en la ficha se guardó algo (21-dic: releerla siempre —dos lecturas, una al Correo— competía
+        // en el servidor con la ficha siguiente, que llegó a tardar 7-18 s medido desde el usuario de Bruno).
+        onCerrar={() => { setResolver(null); if (cambioEnFicha.current) { cambioEnFicha.current = false; setVuelta((n) => n + 1) } }}
+        onCambio={(m) => { cambioEnFicha.current = true; setHecho(m) }} />}
       {resolver?.que === 'reclamo' && resolver.i.abrir?.a === 'reclamos' && resolver.i.abrir.id != null && <ReclamoPanel id={resolver.i.abrir.id}
         onCerrar={(cambio) => { setResolver(null); if (cambio) setVuelta((n) => n + 1) }} />}
       {resolver && resolver.que !== 'venta' && resolver.que !== 'reclamo' && <ARecibirEnPanel marca={marca} i={resolver.i} accion={resolver.que}
