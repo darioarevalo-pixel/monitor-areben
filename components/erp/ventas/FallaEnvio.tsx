@@ -313,7 +313,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
     } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   if (creado) return (
-    <Dialogo titulo={`Cupón creado · venta ${ventaRef}`} icono="plata" ok="Cerrar" traba={false} trabajando={false} error={null} onCerrar={() => onHecho('Cupón creado.', creado.falla)} onOk={() => onHecho('Cupón creado.', creado.falla)}>
+    <Dialogo titulo={`Cupón creado · venta ${ventaRef}`} icono="plata" ok="Cerrar" sinCancelar traba={false} trabajando={false} error={null} onCerrar={() => onHecho('Cupón creado.', creado.falla)} onOk={() => onHecho('Cupón creado.', creado.falla)}>
       <div><span className="lbl">Código</span><div className="campo"><input readOnly aria-label="Código del cupón" value={creado.codigo} /></div>
         <div className="mut">{plata(creado.monto)} · un uso · vence el {fecha(creado.vence)} · sin envío</div></div>
       <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('cupon', { marca: f.marca, oferta: o, monto: creado.monto, codigo: creado.codigo, vence: fecha(creado.vence) })} />

@@ -128,8 +128,8 @@ export function TarjetaCambio({ d, ficha, correcciones, trabaProducto, trabaPlat
 }
 
 /** El cuadro de diálogo de la maqueta. */
-export function Dialogo({ titulo, icono, ok, iconoOk, traba, trabajando, error, onCerrar, onOk, children }: {
-  titulo: string; icono: string; ok: string; iconoOk?: string; traba: boolean; trabajando: boolean; error: string | null; onCerrar: () => void; onOk: () => void; children: React.ReactNode
+export function Dialogo({ titulo, icono, ok, iconoOk, traba, trabajando, error, onCerrar, onOk, children, sinCancelar = false }: {
+  titulo: string; icono: string; ok: string; iconoOk?: string; sinCancelar?: boolean; traba: boolean; trabajando: boolean; error: string | null; onCerrar: () => void; onOk: () => void; children: React.ReactNode
 }) {
   const id = useId()
   const caja = useRef<HTMLDivElement>(null)
@@ -146,7 +146,7 @@ export function Dialogo({ titulo, icono, ok, iconoOk, traba, trabajando, error, 
           <div className="hd"><Cu k={icono} tono="br" /><p id={id}>{titulo}</p></div>
           <div className="bd">{children}{error && <div className="recalc wa" role="alert">{error}</div>}</div>
           <div className="ft">
-            <button type="button" className="b" disabled={trabajando} onClick={onCerrar}>Cancelar</button>
+            {!sinCancelar && <button type="button" className="b" disabled={trabajando} onClick={onCerrar}>Cancelar</button>}
             <button type="button" className="b p" disabled={traba || trabajando} onClick={onOk}>{iconoOk && <I k={iconoOk} c="ic16" />}{trabajando ? 'Guardando…' : ok}</button>
           </div>
         </div>
