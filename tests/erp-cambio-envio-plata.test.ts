@@ -57,6 +57,14 @@ describe('los pasos', () => {
     expect(botonCambioEnvio(c)).toMatchObject({ abre: 'enviar', traba: null }); expect(pasos(c)[4]).toBe('·A enviar a preparar>enviar')
     vi.unstubAllEnvs()
   })
+  it('una falla: el envío es nuestro ⇒ sin diferencia por cobrar, el cobro ya está y sigue la etiqueta', () => {
+    const f = cambio({ motivo: 'Falla', forma: null, detalle: { falla: { id: 'f1', bonifica: true } } })
+    expect(f.plata.falla).toEqual({ envio_nuestro: 6500, bonificado: 2000 })
+    expect(pasos(f)).toEqual(['✔Envío>envio', '✔Cobro', '·Etiqueta pendiente>etiqueta', ...FALTA.slice(1)])
+    expect(botonCambioEnvio(f)).toEqual({ abre: 'etiqueta', t: 'Etiqueta', pide: 'cambiar' })
+    // Sin bonificar, la diferencia se cobra como siempre (sin el envío, con el 10% de la transferencia).
+    expect(botonCambioEnvio(cambio({ motivo: 'Falla', detalle: { falla: { id: 'f1', bonifica: false } } }))).toMatchObject({ abre: 'cobro', pill: 'A cobrar · $ 1.800' })
+  })
   it('enviado ⛔ se edita nada; después manda Logística', () => {
     const c = cambio({ seguimiento: 'CU1AR', enviado_en: T1, eventos: [PAGADO] })
     expect(pasos(c)).toEqual(['✔Envío', '✔Transferencia', '✔Cobro', '✔Etiqueta', '✔Enviado a preparar', '·A preparar', '·Lista'])
