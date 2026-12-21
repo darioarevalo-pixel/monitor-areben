@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink, EmptyState, Esqueleto, Field, Input, Modal, Notice, Select, color } from '@/components/ui'
 import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, puedeAbrirReclamo } from './ResolverPosventa'
 import { useSesion } from '@/components/SesionProvider'
+import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import type { AccionVuelta } from '@/components/erp/stock/ARecibir'
 import { accionPosventa, leerCodigoCorreo, leerPosventa, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
 import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, porPedido } from '@/lib/erp/posventa.core.js'
@@ -108,6 +109,8 @@ const Marca = ({ m }: { m: string }) => (
 
 export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; onIr?: (a: AbrirPosventa) => void; irACaja?: React.ComponentProps<typeof FichaEnPanel>['irACaja'] }) {
   // Bruno 21-dic: «ver y resolver ahi … lo mismo, pero centralizado» ⇒ la pantalla de origen se abre ACÁ (`ResolverPosventa`).
+  // A recibir: Recibir / No volvió los hace quien desarma (Local y Depósito), igual que en Stock: sin permiso, apagados («Sin permiso»).
+  const desarma = usePuedeErp(marca)('desarmar')
   const [resolver, setResolver] = useState<{ i: Incidencia; que: 'venta' | 'reclamo' | AccionVuelta } | null>(null)
   const [vuelta, setVuelta] = useState(0)
   const [hecho, setHecho] = useState<string | null>(null)
@@ -183,7 +186,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
           ))}
       {actual && <Detalle i={actual} grupo={(todas ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
         marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
-        onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
+        desarma={desarma} onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
       {resolver?.que === 'venta' && resolver.i.abrir?.a === 'venta' && <FichaEnPanel marca={marca} abrir={resolver.i.abrir} irACaja={irACaja} onIr={onIr}
         onCerrar={() => { setResolver(null); setVuelta((n) => n + 1) }} onCambio={setHecho} />}
       {resolver?.que === 'reclamo' && resolver.i.abrir?.a === 'reclamos' && resolver.i.abrir.id != null && <ReclamoPanel id={resolver.i.abrir.id}
@@ -221,9 +224,9 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
   )
 }
 
-function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver }: {
+function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver, desarma }: {
   i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
-  onResolver: (que: 'venta' | 'reclamo' | AccionVuelta) => void
+  onResolver: (que: 'venta' | 'reclamo' | AccionVuelta) => void; desarma: boolean
 }) {
   const { perfil } = useSesion()
   // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
@@ -250,7 +253,7 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
   // Maqueta v3: «Editar» a la izquierda (hoy edita el código, lo único que se corrige); a la derecha Cerrar incidencia · No volvió · el principal.
   // Lo de otra pantalla se resuelve ACÁ con la misma pantalla de allá: la ficha de la venta, o Recibir / No volvió de A recibir.
   const pie = i.origen === 'a_recibir' && i.vuelta ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
-      <Button variant="soft" tone="danger" onClick={() => onResolver('no_volvio')}>No volvió</Button><Button variant="solid" tone="brand" onClick={() => onResolver('recibir')}>Recibir</Button></>
+      <Button variant="soft" tone="danger" disabled={!desarma} title={desarma ? undefined : 'Sin permiso'} onClick={() => onResolver('no_volvio')}>No volvió</Button><Button variant="solid" tone="brand" disabled={!desarma} title={desarma ? undefined : 'Sin permiso'} onClick={() => onResolver('recibir')}>Recibir</Button></>
     : i.abrir?.a === 'venta' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button></>
     : i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button></>
     : i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>

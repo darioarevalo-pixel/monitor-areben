@@ -175,3 +175,19 @@ describe('el servidor junta las otras pantallas (con bases falsas)', () => {
     expect(r.faltan).toEqual(['Cambios, fallas y A recibir'])
   })
 })
+
+describe('quién usa el panel (Bruno 21-dic: «es para admin y para administracion»)', () => {
+  const quien = (funcion: string[]) => ({ name: 'X', admin: false, cuenta: null, funcion, acceso: { bdi: { erp: true }, zattia: { erp: true } } })
+  it('Administración ve y carga; Local, Depósito y Consulta ⛔', async () => {
+    const { puedeErp, permisoErpDe } = await import('@/lib/permisos.core.js')
+    for (const m of ['bdi', 'zattia']) {
+      expect(puedeErp(quien(['administracion']), m, 'posventa')).toBe(true)
+      for (const f of ['local', 'deposito', 'consulta', 'mayorista']) expect(puedeErp(quien([f]), m, 'posventa')).toBe(false)
+    }
+    // La lista y las tres acciones piden ese permiso (⛔ `ver`).
+    expect(permisoErpDe({ method: 'GET', vista: 'posventa' })).toBe('posventa')
+    for (const a of ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar']) expect(permisoErpDe({ method: 'POST', accion: a })).toBe('posventa')
+    // Recibir / No volvió de A recibir siguen siendo de quien desarma: Administración ⛔ (en el panel salen apagados).
+    expect(puedeErp(quien(['administracion']), 'bdi', 'desarmar')).toBe(false)
+  })
+})
