@@ -1621,5 +1621,8 @@ export type Incidencia = {
 }
 export const leerPosventa = (marca: MarcaErp, leer = false) =>
   pedir<{ incidencias: Incidencia[]; faltan?: string[] }>(null, `&vista=posventa&marca=${marca}${leer ? '&leer=1' : ''}&nc=${Date.now()}`, 'No se pudieron leer las incidencias.')
+/** Lo que dice el Correo de un código, al tipearlo (sólo lectura; null = no lo encuentra). */
+export const leerCodigoCorreo = (marca: MarcaErp, codigo: string) =>
+  pedir<{ lectura: LecturaCorreo | null }>(null, `&vista=posventa-correo&marca=${marca}&codigo=${encodeURIComponent(codigo)}&nc=${Date.now()}`, 'No se pudo consultar al Correo.')
 export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ ok: true; incidencia: Incidencia; correo?: 'leido' | 'no-encontrado' }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
