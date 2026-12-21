@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe } from '@/lib/erp/falla-envio.core.js'
+import { RESPUESTAS, USOS, cancelaFalla, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
@@ -251,21 +251,34 @@ const CostosDeCadaSalida = ({ f }: { f: FallaEnvio }) => {
 }
 
 /** Se le envía la propuesta: el mensaje se copia y se manda por afuera; acá se marca que se envió (Bruno 20-dic). */
-export function EnviarPropuesta({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin?: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
+export function EnviarPropuesta({ f, ventaRef, admin = false, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; admin?: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
   const o = f.numeros?.oferta
   const { perfil } = useSesion()
+  // Los montos: los de la regla; Administración los cambia caso por caso (Bruno 21-dic). El motor vuelve a controlar topes y permiso.
+  const [cupon, setCupon] = useState(o ? String(o.cupon.monto) : '')
+  const [plata, setPlata] = useState(o?.dinero ? String(o.dinero.primera) : '')
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
+  const nC = Number(cupon.replace(/\D/g, '')) || 0, nP = Number(plata.replace(/\D/g, '')) || 0
+  const conPlata = f.uso === 'se_usa' && !!o?.dinero
+  const traba = admin && (!(nC > 0) || (conPlata && (!(nP > 0) || nP > (o?.dinero?.techo ?? Infinity))))
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho('Propuesta enviada.', (await accionFallaEnvio('falla-ofrecer', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref })).falla) }
+    const montos = admin ? { cupon: nC, ...(conPlata ? { plata: nP } : {}) } : {}
+    try { onHecho('Propuesta enviada.', (await accionFallaEnvio('falla-ofrecer', f.marca === 'stunned' ? 'zattia' : (f.marca as MarcaErp), { id: f.id, ref, ...montos })).falla) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={false} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { marca: f.marca })} />}
-      <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f)} />
+      {admin && o && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+        <div><span className="lbl">Monto del cupón</span>
+          <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto del cupón" value={cupon} onChange={(e) => setCupon(e.target.value)} /></div></div>
+        {conPlata && <div><span className="lbl">Monto a devolver</span>
+          <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto a devolver" value={plata} onChange={(e) => setPlata(e.target.value)} /></div></div>}
+      </div>}
+      <Mensaje titulo="La propuesta" texto={mensajeDeOferta(f, admin ? { cupon: nC || null, plata: conPlata ? nP || null : null } : {})} />
       {/* La propuesta sale sola; los números, al fondo y sólo para los admins (Bruno 20-dic: «para la vista del admin pero en el fondo» · «solo admin los numeros»). */}
       {esAdmin(perfil) && <NumerosPlegados f={f} />}
     </Dialogo>
@@ -280,6 +293,8 @@ export function EnviarPropuesta({ f, ventaRef, onCerrar, onHecho }: { f: FallaEn
 export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviarOtro, onCambiarEnLocal }: { f: FallaEnvio; ventaRef: string; admin: boolean; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void
   onEnviarOtro: () => void; onCambiarEnLocal: () => void }) {
   const o = f.numeros?.oferta
+  // Lo que se le OFRECIÓ manda (Bruno 21-dic: los montos, caso por caso); sin propuesta guardada, los de la regla.
+  const ofr = f.numeros?.ofrecido ?? null, primera = ofr?.plata ?? o?.dinero?.primera ?? 0
   const [respuesta, setRespuesta] = useState<NonNullable<FallaEnvio['respuesta']> | null>(null)
   const [monto, setMonto] = useState('')
   // El cupón lo crea Resorty al guardar (parte 6d, Bruno 21-dic): ⛔ se escribe. Creado, el diálogo queda abierto con el código y el mensaje.
@@ -291,11 +306,11 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
   const opciones = respuestasDe(f) as NonNullable<FallaEnvio['respuesta']>[]
   const elegir = (k: NonNullable<FallaEnvio['respuesta']>) => {
     setRespuesta(k)
-    setMonto(k === 'cupon' && o ? String(o.cupon.monto) : k === 'dinero' && o?.dinero ? String(o.dinero.primera) : '')
+    setMonto(k === 'cupon' && o ? String(ofr?.cupon ?? o.cupon.monto) : k === 'dinero' && o?.dinero ? String(primera) : '')
   }
   const m = Number(monto.replace(/\D/g, '')) || 0
   const pideMonto = respuesta === 'cupon' || respuesta === 'dinero'
-  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? o.dinero.primera) || (m > o.dinero.primera && !admin)))
+  const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? primera) || (m > primera && !admin)))
   const vence = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('es-AR') }, [])
   const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) : vence)
   const redirige = respuesta === 'enviar' || respuesta === 'local'
@@ -365,7 +380,7 @@ export function TarjetaFalla({ f, puede, abrir, onCancelar }: { f: FallaEnvio; p
   const pasos = pasosFalla(f) as Paso[]
   const ahora = pasos.findIndex((p) => !p.ok)
   const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${f.respuesta === 'cupon' ? 'Cupón emitido' : RESPUESTAS[f.respuesta!]}` : 'Falla'
-  const dato = [entregaDeFalla(f), motivoTexto(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
+  const dato = [unidadesDeFalla(f), entregaDeFalla(f), motivoTexto(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
   return (
     <section className="seg-c" aria-label="Falla">
       <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div>

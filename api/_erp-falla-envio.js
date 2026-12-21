@@ -5,6 +5,7 @@
  *   GET  ?recurso=erp&vista=falla-envio&marca=…&id=<venta>          lo que abre «Registrar falla»: productos, plazo y entrega
  *   POST { accion: 'falla-registrar', marca, ventaId, ref, fotos: [url], nota?, lineas: [{ lineaId, cantidad }] }
  *   POST { accion: 'falla-revisar', marca, id, ref, decision: 'aceptar' | 'rechazar', uso?, motivoFalla?, motivoTexto?, motivo?, vuelve? }   (permiso `revisar-falla`)
+ *   POST { accion: 'falla-ofrecer', marca, id, ref, cupon?, plata? }   los montos que se le ofrecen (cambiarlos: Administración)
  *   POST { accion: 'falla-responder', marca, id, ref, respuesta, monto?, nota? }   el cupón lo crea Resorty (RESORTY_FALLA_TOKEN)
  *   POST { accion: 'falla-foto', marca, id, ref, fotos }   la foto que llega después
  *   POST { accion: 'falla-cancelar', marca, id, ref, nota? }
@@ -103,7 +104,8 @@ export async function accionFalla({ accion, body, usuario, admin = false, numero
     // El CUPÓN lo crea Resorty (parte 6d, Bruno 21-dic): ⛔ código escrito; si Resorty falla, se reintenta.
     : accion === 'falla-responder' ? m.responderFalla(pg, { ...e, respuesta: body.respuesta, monto: body.monto, nota: body.nota, admin }, { crearCupon: deps.cuponFalla ?? cuponResorty(process.env) })
       : accion === 'falla-foto' ? m.fotoDeFalla(pg, { ...e, fotos: body.fotos })
-      : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, e)
+      // Los montos los cambia Administración (Bruno 21-dic: «caso por caso»); el motor vuelve a controlar topes y permiso.
+      : accion === 'falla-ofrecer' ? m.ofrecerFalla(pg, { ...e, cupon: body.cupon ?? null, plata: body.plata ?? null, admin })
         : m.cancelarFalla(pg, { ...e, nota: body.nota }))
   return r.ok ? { falla: numeros ? r.falla : fallaSinCostos(r.falla) } : r.status ? r : delMotor(r)
 }
