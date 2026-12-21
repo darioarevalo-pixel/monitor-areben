@@ -24,12 +24,17 @@ const DIA_MS = 86_400_000
 
 /** Los números de cada marca. ⚠️ PROPUESTA (Bruno 20-dic: se definen con las primeras fallas cargadas). `costoLista`: lo que nos cuesta un
  * peso de cupón (lo que compra con él, a precio de lista; 📏 19-dic BDI 13,2%, Zattia ~36%; Stunned: costo mediano sobre precio, 82%). */
+// 🏁 Bruno 21-dic (las 2 primeras fallas reales, `erp-monitor/posventa/casos.md`): el CUPÓN sale del PRECIO DE LISTA («el cupon si tiene que ser
+// de lista») y la PLATA de lo PAGADO, con tope en el margen («asi no perdemos»). BDI: 60% (sale de sus decisiones: $ 5.600 y $ 8.000).
+// Zattia y Stunned siguen con la plata del 30%: ⛔ decidido todavía. Administración cambia el monto caso por caso al enviar la propuesta.
 export const REGLA_FALLA = {
-  bdi: { cupon: 200, plata: 30, costoLista: 0.132, propuesta: true },
+  bdi: { cupon: 200, plata: 60, costoLista: 0.132, propuesta: true },
   zattia: { cupon: 150, plata: 30, costoLista: 0.364, propuesta: true },
   stunned: { cupon: 100, plata: 30, costoLista: 0.82, propuesta: true },
 }
 export const LIMITE_CUPON = 200
+/** El tope del cupón: el `LIMITE_CUPON`% de la lista, redondeado a la centena para arriba (el cupón se redondea: 2 × $ 16.990 = $ 34.000). */
+export const topeCupon = (o) => Math.ceil((Number(o?.lista ?? o?.pagado) || 0) * LIMITE_CUPON / 100 / 100) * 100
 /** Comisiones del cobro original (las cuentas del árbol, 19-dic). */
 export const COMISION = 0.025
 
@@ -106,23 +111,26 @@ export function gananciaDe({ pagado, costo, envio = 0, envioCosto = 0, local = f
 
 /**
  * La oferta, con lo que cuesta cada final. Todo sobre los productos CON FALLA (⛔ el pedido entero).
- * @param {{ lineas: Array<{ pagado: number, costo?: number|null, cantidad: number }>, envio?: number, envioCosto?: number, entrega: string, uso?: string|null, regla: { cupon: number, plata: number, costoLista: number }, cobro?: { total: number, comision: number, plataforma: number } | null }} x
+ * @param {{ lineas: Array<{ pagado: number, lista?: number|null, costo?: number|null, cantidad: number }>, envio?: number, envioCosto?: number, entrega: string, uso?: string|null, regla: { cupon: number, plata: number, costoLista: number }, cobro?: { total: number, comision: number, plataforma: number } | null }} x
  *   `envio`: lo que PAGÓ de envío en la compra (0 si fue gratis o retiró): entra en «Devolver todo». `envioCosto`: lo que nos costó ese envío;
  *   es la referencia de lo que cuesta mandar otro (Bruno 19-dic: «cargar con el costo del envio inicial como el de referencia»). Sin él, lo pagado.
  */
 export function ofertaDe({ lineas, envio = 0, envioCosto = 0, entrega, uso = null, regla, cobro = null }) {
   const pagado = r2(lineas.reduce((s, l) => s + Number(l.pagado) * l.cantidad, 0))
+  // El precio de LISTA (el de la línea de la venta, antes del descuento del pedido): de ahí sale el cupón. Sin él, lo pagado.
+  const lista = r2(lineas.reduce((s, l) => s + (Number(l.lista) > 0 ? Number(l.lista) : Number(l.pagado)) * l.cantidad, 0))
+  const unidades = lineas.reduce((s, l) => s + Number(l.cantidad), 0)
   const costo = r2(lineas.reduce((s, l) => s + Number(l.costo ?? 0) * l.cantidad, 0))
   const sinCosto = lineas.some((l) => !(Number(l.costo) > 0))
   const local = entrega === 'local', env = local ? 0 : Math.max(0, Number(envio) || 0)
   const referencia = local ? 0 : Math.max(0, Number(envioCosto) || 0) || env
   const gana = gananciaDe({ pagado, costo, envio: env, envioCosto, local, cobro })
-  const cupon = cien(pagado * Math.min(LIMITE_CUPON, Number(regla.cupon) || 0) / 100)
+  const cupon = cien(lista * Math.min(LIMITE_CUPON, Number(regla.cupon) || 0) / 100)
   const enviarOtro = r2(costo + referencia)
   const techo = uso === 'se_usa' ? Math.max(0, abajo(Math.min(gana, local ? gana : enviarOtro))) : 0
   const primera = uso === 'se_usa' ? Math.min(techo, cien(pagado * (Number(regla.plata) || 0) / 100)) : 0
   return {
-    pagado, costo, envio: env, envio_referencia: referencia, gana, sin_costo: sinCosto,
+    pagado, lista, unidades, costo, envio: env, envio_referencia: referencia, gana, sin_costo: sinCosto,
     local: ofreceLocal(entrega) ? { cuesta: costo } : null,
     cupon: { monto: cupon, cuesta: r2(cupon * regla.costoLista) },
     dinero: uso === 'se_usa' ? { primera, techo } : null,
@@ -147,18 +155,19 @@ export function frenoRespuesta(f, { respuesta, monto = null, codigo = null }, { 
   if (respuesta === 'enviar') return 'Enviar otro se carga haciendo el cambio con envío.'
   if (respuesta === 'local') return 'Cambiar en el local se carga haciendo el cambio en la Caja.'
   if (!respuestasDe(f).includes(respuesta)) return respuesta === 'mal_preparado' ? 'No es una respuesta de la falla.' : respuesta === 'dinero' ? 'Si no se puede usar, no hay devolución parcial.' : 'Es de otra provincia: no se le ofrece el local.'
-  const o = f.numeros?.oferta
+  const o = f.numeros?.oferta, ofr = f.numeros?.ofrecido
   if (respuesta === 'dinero') {
     const m = Number(monto)
     if (!(m > 0)) return 'Falta el monto.'
     // ⛔ dice el techo: es un número sólo para los admins (Bruno 20-dic).
     if (o?.dinero && m > o.dinero.techo + 0.5) return 'Pasa el máximo para devolver.'
-    if (o?.dinero && m > o.dinero.primera + 0.5 && !admin) return 'Más que la primera oferta lo autoriza Administración.'
+    const primera = ofr?.plata ?? o?.dinero?.primera
+    if (primera != null && m > primera + 0.5 && !admin) return 'Más que la primera oferta lo autoriza Administración.'
   }
   if (respuesta === 'cupon') {
     const m = Number(monto)
     if (!(m > 0)) return 'Falta el monto del cupón.'
-    if (o && m > o.pagado * LIMITE_CUPON / 100 + 0.5) return `El cupón llega hasta el ${LIMITE_CUPON}% de lo que pagó.`
+    if (o && m > topeCupon(o) + 0.5) return `El cupón llega hasta el ${LIMITE_CUPON}% del precio de lista.`
     // `resorty`: el código lo crea Resorty DESPUÉS de este freno (Bruno 21-dic, parte 6d) ⇒ ⛔ se pide escrito.
     if (!resorty && !String(codigo ?? '').trim()) return 'Falta el código del cupón.'
   }
@@ -183,4 +192,27 @@ export function frenoRevisar(f, { decision, uso = null, motivo = null, motivo_fa
   }
   if (decision === 'rechazar') return String(motivo ?? '').trim() ? null : 'Falta el motivo.'
   return 'Falta aceptar o rechazar.'
+}
+
+/**
+ * Los montos de la PROPUESTA (Bruno 21-dic: «eso caso por caso»): los de la regla, o los que pone Administración. Por qué ⛔, o null.
+ * Cupón: hasta el `LIMITE_CUPON`% de la lista. Plata (sólo si se puede usar): hasta el techo, que es no perder con la venta.
+ * @param {{ estado: string, uso?: string|null, numeros?: any, ofrecida_en?: any }} f
+ * @param {{ cupon?: number|null, plata?: number|null }} x
+ */
+export function frenoPropuesta(f, { cupon = null, plata = null } = {}, { admin = false } = {}) {
+  if (f.estado !== 'aceptada') return 'La falla no está aceptada.'
+  if (f.ofrecida_en) return 'La propuesta ya se envió.'
+  const o = f.numeros?.oferta
+  if (!o) return 'La falla no tiene oferta.'
+  const c = cupon == null ? o.cupon.monto : Number(cupon), d = plata == null ? (o.dinero?.primera ?? null) : Number(plata)
+  if (!(c > 0)) return 'Falta el monto del cupón.'
+  if (c > topeCupon(o) + 0.5) return `El cupón llega hasta el ${LIMITE_CUPON}% del precio de lista.`
+  if (f.uso === 'se_usa') {
+    if (!(d > 0)) return 'Falta el monto de la devolución.'
+    if (o.dinero && d > o.dinero.techo + 0.5) return 'Pasa el máximo para devolver.'
+  } else if (plata != null) return 'Si no se puede usar, no hay devolución parcial.'
+  const cambia = Math.abs(c - o.cupon.monto) > 0.5 || (f.uso === 'se_usa' && Math.abs(d - (o.dinero?.primera ?? 0)) > 0.5)
+  if (cambia && !admin) return 'Cambiar los montos lo autoriza Administración.'
+  return null
 }
