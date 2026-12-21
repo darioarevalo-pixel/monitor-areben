@@ -14,7 +14,7 @@
 import { depositosDe } from '../motor/stock/deposito.mjs'
 import { depositosALaVista } from '../lib/erp/stock-lista.core.js'
 import { createClient } from '@supabase/supabase-js'
-import { conLectura, cuerpoCorreo, filaDeARecibir, filaDeFalla, filaDeReclamo, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { conLectura, cuerpoCorreo, filaDeARecibir, filaDeFalla, filaDeReclamo, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
 import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
@@ -73,17 +73,20 @@ const SQL_CAMBIOS_EN_CURSO = `select c.id::text, c.venta_id::text, c.marca, c.mo
 async function deLaBaseErp(pg, marca) {
   const { hayFallaEnvio, fallasAbiertas } = await import('../motor/venta/falla-envio.mjs')
   const fallas = (await hayFallaEnvio(pg)) ? await fallasAbiertas(pg, LINEAS_DE[marca]) : []
+  // Los reclamos a terceros abiertos (sql/124, los del redespacho): Zattia trae también los de Stunned.
+  const terceros = (await Promise.all(LINEAS_DE[marca].map(async (l) => (await import('../motor/venta/reclamo-tercero.mjs')).reclamosAbiertos(pg, l)))).flat()
   const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
   const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_EN_CURSO, [LINEAS_DE[marca]])).rows : []
   const aRecibir = (await ventasARecibir(pg)).filter((v) => LINEAS_DE[marca].includes(v.marca))
   const depositos = aRecibir.length ? depositosALaVista(marca, (await Promise.all(LINEAS_DE[marca].map((linea) => depositosDe(pg, { linea })))).flat()) : []
-  const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id)])]
+  const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id), ...terceros.map((r) => r.venta_id)])]
   const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
   const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
   return [
     ...fallas.map((f) => filaDeFalla({ ...f, ...deVenta(f.venta_id) })),
+    ...terceros.map((r) => filaDeReclamoTercero({ ...r, ...deVenta(r.venta_id), pedido: r.pedido ?? deVenta(r.venta_id).pedido })),
     ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
-      salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
+      redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
       sale: lineas.filter((l) => l.lado === 'sale'), entra: lineas.filter((l) => l.lado === 'entra') })),
     // Para resolverla en el panel con la MISMA ventana de Stock › A recibir (Bruno 21-dic: «se puede hacer lo mismo, pero centralizado»).
     ...aRecibir.map((v) => ({ ...filaDeARecibir(v), vuelta: v, depositos })),

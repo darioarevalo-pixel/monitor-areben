@@ -50,7 +50,8 @@ async function delCorreo(codigo, fetchFn) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': 'Mozilla/5.0' }, body: `action=ecommerce&id=${encodeURIComponent(codigo)}` })
     const filas = r.ok ? leerHistoriaCorreo(await r.text()) : []
     if (!filas.length) return {}
-    return { entregada: situacionDe(filas).situacion === 'entregado' ? new Date(filas[0].instante).toISOString() : null, salio: new Date(filas.at(-1).instante).toISOString() }
+    const sit = situacionDe(filas).situacion
+    return { entregada: sit === 'entregado' ? new Date(filas[0].instante).toISOString() : null, salio: new Date(filas.at(-1).instante).toISOString(), correo: sit }
   } catch { return {} }
 }
 
@@ -61,12 +62,13 @@ async function delCorreo(codigo, fetchFn) {
 export async function fechasDe(v, deps) {
   const o = await envioEnTN(v.tienda, v.tn_id, deps)
   let entregada = o?.estado === 'delivered' || ENTREGADAS.includes(v.estado_tn) ? o?.despachado_en ?? null : null
-  let salio = null
-  if (!entregada && o?.tracking && !/andreani/i.test(String(o.opcion ?? ''))) ({ entregada = null, salio = null } = await delCorreo(o.tracking, deps.fetchFn ?? fetch))
-  return { entregada, salio: entregada ? null : salio ?? v.empaquetada_en ?? null, envio: o?.opcion ?? null }
+  let salio = null, correo = null
+  if (!entregada && o?.tracking && !/andreani/i.test(String(o.opcion ?? ''))) ({ entregada = null, salio = null, correo = null } = await delCorreo(o.tracking, deps.fetchFn ?? fetch))
+  // `tracking` y `correo` (la situación según el Correo): los usa el REDESPACHO (`api/_erp-redespacho.js`).
+  return { entregada, salio: entregada ? null : salio ?? v.empaquetada_en ?? null, envio: o?.opcion ?? null, tracking: o?.tracking ?? null, correo }
 }
 
-const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.deposito, o.tienda, o.tn_id::text, o.numero::text as numero_tn, o.estado as estado_tn, o.envio_tipo,
+const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.total::float, v.tipo, v.origen, v.prueba, v.deposito, o.tienda, o.tn_id::text, o.numero::text as numero_tn, o.estado as estado_tn, o.envio_tipo,
     (select min(m.ocurrido_en) from stock_movimiento m where m.tipo = 'armado' and m.clave like 'tn:' || o.tienda || ':' || o.tn_id::text || ':%') as empaquetada_en
   from venta v left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text where v.id = $1 and v.marca = any($2)`
 const SQL_LINEAS = `select l.id::text, l.n, l.product_id::text, l.size_id::text, l.sku, (l.importe / l.cantidad)::float as precio, p.nombre as nombre_erp, va.talle,
@@ -87,7 +89,7 @@ const leerVenta = (marca, id, deps) => deps.conMotor(marca, 'Cambio con envío �
  * La venta, sus productos, el catálogo y las fechas. 🔑 TODO A LA VEZ, cada lectura con su conexión: son ~30 consultas cortas y la base de BDI
  * está lejos del servidor, así que en fila se pagaba el viaje 30 veces (📏 18-dic). `stock: false` (al guardar) ⛔ lee el disponible.
  */
-async function leerTodo(marca, id, deps, { stock }) {
+export async function leerTodo(marca, id, deps, { stock }) {
   const venta = leerVenta(marca, id, deps)
   // Con una sola marca en la base ⛔ se espera a la venta para saber de qué tienda es el catálogo.
   const tienda = LINEAS_DE[marca]?.length === 1 ? Promise.resolve(LINEAS_DE[marca][0]) : venta.then((r) => r.v?.marca ?? null)
@@ -108,7 +110,7 @@ async function leerTodo(marca, id, deps, { stock }) {
     const uno = { linea_id: l.id, sku: l.sku, precio: Number(l.precio), nombre: i?.nombre ?? l.nombre_erp ?? 'Sin nombre', valores: i?.valores ?? (l.talle ? [l.talle] : []), variant_id: i?.variant_id ?? null }
     return Array.from({ length: Math.max(0, Number(l.quedan) - (r.enCurso.get(l.id) ?? 0)) }, () => uno)
   })
-  return { v: r.v, productos, items, f: fechas }
+  return { v: r.v, productos, items, f: fechas, ...(stock ? { hay: hay.dato } : {}) }
 }
 
 /** Por qué esta venta ⛔ se cambia con envío, o null. */

@@ -65,6 +65,8 @@ export function leerPrecarga(v) {
  * @param {{ marca: any, camino: any, transporte: any, envio: any, sale: any, motivo?: string | null, detalle?: any }} x
  */
 export function frenoRetorno({ marca, camino, transporte, envio, sale, motivo = null, detalle = null }) {
+  // El REDESPACHO ⛔ es una logística inversa: lo que vuelve es el paquete original, que el correo devuelve solo.
+  if (esRedespacho({ motivo, detalle })) return null
   if (camino === 'inversa' && transporte && transporte !== 'Andreani') return 'La logística inversa es sólo por Andreani.'
   // En una falla, si vuelve lo decide Administración al revisarla (Bruno 19-dic: «en Zattia lo define Administración»).
   if (camino !== 'novuelve' || marca === 'bdi' || esFalla({ motivo, detalle })) return null
@@ -74,6 +76,18 @@ export function frenoRetorno({ marca, camino, transporte, envio, sale, motivo = 
 /** ¿Es el «Enviar otro» de una FALLA (parte 6c)? Lleva el motivo y la falla de donde salió. */
 export const esFalla = (c) => c?.motivo === MOTIVO_FALLA && !!c?.detalle?.falla?.id
 export const MOTIVO_FALLA = 'Falla'
+
+/**
+ * EL REDESPACHO (Bruno 21-dic, punto 1010 «Reenvíos y pérdidas»): volver a mandarle a la clienta lo que ⛔ le llegó. Es un cambio con envío
+ * del MISMO producto al MISMO precio (la diferencia da 0) con el envío a cargo nuestro (gasto al salir, como la falla). «Con retorno» espera
+ * el paquete original (camino `inversa`, su código en `seguimiento_vuelta`); «Sin retorno», `novuelve` (gasto de post-venta al salir).
+ * Sólo si el pedido salió y ⛔ se entregó (eso lo mira el monitor con Tienda Nube y el Correo). ⛔ por falla: la cubre «Registrar falla».
+ */
+export const MOTIVO_REDESPACHO = 'Redespacho'
+export const MOTIVOS_DE_REDESPACHO = { no_retiro: 'No lo retiró', perdido: 'Se perdió en el camino' }
+export const esRedespacho = (c) => c?.motivo === MOTIVO_REDESPACHO && !!MOTIVOS_DE_REDESPACHO[c?.detalle?.redespacho?.motivo]
+/** El envío lo pagamos nosotros (⛔ se le cobra a la clienta): va a gasto al salir. */
+export const envioNuestro = (c) => esFalla(c) || esRedespacho(c)
 
 /** ¿Este cambio todavía espera el producto viejo? */
 export const esperaVuelta = (c) => c.estado === 'en_curso' && c.camino !== 'novuelve' && !c.recibido_en && !c.no_volvio_en
@@ -129,7 +143,7 @@ export function plataDelCambio({ estado, envio = null, forma = null, diferencia,
   const neta = pesos(bruta - bonificado), debe = neta > 0
 
   const restante = pesos(Math.max(neta - cubierto, 0)), d = diferenciaConForma(restante, forma)
-  const faltaEnvio = enCurso && envio != null && !deFalla ? pesos(Math.max(num(envio) - pagado.envio, 0)) : 0
+  const faltaEnvio = enCurso && envio != null && !envioNuestro({ motivo, detalle }) ? pesos(Math.max(num(envio) - pagado.envio, 0)) : 0
   const faltaDif = enCurso && restante > 0 && forma ? pesos(Math.max(d.monto - pagado.diferencia, 0)) : 0
   const transferencia = { envio: faltaEnvio, diferencia: forma === 'Transferencia' ? faltaDif : 0 }
 
@@ -144,6 +158,8 @@ export function plataDelCambio({ estado, envio = null, forma = null, diferencia,
     pagado, devuelto,
     /** Falla: el envío es nuestro y lo bonificado de la diferencia (a lista). */
     falla: deFalla ? { envio_nuestro: envio == null ? null : num(envio), bonificado } : null,
+    /** Redespacho: el envío es nuestro. */
+    redespacho: esRedespacho({ motivo, detalle }) ? { envio_nuestro: envio == null ? null : num(envio) } : null,
     /** Pagado con saldo a favor o gift card, a precio de lista; y lo que todavía pueden cubrir. */
     cubierto, por_cubrir: enCurso ? pesos(Math.max(restante - pagado.diferencia / (1 - d.porcentaje / 100), 0)) : 0,
     diferencia: debe ? { lista: neta, forma, ...d } : null,

@@ -102,7 +102,7 @@ describe('la consulta al Correo (con un fetch falso: ⛔ se le pega al Correo de
 })
 
 // ── PARTE 2 (21-dic): lo que ya existe en otras pantallas, junto en el panel. Los casos son los de producción del 21-dic. ──
-import { conLectura, filaDeARecibir, filaDeFalla, filaDeReclamo, filasDeCambio, numeroReclamo, transporteDe } from '@/lib/erp/posventa.core.js'
+import { conLectura, filaDeARecibir, filaDeFalla, filaDeReclamo, filaDeReclamoTercero, filasDeCambio, numeroReclamo, transporteDe } from '@/lib/erp/posventa.core.js'
 import { datosPosventa } from '../api/_erp-posventa.js'
 
 describe('las filas de otras pantallas', () => {
@@ -134,6 +134,17 @@ describe('las filas de otras pantallas', () => {
     expect(porPedido(xs)).toHaveLength(1)
     expect(filasDeCambio({ ...c, camino: 'novuelve' }).map((x) => x.envio)).toEqual(['despachado'])
     expect(filasDeCambio({ ...c, recibido_en: '2026-12-20T00:00:00Z' }).map((x) => x.envio)).toEqual(['despachado'])
+  })
+  it('el REDESPACHO (Bruno 21-dic): el cambio con motivo «Redespacho» se nombra así, con su motivo', () => {
+    const xs = filasDeCambio({ id: 'c2', venta_id: 'v9', marca: 'zattia', motivo: 'Redespacho', redespacho_motivo: 'no_retiro', numero: 12, camino: 'inversa', transporte: 'Correo Argentino', creado_en: 'x',
+      seguimiento_vuelta: 'HC-585030905-AR', sale: [{ nombre: 'Corpiño · M' }], entra: [{ nombre: 'Corpiño · M' }] })
+    expect(xs.map((x) => [x.tipo, x.ref, x.motivo])).toEqual([['redespacho', 'Redespacho 12', 'No lo retiró'], ['redespacho', 'Redespacho 12', 'No lo retiró']])
+  })
+  it('el reclamo a terceros abierto ⇒ «Para revisar», de Administración, y abre la venta', () => {
+    const r = filaDeReclamoTercero({ id: 'r1', marca: 'stunned', venta_id: 'v9', venta: 7701, pedido: '7701', cliente: 'Paula', a: null, codigo: null, monto: 81190, estado: 'pendiente', creado_en: 'x', usuario: 'Local' })
+    expect(r).toMatchObject({ origen: 'reclamo_tercero', envio: 'revisar', tipo: 'redespacho', ref: 'Reclamo', etapa: 'Pendiente', responsable: 'administracion', motivo: '$ 81.190', abrir: { a: 'venta', id: 'v9', numero: 7701 } })
+    expect(estadoDe(r).clave).toBe('revisar')
+    expect(filaDeReclamoTercero({ ...r, id: 'r2', a: 'Envío Nube', codigo: 'EN-1', estado: 'presentado', monto: 100 })).toMatchObject({ ref: 'Reclamo a Envío Nube', etapa: 'Presentado', motivo: '$ 100 · EN-1' })
   })
   it('A recibir de Pedidos cancelados ⇒ sin código («Sin consulta»), abre A recibir', () => {
     const a = filaDeARecibir({ id: 'v2', numero: 33799, marca: 'bdi', pedido: 22619, cliente: 'Candela', motivo: 'Cancelado', anulada_en: '2026-11-17T00:00:00Z', lineas: [{ cantidad: 2 }, { cantidad: 3 }] })

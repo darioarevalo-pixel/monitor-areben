@@ -58,6 +58,12 @@ export async function cambiosParaLaFicha(db, ventaId) {
   const { cambiosEnvioDeVenta } = await import('../motor/venta/cambio-envio.mjs')
   const cambios = await cambiosEnvioDeVenta(db, ventaId)
   for (const c of cambios) if (c.estado !== 'cancelado' && c.plata?.favor?.estado === 'pendiente_devolucion') c.devolverPor = await porDondeDevolver(db, ventaId, c.plata.favor.medio_pct > 0)
+  // El REDESPACHO lleva su reclamo a terceros (sql/124): va pegado al cambio, así cada acción lo devuelve como lo lee la ficha.
+  if (cambios.some((c) => c.motivo === 'Redespacho')) {
+    const { reclamosDeVentas } = await import('../motor/venta/reclamo-tercero.mjs')
+    const reclamos = await reclamosDeVentas(db, [ventaId])
+    for (const c of cambios) if (c.motivo === 'Redespacho') c.reclamo = reclamos.find((r) => r.cambio_id === c.id) ?? null
+  }
   const cubre = cambios.filter((c) => c.plata?.por_cubrir > 0)
   if (cubre.length) {
     const { saldoDeCliente } = await motorPlata()
