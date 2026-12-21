@@ -11,7 +11,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { DEVOLUCIONES, FORMAS_DEVOLUCION, RESPUESTAS, USOS, cancelaFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
+import { DEVOLUCIONES, FORMAS_DEVOLUCION, fechaVenceCupon, RESPUESTAS, USOS, cancelaFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
@@ -320,7 +320,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
   const pideMonto = respuesta === 'cupon' || respuesta === 'dinero'
   const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? primera) || (m > primera && !admin)))
   const vence = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('es-AR') }, [])
-  const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) : vence)
+  const fecha = (iso: string | null) => fechaVenceCupon(iso) ?? vence
   const redirige = respuesta === 'enviar' || respuesta === 'local'
   const guardar = async () => {
     if (respuesta === 'enviar') return onEnviarOtro()
