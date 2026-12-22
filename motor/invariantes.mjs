@@ -11,7 +11,7 @@
  */
 
 /** Lo que cada regla necesita para poder evaluarse: si falta una tabla, la regla se OMITE y la corrida lo dice. */
-const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio', devolucionCompra: 'devolucion_compra', correccionVuelta: 'venta_correccion_vuelta' }
+const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio', devolucionCompra: 'devolucion_compra', correccionVuelta: 'venta_correccion_vuelta', pedidoMayorista: 'pedido_mayorista' }
 // 🎁 La línea de una GIFT CARD (sql/120) ⛔ mueve el libro a propósito: ⛔ falta su movimiento al venderla ni al anularla.
 const NO_ES_GIFT = `not exists (select 1 from producto gp where gp.id = l.product_id and to_jsonb(gp) ->> 'clase' = 'gift_card')`
 
@@ -24,6 +24,12 @@ const DE_CAMBIO_ENVIO_SOLO = `coalesce(m.grupo, '') like 'cambio-envio:%'`
 const DE_DEVOLUCION_COMPRA = `coalesce(m.grupo, '') like 'devolucion-compra:%'`
 /** Lo que entra con `cambio_entra` sin una venta de cambio detrás: un cambio con envío o una devolución. */
 const DE_CAMBIO_ENVIO = `(${DE_CAMBIO_ENVIO_SOLO} or ${DE_DEVOLUCION_COMPRA})`
+/**
+ * El pedido MAYORISTA (Bruno 9-dic, ítem 847) ⛔ baja por renglón: baja por producto al escanearse, con la clave `<venta>:fuera:<talle>:<n>`
+ * (`bajarDelEstante`, lib/pedido/venta.mjs). Con su venta y ese producto en la venta es bueno; las CANTIDADES las mira `mayorista_mal_bajado`.
+ */
+const BAJA_MAYORISTA = `(m.tipo = 'venta' and m.clave like m.grupo || ':fuera:%' and exists (select 1 from venta v join venta_linea l on l.venta_id = v.id
+              where v.id::text = m.grupo and v.origen = 'mayorista' and l.product_id = m.product_id and l.size_id = m.size_id))`
 const TIPOS_DE_VENTA = `('venta', 'cambio_entra', 'cambio_sale')`
 
 /**
@@ -110,10 +116,11 @@ export const REGLAS = [
     titulo: 'Un movimiento de una variante que no está en el catálogo',
     gravedad: 'falla',
     necesita: [T.variante],
-    sql: `select m.linea || ' ' || m.product_id || '/' || m.size_id as ref, count(*) || ' movimiento(s), primero ' || min(m.origen_ref) as detalle
+    // Lo que quedó en 0 en ese depósito ⛔ es una falla: un producto cargado, corregido y borrado (BDI 7-dic: +10 y −10 en 18 s).
+    sql: `select m.linea || ' ' || m.product_id || '/' || m.size_id || ' · ' || m.deposito as ref, count(*) || ' movimiento(s), suman ' || sum(m.cantidad) || ', primero ' || min(m.origen_ref) as detalle
           from stock_movimiento m
           where not exists (select 1 from variante v where v.product_id = m.product_id and v.size_id = m.size_id)
-          group by m.linea, m.product_id, m.size_id`,
+          group by m.linea, m.product_id, m.size_id, m.deposito having sum(m.cantidad) <> 0`,
   },
   {
     id: 'venta_sin_movimiento',
@@ -143,9 +150,34 @@ export const REGLAS = [
                 case when m.tipo = 'anulacion' then 'anulación y la venta no está anulada' else m.tipo || ' sin renglón de venta' end as detalle
           from stock_movimiento m
           where m.origen = 'motor' and m.tipo in ('venta', 'cambio_entra', 'cambio_sale', 'anulacion') and not (m.tipo = 'cambio_entra' and ${DE_CAMBIO_ENVIO})
+            and not ${BAJA_MAYORISTA}
             and not exists (
               select 1 from venta v join venta_linea l on l.venta_id = v.id
               where v.id::text || ':' || l.id::text = m.clave and (m.tipo <> 'anulacion' or v.estado = 'anulada'))`,
+  },
+  {
+    id: 'mayorista_mal_bajado',
+    titulo: 'Un pedido mayorista que bajó del stock otra cantidad que la de su venta (o de otro depósito)',
+    gravedad: 'falla',
+    necesita: [T.venta, T.linea, T.pedidoMayorista],
+    // Sin preparar puede ir por la mitad (baja a medida que se escanea); preparado o despachado, justo. Anulada, lo que falta volver lo dice
+    // «A recibir»/«A desarmar»: acá sólo que ⛔ entre de más. `to_jsonb`: la base sin la sql/064 ⛔ tiene `venta_id` en el pedido.
+    sql: `with v as (
+            select v.id, v.numero, v.marca, v.deposito, v.estado, exists (select 1 from pedido_mayorista p
+                where to_jsonb(p) ->> 'venta_id' = v.id::text and coalesce(to_jsonb(p) ->> 'preparado_en', to_jsonb(p) ->> 'despachado_en') is not null) as preparado
+            from venta v where v.origen = 'mayorista' and not v.prueba and v.gn_sale_id is null
+              and (v.detalle->>'stock_por_armado' = 'true' or exists (select 1 from stock_movimiento f where f.grupo = v.id::text and f.clave like v.id::text || ':fuera:%'))
+          ), lleva as (
+            select v.id, l.product_id, l.size_id, sum(l.cantidad)::int as n from v join venta_linea l on l.venta_id = v.id where l.size_id is not null group by 1, 2, 3
+          ), bajo as (
+            select v.id, m.product_id, m.size_id, -sum(m.cantidad)::int as n, bool_or(m.deposito <> v.deposito or m.linea <> v.marca) as otro
+            from v join stock_movimiento m on m.origen = 'motor' and m.grupo = v.id::text group by 1, 2, 3
+          )
+          select 'venta ' || v.numero || ' (' || v.marca || ') ' || x.product_id || '/' || x.size_id as ref,
+                 case when x.otro then 'salió de otro depósito o marca' else 'bajó ' || x.bajo || ' y lleva ' || x.lleva end as detalle
+          from (select id, product_id, size_id, coalesce(lleva.n, 0) as lleva, coalesce(bajo.n, 0) as bajo, coalesce(bajo.otro, false) as otro
+                from lleva full join bajo using (id, product_id, size_id)) x join v on v.id = x.id
+          where x.otro or x.bajo < 0 or (v.estado = 'confirmada' and (x.bajo > x.lleva or (v.preparado and x.bajo <> x.lleva)))`,
   },
   {
     id: 'cambio_recibido_sin_stock',
