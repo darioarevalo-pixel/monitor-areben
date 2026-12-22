@@ -1665,14 +1665,15 @@ export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'fal
 // ── LA DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic-2026; `lib/erp/devolucion.core.js`, motor sql/127, `api/_erp-devolucion.js`). ──
 export type OpcionDevolucion = { k: 'cupon' | 'vuelve' | 'queda'; t: string; recibe: string; deja: number; noVa?: boolean }
 export type NumerosDevolucion = {
-  pagado: number; lista: number; costo: number | null; gana: number | null; sale: boolean; etiqueta: number; etiquetaMedida: boolean
+  /** `precio`: con cuánto se vendió, antes de cupón y forma de pago (de ahí sale el cupón). `sale`: alguno tenía precio promocional. */
+  pagado: number; lista: number; precio?: number; costo: number | null; gana: number | null; sale: boolean; etiqueta: number; etiquetaMedida: boolean
   /** Los productos sin costo cargado: con alguno, ⛔ se calcula (ganancia, opciones ni si vuelve). */
   sinCosto: string[]
   cupon: { pct: number; monto: number; cuesta: number }; vuelve: boolean | null; por: string; ofrece: string[]; opciones: OpcionDevolucion[]
 }
 export type Devolucion = {
   id: string; marca: string; venta_id: string; venta_numero: number; venta_cuando?: string; pedido?: string | null; cliente?: string | null
-  estado: 'solicitada' | 'propuesta' | 'etiqueta' | 'vuelve' | 'revisar' | 'pendiente' | 'devuelta' | 'cupon' | 'reenviar' | 'cancelada'
+  estado: 'solicitada' | 'propuesta' | 'etiqueta' | 'vuelve' | 'revisar' | 'pendiente' | 'devuelta' | 'cupon' | 'reenviar' | 'reenviada' | 'cancelada'
   lineas: Array<{ linea_id: string; nombre: string; cantidad: number; pagado: number; lista: number; costo: number | null; sale?: boolean }>
   numeros: NumerosDevolucion; nota: string | null; medio: string | null
   respuesta: 'cupon' | 'plata' | null
@@ -1680,7 +1681,9 @@ export type Devolucion = {
   vuelve?: boolean | null; via: 'correo' | 'andreani' | 'local' | null; seguimiento: string | null; etiqueta_costo: number | null
   /** Desde cuándo se espera el producto: a los 20 días sin llegar, se cancela sola. */
   etiqueta_en?: string | null
-  recibido: { donde: 'local' | 'deposito'; deposito?: string; como: 'bien' | 'usado' | 'falla'; decision?: 'reenviar' | 'parte' | 'todo' | null; monto?: number | null; nota?: string | null; en?: string; por?: string; ajuste?: number } | null
+  recibido: { donde: 'local' | 'deposito'; deposito?: string; como: 'bien' | 'usado' | 'falla'; decision?: 'reenviar' | 'parte' | 'todo' | null; monto?: number | null; nota?: string | null; en?: string; por?: string; ajuste?: number
+    /** «Reenviar sin devolver»: cómo salió (o que la retira en el local). */
+    reenvio?: { via: 'correo' | 'andreani' | 'local'; codigo: string | null; costo: number | null; en?: string; por?: string } } | null
   cupon: { codigo: string; monto: number; vence: string | null } | null; devuelto: { tipo: 'completa' | 'parcial'; monto: number; forma: string; en: string } | null
   usuario: string; creado_en: string; eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
 }
@@ -1690,13 +1693,15 @@ export type DatosDevolucion = {
   confirmar?: boolean; comprada?: string
   envio: number; envioCosto: number; local: boolean; cobro: { total: number; comision: number; plataforma: number; sin_comision?: number } | null
   /** Por unidad; `quedan`: las unidades que se pueden devolver. El costo, sólo para los admins. */
-  productos: Array<{ linea_id: string; nombre: string; pagado: number; lista: number; costo: number | null; sale?: boolean; quedan: number }>
+  productos: Array<{ linea_id: string; nombre: string; pagado: number; lista: number; costo: number | null; sale?: boolean; quedan: number
+    /** Las piezas del mismo conjunto (la bikini) llevan la misma `k`: se devuelven juntas. */
+    conjunto?: { k: number; nombre: string } | null }>
   /** Las opciones para lo elegido (sin `lineas`, todo), calculadas en el servidor; sin costos para quien ⛔ es admin. */
   numeros: NumerosDevolucion | null
 }
 export const leerDevolucion = (marca: MarcaErp, ventaId: string, lineas?: string) =>
   pedir<DatosDevolucion>(null, `&vista=devolucion&marca=${marca}&id=${ventaId}${lineas ? `&lineas=${encodeURIComponent(lineas)}` : ''}`, 'No se pudo leer la venta.')
-export const accionDevolucion = (accion: 'devolucion-crear' | 'devolucion-propuesta' | 'devolucion-responder' | 'devolucion-etiqueta' | 'devolucion-recibir' | 'devolucion-revisar' | 'devolucion-devuelta' | 'devolucion-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
+export const accionDevolucion = (accion: 'devolucion-crear' | 'devolucion-propuesta' | 'devolucion-responder' | 'devolucion-etiqueta' | 'devolucion-recibir' | 'devolucion-revisar' | 'devolucion-reenviar' | 'devolucion-devuelta' | 'devolucion-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ devolucion: Devolucion }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
 
 // ── POSVENTA (Bruno 21-dic-2026; `api/_erp-posventa.js`, motor sql/123) ──

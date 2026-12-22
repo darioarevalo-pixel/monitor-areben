@@ -12,6 +12,7 @@
  *   POST { accion: 'devolucion-etiqueta', marca, id, ref, via, codigo?, costo? }                                  (`cambiar`)
  *   POST { accion: 'devolucion-recibir', marca, id, ref, donde, como, decision?, monto?, nota? }   entra al stock (`desarmar`)
  *   POST { accion: 'devolucion-revisar', marca, id, ref, decision, monto? }    la que llegó con falla               (`revisar-falla`)
+ *   POST { accion: 'devolucion-reenviar', marca, id, ref, via, codigo?, costo? }   «Reenviar sin devolver»: salió o la retira (`desarmar`)
  *   POST { accion: 'devolucion-devuelta', marca, id, ref, monto, forma, nota? }   la plata ya devuelta (completa o parcial sale del monto) (`revisar-falla`)
  *   POST { accion: 'devolucion-cancelar', marca, id, ref, nota? }                                                (`cambiar`)
  *
@@ -23,26 +24,28 @@ import { fechasDe } from './_erp-cambio-envio.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
 import { abrirTareaDevolucionCompra, cerrarTareaDevolucionCompra } from './_erp-tarea-devolucion.js'
 import { devolucionSinCostos, numerosSinCostos, recibidaCargada, tipoPorMonto } from '../lib/erp/devolucion.core.js'
-import { opcionesDe, pagadoDeLineas, plazoDeDevolucion } from '../motor/venta/devolucion-compra.core.mjs'
+import { conjuntosDe } from '../motor/venta/conjuntos.mjs'
+import { CERRADAS, conPromocional, opcionesDe, pagadoDeLineas, plazoDeDevolucion } from '../motor/venta/devolucion-compra.core.mjs'
 import { cuponResorty } from '../motor/venta/falla-cupon.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
-export const ACCIONES_DEVOLUCION = ['devolucion-crear', 'devolucion-propuesta', 'devolucion-responder', 'devolucion-etiqueta', 'devolucion-recibir', 'devolucion-revisar', 'devolucion-devuelta', 'devolucion-cancelar']
+export const ACCIONES_DEVOLUCION = ['devolucion-crear', 'devolucion-propuesta', 'devolucion-responder', 'devolucion-etiqueta', 'devolucion-recibir', 'devolucion-revisar', 'devolucion-reenviar', 'devolucion-devuelta', 'devolucion-cancelar']
 const ENTREGADAS = ['entregado', 'retirado']
 /** Ya salió de nuestras manos (o estaba por salir): la clienta puede tenerla aunque nadie la marcó entregada (Bruno 22-dic). */
 const PUEDE_TENERLA = ['listo', 'despachado']
-const SALE_SI = 1.05
 
-const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.ocurrida_en, v.subtotal::float, v.total::float, o.tienda, o.tn_id::text,
+const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.ocurrida_en, v.subtotal::float, v.total::float, v.detalle, o.tienda, o.tn_id::text,
     o.numero::text as numero_tn, o.estado as estado_tn, o.envio_tipo, o.envio::float, o.envio_costo::float,
     (select string_agg(distinct c.nombre, ', ') from venta_pago p join cuenta_cobro c on c.id = p.cuenta_cobro_id where p.venta_id = v.id and p.monto > 0) as medio
   from venta v left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text where v.id = $1 and v.marca = any($2)`
-/** Cada línea con lo que queda (lo vendido menos lo cambiado), su costo y el precio Online vigente cuando se vendió (la lista, para el SALE). */
-const SQL_LINEAS = `select l.id::text, l.n, coalesce(p.nombre, 'Sin nombre') as nombre, va.talle, l.cantidad, l.precio::float, l.importe::float, l.costo_unitario::float as costo,
+/** Cada línea con lo que queda (lo vendido menos lo cambiado), su costo y los precios vigentes cuando se vendió: el de lista (`online`) y el promocional (`oferta`). */
+const SQL_LINEAS = `select l.id::text, l.n, l.product_id::text, l.size_id::text, coalesce(p.nombre, 'Sin nombre') as nombre, va.talle, l.cantidad, l.precio::float, l.importe::float, l.costo_unitario::float as costo,
     (select pp.precio::float from producto_precio pp where pp.marca = v.marca and pp.product_id = l.product_id and pp.lista = 'online' and pp.vigente_desde <= v.ocurrida_en
       order by pp.vigente_desde desc, pp.creada_en desc limit 1) as online,
+    (select pp.precio::float from producto_precio pp where pp.marca = v.marca and pp.product_id = l.product_id and pp.lista = 'oferta' and pp.vigente_desde <= v.ocurrida_en
+      order by pp.vigente_desde desc, pp.creada_en desc limit 1) as promocional,
     l.cantidad + coalesce((select sum(d.cantidad) from venta_linea d join venta c on c.id = d.venta_id where d.linea_origen_id = l.id and c.estado = 'confirmada'), 0)::int as quedan
   from venta_linea l join venta v on v.id = l.venta_id left join producto p on p.empresa_id = v.empresa_id and p.id = l.product_id
     left join variante va on va.empresa_id = v.empresa_id and va.product_id = l.product_id and va.size_id = l.size_id
@@ -68,7 +71,7 @@ async function leer(marca, id, deps) {
     const hay = await hayDevolucionCompra(pg)
     const usadas = hay ? (await pg.query(`select l.venta_linea_id::text as id, sum(l.cantidad)::int as n from devolucion_compra_linea l join devolucion_compra d on d.id = l.devolucion_id
       where d.venta_id = $1 and d.estado <> 'cancelada' group by 1`, [id])).rows : []
-    const abierta = hay ? (await pg.query(`select 1 from devolucion_compra where venta_id = $1 and estado not in ('devuelta', 'cupon', 'reenviar', 'cancelada') limit 1`, [id])).rows.length > 0 : false
+    const abierta = hay ? (await pg.query(`select 1 from devolucion_compra where venta_id = $1 and estado <> all($2) limit 1`, [id, CERRADAS])).rows.length > 0 : false
     const [c] = (await pg.query(`select coalesce(sum(monto), 0)::float as total, coalesce(sum(comision), 0)::float as comision from venta_pago where venta_id = $1`, [id])).rows
     return { v, lineas, usadas: new Map(usadas.map((x) => [x.id, x.n])), abierta, cobro: c }
   })
@@ -76,13 +79,20 @@ async function leer(marca, id, deps) {
   return { ...r, f: await fechasDe(r.v, deps) }
 }
 
-/** Los productos que se pueden devolver, con lo pagado sin el envío, la lista y si estaba en sale. */
+/** El conjunto (la bikini) de una línea: `{ k, nombre }` o null. Se devuelve ENTERO (Bruno 22-dic): la ventana lo elige junto y el motor lo exige. */
+function conjuntoDe(l, conjuntos) {
+  const i = conjuntos.findIndex((c) => (c.piezas || []).some((p) => Number(p.product_id) === Number(l.product_id) && Number(p.size_id) === Number(l.size_id)))
+  return i < 0 ? null : { k: i + 1, nombre: conjuntos[i].nombre || 'Conjunto' }
+}
+
+/** Los productos que se pueden devolver, con lo pagado sin el envío, el precio con que se vendió, la lista y si tenía precio promocional. */
 function productosDe(r) {
   const pag = pagadoDeLineas(r.lineas, { subtotal: r.v.subtotal, total: r.v.total, envio: Number(r.v.envio) || 0 })
+  const conjuntos = conjuntosDe(r.v)
   return r.lineas.map((l, i) => {
-    const unidad = Number(l.precio) || Number(l.importe) / l.cantidad, lista = Math.max(unidad, Number(l.online) || 0)
-    return { linea_id: l.id, nombre: nombreDe(l), pagado: Math.round((pag[i] / l.cantidad) * 100) / 100, lista: Math.round(lista * 100) / 100, costo: l.costo == null ? null : Number(l.costo),
-      sale: lista > unidad * SALE_SI, quedan: Math.max(0, Math.min(Number(l.quedan), Number(l.cantidad)) - (r.usadas.get(l.id) ?? 0)) }
+    const unidad = Number(l.precio) || Number(l.importe) / l.cantidad, lista = Number(l.online) > 0 ? Number(l.online) : unidad
+    return { linea_id: l.id, nombre: nombreDe(l), pagado: Math.round((pag[i] / l.cantidad) * 100) / 100, precio: Math.round(unidad * 100) / 100, lista: Math.round(lista * 100) / 100, costo: l.costo == null ? null : Number(l.costo),
+      sale: conPromocional({ lista: l.online, promocional: l.promocional }), conjunto: conjuntoDe(l, conjuntos), quedan: Math.max(0, Math.min(Number(l.quedan), Number(l.cantidad)) - (r.usadas.get(l.id) ?? 0)) }
   }).filter((p) => p.quedan > 0)
 }
 
@@ -158,6 +168,7 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
       : accion === 'devolucion-etiqueta' ? m.etiquetaDevolucion(pg, { ...e, via: body.via, codigo: body.codigo, costo: body.costo })
       : accion === 'devolucion-recibir' ? m.recibirDevolucion(pg, { ...e, donde: body.donde, como: body.como, decision: body.decision, monto: body.monto, nota: body.nota })
       : accion === 'devolucion-revisar' ? m.revisarDevolucion(pg, { ...e, decision: body.decision, monto: body.monto })
+      : accion === 'devolucion-reenviar' ? m.reenviarDevolucion(pg, { ...e, via: body.via, codigo: body.codigo, costo: body.costo })
       : accion === 'devolucion-devuelta' ? m.devueltaDevolucion(pg, { ...e, tipo: tipoPorMonto(await m.unaDevolucion(pg, id), body.monto), monto: body.monto, forma: body.forma, nota: body.nota })
         : m.cancelarDevolucion(pg, { ...e, nota: body.nota })))
   if (r.ok && !r.ya_existia) await tareaDe(accion, r, deps)
