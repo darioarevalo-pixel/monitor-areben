@@ -32,6 +32,7 @@ import agenda from './_agenda.js';
 import vigiaErp from './_vigia-erp.js';
 import parteBdi from './_parte-bdi.js';
 import cajaAtar from './_caja-atar.js';
+import relojDevolucion from './_erp-devolucion.js';
 import mpAviso from './_mp-aviso.js';
 import syncTn from './_sync-tn.js';
 import metaRentabilidad from './_meta-rentabilidad.js';
@@ -271,6 +272,7 @@ const RECURSOS = {
   'parte-bdi': parteBdi,
   // Ata a su pago de MP las ventas de la Caja cobradas con comprobante (4-dic). Sin sesión: el cron, con CRON_SECRET.
   'caja-atar': cajaAtar,
+  'erp-devolucion': relojDevolucion,
   // Los avisos de Mercado Pago (ítem 954, 13-dic): «llegó un pago» ⇒ se lee por id y la Caja lo ve sin esperar la
   // búsqueda. 🔴 Sin sesión: lo llama MP, con la firma de la clave de cada cuenta. ⚠️ Cada cuenta de MP tiene cargada
   // `/api/datos?recurso=mp-aviso&cuenta=<id>`: cambiarle el nombre apaga los avisos sin que falle nada acá.

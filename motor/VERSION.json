@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "4f5389a3a405f6f0ce10b9fea4faf0b2c52b29c6",
-  "traido_en": "2026-12-21T23:02:46.344Z",
+  "commit": "4a1851b4371fa1f7180f9e18dc5782a00eaa0b95",
+  "traido_en": "2026-12-22T00:27:21.564Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -35,7 +35,7 @@
     "ext/tokens.mjs": "d2f44970dfa9097e560ce38385515e6976e9aad1a730cbaa1e481611bf44a2d2",
     "ficha-ingresos.mjs": "38aaf1920b1462dcc7a04c67e325466719216a13801712b5c18ca8db2134894d",
     "gasto/gasto.mjs": "d5298f733e246194d4d254126d9e89c8686e64fbdcdfb37e64e8e43e88bdcd5a",
-    "invariantes.mjs": "a55e5ee478531a4ebda674c4ce71c55f5fb1a91343d2e1cc0ba32dd303f5d6b9",
+    "invariantes.mjs": "6902b2c2a9eef51e35484ed5168df5f6e3ba61e287b3393ea8c3530e3d7d3497",
     "llave-corte.mjs": "2c06cdffdf3778e1e18b39a48da6d181158f04807b57554d53eb0e197e3eab82",
     "ml/orden.mjs": "14e4ae1b408d09f87caf9bd4a85dedc26f7e3d4183e1ee2be9e8c92ab0fd6b94",
     "ml/stock.mjs": "909e7e0316030c267113776018f8de2f2afc73d394c983d513ad9d7419c0385f",
@@ -83,6 +83,8 @@
     "venta/correccion-medio.mjs": "752057d74dc41f852aeb062e7b9e27ef7bcd7affc651eb9cd68c1bbab7b90852",
     "venta/correccion.mjs": "3eb507b57014db9591ec7bd2dcfaed1c49010f73f8178001a815dfcab3aa0966",
     "venta/costo.mjs": "a69abcd98a827783f88dc9c3a22705710f7b349e050a9a5c11045e5d452d6fbb",
+    "venta/devolucion-compra.core.mjs": "7e815f98239ec91daa041f67cc18b5f7ca8e44bf3e2069242f51315da00a542d",
+    "venta/devolucion-compra.mjs": "04984241f5d7dd41d017253f22955bbd1d9641be2bdf15a9a9618985ed11fe4c",
     "venta/devolucion.core.mjs": "fb8cf4bd3357b27aa1fc34ea8a63c897686d9369e237dc318fe053439aee6ae2",
     "venta/diferencia.core.mjs": "85cdaf1f54386584ea6df72c78e98d0c300a126e6450b919e0d344da7680d25e",
     "venta/diferencia.mjs": "4cf2472cf43aa88c4ea0d3c753d87c509ffe35115597e0beb0c364fcd39788ea",

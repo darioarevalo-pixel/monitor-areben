@@ -75,8 +75,8 @@ export async function atarDeMarca(sb, store, { ahora, mailer, para }) {
 }
 
 const PG_DE_MARCA = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
-/** La conexión del motor de la marca para el cron (la misma forma que `conMotor` de `api/_erp.js`). */
-async function conMotor(marca, que, fn) {
+/** La conexión del motor de la marca para el cron (la misma forma que `conMotor` de `api/_erp.js`). La usa también el reloj de la devolución. */
+export async function conMotor(marca, que, fn) {
   const url = process.env[PG_DE_MARCA[marca]]
   if (!url) return { status: 409, error: `Falta ${PG_DE_MARCA[marca]}` }
   const { default: pg } = await import('pg')

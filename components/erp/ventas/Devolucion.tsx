@@ -18,7 +18,7 @@ import { useContext, useEffect, useState } from 'react'
 import { accionDevolucion, leerDevolucion, type DatosDevolucion, type Devolucion, type MarcaErp, type NumerosDevolucion } from '@/lib/erp/cliente'
 import {
   CERRADAS_DEVOLUCION, COMO_LLEGO, DECISION_USADO, DEVOLUCIONES, DONDE, ESTADOS_DEVOLUCION, FORMAS_DEVOLUCION, RESPUESTAS_DEVOLUCION, VIAS,
-  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, opcionesDe, pasosDevolucion, tipoDevolucionDev, vuelveDev,
+  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, pasosDevolucion, tipoDevolucionDev, vuelveDev,
 } from '@/lib/erp/devolucion.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
@@ -106,8 +106,18 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
   }, [marca, ventaId])
   const productos = d?.productos ?? []
   const todos = productos.length > 0 && productos.every((p) => elegidos[p.linea_id])
-  const lineas = productos.filter((p) => elegidos[p.linea_id]).map((p) => ({ ...p, cantidad: 1 }))
-  const n = d && lineas.length ? (opcionesDe({ marca: d.venta.marca, lineas, envio: d.envio, envioCosto: d.envioCosto, local: d.local, cobro: d.cobro }) as NumerosDevolucion) : null
+  const lineas = productos.filter((p) => elegidos[p.linea_id])
+  // Las opciones las calcula el SERVIDOR (los costos ⛔ viajan a quien no es admin): se piden otra vez si cambia lo elegido.
+  const [pedidos, setPedidos] = useState<Record<string, NumerosDevolucion | null>>({})
+  const clave = lineas.map((l) => l.linea_id).join(',')
+  const todo = !!d && clave === d.productos.map((p) => p.linea_id).join(',')
+  useEffect(() => {
+    if (!d || !clave || todo || clave in pedidos) return
+    let vivo = true
+    leerDevolucion(marca, ventaId, clave).then((x) => { if (vivo) setPedidos((p) => ({ ...p, [clave]: x.numeros })) }, () => { if (vivo) setPedidos((p) => ({ ...p, [clave]: null })) })
+    return () => { vivo = false }
+  }, [d, clave, todo, pedidos, marca, ventaId])
+  const n = !d || !clave ? null : todo ? d.numeros : pedidos[clave] ?? null
   const guardar = async () => {
     setTrabajando(true); setError(null)
     try { onHecho('Solicitud guardada: falta enviarle la propuesta.', (await accionDevolucion('devolucion-crear', marca, { ventaId, ref, lineas: lineas.map((l) => l.linea_id), nota: nota.trim() || null })).devolucion) }
@@ -131,7 +141,7 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
             <label key={p.linea_id} className="fe-prod">
               <input type="checkbox" checked={!!elegidos[p.linea_id]} onChange={(e) => setElegidos((x) => ({ ...x, [p.linea_id]: e.target.checked }))} />
               <span className="nom">{p.nombre}{p.sale && <span className="pill t-wa" style={{ marginLeft: 6 }}>Sale</span>}</span>
-              <span className="num">{plata(p.pagado)}{p.lista > p.pagado + 0.5 && <small className="mut" style={{ display: 'block', textDecoration: 'line-through' }}>{plata(p.lista)}</small>}</span>
+              <span className="num">{plata(p.pagado * p.quedan)}{p.lista > p.pagado + 0.5 && <small className="mut" style={{ display: 'block', textDecoration: 'line-through' }}>{plata(p.lista * p.quedan)}</small>}</span>
             </label>))}
         </div>
         {n && <><SinCosto n={n} /><SeOfrece n={n} cupon={n.cupon.monto} /></>}

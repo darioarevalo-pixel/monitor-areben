@@ -13,10 +13,11 @@
  * lectura se le pasa al motor. ⛔ Mueve stock ni plata: «Recibir» sólo cierra la incidencia.
  */
 import { createClient } from '@supabase/supabase-js'
-import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeDevolucionCerrada, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
 import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
+import { filaDeDevolucion } from '../lib/erp/devolucion.core.js'
 import { cfgFor } from './_reclamos.js'
 
 export const ACCIONES_POSVENTA = ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar']
@@ -68,7 +69,14 @@ const SQL_CAMBIOS_EN_CURSO = `select c.id::text, c.venta_id::text, c.marca, c.mo
     (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'nombre', l.nombre) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
   from cambio_envio c where c.estado = 'en_curso' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)`
 
-async function deLaBaseErp(pg, marca) {
+/** Las devoluciones de compras ya recibidas (sql/127), sólo a quien las ve (`veDevolucion`, lo dice `api/_erp.js`). */
+const devolucionesDe = async (pg, marcas, cerradas) => {
+  const m = await import('../motor/venta/devolucion-compra.mjs')
+  return cerradas ? m.devolucionesCerradas(pg, marcas, { dias: DIAS_CERRADAS }) : m.devolucionesAbiertas(pg, marcas)
+}
+const fecha = (x) => (x ? new Date(x).toISOString() : null)
+
+async function deLaBaseErp(pg, marca, conDevolucion = false) {
   const { hayFallaEnvio, fallasAbiertas, fallasPorDevolver } = await import('../motor/venta/falla-envio.mjs')
   // Las abiertas y las resueltas con plata sin devolver (Bruno 21-dic: «faltan trabajar en esas ordenes»).
   const fallas = (await hayFallaEnvio(pg)) ? [...await fallasAbiertas(pg, LINEAS_DE[marca]), ...await fallasPorDevolver(pg, LINEAS_DE[marca])] : []
@@ -81,6 +89,8 @@ async function deLaBaseErp(pg, marca) {
   const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
   return [
     ...fallas.map((f) => filaDeFalla({ ...f, ...deVenta(f.venta_id) })),
+    // La DEVOLUCIÓN trae su pedido y su clienta (Bruno 21-dic: abre la MISMA ficha de la venta).
+    ...(conDevolucion ? (await devolucionesDe(pg, LINEAS_DE[marca], false)).map((d) => filaDeDevolucion({ ...d, creado_en: fecha(d.creado_en), venta_cuando: fecha(d.venta_cuando) })) : []),
     ...terceros.map((r) => filaDeReclamoTercero({ ...r, ...deVenta(r.venta_id), pedido: r.pedido ?? deVenta(r.venta_id).pedido })),
     ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
       redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
@@ -99,7 +109,7 @@ const SQL_CAMBIOS_CERRADOS = `select c.id::text, c.venta_id::text, c.marca, c.mo
   from cambio_envio c where c.estado = 'cerrado' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)
     and c.actualizado_en >= now() - make_interval(days => $2::int) order by c.actualizado_en desc limit 300`
 
-async function cerradasDeLaBaseErp(pg, marca) {
+async function cerradasDeLaBaseErp(pg, marca, conDevolucion = false) {
   const { hayFallaEnvio, fallasCerradas } = await import('../motor/venta/falla-envio.mjs')
   const { hayIncidencias } = await import('../motor/posventa/incidencia.mjs')
   const marcas = LINEAS_DE[marca]
@@ -113,6 +123,7 @@ async function cerradasDeLaBaseErp(pg, marca) {
   return [
     ...incidencias.map((i) => filaDeIncidenciaCerrada({ ...i, creado_en: new Date(i.creado_en).toISOString(), cerrado_en: i.cerrado_en ? new Date(i.cerrado_en).toISOString() : null })),
     ...fallas.map((f) => filaDeFallaCerrada({ ...f, ...deVenta(f.venta_id), actualizado_en: f.actualizado_en ? new Date(f.actualizado_en).toISOString() : null })),
+    ...(conDevolucion ? (await devolucionesDe(pg, marcas, true)).map((d) => filaDeDevolucionCerrada({ ...d, creado_en: fecha(d.creado_en), actualizado_en: fecha(d.actualizado_en), venta_cuando: fecha(d.venta_cuando) })) : []),
     ...cambios.map(({ j, ...c }) => filaDeCambioCerrado({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, sale: [], entra: [],
       actualizado_en: c.actualizado_en ? new Date(c.actualizado_en).toISOString() : null })),
   ]
@@ -136,7 +147,7 @@ export async function datosPosventaCerradas({ marca }, deps) {
   if (!MARCAS_POSVENTA.includes(marca)) return mal('Todavía no disponible.')
   const faltan = []
   const [erp, rec] = await Promise.all([
-    deps.conMotor(marca, 'Posventa · cerradas', (pg) => cerradasDeLaBaseErp(pg, marca)).catch((e) => ({ status: 500, error: e.message })),
+    deps.conMotor(marca, 'Posventa · cerradas', (pg) => cerradasDeLaBaseErp(pg, marca, !!deps.conDevolucion)).catch((e) => ({ status: 500, error: e.message })),
     reclamosCerrados(marca, deps).catch(() => null),
   ])
   if (erp?.status) faltan.push('Incidencias, cambios y fallas')
@@ -163,7 +174,7 @@ const LEIDO = new Map()
 /** Las filas de las otras pantallas; si una no se puede leer, el panel sigue con las demás y lo dice (`faltan`). */
 async function otrasFuentes(marca, deps) {
   const faltan = []
-  const erp = await deps.conMotor(marca, 'Posventa · otras pantallas', (pg) => deLaBaseErp(pg, marca)).catch((e) => ({ status: 500, error: e.message }))
+  const erp = await deps.conMotor(marca, 'Posventa · otras pantallas', (pg) => deLaBaseErp(pg, marca, !!deps.conDevolucion)).catch((e) => ({ status: 500, error: e.message }))
   if (erp?.status) faltan.push('Cambios, fallas y A recibir')
   const rec = await reclamosAbiertos(marca, deps).catch(() => null)
   if (!rec) faltan.push('Reclamos')

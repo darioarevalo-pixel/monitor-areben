@@ -8,7 +8,8 @@
     { "path": "/api/datos?recurso=caja-atar&tarea=atar", "schedule": "*/5 * * * *" },
     { "path": "/api/datos?recurso=logistica&tarea=em-anotados", "schedule": "*/10 * * * *" },
     { "path": "/api/datos?recurso=ingresos-lectura&tarea=leer", "schedule": "40 * * * *" },
-    { "path": "/api/datos?recurso=ingresos-lectura&tarea=costos", "schedule": "10 * * * *" }
+    { "path": "/api/datos?recurso=ingresos-lectura&tarea=costos", "schedule": "10 * * * *" },
+    { "path": "/api/datos?recurso=erp-devolucion&tarea=vencidas", "schedule": "15 11 * * *" }
   ],
   "rewrites": [
     { "source": "/api/erp/ingreso", "destination": "/api/datos?recurso=oc-webhook" }

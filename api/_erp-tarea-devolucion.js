@@ -4,7 +4,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
-import { CAMPO_CAMBIO_ENVIO, CAMPO_DEVOLUCION, CAMPO_DIFERENCIA, tareaDeCambioEnvio, tareaDeDevolucion, tareaDeDiferencia } from '../lib/erp/tarea-devolucion.core.js'
+import { CAMPO_CAMBIO_ENVIO, CAMPO_DEVOLUCION, CAMPO_DEVOLUCION_COMPRA, CAMPO_DIFERENCIA, tareaDeCambioEnvio, tareaDeDevolucion, tareaDeDevolucionCompra, tareaDeDiferencia } from '../lib/erp/tarea-devolucion.core.js'
 import { hoyAR } from '../lib/agenda/correo-diario.core.js'
 
 /** La Agenda vive en la base de BDI (como `tareasDeAgenda`). */
@@ -32,6 +32,11 @@ export async function abrirTareaDevolucion(x, deps) {
 export const abrirTareaDiferencia = (x, deps) => abrirUna(x, CAMPO_DIFERENCIA, tareaDeDiferencia, deps)
 /** La de un cambio con envío (Bruno 17-dic): igual, una ABIERTA por venta. */
 export const abrirTareaCambioEnvio = (x, deps) => abrirUna(x, CAMPO_CAMBIO_ENVIO, tareaDeCambioEnvio, deps)
+
+/** La de una devolución de una compra ya recibida (Bruno 21-dic): una ABIERTA por venta. */
+export const abrirTareaDevolucionCompra = (x, deps) => abrirUna(x, CAMPO_DEVOLUCION_COMPRA, tareaDeDevolucionCompra, deps)
+/** Apaga la de la devolución de una compra. */
+export const cerrarTareaDevolucionCompra = ({ ventaId }, deps) => cerrarTareaDevolucion({ ventaId, campo: CAMPO_DEVOLUCION_COMPRA }, deps)
 
 async function abrirUna(x, campo, armar, deps) {
   try {
