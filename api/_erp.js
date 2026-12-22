@@ -1122,6 +1122,16 @@ export async function resolverVueltaPropia({ marca, body, usuario }) {
   const ventaId = String(body?.ventaId ?? '')
   if (!/^[0-9a-f-]{36}$/i.test(ventaId)) return { status: 400, error: 'Venta inválida' }
   const recibidas = body?.recibidas && typeof body.recibidas === 'object' && !Array.isArray(body.recibidas) ? body.recibidas : {}
+  // Un producto sacado de un carrito de Mercado Libre (motor sql/130): se resuelve su corrección, ⛔ la venta (sigue en pie).
+  if (body?.correccionId != null) {
+    if (!/^[0-9a-f-]{36}$/i.test(String(body.correccionId))) return { status: 400, error: 'Producto inválido' }
+    const { resolverCorreccionVuelta } = await import('../motor/venta/correccion-vuelta.mjs')
+    return conMotor(marca, 'A recibir', async (db) => {
+      const r = await resolverCorreccionVuelta(db, { correccion_id: String(body.correccionId), usuario: usuario || 'monitor', deposito: body?.deposito ? String(body.deposito) : undefined, recibidas, motivo: String(body?.motivo ?? '') })
+      if (!r.ok) return errorDelMotor(r)
+      return { ok: true, recibidas: r.recibidas, no_volvieron: r.no_volvieron, movimientos: r.movimientos, ajuste: r.ajuste }
+    })
+  }
   return conMotor(marca, 'A recibir', async (db, { resolverVuelta }) => {
     const [v] = (await db.query('select numero::text as numero from venta where id = $1', [ventaId])).rows
     if (v && enArreglo(marca, v.numero)) return { status: 409, error: `La venta ${v.numero} se arregla el Día de arreglos.` }

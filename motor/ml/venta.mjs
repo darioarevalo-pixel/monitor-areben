@@ -7,6 +7,7 @@
  *   - total = la suma de `total_amount` de esas órdenes (13/13 iguales; `paid_amount` trae el envío y ⛔ se usa);
  *   - sale del Depósito Minorista (`DEPOSITO_ONLINE.bdi`), canal Mercado Libre, cobra en la cuenta «Mercado Libre»;
  *   - el pago lleva la comisión REAL de ML (sql/068) y la venta la ficha del comprador (sql/085), como TN (Bruno, 15-nov).
+ * Un pack al que se le cae UNA orden ⇒ la venta sigue sin ese producto (`sacar`, `lib/ml/carrito.mjs`; Darío 21-dic, punto 3).
  * Un pack que se cae entero (todas sus órdenes canceladas) después de la venta ⇒ se anula.
  *
  * ⛔ se registra a medias: si una línea no tiene variante (seller_sku que ⛔ cruza) o falta la cuenta, el pack se SALTA y
@@ -14,7 +15,7 @@
  */
 import { varianteDeLineaTN } from '../tn/cruce.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
-import { claveGN } from './orden.mjs'
+import { claveGN, refDeOrden } from './orden.mjs'
 
 export const CUENTA_ML = 'Mercado Libre'
 const VIVA = (o) => o.status !== 'cancelled' && o.status !== 'invalid'
@@ -40,17 +41,18 @@ const pesos = (x) => Math.round(Number(x) * 100) / 100
  * @param {Array} p.ordenes   filas de `ml_orden` con `lineas` (filas de `ml_orden_linea`); todas las órdenes de cada pack
  * @param {object} p.indice   indiceDeVariantes del inventario
  * @param {Array} p.cuentas   `cuenta_cobro` de BDI
- * @param {Map<string, { id: string, estado: string }>} p.ya  las ventas `ml` que ya están, por `origen_ref`
+ * @param {Map<string, { id: string, estado: string, detalle?: any, refs?: string[] }>} p.ya  las ventas `ml` que ya están, por `origen_ref` (`refs`: las de sus correcciones)
  * @param {boolean | ((instante: string) => boolean)} [p.real]  la venta mueve el libro (`prueba: false`); por defecto PRUEBA.
  *   🔴 Una FUNCIÓN del instante del pack (cierre o creación; sin fecha, ahora): pagado ANTES del corte ⛔ entra real aunque
  *   se registre después (GN ya lo descontó; revisión 10-nov). Ver `planVentasTN`.
- * @returns {{ registrar: any[], anular: Array<{ venta_id: string, motivo: string, numero: string }>, saltadas: Record<string, string[]>, ya: number }}
+ * @returns {{ registrar: any[], sacar: Array<{ venta_id: string, pack: string, orden: string, productos: any[] }>, anular: Array<{ venta_id: string, motivo: string, numero: string }>, saltadas: Record<string, string[]>, ya: number }}
  */
 export function planVentasML({ ordenes, indice, cuentas, ya, real = false }) {
   const variante = varianteDeLineaTN(indice)
   const cuenta = cuentas.find((c) => c.nombre === CUENTA_ML && c.activa !== false) ?? null
   const registrar = []
   const anular = []
+  const sacar = []
   const saltadas = {}
   let yaEstan = 0
   const saltar = (motivo, clave) => (saltadas[motivo] = saltadas[motivo] || []).push(clave)
@@ -69,6 +71,17 @@ export function planVentasML({ ordenes, indice, cuentas, ya, real = false }) {
     if (!vivas.length) {
       if (existente && existente.estado !== 'anulada') anular.push({ venta_id: existente.id, numero: clave, motivo: `Mercado Libre: pack ${clave} cancelado` })
       continue
+    }
+    if (existente && existente.estado !== 'anulada') {
+      // Sólo la orden que ENTRÓ en la venta (la cancelada antes ⛔ está) y que todavía ⛔ se sacó.
+      const entraron = new Set((existente.detalle?.ml?.ordenes ?? []).map(String))
+      for (const o of os) {
+        if (VIVA(o) || !entraron.has(String(o.orden_id)) || (existente.refs ?? []).includes(refDeOrden(o.orden_id))) continue
+        sacar.push({ venta_id: existente.id, pack: clave, orden: String(o.orden_id), productos: (o.lineas || []).map((l) => {
+          const v = variante({ sku: l.seller_sku, barcode: null })
+          return { product_id: v ? Number(v.product_id) : null, size_id: v ? Number(v.size_id) : null, sku: l.seller_sku ?? null, cantidad: Number(l.cantidad), precio: pesos(l.precio) }
+        }) })
+      }
     }
     if (!vivas.every(PAGA)) continue // sin pagar ⇒ todavía ⛔ es venta
     if (existente) { yaEstan++; continue }
@@ -107,5 +120,5 @@ export function planVentasML({ ordenes, indice, cuentas, ya, real = false }) {
       detalle: { ml: { pack: clave, ordenes: vivas.map((o) => String(o.orden_id)), medio: vivas[0].medio ?? null, ...(comision != null ? { comision_en_pago: true } : {}) } },
     })
   }
-  return { registrar, anular, saltadas, ya: yaEstan }
+  return { registrar, sacar, anular, saltadas, ya: yaEstan }
 }

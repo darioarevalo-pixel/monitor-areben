@@ -4,7 +4,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
-import { CAMPO_CAMBIO_ENVIO, CAMPO_DEVOLUCION, CAMPO_DEVOLUCION_COMPRA, CAMPO_DIFERENCIA, tareaDeCambioEnvio, tareaDeDevolucion, tareaDeDevolucionCompra, tareaDeDiferencia } from '../lib/erp/tarea-devolucion.core.js'
+import { CAMPO_CAMBIO_ENVIO, CAMPO_DEVOLUCION, CAMPO_DEVOLUCION_COMPRA, CAMPO_DIFERENCIA, tareaDeCambioEnvio, tareaDeDevolucion, tareaDeDevolucionCompra, tareaDeDiferencia, tareaDePlataML } from '../lib/erp/tarea-devolucion.core.js'
 import { hoyAR } from '../lib/agenda/correo-diario.core.js'
 
 /** La Agenda vive en la base de BDI (como `tareasDeAgenda`). */
@@ -30,6 +30,8 @@ export async function abrirTareaDevolucion(x, deps) {
 
 /** La de la DIFERENCIA de un «Cambiar producto»: una ABIERTA por venta (otro cambio, más adelante, puede pedir otra). */
 export const abrirTareaDiferencia = (x, deps) => abrirUna(x, CAMPO_DIFERENCIA, tareaDeDiferencia, deps)
+/** La de un producto cancelado en Mercado Libre (22-dic): el mismo campo, la cierra `cerrarTareaDiferencia`. */
+export const abrirTareaPlataML = (x, deps) => abrirUna(x, CAMPO_DIFERENCIA, tareaDePlataML, deps)
 /** La de un cambio con envío (Bruno 17-dic): igual, una ABIERTA por venta. */
 export const abrirTareaCambioEnvio = (x, deps) => abrirUna(x, CAMPO_CAMBIO_ENVIO, tareaDeCambioEnvio, deps)
 

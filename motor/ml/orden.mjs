@@ -109,3 +109,6 @@ export function packsParaCruce(ordenes) {
     }
   })
 }
+
+/** La `ref` de la corrección que saca de la venta una orden caída de un carrito (`lib/ml/carrito.mjs`): una vez por orden. */
+export const refDeOrden = (ordenId) => `ml-orden:${ordenId}`

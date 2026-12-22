@@ -48,7 +48,7 @@ export function ListaARecibir({ marca, ventas, puede, onAbrir }: { marca: MarcaE
                   <td style={td}>{v.cliente ?? '—'}</td>
                   <td style={td}><div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>{v.lineas.map((l) => <span key={l.id} style={prod}>{l.nombre} · {l.talleNombre}{l.cantidad > 1 ? ` × ${l.cantidad}` : ''}</span>)}</div></td>
                   <td style={td}>{fecha(v.anulada_en)}<div style={{ fontSize: 12, color: v.atrasada ? 'var(--mo-warning)' : color.mut }}>{haceDias(v.dias)}</div></td>
-                  <td style={td}>{motivoLegible(v.motivo)}</td>
+                  <td style={td}>{motivoLegible(v.motivo)}{v.empaquetado && <div style={{ fontSize: 12, color: 'var(--mo-warning)' }}>Empaquetado: sacarlo del paquete</div>}</td>
                   <td style={td}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <Button size="sm" variant="solid" tone="brand" disabled={apagado} title={porQue} onClick={() => onAbrir(v, 'recibir')}>Recibir</Button>
@@ -105,7 +105,7 @@ export function VentanaARecibir({ marca, venta, accion, depositos, usuario, onCe
     setError(null)
     try {
       const recibidas: Record<string, number> = escanea ? (recibidasDe(venta, contados) as Record<string, number>) : {}
-      const r = await resolverVuelta({ marca, ventaId: venta.id, recibidas, deposito, motivo: escanea ? (faltan ? MOTIVO_SIN_ESCANEAR : '') : motivo.trim() })
+      const r = await resolverVuelta({ marca, ventaId: venta.id, ...(venta.correccionId ? { correccionId: venta.correccionId } : {}), recibidas, deposito, motivo: escanea ? (faltan ? MOTIVO_SIN_ESCANEAR : '') : motivo.trim() })
       onHecho(mensajeResuelto(venta, r, nombreDep(deposito), gasto))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar.')
@@ -116,7 +116,7 @@ export function VentanaARecibir({ marca, venta, accion, depositos, usuario, onCe
     <div>
       <div style={{ fontSize: 11, fontWeight: weight.semibold, color: color.mut, letterSpacing: '.04em', textTransform: 'uppercase' }}>{escanea ? 'Recibir' : 'No volvió'}</div>
       <div>{nombreDeVenta(venta)}{venta.cliente ? ` · ${venta.cliente}` : ''}</div>
-      <div style={{ fontSize: 12, fontWeight: 400, color: color.mut }}>Venta #{venta.numero} · anulada el {fecha(venta.anulada_en)} · {motivoLegible(venta.motivo)}</div>
+      <div style={{ fontSize: 12, fontWeight: 400, color: color.mut }}>Venta #{venta.numero} · {venta.correccionId ? 'cancelado' : 'anulada'} el {fecha(venta.anulada_en)} · {motivoLegible(venta.motivo)}</div>
     </div>
   )
   return (

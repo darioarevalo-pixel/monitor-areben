@@ -80,6 +80,14 @@ Agenda de Administración** (`datos.ventaSinRegistrar`; se tilda, ⛔ se cuenta 
 **Se cierra sola** cuando la venta entra (el motor vuelve a probar 14 días) y apaga su tarea; la cerrada **a mano** ⛔ se reabre.
 Se mira en cada `sincronizar`. Núcleo `lib/alertas/venta-ml.core.js`.
 
+## Un producto cancelado de un carrito de Mercado Libre (22-dic, Darío; Bruno: «dale si»)
+
+El motor lo saca de la venta solo (mismo número). ⛔ Es una alerta propia:
+- **Stock**: si ya salió o está empaquetado, espera en Stock › Pedidos cancelados › A recibir (`sacadosARecibir`, `api/_erp-stock.js`; se resuelve
+  por `correccionId`). A los 7 días entra en «Venta a recibir», como las anuladas.
+- **Plata**: queda «Pendiente de devolución» en la venta y nace una tarea en la Agenda de Administración (`tareasDePlataML`) para mirarla en
+  Mercado Libre. La cierra «Registrar devolución» en la ficha.
+
 ## Oculto con stock y Publicado sin stock (9-dic, la 1ª tanda de Bruno del 28-nov)
 
 - Salen de la **copia de la tienda en la base del ERP de cada marca** (`tn_producto`, `tn_variante`, que el motor relee cada

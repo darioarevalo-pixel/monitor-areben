@@ -11,7 +11,7 @@
  */
 
 /** Lo que cada regla necesita para poder evaluarse: si falta una tabla, la regla se OMITE y la corrida lo dice. */
-const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio', devolucionCompra: 'devolucion_compra' }
+const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio', devolucionCompra: 'devolucion_compra', correccionVuelta: 'venta_correccion_vuelta' }
 // 🎁 La línea de una GIFT CARD (sql/120) ⛔ mueve el libro a propósito: ⛔ falta su movimiento al venderla ni al anularla.
 const NO_ES_GIFT = `not exists (select 1 from producto gp where gp.id = l.product_id and to_jsonb(gp) ->> 'clase' = 'gift_card')`
 
@@ -119,7 +119,7 @@ export const REGLAS = [
     id: 'venta_sin_movimiento',
     titulo: 'Una venta propia que no está en el libro (o con otra cantidad, depósito o marca)',
     gravedad: 'falla',
-    necesita: [T.venta, T.linea, T.producto],
+    necesita: [T.venta, T.linea, T.producto, T.correccionVuelta],
     sql: `select 'venta ' || v.numero || ' (' || v.marca || ') renglón ' || l.n as ref,
                 case when m.id is null then 'falta el movimiento'
                      when m.cantidad <> -l.cantidad then 'cantidad ' || m.cantidad || ' en vez de ' || -l.cantidad
@@ -130,6 +130,8 @@ export const REGLAS = [
             -- Lo que la clienta se queda en un cambio con envío (sql/108) ⛔ vuelve al libro: va a gasto de post-venta.
             -- Y lo que vuelve (sql/121) entra aparte, cuando se recibe: lo mira la regla de abajo.
             and not (l.cantidad < 0 and m.id is null and 'true' in (coalesce(v.detalle->>'no_vuelve', ''), coalesce(v.detalle->>'vuelta_aparte', '')))
+            -- Lo que se sacó con el paquete ya afuera (sql/130) entra cuando se recibe: lo mira la regla «sacado_recibido_sin_stock».
+            and not (l.cantidad < 0 and exists (select 1 from venta_correccion_renglon r join venta_correccion_vuelta w on w.correccion_id = r.correccion_id where r.venta_linea_id = l.id))
             and (m.id is null or m.cantidad <> -l.cantidad or m.deposito <> v.deposito or m.linea <> v.marca)`,
   },
   {
@@ -159,6 +161,18 @@ export const REGLAS = [
           )
           select coalesce(e.grupo, b.grupo) as ref, 'entraron ' || coalesce(b.n, 0) || ' en vez de ' || coalesce(e.n, 0) as detalle
           from esperado e full join libro b on b.grupo = e.grupo where coalesce(e.n, 0) <> coalesce(b.n, 0)`,
+  },
+  {
+    id: 'sacado_recibido_sin_stock',
+    titulo: 'Un producto sacado de una venta que volvió y no entró al stock (o entró sin volver)',
+    gravedad: 'falla',
+    necesita: [T.correccionVuelta],
+    sql: `select 'venta ' || v.numero || ' (' || v.marca || ')' as ref, 'entraron ' || b.n || ' en vez de ' || e.n as detalle
+          from venta_correccion_vuelta w join venta v on v.id = w.venta_id
+          cross join lateral (select coalesce(sum((x->>'cantidad')::int), 0)::int as n from jsonb_array_elements(coalesce(w.detalle->'recibidas', '[]'::jsonb)) x) e
+          cross join lateral (select coalesce(sum(m.cantidad), 0)::int as n from venta_correccion_renglon r join stock_movimiento m
+                              on m.origen = 'motor' and m.tipo = 'venta' and m.clave = w.venta_id::text || ':' || r.venta_linea_id::text where r.correccion_id = w.correccion_id) b
+          where e.n <> b.n`,
   },
   {
     id: 'devolucion_recibida_sin_stock',

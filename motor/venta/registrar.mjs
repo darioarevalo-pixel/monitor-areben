@@ -749,14 +749,17 @@ export async function resolverVuelta(db, e) {
       left join venta_vuelta w on w.venta_id = a.venta_id where a.venta_id = $1 for update of a`, [e.venta_id])
     if (!a || a.vuelta === 'ya') return falla('NO_PENDIENTE', `La venta ${v.numero} no espera ninguna prenda`, 'venta_id')
     if (a.volvio) return falla('YA_VOLVIO', `Las prendas de la venta ${v.numero} ya volvieron`, 'venta_id')
-    const porLinea = new Map(actual.lineas.map((l) => [String(l.id), l]))
+    // Lo que ya se sacó de la venta (sql/088: la línea negativa de la misma venta) ⛔ se recibe acá: se resuelve con su corrección.
+    const sacado = (l) => actual.lineas.reduce((s, x) => (x.linea_origen_id === l.id && x.cantidad < 0 ? s - x.cantidad : s), 0)
+    const vigentes = actual.lineas.filter((l) => l.cantidad > 0).map((l) => ({ ...l, entera: l.cantidad, cantidad: l.cantidad - sacado(l) }))
+    const porLinea = new Map(vigentes.map((l) => [String(l.id), l]))
     for (const [id, n] of Object.entries(recibidas)) {
       const l = porLinea.get(String(id))
       if (!l) return falla('ENTRADA_INVALIDA', 'Un producto que no es de esta venta', 'recibidas')
       if (!Number.isInteger(Number(n)) || Number(n) < 0 || Number(n) > l.cantidad) return falla('ENTRADA_INVALIDA', `${l.sku || l.id}: se reciben de 0 a ${l.cantidad}`, 'recibidas')
     }
-    const vuelven = actual.lineas.map((l) => ({ ...l, cantidad: Number(recibidas[String(l.id)] ?? 0) })).filter((l) => l.cantidad > 0)
-    const noVolvieron = actual.lineas.map((l) => ({ ...l, cantidad: l.cantidad - Number(recibidas[String(l.id)] ?? 0) })).filter((l) => l.cantidad > 0)
+    const vuelven = vigentes.map((l) => ({ ...l, cantidad: Number(recibidas[String(l.id)] ?? 0) })).filter((l) => l.cantidad > 0)
+    const noVolvieron = vigentes.map((l) => ({ ...l, cantidad: l.cantidad - Number(recibidas[String(l.id)] ?? 0) })).filter((l) => l.cantidad > 0)
     const motivo = typeof e?.motivo === 'string' ? e.motivo.trim() : ''
     if (noVolvieron.length && motivo.length < 3) return falla('ENTRADA_INVALIDA', 'Falta por qué no volvió', 'motivo')
     const deposito = String(e?.deposito || v.deposito)
@@ -783,9 +786,12 @@ export async function resolverVuelta(db, e) {
       if (!r.ok) return r
       ajuste = { id: r.ajuste.id, numero: Number(r.ajuste.numero) }
     }
+    // En el libro va la línea con lo sacado, y la negativa la compensa: cada línea de la anulada tiene su movimiento.
+    const enElLibro = [...vigentes.map((l) => ({ ...l, cantidad: Number(recibidas[String(l.id)] ?? 0) + (l.entera - l.cantidad) })).filter((l) => l.cantidad > 0),
+      ...actual.lineas.filter((l) => l.cantidad < 0)]
     await insertar(db, 'venta_vuelta', [{ venta_id: v.id, usuario, vuelta_en: en, deposito: vuelven.length ? deposito : null,
       detalle: { recibidas: vuelven.map((l) => ({ linea_id: String(l.id), cantidad: l.cantidad })), no_volvio: noVolvieron.map((l) => ({ linea_id: String(l.id), cantidad: l.cantidad })), motivo: motivo || null, ajuste } }])
-    const movimientos = await insertarMovimientos(db, movimientosDeAnulacion({ ...v, deposito }, vuelven, en, { corte: stockTnManda(v.marca, await leerCortes(db)) })
+    const movimientos = await insertarMovimientos(db, movimientosDeAnulacion({ ...v, deposito }, enElLibro, en, { corte: stockTnManda(v.marca, await leerCortes(db)) })
       .map((m) => ({ ...m, detalle: { ...m.detalle, venta_numero: v.numero, vuelta: a.vuelta } })))
     return { ok: true, venta: { id: v.id, numero: v.numero }, vuelta: a.vuelta, movimientos: movimientos.length,
       recibidas: vuelven.reduce((s, l) => s + l.cantidad, 0), no_volvieron: noVolvieron.reduce((s, l) => s + l.cantidad, 0), ajuste }

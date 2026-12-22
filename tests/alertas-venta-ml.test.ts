@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { CAMPO_VENTA_ML, alertasDeVentasML, conciliarTareasML, porqueNoEntro } from '@/lib/alertas/venta-ml.core.js'
 import { armarMailAlertas } from '@/lib/alertas/mail.core.js'
+import { CAMPO_DIFERENCIA, tareaDePlataML } from '@/lib/erp/tarea-devolucion.core.js'
 
 const AHORA = '2026-12-22T15:00:00Z'
 const v = (c = {}) => ({ clave: '2000016', motivo: 'sin_variante', fecha: '2026-12-22T12:00:00Z', total: 19990, productos: [{ sku: 'F-213-15PM', titulo: 'Funda Shiny', cantidad: 1, falta: true }], ...c })
@@ -42,4 +43,12 @@ describe('la tarea de Administración', () => {
     expect(conciliarTareasML([a], [item], '2026-12-23')).toEqual({ crear: [], apagar: [] })
     expect(conciliarTareasML([{ ...a, estado: 'resuelta' }], [item], '2026-12-23')).toEqual({ crear: [], apagar: ['i'] })
   })
+})
+
+it('la plata de un producto cancelado del carrito: tarea de Administración para mirarla en Mercado Libre, con el campo que cierra «Registrar devolución»', () => {
+  const t = tareaDePlataML({ marca: 'bdi', ventaId: 'v1', numero: 34900, monto: 300, hoy: '2026-12-22' })
+  expect(t.titulo).toContain('Revisar la devolución de Mercado Libre: venta #34900')
+  expect(t.cuerpo).toContain('«Registrar devolución»')
+  expect(t.destino).toMatchObject({ tipo: 'roles', roles: expect.arrayContaining(['administracion']) })
+  expect(t.datos).toEqual({ arrastra: true, [CAMPO_DIFERENCIA]: { marca: 'bdi', ventaId: 'v1' } })
 })
