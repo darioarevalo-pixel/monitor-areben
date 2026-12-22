@@ -51,7 +51,7 @@ import { traerAudit } from '@/lib/tn-audit'
 import type { MarcaErp } from '@/lib/erp/cliente'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
 import { avisar as avisarSiempre, prepararSonido, type Aviso } from '@/lib/sonido'
-import { NOMBRE_MEDIO, aPagarDe, msjOferta, ofertaDe, baseParaMonto, cobro, cuentaDeMedio, cuentaDeOferta, idsDeFeria, mediosOfertaAparte, nombreParaTicket, pagosDeMedio, pagosDeVarios, pctDeMedio, pctDePrenda, pctOfertaDeLinea, renglones, subtotal, subtotalDeFeria } from '@/lib/caja/core.core.js'
+import { NOMBRE_MEDIO, aPagarDe, montoAEsperar, msjOferta, ofertaDe, baseParaMonto, cobro, cuentaDeMedio, cuentaDeOferta, idsDeFeria, mediosOfertaAparte, nombreParaTicket, pagosDeMedio, pagosDeVarios, pctDeMedio, pctDePrenda, pctOfertaDeLinea, renglones, subtotal, subtotalDeFeria } from '@/lib/caja/core.core.js'
 import { hoyIso, promosDeCreditoEnMostrador } from '@/lib/agenda'
 import { useAgenda } from '@/store/useAgenda'
 import { palabrasDeBusqueda } from '@/lib/caja/buscar.core.js'
@@ -1157,6 +1157,8 @@ function POS() {
   }, [])
   // Con transferencia la venta ⛔ se finaliza al apretar: espera el pago (paso «Validar transferencia»).
   const porTransferencia = !giftCubre && pagos.some((p) => p.medio === 'transferencia')
+  // Con varios pagos el botón dice lo que se VALIDA, ⛔ el total (reporte #e4f7f7f5): la misma cuenta que espera el servidor.
+  const aValidar = porTransferencia && c && reglas ? montoAEsperar(c.pagos, reglas) || aCobrar : aCobrar
   const puedeConfirmar = !!turno && !!c && !enviando && emailOk && !faltaContestar && (vuelto == null || vuelto >= 0)
 
   /** El ticket de una venta ya guardada (la que esperaba la transferencia): el carrito ya ⛔ está. */
@@ -1763,7 +1765,7 @@ pendientes
                   </Button>
 )}
                   <Button size="lg" tone="success" variant="solid" disabled={!puedeConfirmar} loading={enviando} onClick={() => { void confirmar() }} iconLeft={<Icono nombre="check" />}>
-                    {porTransferencia ? 'Validar transferencia' : 'Finalizar venta'} {c ? plata(aCobrar) : ''}
+                    {porTransferencia ? 'Validar transferencia' : 'Finalizar venta'} {c ? plata(aValidar) : ''}
                   </Button>
                 </>
               }

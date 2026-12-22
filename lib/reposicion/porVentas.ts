@@ -115,7 +115,7 @@ export type CfgVentas = {
    * las bikinis en la caja «todo a $5.000», todo exhibido). No cambia cuánto se lleva: sólo el aviso
    * a Lorena al escanear. `hasta` vencido = no existe.
    * 🩱 `exhibe` (Bruno 30-nov, las bikinis nuevas): igual, pero con el local en 0 la PRIMERA va «para exhibir» (alarma +
-   * etiquetas), como cualquier prenda; las demás, con alarma y sin precio.
+   * etiquetas), como cualquier prenda; las demás, con alarma y sin precio. Sólo el talle S (Lorena, 21-dic): `exhibeTalle`.
    */
   sinPrecio: Record<string, { hasta?: string; exhibe?: boolean }>
   /**
@@ -439,7 +439,16 @@ export function decidir(it: RepoItem, cfg: RepoCfg, cv: CfgVentas, hoy: string, 
   if (nuevo && it.local > objetivo) porque = [porque, 'Producto nuevo: no se devuelve'].filter(Boolean).join(' · ')
   // La columna «Vende x sem.» muestra el ritmo que decidió: el de la semana si se disparó, si no el largo.
   const ritmoSemana = r1((pico ? porDiaCorto : porDiaLargo) * 7)
-  return { ...base, porSemana: ritmoSemana, pico, objetivo, llevar, devolver, porque, exhibir: !bdi && (!soloAlarma || !!sp?.exhibe) && llevar > 0 && it.local <= 0, soloAlarma: soloAlarma && llevar > 0 }
+  return { ...base, porSemana: ritmoSemana, pico, objetivo, llevar, devolver, porque, exhibir: !bdi && (!soloAlarma || (!!sp?.exhibe && exhibeTalle(it.size))) && llevar > 0 && it.local <= 0, soloAlarma: soloAlarma && llevar > 0 }
+}
+
+/**
+ * De las bikinis con «Exhibir con etiquetas» se exhibe SÓLO el talle S (reporte #549ab407 de Lorena, 21-dic-2026; Bruno 26-nov: «todo
+ * talle S, 1u de todo»). M y L van con alarma y sin precio. Un talle que ⛔ es de letra se exhibe como siempre.
+ */
+export function exhibeTalle(size: string | null | undefined): boolean {
+  const t = String(size ?? '').trim().toUpperCase()
+  return t === 'S' || !/^(X*S|M|X*L)$/.test(t)
 }
 
 export type FilaVentas = { it: RepoItem; d: Decision }
