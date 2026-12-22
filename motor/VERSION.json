@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "8827c7081c4457396c4683a6cae5b631d3000f15",
-  "traido_en": "2026-12-22T16:30:21.709Z",
+  "commit": "eb0b4fc5243ed2a2a15114e085df1fad6401be46",
+  "traido_en": "2026-12-22T17:11:04.353Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -35,7 +35,7 @@
     "ext/tokens.mjs": "d2f44970dfa9097e560ce38385515e6976e9aad1a730cbaa1e481611bf44a2d2",
     "ficha-ingresos.mjs": "38aaf1920b1462dcc7a04c67e325466719216a13801712b5c18ca8db2134894d",
     "gasto/gasto.mjs": "d5298f733e246194d4d254126d9e89c8686e64fbdcdfb37e64e8e43e88bdcd5a",
-    "invariantes.mjs": "c905a8a810c5e046e7e7719344aa72a09a24fbc43f356b8ebe13e164bd098561",
+    "invariantes.mjs": "6aa91a58d43efa62c78366aaf280ca521676c5aed6949d4e34492de5333adba7",
     "llave-corte.mjs": "2c06cdffdf3778e1e18b39a48da6d181158f04807b57554d53eb0e197e3eab82",
     "ml/aplicar.mjs": "4ae7860eb0343786617e69a24a880a4fa596b3c355fd2d8fc6daa300d681c59a",
     "ml/carrito.mjs": "5584e04c80674ccc71975e99b35d1f545a5472234f221b285060b0d8ca87259d",
