@@ -43,7 +43,8 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
     const { vueltaDe } = await import('../motor/venta/devolucion.core.mjs')
     const [tienda, tnId] = v.origen === 'tn' ? String(v.origen_ref || '').split(':') : []
     const orden = tienda && /^\d+$/.test(tnId || '') ? (await db.query('select numero::text as numero, estado from tn_orden where tienda = $1 and tn_id = $2', [tienda, tnId])).rows[0] ?? null : null
-    const vuelta = vueltaDe(orden?.estado ?? null)
+    const estadoMl = v.origen === 'ml' ? await (await import('../motor/ml/envio.mjs')).estadoDelPedidoML(async (s, p) => (await db.query(s, p)).rows, v.origen_ref) : null
+    const vuelta = vueltaDe(orden?.estado ?? estadoMl)
     const freno = frenoDeCancelar({ vuelta, motivo: c.motivo })
     if (freno) return { status: 409, error: freno }
     // Sin la tabla (motor sql/104) la plata de TN quedaría «Devuelta» sin haber salido: ⛔ se cancela (Bruno 14-dic: «me da miedo que
