@@ -32,7 +32,7 @@ import {
 } from '@/components/ui'
 import { agregarItem, colgarVitrina, confirmarItem, quitarItem, type VitrinaEnLista } from '@/lib/canjes/cliente'
 import {
-  MOTIVOS_QUITAR_ITEM, baseDeCostos, controlDelTope, itemsVivos, puedeElegir,
+  MOTIVOS_QUITAR_ITEM, baseDeCostos, controlDelTope, itemsVivos, puedeElegir, vitrinaObligatoria,
   type CanjeItem, type CanjeRow, type CanjeStore, type CanjeVitrina,
 } from '@/lib/canjes/tipos'
 
@@ -172,6 +172,8 @@ export function BloqueSeleccion({
   const cambiable = editable && puedeElegir(canje)
   const activas = vitrinas.filter((v) => v.store === canje.store && v.estado === 'activa')
 
+  const pideVitrina = vitrinaObligatoria(canje)
+
   async function cambiarVitrina(id: number | null) {
     try {
       await colgarVitrina(store, canje.id, id)
@@ -185,13 +187,15 @@ export function BloqueSeleccion({
     <SectionCard
       title="Qué se le manda"
       subtitle={
-        vitrina
+        canje.retiro_local
+          ? 'Elige las fundas en el local y se las entregan desde la Caja, hasta lo acordado.'
+          : vitrina
           ? 'Lo elige ella desde el link, de la vitrina que tenga colgada. Vos podés sumar o sacar lo que haga falta.'
           : 'Los pasa por mensaje y los cargás vos: qué se le puede ofrecer depende de si ya está lanzado en la tienda.'
       }
     >
       {/* De dónde elige, y si ya eligió. Es lo primero que se pregunta al abrir un canje acordado. */}
-      {(vitrina || activas.length > 0) && (
+      {!canje.retiro_local && (vitrina || activas.length > 0) && (
         <div style={{ marginBottom: space[3], display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ color: color.mut, fontSize: font.sm }}>Elige de:</span>
           {cambiable ? (
@@ -200,7 +204,7 @@ export function BloqueSeleccion({
               onChange={(e) => void cambiarVitrina(e.target.value ? Number(e.target.value) : null)}
               style={{ width: 'auto', minWidth: 220 }}
             >
-              <option value="">Sin vitrina — los cargás vos</option>
+              <option value="" disabled={pideVitrina}>{pideVitrina ? 'Elegir…' : 'Sin vitrina — los cargás vos'}</option>
               {activas.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>)}
               {/* La colgada puede estar archivada: se muestra igual o el Select la perdería. */}
               {vitrina && !activas.some((v) => v.id === vitrina.id) && (

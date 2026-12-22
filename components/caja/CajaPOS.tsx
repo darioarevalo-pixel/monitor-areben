@@ -106,10 +106,11 @@ import { BandaCambio, ModalCobroCambio, ModalEncargada, ModalVentaOriginal, Pedi
 import { VentanaBikini, VentanaCambio, type Escaner } from '@/components/caja/VentanaBikini'
 import { BandaFalla, PedidoFalla, RenglonesFalla } from '@/components/caja/partesFalla'
 import { useAltoDeArriba } from '@/components/caja/useAltoDeArriba'
-import { BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
+import { AparteDelCanje, BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
 import { aFavorDeCanje, cubreTodo, descuentoDePublicidad, faltaEnPublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
 import { cobroEnCero } from '@/lib/caja/cero.core.js'
-import { ModalVentaEnCero } from '@/components/caja/VentaEnCero'
+import { repartoDeFundas } from '@/lib/caja/canje-fundas.core.js'
+import { ModalPinYMotivo, ModalVentaEnCero } from '@/components/caja/VentaEnCero'
 import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
@@ -951,7 +952,11 @@ function POS() {
   useAltoDeArriba(grilla, enPublicidad)
   // El canje de bikinis (2-dic): lo a favor = lo que valen en este ticket las N bikinis más caras (la MISMA cuenta que el servidor).
   const canjePub = enPublicidad ? bor.publicidad?.canje ?? null : null
-  const canjeLleva = canjePub && filas ? aFavorDeCanje(canjePub.bikinis, conPromo.items, filas) : null
+  // El canje de fundas de BDI (22-dic, `canje-fundas.core.js`): todas las fundas en $0; lo que ⛔ es funda, aparte.
+  const canjeFundas = canjePub?.fundas != null && filas
+    ? repartoDeFundas(canjePub.fundas, bor.renglones.map((r, i) => ({ nombre: r.variante.product_name, sku: r.variante.sku, cantidad: r.cantidad, importe: filas[i].importe, bonificar: r.bonificar })))
+    : null
+  const canjeLleva = canjeFundas ? { aFavor: canjeFundas.aFavor, lleva: canjeFundas.lleva } : canjePub && filas ? aFavorDeCanje(canjePub.bikinis, conPromo.items, filas) : null
   const aFavorN = canjePub ? (canjeLleva && canjeLleva.lleva > 0 ? canjeLleva.aFavor : null) : enPublicidad ? aNumero(bor.publicidad?.aFavor ?? '') : null
   const publicidadLista = enPublicidad && (bor.publicidad?.persona.trim().length ?? 0) >= 2 && (bor.publicidad?.persona.trim().length ?? 0) <= MAX_PERSONA && aFavorN != null && aFavorN > 0
   const subFilas = filas ? filas.reduce((t, f) => t + f.importe, 0) : null
@@ -961,6 +966,13 @@ function POS() {
     ? publicidadLista && subFilas != null ? descuentoDePublicidad({ aFavor: aFavorN as number }, subFilas) : null
     : descuentoManual ?? (conPromo.venta ? { tipo: 'pesos', valor: conPromo.venta.pesos, sinFeria: true } : null)
   const usadoPublicidad = publicidadLista && descuentoVenta ? descuentoVenta.valor : null
+  // PIN y motivo (Bruno, 22-dic): fundas de más, algo bonificado, o la persona y el monto a mano (las dos marcas). Vale para ESTE
+  // pedido: si cambia lo que se lleva o lo que se bonifica, se vuelve a pedir.
+  const pidePinPub = publicidadLista && (canjePub ? !!canjeFundas?.pidePin : true)
+  const firmaPub = JSON.stringify([bor.publicidad?.persona, aFavorN, canjePub?.id ?? null, bor.renglones.map((r) => [r.variante.product_id, r.variante.size_id, r.cantidad, !!r.bonificar])])
+  const [autorizoPub, setAutorizoPub] = useState<{ encargada: { persona: string; pin: string }; motivo: string; firma: string } | null>(null)
+  const [pidePub, setPidePub] = useState(false)
+  const faltaPinPub = pidePinPub && autorizoPub?.firma !== firmaPub
   const sobraPublicidad = usadoPublicidad != null && aFavorN != null ? Math.round((aFavorN - usadoPublicidad) * 100) / 100 : null
   // Lo que queda después de las rebajas a mano: es lo que decide si se ofrecen las 6 cuotas.
   const aPagar = (() => {
@@ -1225,11 +1237,14 @@ function POS() {
     setRepartoElegido(null)
   }
 
-  async function confirmar(encargada?: { persona: string; pin: string }, cero?: { motivo: string }) {
+  async function confirmar(encargada?: { persona: string; pin: string }, cero?: { motivo: string }, publicidadAutorizada?: { encargada: { persona: string; pin: string }; motivo: string }) {
     // Con todo a favor (publicidad) ⛔ hay cobro: se registra con total $0 y sin pagos.
     if (!c && !publicidadCubre) return
     // La venta en $0 viaja SIEMPRE con su motivo (el PIN, en `encargada`): sin él, se vuelve a pedir.
     if (enCero && !cero) { setPideCero(true); return }
+    const pub = publicidadAutorizada ?? (faltaPinPub ? null : autorizoPub)
+    if (pidePinPub && !pub) { setPidePub(true); return }
+    if (pidePinPub && pub && !encargada) encargada = pub.encargada
     setEnviando(true)
     setAviso(null)
     // Un id que esta computadora ya cobró ⛔ se manda: el pedido de ahora es otra venta.
@@ -1251,7 +1266,7 @@ function POS() {
         total: publicidadCubre || enCero ? 0 : (c?.total ?? 0),
         ...(enCero && cero ? { cero } : {}),
         descuentoVenta: enPublicidad ? null : descuentoManual,
-        publicidad: enPublicidad && bor.publicidad && aFavorN != null ? (canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }) : null,
+        publicidad: enPublicidad && bor.publicidad && aFavorN != null ? { ...(canjePub ? { canjeId: canjePub.id } : { persona: bor.publicidad.persona.trim(), aFavor: aFavorN }), ...(canjeFundas?.bonificados.length ? { bonificados: canjeFundas.bonificados } : {}), ...(pidePinPub && pub ? { motivo: pub.motivo } : {}) } : null,
         email: bor.email.trim() || null,
         nota: bor.nota?.trim() || null,
         pagaCon: enEfectivo > 0 ? pagaConN : null,
@@ -1353,13 +1368,17 @@ function POS() {
   const mostrarCobro = enCobro && puedeCobrar
   // A6: al abrir el cobro, la config y la promo de crédito de HOY (una Caja abierta desde ayer traía las de ayer).
   const abrirCobro = useCallback(() => {
+    if (faltaPinPub) {
+      setPidePub(true)
+      return
+    }
     if (regaloPendiente) {
       setEligiendoRegalo(regaloPendiente)
       return
     }
     setEnCobro(true)
     void refrescarReglas()
-  }, [refrescarReglas, regaloPendiente])
+  }, [refrescarReglas, regaloPendiente, faltaPinPub])
   // Alt+C: «Continuar al cobro», como el POS de GN.
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -1588,6 +1607,22 @@ pendientes
       {pideCero && enCero && (
         <ModalVentaEnCero store={storeCaja() as MarcaErp} trabajando={enviando} onCerrar={() => setPideCero(false)}
           onRegistrar={(encargada, motivo) => { setPideCero(false); void confirmar(encargada, { motivo }) }} />
+      )}
+      {pidePub && enPublicidad && (
+        <ModalPinYMotivo titulo="Autoriza la encargada" boton={publicidadCubre ? 'Registrar publicidad' : 'Autorizar'} store={storeCaja() as MarcaErp} trabajando={enviando} onCerrar={() => setPidePub(false)}
+          onRegistrar={(encargada, motivo) => {
+            setPidePub(false)
+            setAutorizoPub({ encargada, motivo, firma: firmaPub })
+            if (publicidadCubre) void confirmar(undefined, undefined, { encargada, motivo })
+            else { setEnCobro(true); void refrescarReglas() }
+          }}>
+          {canjeFundas ? (
+            <>
+              {canjeFundas.deMas > 0 && <div>{`Se lleva ${canjeFundas.lleva} fundas y tiene ${canjePub?.fundas} acordadas: ${canjeFundas.deMas} de más, en $0.`}</div>}
+              {canjeFundas.bonificados.length > 0 && <div>{`Se bonifica: ${canjeFundas.bonificados.map((i) => bor.renglones[i].variante.product_name).join(', ')}.`}</div>}
+            </>
+          ) : `${bor.publicidad?.persona.trim()} tiene ${plata(aFavorN ?? 0)} a favor.`}
+        </ModalPinYMotivo>
       )}
       {sinStock && (
         <ModalSinStock
@@ -2193,7 +2228,7 @@ pendientes
             {ultimaJSX}
             {modalesJSX}
             {enFalla && <BandaFalla onSalir={() => void salirDeFalla()} trabajando={registrandoFalla} />}
-            {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} canjeLleva={canjeLleva} />}
+            {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} canjeLleva={canjeLleva} fundas={canjeFundas} />}
             <div>{buscadorJSX}</div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
               <h2 style={{ margin: 0, fontSize: font.lg, fontWeight: weight.bold, color: color.ink }}>{`Pedido · ${prendas === 1 ? '1 producto' : `${prendas} productos`}`}</h2>
@@ -2214,7 +2249,10 @@ pendientes
                 <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
               </Field>
               {enPublicidad ? (
+                <>
                 <LineasPublicidad persona={bor.publicidad?.persona ?? ''} usado={usadoPublicidad} sobra={sobraPublicidad} />
+                {canjeFundas && <AparteDelCanje otros={canjeFundas.otros.map((i) => ({ i, nombre: bor.renglones[i].variante.product_name, importe: filas![i].importe, bonificar: !!bor.renglones[i].bonificar }))} onBonificar={(i, si) => cambiarRenglon(i, { bonificar: si })} trabajando={enviando} />}
+                </>
               ) : (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                 <span style={{ color: color.mut }}>Descuento</span>
@@ -2388,7 +2426,7 @@ pendientes
       {modalesTurnoJSX}
 
       {enFalla && <BandaFalla onSalir={() => void salirDeFalla()} trabajando={registrandoFalla} />}
-      {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} canjeLleva={canjeLleva} />}
+      {enPublicidad && bor.publicidad && <BandaPublicidad p={bor.publicidad} onCambio={(p) => setBor((b) => ({ ...b, publicidad: p }))} onSalir={salirDePublicidad} trabajando={enviando} canjeLleva={canjeLleva} fundas={canjeFundas} />}
       {enCambio && (
         <BandaCambio paso={pasoCambio} c={cambio} onBuscar={() => setVerVentaOriginal(true)} onSiguiente={siguienteDelCambio} onVolver={() => setPasoCambio(1)} onSalir={salirDelCambio} />
       )}
@@ -2447,7 +2485,10 @@ pendientes
                   <b style={{ fontVariantNumeric: 'tabular-nums' }}>{bor.renglones.length === 0 ? plata(0) : subtotalFilas != null ? plata(subtotalFilas) : '—'}</b>
                 </div>
                 {enPublicidad ? (
-                  <LineasPublicidad persona={bor.publicidad?.persona ?? ''} usado={usadoPublicidad} sobra={sobraPublicidad} />
+                  <>
+                <LineasPublicidad persona={bor.publicidad?.persona ?? ''} usado={usadoPublicidad} sobra={sobraPublicidad} />
+                {canjeFundas && <AparteDelCanje otros={canjeFundas.otros.map((i) => ({ i, nombre: bor.renglones[i].variante.product_name, importe: filas![i].importe, bonificar: !!bor.renglones[i].bonificar }))} onBonificar={(i, si) => cambiarRenglon(i, { bonificar: si })} trabajando={enviando} />}
+                </>
                 ) : (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                   <span style={{ color: color.mut }}>Descuento</span>
@@ -2467,9 +2508,9 @@ pendientes
                     {bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(aCobrar) : aPagarC != null ? plata(aPagarC) : '—'}
                   </span>
                 </div>
-                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? 'Si se lleva más, se cobra la diferencia.' : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
+                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? (faltaPinPub ? 'Sin forma de pago: autoriza la encargada.' : canjeFundas ? 'Sin forma de pago.' : 'Si se lleva más, se cobra la diferencia.') : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
                 {sinPrecio && <Notice tone="warning">Producto sin precio: escribirlo en el renglón.</Notice>}
-                {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? 'Escaneá las bikinis acordadas.' : faltaEnPublicidad(bor.publicidad?.persona, aFavorN)}</span>}
+                {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? (canjePub.fundas != null ? 'Escaneá las fundas acordadas.' : 'Escaneá las bikinis acordadas.') : faltaEnPublicidad(bor.publicidad?.persona, aFavorN)}</span>}
                 {publicidadCubre ? (
                   <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeRegistrarPublicidad} onClick={() => void confirmar()} style={{ height: 52 }}>
                     {enviando ? 'Registrando…' : 'Registrar publicidad'}

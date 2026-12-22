@@ -35,6 +35,7 @@ import {
   RESULTADOS_UGC as RESULTADOS_UGC_JS,
   resultadosDe as resultadosDeJS,
   retiroLocalDisponible as retiroLocalDisponibleJS,
+  vitrinaObligatoria as vitrinaObligatoriaJS,
   ventaGnDisponible as ventaGnDisponibleJS,
   TERMINALES as TERMINALES_JS,
   TRANSICIONES as TRANSICIONES_JS,
@@ -284,6 +285,8 @@ export const RESULTADO_LABEL: Record<ResultadoCanje, string> = {
 }
 
 export const retiroLocalDisponible: (store: string | null | undefined) => boolean = retiroLocalDisponibleJS
+/** Con envío, en BDI, se elige de una vitrina sí o sí; con retiro en el local va sin vitrina (22-dic). */
+export const vitrinaObligatoria: (c: { store: string; retiro_local?: boolean | null }) => boolean = vitrinaObligatoriaJS
 
 /**
  * ¿Ya puede subir el contenido por su link? Con retiro en el local, desde que aceptó; con envío,

@@ -701,7 +701,7 @@ function BloqueEntrega({
         canje.retiro_local ? (
           <Notice tone="success">
             Lo retiró en el local{canje.entregado_at ? ` el ${canje.entregado_at.slice(0, 10)}` : ''}
-            {canje.gn_venta_number ? ` — venta ${canje.gn_venta_number} en Gestión Nube` : ''}.
+            {canje.gn_venta_number ? ` — venta ${canje.gn_venta_number}` : ''}.
           </Notice>
         ) : null
       ) : (
@@ -723,10 +723,8 @@ function BloqueEntrega({
               <Notice tone={canje.estado === 'acuerdo' || canje.estado === 'preparando' ? 'neutral' : 'warning'}>
                 {canje.estado === 'acuerdo' || canje.estado === 'preparando' ? (
                   <>
-                    <b>Lo retira en el local.</b> Ya le aparece en <b>Cupones y canjes</b>, con el
-                    nombre y cuántas unidades tiene autorizadas. No hay que cargar orden de Tienda
-                    Nube ni despachar nada: elige en el mostrador, ahí se descuenta el stock y se
-                    registra acá solo.
+                    <b>Lo retira en el local.</b> Ya aparece en <b>Caja › Publicidad</b> al escribir su
+                    nombre, con lo acordado. Ahí se entrega, baja el stock y queda registrado acá.
                   </>
                 ) : (
                   <><b>Lo retira en el local.</b> Le va a aparecer al local en cuanto acepte el canje.</>
