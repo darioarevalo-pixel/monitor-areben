@@ -2,7 +2,8 @@
 // contra Postgres (`areben-motor/test/devolucion-compra-pg.mjs`); acá, lo que agrega el servidor: el permiso de cada paso, los costos sólo para
 // los admins, la tarea de la Agenda al quedar la plata pendiente (y su cierre) y las filas del panel.
 import { describe, expect, it, vi } from 'vitest'
-import { accionDevolucion, PERMISO_DEVOLUCION } from '@/api/_erp-devolucion.js'
+import { accionDevolucion } from '@/api/_erp-devolucion.js'
+import { permisoErpDe } from '@/lib/permisos.core.js'
 import { devolucionSinCostos, filaDeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION } from '@/lib/erp/devolucion.core.js'
 import { filaDeDevolucionCerrada } from '@/lib/erp/posventa.core.js'
 import { tareaDeDevolucionCompra } from '@/lib/erp/tarea-devolucion.core.js'
@@ -24,14 +25,12 @@ const pedir = (accion: string, puede: (v: string) => boolean, deps: Record<strin
   accionDevolucion({ accion, body: { marca: 'bdi', id: ID, ref: 'r1', respuesta: 'plata' }, usuario: 'Local BDI', puede, numeros }, deps as never)
 
 describe('la puerta de la devolución', () => {
-  it('cada paso pide SU permiso: recibir el del que recibe, la plata Administración', async () => {
-    expect(PERMISO_DEVOLUCION['devolucion-recibir']).toBe('desarmar')
-    expect(PERMISO_DEVOLUCION['devolucion-devuelta']).toBe('revisar-falla')
-    expect(PERMISO_DEVOLUCION['devolucion-revisar']).toBe('revisar-falla')
-    const m = conMotor({ ok: true, devolucion: dev() })
-    const r = await pedir('devolucion-devuelta', (v) => v === 'cambiar', { conMotor: m })
-    expect(r).toMatchObject({ status: 403 })
-    expect(m).not.toHaveBeenCalled()
+  it('cada paso está nombrado con SU permiso en la puerta: recibir el del que recibe, la plata Administración', () => {
+    expect(permisoErpDe({ method: 'POST', accion: 'devolucion-recibir' })).toBe('desarmar')
+    expect(permisoErpDe({ method: 'POST', accion: 'devolucion-devuelta' })).toBe('revisar-falla')
+    expect(permisoErpDe({ method: 'POST', accion: 'devolucion-revisar' })).toBe('revisar-falla')
+    expect(permisoErpDe({ method: 'POST', accion: 'devolucion-crear' })).toBe('cambiar')
+    expect(permisoErpDe({ method: 'GET', vista: 'devolucion' })).toBe('cambiar')
   })
 
   it('los costos salen sólo para los admins', async () => {

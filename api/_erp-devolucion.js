@@ -4,6 +4,7 @@
  *
  *   GET  ?recurso=erp&vista=devolucion&marca=…&id=<venta>[&lineas=<id>,<id>]   lo que abre «Devolución»: productos, plazo, forma de pago y
  *        las opciones calculadas para lo elegido (`numeros`; sin `lineas`, todo)
+ * El permiso de cada paso lo pide la puerta (`PERMISO_DE_ACCION` de `lib/permisos.core.js`): cambiar · desarmar (recibir) · revisar-falla.
  *   POST { accion: 'devolucion-crear', marca, ventaId, ref, lineas: [<id de línea>], nota? }                     (permiso `cambiar`)
  *   POST { accion: 'devolucion-propuesta', marca, id, ref, cupon? }       el monto lo cambia Administración       (`cambiar`)
  *   POST { accion: 'devolucion-responder', marca, id, ref, respuesta, monto?, vuelve? }   el cupón lo crea Resorty (`cambiar`)
@@ -28,11 +29,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
 export const ACCIONES_DEVOLUCION = ['devolucion-crear', 'devolucion-propuesta', 'devolucion-responder', 'devolucion-etiqueta', 'devolucion-recibir', 'devolucion-revisar', 'devolucion-devuelta', 'devolucion-cancelar']
-/** El permiso de cada paso (el mismo de la ficha: `pasosDevolucion`). */
-export const PERMISO_DEVOLUCION = {
-  'devolucion-crear': 'cambiar', 'devolucion-propuesta': 'cambiar', 'devolucion-responder': 'cambiar', 'devolucion-etiqueta': 'cambiar', 'devolucion-cancelar': 'cambiar',
-  'devolucion-recibir': 'desarmar', 'devolucion-revisar': 'revisar-falla', 'devolucion-devuelta': 'revisar-falla',
-}
 const ENTREGADAS = ['entregado', 'retirado']
 const SALE_SI = 1.05
 
@@ -109,13 +105,12 @@ export async function datosDevolucion({ marca, id, lineas = null, numeros = fals
 const ref = (b) => (typeof b?.ref === 'string' && b.ref.trim() ? b.ref.trim().slice(0, 120) : null)
 
 /**
- * Lo que llega de la ventana, controlado de nuevo. `puede(verbo)`: el permiso en esa marca (lo calcula `api/_erp.js`); `numeros`: es admin.
+ * Lo que llega de la ventana, controlado de nuevo. `puede(verbo)`: el permiso en esa marca (lo calcula `api/_erp.js`; acá sólo para saber si es Administración y cambia montos); `numeros`: es admin.
  * Lo que abre o cierra la tarea de la Agenda es MEJOR ESFUERZO: lo hecho en la devolución ya quedó (como la diferencia).
  */
 export async function accionDevolucion({ accion, body, usuario, puede, numeros = false }, deps) {
   const marca = String(body?.marca || '')
   if (!ACCIONES_DEVOLUCION.includes(accion)) return mal('Acción inválida')
-  if (!puede(PERMISO_DEVOLUCION[accion])) return mal('No tenés permiso para esto.', 403)
   if (!ref(body)) return mal('Falta la referencia.')
   const admin = puede('revisar-falla')
   const m = await import('../motor/venta/devolucion-compra.mjs')
