@@ -96,6 +96,8 @@
 .ctn .adx{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:2px}
 .ctn .aviso{display:flex;gap:10px;align-items:center;margin:0 24px;margin-top:16px;padding:10px 12px;border-radius:12px;border:1px solid var(--mo-warning-border);background:var(--mo-warning-bg);color:var(--mo-warning-ink);font-size:13.5px;font-weight:600}
 .ctn .aviso .num{margin-left:auto;font-size:17px}
+.ctn .aviso.hecho{border-color:var(--mo-success-border);background:var(--mo-success-bg);color:var(--mo-success-ink)}
+.ctn .aviso.hecho .ib{margin-left:auto;color:inherit}
 /* ── ventana del cambio ── */
 .ctn .cv{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;padding:16px 20px 20px;background:var(--mo-canvas)}
 .ctn .panel{background:#fff;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--mo-sh-sm);align-self:start}

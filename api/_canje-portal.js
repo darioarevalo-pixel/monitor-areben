@@ -487,7 +487,8 @@ export default async function handler(req, res) {
         .select(`${CAMPOS_PERSONA.join(', ')}, talles, modelo_celular`)
         .eq('id', canje.persona_id).maybeSingle(),
       supabase.from('canje_config').select('tope_evidencias_por_canje').eq('store', canje.store).maybeSingle(),
-      traerVitrina(supabase, canje.vitrina_id),
+      // Si lo retira en el local, elige ahí: la vitrina que tuviera de antes ⛔ se ofrece (Bruno, 22-dic).
+      canje.retiro_local ? null : traerVitrina(supabase, canje.vitrina_id),
       // Todos los items del canje, no sólo los suyos: el saldo del tope los cuenta a todos.
       // ⚠️ `extra` viaja aunque no se le muestre: sin él, un regalo que le sumó el equipo le comería
       // el tope acá y en `seVaDelTope` de abajo, y ella vería un saldo que no es el que acordó.

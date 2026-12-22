@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { filasManual } from '@/lib/reposicion/manual'
 import { CFG_VENTAS_DEFAULT, tipoBdi, cfgVentas, decidir, decidirTodo, listaDevolver, listaLlevar, modoDe, type CfgVentas } from '@/lib/reposicion/porVentas'
 import { leerRepoConfig } from '@/lib/reposicion/cfg'
 import { repoCfgDefault, type RepoCfg, type RepoItem } from '@/lib/reposicion/tipos'
@@ -238,6 +239,17 @@ describe('sin etiqueta de precio (bikinis en la caja «todo a $5.000», Darío 1
     const r = d(item({ local: 0 }), cfg({}, { sinPrecio: { '1': { exhibe: true } } }))
     expect(r.soloAlarma).toBe(true)
     expect(r.exhibir).toBe(true)
+  })
+  it('🩱 se exhibe sólo el talle S; M y L van igual, con alarma y sin precio (reporte #549ab407)', () => {
+    const conf = cfg({}, { sinPrecio: { '1': { exhibe: true } } })
+    const pieza = (size: string) => d(item({ name: 'CORPIÑO JULIET CANDY', size, local: 0 }), conf)
+    expect(['S', 'M', 'L'].map((t) => pieza(t).exhibir)).toEqual([true, false, false])
+    for (const t of ['M', 'L']) expect(pieza(t)).toMatchObject({ soloAlarma: true, llevar: pieza('S').llevar })
+    // Agregado a mano, la misma regla.
+    const manual = (size: string) => filasManual([{ it: item({ size, local: 0 }), d: d(item({ size, local: 0 }), conf) }], { [item({ size }).vid]: 1 }, new Set(), conf, 'zattia', HOY)[0].d
+    expect([manual('S').exhibir, manual('M').exhibir, manual('M').soloAlarma]).toEqual([true, false, true])
+    // Lo que ⛔ está marcado (el resto de la ropa) se exhibe en cualquier talle, como siempre.
+    expect(d(item({ size: 'M', local: 0 })).exhibir).toBe(true)
   })
   it('🩱 con «Exhibir con etiquetas» y algo en el local: todas con alarma, ninguna para exhibir', () => {
     const r = d(item({ local: 1, vv: 120 }), cfg({}, { sinPrecio: { '1': { exhibe: true } } }))

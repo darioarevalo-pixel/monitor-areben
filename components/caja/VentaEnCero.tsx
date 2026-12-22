@@ -9,7 +9,15 @@ import { MOTIVO_CERO_MAX, MOTIVO_CERO_MIN } from '@/lib/caja/cero.core.js'
  * 🎁 «Registrar venta en $0» (Bruno 21-dic, `lib/caja/cero.core.js`): el descuento a mano dejó el total en $0 ⇒ ⛔ hay forma de pago.
  * La autoriza la encargada con su PIN y lleva un motivo, que queda en la ficha de la venta. El servidor vuelve a probar el PIN.
  */
-export function ModalVentaEnCero({ store, trabajando, onCerrar, onRegistrar }: {
+export function ModalVentaEnCero(p: Omit<Parameters<typeof ModalPinYMotivo>[0], 'titulo' | 'boton' | 'children'>) {
+  return <ModalPinYMotivo {...p} titulo="Venta en $0" boton="Registrar venta en $0">Sin forma de pago. Autoriza la encargada con su PIN.</ModalPinYMotivo>
+}
+
+/** Quién autoriza, su PIN y el motivo. Lo usan la venta en $0 y la Publicidad (Bruno 22-dic). */
+export function ModalPinYMotivo({ titulo, boton, children, store, trabajando, onCerrar, onRegistrar }: {
+  titulo: string
+  boton: string
+  children: React.ReactNode
   store: MarcaErp
   trabajando: boolean
   onCerrar: () => void
@@ -27,15 +35,15 @@ export function ModalVentaEnCero({ store, trabajando, onCerrar, onRegistrar }: {
   const falta = !persona.trim() || pin.length !== 4 || motivo.trim().length < MOTIVO_CERO_MIN
   const registrar = () => { if (!falta && !trabajando) onRegistrar({ persona: persona.trim(), pin }, motivo.trim()) }
   return (
-    <Modal abierto onCerrar={onCerrar} titulo="Venta en $0" cerrarConFondo={false}
+    <Modal abierto onCerrar={onCerrar} titulo={titulo} cerrarConFondo={false}
       pie={
         <>
           <Button variant="outline" onClick={onCerrar}>Volver</Button>
-          <Button variant="solid" tone="success" disabled={falta} loading={trabajando} onClick={registrar}>Registrar venta en $0</Button>
+          <Button variant="solid" tone="success" disabled={falta} loading={trabajando} onClick={registrar}>{boton}</Button>
         </>
       }>
       <form onSubmit={(ev) => { ev.preventDefault(); registrar() }} style={{ display: 'grid', gap: space[3] }}>
-        <div style={{ color: color.mut }}>Sin forma de pago. Autoriza la encargada con su PIN.</div>
+        <div style={{ color: color.mut }}>{children}</div>
         <Field label="Motivo" required>
           <Input value={motivo} maxLength={MOTIVO_CERO_MAX} onChange={(ev) => setMotivo(ev.target.value)} autoComplete="off" autoFocus />
         </Field>

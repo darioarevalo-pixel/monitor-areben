@@ -273,7 +273,7 @@ describe('usuarios/core — resumenUsuario', () => {
 
   it('lista las excepciones (lo que la función le daría y se le quitó)', () => {
     const u = togglePerm(base({ funcion: ['local'] }), 'bdi', 'cupones', false)
-    expect(resumenUsuario(u).excepciones).toContain('Cupones y canjes')
+    expect(resumenUsuario(u).excepciones).toContain('Cupones')
   })
 
   it('el admin ve todas las secciones de las dos marcas y no tiene excepciones', () => {

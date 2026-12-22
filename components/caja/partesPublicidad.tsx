@@ -25,7 +25,10 @@ function coinciden(canjes: CanjePos[], texto: string) {
   }).slice(0, 6)
 }
 
-export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva }: { p: PublicidadUI; onCambio: (p: PublicidadUI) => void; onSalir: () => void; trabajando: boolean; /** Con un canje: lo a favor que sale de las bikinis del ticket. */ canjeLleva?: { aFavor: number; lleva: number } | null }) {
+/** «4 fundas» en BDI, «2 bikinis» en Zattia. */
+const cuantas = (k: CanjePos, n: number) => (k.fundas != null ? `${n} ${n === 1 ? 'funda' : 'fundas'}` : `${n} ${n === 1 ? 'bikini' : 'bikinis'}`)
+
+export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva, fundas }: { p: PublicidadUI; onCambio: (p: PublicidadUI) => void; onSalir: () => void; trabajando: boolean; /** Con un canje: lo a favor que sale de las bikinis del ticket. */ canjeLleva?: { aFavor: number; lleva: number } | null; /** Un canje de fundas de BDI (22-dic). */ fundas?: { lleva: number; deMas: number } | null }) {
   // El canje de bikinis (Bruno, 2-dic): «al poner el nombre, que traiga solo lo acordado». Los canjes salen de Cupones › Canjes.
   const [canjes, setCanjes] = useState<CanjePos[] | null>(null)
   const [errorCanjes, setErrorCanjes] = useState<string | null>(null)
@@ -41,17 +44,18 @@ export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva }
   const k = p.canje ?? null
   const sugeridos = !k && canjes ? coinciden(canjes, p.persona) : []
   if (k) {
-    const bk = (n: number) => `${n} ${n === 1 ? 'bikini' : 'bikinis'}`
+    const bk = (n: number) => cuantas(k, n)
     return (
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: `${space[2]}px ${space[4]}px`, padding: `${space[2]}px ${space[4]}px`, background: color.brandBg, borderBottom: `1px solid ${color.brandBorder}`, color: color.brand }}>
         <b style={{ fontSize: font.md, fontWeight: weight.bold }}>Publicidad</b>
         <div style={{ flex: '1 1 260px', minWidth: 0, display: 'grid', gap: 2 }}>
           <span style={{ fontSize: font.md, fontWeight: weight.bold, color: color.ink }}>{k.persona}</span>
           <span style={{ fontSize: font.sm, color: color.ink2 }}>
-            {`Acordado: ${bk(k.bikinis)}. `}
-            {canjeLleva == null || canjeLleva.lleva === 0 ? 'Escaneá las bikinis que se lleva: salen sin cargo.' : `Se lleva ${bk(canjeLleva.lleva)} sin cargo (${plata(canjeLleva.aFavor)}); lo demás se cobra.`}
+            {`Acordado: ${bk(k.fundas ?? k.bikinis)}. `}
+            {k.fundas != null ? (!fundas || fundas.lleva === 0 ? '' : `Se lleva ${fundas.lleva}.`) : canjeLleva == null || canjeLleva.lleva === 0 ? 'Escaneá las bikinis que se lleva: salen sin cargo.' : `Se lleva ${bk(canjeLleva.lleva)} sin cargo (${plata(canjeLleva.aFavor)}); lo demás se cobra.`}
           </span>
         </div>
+        {!!fundas?.deMas && <Badge tone="warning">{`${fundas.deMas} de más · PIN de la encargada`}</Badge>}
         <Button variant="outline" onClick={() => onCambio({ persona: '', aFavor: '', canje: null })} disabled={trabajando} style={{ height: 40 }}>
           Cambiar persona
         </Button>
@@ -82,7 +86,7 @@ export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva }
         <div style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: space[1] }}>
           {sugeridos.map((c) => (
             <Button key={c.id} size="sm" variant="outline" disabled={trabajando} onClick={() => onCambio({ persona: c.persona, aFavor: '', canje: c })}>
-              {`${c.persona} · ${c.bikinis} ${c.bikinis === 1 ? 'bikini' : 'bikinis'}`}
+              {`${c.persona} · ${cuantas(c, c.fundas ?? c.bikinis)}`}
             </Button>
           ))}
         </div>
@@ -97,7 +101,7 @@ export function LineasPublicidad({ persona, usado, sobra }: { persona: string; u
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], fontSize: font.md, color: color.brand }}>
         <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{persona.trim() ? `A favor de ${persona.trim()}` : 'A favor'}</span>
-        <b style={{ fontVariantNumeric: 'tabular-nums' }}>{usado == null ? '—' : `−${plata(usado)}`}</b>
+        <b style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{usado == null ? '—' : `−${plata(usado)}`}</b>
       </div>
       {sobra != null && sobra > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], fontSize: font.sm }}>
@@ -106,6 +110,25 @@ export function LineasPublicidad({ persona, usado, sobra }: { persona: string; u
         </div>
       )}
     </>
+  )
+}
+
+/** Lo que se lleva aparte de las fundas (vidrio, accesorio): se cobra, o se bonifica con el PIN de la encargada (Bruno, 22-dic). */
+export function AparteDelCanje({ otros, onBonificar, trabajando }: { otros: { i: number; nombre: string; importe: number; bonificar: boolean }[]; onBonificar: (i: number, si: boolean) => void; trabajando: boolean }) {
+  if (!otros.length) return null
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: space[1] }}>
+      <span style={{ fontSize: font.sm, color: color.mut }}>Aparte</span>
+      {otros.map((o) => (
+        <div key={o.i} style={{ display: 'flex', alignItems: 'center', gap: space[2], fontSize: font.sm }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: color.ink2 }}>{o.nombre}</span>
+          <b style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: o.bonificar ? color.successInk : color.ink }}>{o.bonificar ? 'Bonificado' : `Se cobra ${plata(o.importe)}`}</b>
+          <Button size="sm" variant="outline" disabled={trabajando} onClick={() => onBonificar(o.i, !o.bonificar)}>
+            {o.bonificar ? 'Cobrar' : 'Bonificar'}
+          </Button>
+        </div>
+      ))}
+    </div>
   )
 }
 

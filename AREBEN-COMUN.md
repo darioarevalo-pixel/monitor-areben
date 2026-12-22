@@ -569,6 +569,12 @@ transferencia` + `Ver venta`. `components/caja/EsperaTransferencia.tsx`.
 preaprobado»*): `Si se lleva más, se cobra la diferencia.`, abajo del TOTAL cuando lo a favor cubre toda la compra (en lugar de «El descuento
 de la forma de pago se ve al cobrar.»). ⚠️ Para ver con Darío: es una explicación fija, y §E.2 pide no explicar. `components/caja/CajaPOS.tsx`.
 
+🟡 **PREAPROBADO por Bruno, falta Darío — Caja › Publicidad con las fundas acordadas (BDI)** (Bruno, 22-dic-2026, con la maqueta: *«lo veo
+bien […] el resto lo confirmo yo, y mas adelante dario»*). Ya estaban en la Caja: `Acordado: N` · `Se lleva N` · `Bonificar` · `Autoriza la
+encargada` · `PIN` · `Motivo`. Nuevas: `N de más · PIN de la encargada` · `Aparte` (lo que lleva y no es funda) · `Se cobra $ X` /
+`Bonificado` · `Escaneá las fundas acordadas.` · `Autorizar`. ⚠️ Para ver con Darío: «de más» (en Validar transferencia se eligió `+ $ 80`
+y en Facturación se sacó «se facturó de más»). `components/caja/partesPublicidad.tsx` · `components/caja/CajaPOS.tsx`.
+
 | se dice | ⛔ no se dice | app | dónde | por qué / desde |
 |---|---|---|---|---|
 | `Publicidad` (el estado del POS: la persona y lo que tiene a favor, descontado del total) | `Canje` | monitor | `components/caja` · `lib/caja` | Bruno, 25-nov-2026: «una sesion de fotos que te pago en ropa no es canje». «Canje» sigue siendo la sección de las creadoras (Marketing, Cupones › Canjes) |

@@ -24,7 +24,6 @@ import {
   puedeContar as puedeContarJs,
   SECCIONES_CONTEO as SECCIONES_CONTEO_JS,
   SECCIONES_POSTVENTA as SECCIONES_POSTVENTA_JS,
-  puedeAtenderRetiroLocal as puedeAtenderRetiroLocalJs,
   puedeSub as puedeSubJs,
   puedeVer as puedeVerJs,
   puedeVerAlguna as puedeVerAlgunaJs,
@@ -219,10 +218,6 @@ export function puedeVerAlguna(perfil: Perfil | null, store: string, keys: reado
 /** ¿Puede contar en esta `store`? La llave de `_inventario-vivo.js` y `_conteos-deposito.js`. */
 export function puedeContar(perfil: Perfil | null, store: string): boolean {
   return puedeContarJs(perfil, store)
-}
-
-export function puedeAtenderRetiroLocal(perfil: Perfil | null): boolean {
-  return puedeAtenderRetiroLocalJs(perfil)
 }
 
 /**

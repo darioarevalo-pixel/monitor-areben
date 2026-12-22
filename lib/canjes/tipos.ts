@@ -24,7 +24,6 @@ import {
   ESTADOS as ESTADOS_JS,
   fechaISO as fechaISOJS,
   itemsVivos as itemsVivosJS,
-  listoParaEntregar as listoParaEntregarJS,
   listoParaVenderEnGn as listoParaVenderEnGnJS,
   MOTIVO_NO_ACEPTO_OTRO as MOTIVO_NO_ACEPTO_OTRO_JS,
   MOTIVOS_NO_ACEPTO as MOTIVOS_NO_ACEPTO_JS,
@@ -35,6 +34,7 @@ import {
   RESULTADOS_UGC as RESULTADOS_UGC_JS,
   resultadosDe as resultadosDeJS,
   retiroLocalDisponible as retiroLocalDisponibleJS,
+  vitrinaObligatoria as vitrinaObligatoriaJS,
   ventaGnDisponible as ventaGnDisponibleJS,
   TERMINALES as TERMINALES_JS,
   TRANSICIONES as TRANSICIONES_JS,
@@ -284,6 +284,8 @@ export const RESULTADO_LABEL: Record<ResultadoCanje, string> = {
 }
 
 export const retiroLocalDisponible: (store: string | null | undefined) => boolean = retiroLocalDisponibleJS
+/** Con envío, en BDI, se elige de una vitrina sí o sí; con retiro en el local va sin vitrina (22-dic). */
+export const vitrinaObligatoria: (c: { store: string; retiro_local?: boolean | null }) => boolean = vitrinaObligatoriaJS
 
 /**
  * ¿Ya puede subir el contenido por su link? Con retiro en el local, desde que aceptó; con envío,
@@ -293,27 +295,12 @@ export const buzonAbierto: (
   c: Pick<CanjeRow, 'retiro_local' | 'entregado_at'> | null | undefined,
 ) => boolean = buzonAbiertoJS
 
-/**
- * Si el local ya puede entregarlo. **De acá salen el botón habilitado y la validación del handler**,
- * que es todo el punto: escritas por separado, la pantalla ofrece algo que el servidor rechaza.
- *
- * Los items tienen que estar linkeados a Gestión Nube (`product_id` + `size_id`) porque sin eso la
- * venta no se puede crear y el stock no baja: entregar sin descontar es peor que no entregar.
- *
- * ⛔ **No exige llegar al tope.** Si se autorizaron 3 fundas y se lleva 2, se cierra con 2 — el tope
- * es un techo, no una cuota.
- */
-export const listoParaEntregar: (
-  c: Pick<CanjeRow, 'store' | 'estado' | 'retiro_local' | 'entregado_at' | 'tope_tipo' | 'tope_pvp' | 'tope_unidades'>,
-  items: CanjeItem[],
-) => { ok: boolean; motivo: string | null } = listoParaEntregarJS
-
 /** Qué marcas escriben la venta del canje directo en Gestión Nube. Hoy sólo BDI. */
 export const ventaGnDisponible: (store: CanjeStore) => boolean = ventaGnDisponibleJS
 
 /**
- * Si ya se puede escribir la venta en Gestión Nube (el canje que se ENVÍA). La hermana de
- * `listoParaEntregar`, que es la del mostrador. Misma implementación para la pantalla y el handler.
+ * Si ya se puede escribir la venta en Gestión Nube (el canje que se ENVÍA). Lo que
+ * se retira en el local sale por la Caja (`lib/caja/canje-fundas.core.js`). Misma implementación para la pantalla y el handler.
  */
 export const listoParaVenderEnGn: (
   c: Pick<CanjeRow, 'store' | 'estado' | 'retiro_local' | 'compra_estado' | 'gn_venta_id' | 'gn_venta_number' | 'tope_tipo' | 'tope_pvp' | 'tope_unidades'>,
@@ -688,7 +675,7 @@ export type CanjeItem = {
    *
    * 🔑 Sale del **tope** (`controlDelTope` no lo suma, así que no frena y no le mueve el saldo a ella
    * en el portal) pero **no del balance** (`itemsVivos` lo sigue devolviendo: un regalo cuesta plata).
-   * 🔴 El mostrador no lo puede marcar — ver `ACCIONES_DEL_LOCAL` en `api/_canjes.js`.
+   * Lo que se lleva de más en el local lo marca la Caja (`cerrarCanjeDeFundas`), con el PIN de la encargada.
    */
   extra?: boolean
   estado: EstadoItem
