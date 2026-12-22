@@ -139,12 +139,12 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
       {d && <>
         {d.freno && <div className="recalc wa" role="alert">{d.freno}</div>}
         {pide && <>
-          <div className="recalc wa" role="alert">Tienda Nube no dice cuándo lo recibió.</div>
+          <div className="recalc wa" role="alert">Sin fecha de entrega en Tienda Nube.</div>
           <label className="fe-prod" style={{ fontWeight: 600 }}>
             <input type="checkbox" checked={laTiene} onChange={(e) => setLaTiene(e.target.checked)} />
-            <span className="nom">La clienta ya lo tiene</span></label>
-          {laTiene && <div><span className="lbl">Lo recibió el</span>
-            <div className="campo"><input type="date" aria-label="Lo recibió el" min={d.comprada ? dia(d.comprada) : undefined} max={dia()} value={recibio} onChange={(e) => setRecibio(e.target.value)} /></div></div>}
+            <span className="nom">Ya la recibió</span></label>
+          {laTiene && <div><span className="lbl">La recibió</span>
+            <div className="campo"><input type="date" aria-label="La recibió" min={d.comprada ? dia(d.comprada) : undefined} max={dia()} value={recibio} onChange={(e) => setRecibio(e.target.value)} /></div></div>}
           {aviso && <div className="recalc wa" role="alert">{aviso}</div>}
         </>}
         <div className="cuentas">
