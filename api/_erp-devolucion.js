@@ -1,6 +1,6 @@
 /**
  * LA DEVOLUCIÓN DE UNA COMPRA YA RECIBIDA (Bruno 21-dic-2026). ⛔ Archivo `_`: NO es una ruta; lo monta `api/_erp.js`, que deja pasar sólo a quien
- * la ve (`veDevolucion`: hasta probar con #7742 y #22638, sólo Bruno). Las reglas viven en el motor (`motor/venta/devolucion-compra.core.mjs`).
+ * la ve (`veDevolucion`: todo el equipo desde el 22-dic). Las reglas viven en el motor (`motor/venta/devolucion-compra.core.mjs`).
  *
  *   GET  ?recurso=erp&vista=devolucion&marca=…&id=<venta>[&lineas=<id>,<id>]   lo que abre «Devolución»: productos, plazo, forma de pago y
  *        las opciones calculadas para lo elegido (`numeros`; sin `lineas`, todo)

@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { accionDevolucion, datosDevolucion } from '@/api/_erp-devolucion.js'
 import { permisoErpDe } from '@/lib/permisos.core.js'
-import { botonDevolucion, devolucionSinCostos, filaDeDevolucion, hechosDeDevolucion, mensajeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada, tipoPorMonto } from '@/lib/erp/devolucion.core.js'
+import { botonDevolucion, devolucionSinCostos, filaDeDevolucion, hechosDeDevolucion, mensajeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada, tipoPorMonto, veDevolucion } from '@/lib/erp/devolucion.core.js'
 import { filaDeDevolucionCerrada } from '@/lib/erp/posventa.core.js'
 import { tareaDeDevolucionCompra } from '@/lib/erp/tarea-devolucion.core.js'
 
@@ -148,6 +148,14 @@ describe('la clienta ya lo tiene y Tienda Nube no lo sabe (Bruno 22-dic, #7742: 
     const s = (await datosDevolucion({ marca: 'zattia', id: VENTA, numeros: true }, deps([pieza('c', 'VESTIDO MALIA', '3', 9990, 22490, 9990)]) as never)) as never as typeof d
     expect(s.productos[0]).toMatchObject({ sale: true, conjunto: null, precio: 9990, lista: 22490 })
     expect(s.numeros.cupon.monto).toBe(10000)
+  })
+  it('abierta al equipo (Bruno 22-dic): el Local la ve, y lo que lee ⛔ trae costos ni ganancia', async () => {
+    expect(veDevolucion({ name: 'Local Zattia', admin: false })).toBe(true)
+    const local = (await datosDevolucion({ marca: 'zattia', id: VENTA }, base('entregado').deps as never)) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(local.productos[0]).toMatchObject({ pagado: 53091, costo: null })
+    expect(local.numeros).toMatchObject({ pagado: 53091, costo: null, gana: null, opciones: [], cupon: { monto: 59000, cuesta: null } })
+    expect(local).toMatchObject({ cobro: null, envioCosto: 0 })
+    expect(JSON.stringify(local)).not.toContain('25455')
   })
   it('empaquetado o enviado: pide confirmar, ⛔ frena', async () => {
     for (const e of ['listo', 'despachado']) expect(await leer(e)).toMatchObject({ freno: null, confirmar: true, recibida: null })
