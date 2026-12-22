@@ -4,16 +4,54 @@
  *   - `pagosDeDiferencias`: los que tomó la diferencia de un «Cambiar producto» (motor sql/105) o un cambio con envío (sql/107), en las DOS bases. Los excluyen la Caja
  *     (`api/_caja.js`), el cron que ata (`api/_caja-atar.js`) y el cambio del ERP (`api/_erp.js`).
  *   - `pagosTomados`: TODOS —ventas de la Caja, «Varios pagos», cambios del ERP y diferencias—, con la venta que lo tiene.
+ *
+ * 🔑 La base de la OTRA marca se lee sólo si las dos cobran en la MISMA cuenta de Mercado Pago (Bruno 21-dic: «solo consulte si las
+ * cuentas son las mismas, sino no»): con cuentas distintas ⛔ hay pago que se pueda tomar dos veces. Así, si la otra base se cae
+ * (BDI, 21-dic 16:25), Transferencia sigue. Para comparar se toman TODAS las cuentas que cada base usó alguna vez (`mp_cuenta_uso`).
+ * Si las cuentas de la otra ⛔ se pueden leer en `TOPE_MS`, se sigue sin ella (Bruno 21-dic, opción A).
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
+import { baseDeLinea } from '../lib/lineas.core.js'
 
 const MARCAS = ['bdi', 'zattia']
 const NOMBRE = { bdi: 'BDI', zattia: 'Zattia', stunned: 'Stunned' }
 const QUE = ['cobro', 'pago_conectado']
 /** La tabla todavía ⛔ está (antes de la migración). */
 const falta = (e) => e && (e.code === '42P01' || e.code === 'PGRST205')
+
+/** Cuánto se espera a la base de la OTRA marca (la propia, sin tope: sin ella ⛔ hay cobro). */
+export const TOPE_MS = 3000
+
+/** `p`, o un error si tarda más de `ms`: una base lenta ⛔ cuelga la Caja. */
+function conTope(p, ms, que) {
+  let t
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${que}: sin respuesta en ${ms} ms`)), ms) })]).finally(() => clearTimeout(t))
+}
+
+/** Todas las cuentas de MP que usó alguna vez la base (de cualquier store de esa base). */
+async function cuentasUsadas(sb) {
+  const r = await sb.from('mp_cuenta_uso').select('cuenta_id')
+  if (r.error && !falta(r.error)) throw new Error(r.error.message)
+  return new Set((r.data || []).map((x) => String(x.cuenta_id)))
+}
+
+/**
+ * ¿Hay que leer la base `otra`? Sí sólo si comparte alguna cuenta con la propia. Si las cuentas de la otra ⛔ contestan, ⛔ (opción A).
+ * @returns {Promise<boolean>}
+ */
+async function compartenCuenta(propia, otra, m, tope) {
+  const mias = await cuentasUsadas(propia)
+  if (!mias.size) return false
+  try {
+    const suyas = await conTope(cuentasUsadas(otra), tope, `cuentas de ${m}`)
+    return [...suyas].some((c) => mias.has(c))
+  } catch (e) {
+    console.warn(`[pagos] ${e?.message ?? e}: se sigue sin ${m}`)
+    return false
+  }
+}
 
 /** La base de una marca, o null si este servidor ⛔ la tiene configurada. */
 function baseDe(marca, { sb, store, supabase = createClient } = {}) {
@@ -36,16 +74,23 @@ async function deUnaBase(sb, desde) {
 
 /**
  * Los ids que tomó una diferencia desde `desde` (ISO). Si la base de la OTRA marca ⛔ contesta, la Caja ⛔ se frena: se avisa en el log.
- * @param {{ sb?: any, store?: string, desde?: string, supabase?: Function }} x `sb` de `store`, si ya está abierta
+ * @param {{ sb?: any, store?: string, desde?: string, supabase?: Function, tope?: number }} x `sb` de `store`, si ya está abierta
  * @returns {Promise<string[]>}
  */
-export async function pagosDeDiferencias({ sb, store, desde, supabase } = {}) {
+export async function pagosDeDiferencias({ sb, store, desde, supabase, tope = TOPE_MS } = {}) {
+  const propia = baseDeLinea(store)
   const ids = await Promise.all(MARCAS.map(async (m) => {
     try {
-      const b = baseDe(m, { sb, store, supabase })
-      return b ? (await deUnaBase(b, desde)).map((r) => String(r.mp_pago_id)) : []
+      const b = baseDe(m, { sb, store: propia, supabase })
+      if (!b) return []
+      if (m !== propia) {
+        const mia = baseDe(propia, { sb, store: propia, supabase })
+        if (!mia || !(await compartenCuenta(mia, b, m, tope))) return []
+        return (await conTope(deUnaBase(b, desde), tope, `diferencias de ${m}`)).map((r) => String(r.mp_pago_id))
+      }
+      return (await deUnaBase(b, desde)).map((r) => String(r.mp_pago_id))
     } catch (e) {
-      if (m === store) throw e
+      if (m === propia) throw e
       console.warn(`[pagos] diferencias de ${m}:`, e?.message ?? e)
       return []
     }
@@ -55,30 +100,36 @@ export async function pagosDeDiferencias({ sb, store, desde, supabase } = {}) {
 
 /**
  * Todos los pagos tomados desde `desde`, en las dos marcas: id → «#32790» (o «BDI #34998»), null si ⛔ se sabe el número.
- * 🔴 Si una base ⛔ contesta, TIRA: antes que ofrecer un pago que ya es de otra venta, ⛔ se ofrece ninguno.
+ * La otra marca entra sólo si comparte cuenta (arriba). 🔴 Si una base que SÍ hay que leer ⛔ contesta, TIRA: antes que ofrecer un
+ * pago que ya es de otra venta, ⛔ se ofrece ninguno.
  * @returns {Promise<Map<string, string|null>>}
  */
-export async function pagosTomados({ desde, marca, supabase }) {
+export async function pagosTomados({ desde, marca, supabase, tope = TOPE_MS }) {
+  const propia = baseDeLinea(marca)
+  const mia = baseDe(propia, { supabase })
+  if (!mia) throw new Error(`Falta la base de ${propia}`)
   const tomados = new Map()
   const nombre = (m, n) => (n == null ? null : `${m === marca ? '' : `${NOMBRE[m] ?? m} `}#${n}`)
   const poner = (id, texto) => { if (id != null && (!tomados.has(String(id)) || texto)) tomados.set(String(id), texto ?? null) }
   await Promise.all(MARCAS.map(async (m) => {
-    const sb = baseDe(m, { supabase })
-    if (!sb) throw new Error(`Falta la base de ${m}`)
-    const [uno, varios, cambios, dif] = await Promise.all([
+    const sb = m === propia ? mia : baseDe(m, { supabase })
+    if (!sb) { if (m === propia) throw new Error(`Falta la base de ${m}`); return }
+    if (m !== propia && !(await compartenCuenta(mia, sb, m, tope))) return
+    const leer = (p) => (m === propia ? p : conTope(p, tope, `pagos tomados de ${m}`))
+    const [uno, varios, cambios, dif] = await leer(Promise.all([
       leerTodo(sb, 'caja_venta', (q) => q.select('id, mp_pago_id, erp_numero, gn_number').not('mp_pago_id', 'is', null).gte('creada_en', desde).order('id')),
       leerTodo(sb, 'caja_venta_mp', (q) => q.select('mp_pago_id, venta_id').gte('creado_en', desde).order('mp_pago_id')),
       leerTodo(sb, 'venta', (q) => q.select('id, numero, marca, mp:detalle->mp').eq('estado', 'confirmada').not('detalle->mp', 'is', null).gte('registrada_en', desde).order('id')),
       deUnaBase(sb, desde),
-    ])
+    ]))
     for (const r of uno) poner(r.mp_pago_id, nombre(m, r.erp_numero ?? r.gn_number))
     const ventas = [...new Set(varios.map((r) => r.venta_id))]
-    const deVarios = ventas.length ? await sb.from('caja_venta').select('id, erp_numero, gn_number').in('id', ventas.slice(0, 300)) : { data: [] }
+    const deVarios = ventas.length ? await leer(sb.from('caja_venta').select('id, erp_numero, gn_number').in('id', ventas.slice(0, 300))) : { data: [] }
     const numeroDe = new Map((deVarios.data || []).map((v) => [v.id, v.erp_numero ?? v.gn_number]))
     for (const r of varios) poner(r.mp_pago_id, nombre(m, numeroDe.get(r.venta_id)))
     for (const r of cambios) for (const id of [r.mp?.pago_id, ...(Array.isArray(r.mp?.pagos) ? r.mp.pagos : [])]) poner(id, nombre(r.marca, r.numero))
     const idsDif = [...new Set(dif.map((r) => r.venta_id))]
-    const deDif = idsDif.length ? await sb.from('venta').select('id, numero').in('id', idsDif.slice(0, 300)) : { data: [] }
+    const deDif = idsDif.length ? await leer(sb.from('venta').select('id, numero').in('id', idsDif.slice(0, 300))) : { data: [] }
     const nDif = new Map((deDif.data || []).map((v) => [v.id, v.numero]))
     for (const r of dif) poner(r.mp_pago_id, nombre(r.marca, nDif.get(r.venta_id)))
   }))
