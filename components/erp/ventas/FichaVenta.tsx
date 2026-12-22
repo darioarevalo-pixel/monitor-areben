@@ -108,7 +108,7 @@ function ListaHechos({ hechos }: { hechos: Hecho[] }) {
   )
 }
 
-export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, conDevolucion = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
+export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, conDevolucion = false, onCerrar, onCambio, hecho = null, cerrarHecho, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
   accionInicial?: 'anular' | 'cambiar' | 'cobrar'
@@ -123,6 +123,9 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   conDevolucion?: boolean
   onCerrar: () => void
   onCambio: (aviso: string) => void
+  /** El aviso de lo recién hecho, adentro de la ficha (reporte #a7ad2959 de Darío): en la lista quedaba tapado. */
+  hecho?: string | null
+  cerrarHecho?: () => void
   abrirVentana: (tipo: 'cobro' | 'editar') => void
   irACaja: (que: 'cambio' | 'factura', ventaId?: string, falla?: FallaParaCambiar | null) => void
   version: number
@@ -509,6 +512,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           {!esPedido && descTotal >= 1 && <span className="pill t-ok"><I k="etiqueta" />− {plata(descTotal)}</span>}
         </div>
       </div>
+
+      {hecho && (
+        <div className="aviso hecho" role="status" style={angosta ? { margin: '16px 16px 0' } : undefined}><I k="check" c="ic16" /><span>{hecho}</span>
+          {cerrarHecho && <button type="button" className="ib" aria-label="Cerrar el aviso" onClick={cerrarHecho}><I k="x" c="ic16" /></button>}</div>
+      )}
 
       {/* Con un «Cambiar producto» la diferencia va arriba, en los botones y debajo del Total (Bruno 15-dic: «pierde la forma la ficha»). */}
       {dif || faltaDif ? null : !esPedido && corr?.correcciones.length && !corr.aCuenta && corr.diferencia > 0.01 ? (

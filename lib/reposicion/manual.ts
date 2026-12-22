@@ -13,7 +13,7 @@
 
 import { esLaBuscada, pedidoDeBusqueda, TOPE_PRODUCTOS } from '../erp/buscar-prenda.core.js'
 import { filtrarPorModelo, separarModelo } from '../erp/buscar-modelo.core.js'
-import { cfgVentas, type FilaVentas, type LineaZ } from './porVentas'
+import { cfgVentas, exhibeTalle, type FilaVentas, type LineaZ } from './porVentas'
 import type { RepoCfg } from './tipos'
 
 /** Una fila del grupo Manual. */
@@ -75,7 +75,7 @@ export function filasManual(todas: FilaVentas[], agregados: Agregados, calculada
       const llevar = Math.min(agregados[f.it.vid], maximoAgregar(f, 'llevar'))
       const sp = sinPrecio[String(f.it.pid)]
       const sa = !bdi && !!sp && (!sp.hasta || sp.hasta >= hoy)
-      return { it: f.it, d: { ...f.d, llevar, exhibir: !bdi && (!sa || !!sp?.exhibe) && llevar > 0 && f.it.local <= 0, soloAlarma: sa && llevar > 0 }, manual: true as const }
+      return { it: f.it, d: { ...f.d, llevar, exhibir: !bdi && (!sa || (!!sp?.exhibe && exhibeTalle(f.it.size))) && llevar > 0 && f.it.local <= 0, soloAlarma: sa && llevar > 0 }, manual: true as const }
     })
     .filter((f) => f.d.llevar > 0)
 }

@@ -705,4 +705,22 @@ describe('POS · la oferta en varios pagos (Bruno, 13-oct)', () => {
       { cuenta: m.debito.normal },
     ])
   })
+  it('🔴 con efectivo + transferencia el botón dice lo que se TRANSFIERE, ⛔ el total (reporte #e4f7f7f5, venta 33471)', async () => {
+    const { leerConfig } = await import('@/lib/caja/cliente')
+    const { REGLAS_INICIALES } = await import('@/lib/caja/core.core.js')
+    vi.mocked(leerConfig).mockResolvedValue({ reglas: { ...REGLAS_INICIALES, transferenciaA: REGLAS_INICIALES.medios.transferencia.opciones[0] }, politica_cambio: null } as never)
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-partida', renglones: [{ ...PRENDA, precio: 93480 }], email: '' }))
+    await montar(<CajaPOS />)
+    await act(async () => boton('Continuar al cobro Alt+C').click())
+    const fin = () => [...document.querySelectorAll('button')].find((b) => /^(Finalizar venta|Validar transferencia)/.test(b.textContent ?? ''))!.textContent!.replace(/\s+/g, ' ')
+    await act(async () => boton('Varios pagos').click())
+    const selects = () => [...document.querySelectorAll('select')].filter((s) => /Forma de pago \d/.test(s.getAttribute('aria-label') ?? '')) as HTMLSelectElement[]
+    await act(async () => escribir(selects()[0], 'efectivo'))
+    await act(async () => escribir(document.querySelector('input[aria-label="Lo que paga con el pago 1"]') as HTMLInputElement, '55000'))
+    await act(async () => escribir(selects()[1], 'transferencia'))
+    expect(fin()).toMatch(/^Validar transferencia \$ ?25\.900$/)
+    // Sin transferencia, el total de siempre.
+    await act(async () => escribir(selects()[1], 'debito'))
+    expect(fin()).toMatch(/^Finalizar venta \$ ?80\.900$/)
+  })
 })
