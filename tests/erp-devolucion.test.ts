@@ -2,9 +2,9 @@
 // contra Postgres (`areben-motor/test/devolucion-compra-pg.mjs`); acá, lo que agrega el servidor: el permiso de cada paso, los costos sólo para
 // los admins, la tarea de la Agenda al quedar la plata pendiente (y su cierre) y las filas del panel.
 import { describe, expect, it, vi } from 'vitest'
-import { accionDevolucion } from '@/api/_erp-devolucion.js'
+import { accionDevolucion, datosDevolucion } from '@/api/_erp-devolucion.js'
 import { permisoErpDe } from '@/lib/permisos.core.js'
-import { devolucionSinCostos, filaDeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION } from '@/lib/erp/devolucion.core.js'
+import { devolucionSinCostos, filaDeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada } from '@/lib/erp/devolucion.core.js'
 import { filaDeDevolucionCerrada } from '@/lib/erp/posventa.core.js'
 import { tareaDeDevolucionCompra } from '@/lib/erp/tarea-devolucion.core.js'
 
@@ -80,5 +80,45 @@ describe('la devolución en las otras pantallas', () => {
   it('sin costos la tarjeta sigue sabiendo si vuelve (los pasos ⛔ dependen del costo)', () => {
     const d = devolucionSinCostos(dev({ estado: 'vuelve', vuelve: true, via: 'correo', numeros: { ...dev().numeros, vuelve: true } }))
     expect(pasosDevolucion(d).map((p: { k: string }) => p.k)).toEqual(['solicitud', 'propuesta', 'respuesta', 'etiqueta', 'recibir', 'devolucion'])
+  })
+})
+
+describe('la clienta ya lo tiene y Tienda Nube no lo sabe (Bruno 22-dic, #7742: cadetería, quedó empaquetado)', () => {
+  const ahora = Date.parse('2026-12-22T15:00:00Z'), LINEA = '8efd6094-a8c8-4dd2-8a64-c4d19414cc55'
+  /** La base de mentira: contesta la venta con ese estado de Tienda Nube, sin devoluciones. Guarda lo que se intenta insertar. */
+  const base = (estado_tn: string, venta: Record<string, unknown> = {}) => {
+    const escrito: unknown[][] = []
+    const query = async (sql: string, p: unknown[] = []) => {
+      if (/insert into devolucion_compra /.test(sql)) escrito.push(p)
+      if (/string_agg/.test(sql)) return { rows: [{ id: VENTA, marca: 'zattia', numero: 32843, estado: 'confirmada', tipo: 'venta', origen: 'tn', ocurrida_en: new Date('2026-12-14T13:22:09Z'), subtotal: 58990, total: 53091, tienda: 'zattia', tn_id: '1', numero_tn: '7742', estado_tn, envio_tipo: 'ship', envio: 0, envio_costo: 0, medio: 'Mercado Pago', ...venta }] }
+      if (/coalesce\(p\.nombre/.test(sql)) return { rows: [{ id: LINEA, n: 1, nombre: 'SWEATER', talle: 'BEIGE', cantidad: 1, precio: 58990, importe: 58990, costo: 25455, online: 58990, quedan: 1 }] }
+      if (/to_regclass/.test(sql)) return { rows: [{ hay: false }] }
+      return { rows: /coalesce\(sum\(monto\)/.test(sql) ? [{ total: 53091, comision: 0 }] : [] }
+    }
+    return { escrito, deps: { env: {}, ahora: () => ahora, conMotor: async (_m: string, _q: string, f: (pg: unknown) => unknown) => f({ query }) } }
+  }
+  const leer = (estado: string, venta?: Record<string, unknown>) => datosDevolucion({ marca: 'zattia', id: VENTA }, base(estado, venta).deps as never) as Promise<Record<string, unknown>>
+  const crear = (estado: string, recibida?: string) => accionDevolucion({ accion: 'devolucion-crear', body: { marca: 'zattia', ventaId: VENTA, ref: 'r', lineas: [LINEA], recibida }, usuario: 'Local', puede: () => true }, base(estado).deps as never) as Promise<Record<string, unknown>>
+
+  it('empaquetado o enviado: pide confirmar, ⛔ frena', async () => {
+    for (const e of ['listo', 'despachado']) expect(await leer(e)).toMatchObject({ freno: null, confirmar: true, recibida: null })
+  })
+  it('sin empaquetar, sin pagar o cancelado sigue frenado; la venta anulada también', async () => {
+    for (const e of ['pedido', 'a_preparar', 'en_preparacion', 'cancelado']) expect((await leer(e)).freno).toBe('El pedido todavía no está entregado.')
+    expect((await leer('listo', { estado: 'anulada' })).freno).toBe('La venta está anulada.')
+  })
+  it('crear sin la fecha, o con una que no puede ser, no pasa', async () => {
+    expect(await crear('listo')).toMatchObject({ status: 400, error: 'Falta la fecha en que la recibió.' })
+    expect(await crear('listo', '2026-12-23')).toMatchObject({ status: 400 })
+    expect(await crear('listo', '2026-12-13')).toMatchObject({ status: 400 })
+    expect(await crear('cancelado', '2026-12-16')).toMatchObject({ status: 409, codigo: 'FRENO' })
+    // Con la fecha pasa el control y llega al motor (acá, sin la tabla).
+    expect(await crear('listo', '2026-12-16')).toMatchObject({ codigo: 'FALTA_LA_TABLA' })
+  })
+  it('la fecha es un día de Argentina, desde la compra hasta hoy', () => {
+    const x = { venta: '2026-12-14T13:22:09Z', ahora }
+    expect(recibidaCargada('2026-12-14', x).recibida).toBe('2026-12-14T15:00:00.000Z')
+    expect(recibidaCargada('2026-12-22', x).error).toBeNull()
+    for (const mal of ['2026-02-31', '', null, '16/12/2026']) expect(recibidaCargada(mal, x).recibida).toBeNull()
   })
 })

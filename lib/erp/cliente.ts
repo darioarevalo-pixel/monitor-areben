@@ -1685,6 +1685,8 @@ export type Devolucion = {
 }
 export type DatosDevolucion = {
   venta: { id: string; numero: number; pedido: string | null; marca: string }; recibida: string | null; vence: string | null; freno: string | null; medio: string
+  /** Tienda Nube ⛔ la da por entregada (o sin fecha): quien la carga confirma que la clienta ya la tiene y pone el día (Bruno 22-dic). `comprada`: desde cuándo se acepta. */
+  confirmar?: boolean; comprada?: string
   envio: number; envioCosto: number; local: boolean; cobro: { total: number; comision: number; plataforma: number; sin_comision?: number } | null
   /** Por unidad; `quedan`: las unidades que se pueden devolver. El costo, sólo para los admins. */
   productos: Array<{ linea_id: string; nombre: string; pagado: number; lista: number; costo: number | null; sale?: boolean; quedan: number }>

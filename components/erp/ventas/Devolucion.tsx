@@ -18,7 +18,7 @@ import { useContext, useEffect, useState } from 'react'
 import { accionDevolucion, leerDevolucion, type DatosDevolucion, type Devolucion, type MarcaErp, type NumerosDevolucion } from '@/lib/erp/cliente'
 import {
   CERRADAS_DEVOLUCION, COMO_LLEGO, DECISION_USADO, DEVOLUCIONES, DONDE, ESTADOS_DEVOLUCION, FORMAS_DEVOLUCION, RESPUESTAS_DEVOLUCION, VIAS,
-  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, pasosDevolucion, tipoDevolucionDev, vuelveDev,
+  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, pasosDevolucion, plazoDeDevolucion, recibidaCargada, tipoDevolucionDev, vuelveDev,
 } from '@/lib/erp/devolucion.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
@@ -31,6 +31,8 @@ export type VentanaDev = 'propuesta' | 'respuesta' | 'etiqueta' | 'recibir' | 'r
 type Hecho = (aviso: string, d: Devolucion) => void
 const nuevaRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 const fecha = (x?: string | null) => (x ? new Date(x).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' }) : '—')
+/** El día AAAA-MM-DD en Argentina (lo que usa el campo de fecha). */
+const dia = (x?: string | null) => (x ? new Date(x) : new Date()).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
 const leer = (t: string) => Number(String(t).replace(/\D/g, '')) || 0
 const marcaDe = (d: { marca: string }) => (d.marca === 'stunned' ? 'zattia' : d.marca) as MarcaErp
 const pills = (d: Devolucion, tono = 't-in') => <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className={`pill ${tono}`}>{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
@@ -96,12 +98,14 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
   const [error, setError] = useState<string | null>(null)
   const [elegidos, setElegidos] = useState<Record<string, boolean>>({})
   const [nota, setNota] = useState('')
+  const [laTiene, setLaTiene] = useState(false)
+  const [recibio, setRecibio] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const [ref] = useState(nuevaRef)
   useEffect(() => {
     let vivo = true
     // Bruno 21-dic: «"Seleccionar todo"… lo más común es devolver la venta entera».
-    leerDevolucion(marca, ventaId).then((x) => { if (vivo) { setD(x); setElegidos(Object.fromEntries(x.productos.map((p) => [p.linea_id, true]))) } }, (e: Error) => vivo && setError(e.message))
+    leerDevolucion(marca, ventaId).then((x) => { if (vivo) { setD(x); if (x.confirmar && x.recibida) setRecibio(dia(x.recibida)); setElegidos(Object.fromEntries(x.productos.map((p) => [p.linea_id, true]))) } }, (e: Error) => vivo && setError(e.message))
     return () => { vivo = false }
   }, [marca, ventaId])
   const productos = d?.productos ?? []
@@ -118,19 +122,34 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
     return () => { vivo = false }
   }, [d, clave, todo, pedidos, marca, ventaId])
   const n = !d || !clave ? null : todo ? d.numeros : pedidos[clave] ?? null
+  // Tienda Nube ⛔ dice cuándo la recibió: lo confirma quien la carga, con el día (Bruno 22-dic). El servidor lo mira de nuevo.
+  const pide = !!d?.confirmar && !d.freno
+  const cargada = pide && recibio ? recibidaCargada(recibio, { venta: d?.comprada }) : null
+  const plazo = plazoDeDevolucion({ recibida: pide ? cargada?.recibida ?? null : d?.recibida ?? null })
+  const falta = pide && (!laTiene || !cargada?.recibida || !!plazo.freno)
+  const aviso = pide && laTiene ? cargada?.error ?? plazo.freno : null
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho('Solicitud guardada: falta enviarle la propuesta.', (await accionDevolucion('devolucion-crear', marca, { ventaId, ref, lineas: lineas.map((l) => l.linea_id), nota: nota.trim() || null })).devolucion) }
+    try { onHecho('Solicitud guardada: falta enviarle la propuesta.', (await accionDevolucion('devolucion-crear', marca, { ventaId, ref, lineas: lineas.map((l) => l.linea_id), nota: nota.trim() || null, ...(pide ? { recibida: recibio } : {}) })).devolucion) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Devolución · venta ${ventaRef}`} icono="retorno" ok="Guardar solicitud" traba={!d || !!d.freno || !lineas.length} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Devolución · venta ${ventaRef}`} icono="retorno" ok="Guardar solicitud" traba={!d || !!d.freno || !lineas.length || falta} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       {!d && !error && <div className="mut">Leyendo…</div>}
       {d && <>
         {d.freno && <div className="recalc wa" role="alert">{d.freno}</div>}
+        {pide && <>
+          <div className="recalc wa" role="alert">Sin fecha de entrega en Tienda Nube.</div>
+          <label className="fe-prod" style={{ fontWeight: 600 }}>
+            <input type="checkbox" checked={laTiene} onChange={(e) => setLaTiene(e.target.checked)} />
+            <span className="nom">Ya la recibió</span></label>
+          {laTiene && <div><span className="lbl">La recibió</span>
+            <div className="campo"><input type="date" aria-label="La recibió" min={d.comprada ? dia(d.comprada) : undefined} max={dia()} value={recibio} onChange={(e) => setRecibio(e.target.value)} /></div></div>}
+          {aviso && <div className="recalc wa" role="alert">{aviso}</div>}
+        </>}
         <div className="cuentas">
-          <div className="r"><span>La recibió</span><span>{d.recibida ? fecha(d.recibida) : '—'}</span></div>
-          {d.vence && <div className="r"><span>Se pide hasta</span><span>{fecha(d.vence)}</span></div>}
+          {!pide && <div className="r"><span>La recibió</span><span>{d.recibida ? fecha(d.recibida) : '—'}</span></div>}
+          {plazo.vence && <div className="r"><span>Se pide hasta</span><span>{fecha(plazo.vence)}</span></div>}
           <div className="r"><span>Pagó con</span><b>{formaDeVuelta(d.medio)}</b></div>
         </div>
         <div><span className="lbl">Qué devuelve</span>
