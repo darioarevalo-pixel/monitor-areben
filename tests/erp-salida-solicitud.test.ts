@@ -191,17 +191,22 @@ describe('fallaErpDe: la falla de una línea en el ERP como ajuste `fallado` (�
 })
 
 describe('canjeErpDe: el canje de BDI desde su corte es el ajuste APLICADO (⛔ la venta de GN)', () => {
-  const pedido = (o: Record<string, unknown> = {}): any => ({ proposito: 'canje', solicitudId: 'canje-12', origen: 'local', items: [{ product_id: 5, size_id: 50, quantity: 2 }], ...o })
+  const pedido = (o: Record<string, unknown> = {}): any => ({ proposito: 'canje', solicitudId: 'canje-12', origen: 'deposito', items: [{ product_id: 5, size_id: 50, quantity: 2 }], ...o })
   const bdi = new Map([[5, 'bdi']])
   it('sin corte ⇒ null: venta de GN + sombra, como hoy', () => {
     expect(canjeErpDe(pedido(), 'bdi', bdi, [])).toBeNull()
   })
   it('con corte ⇒ ajuste `canje` con el MISMO ref que la sombra (`canjeDe`)', () => {
     const a: any = canjeErpDe(pedido(), 'bdi', bdi, ['bdi'])
-    expect([a.linea, a.deposito, a.motivo, a.ref]).toEqual(['bdi', 'local', 'canje', 'canje-12:local'])
+    expect([a.linea, a.deposito, a.motivo, a.ref]).toEqual(['bdi', 'deposito_minorista', 'canje', 'canje-12:deposito_minorista'])
     expect(a.ref).toBe(canjeDe(pedido(), 'bdi')[0].ref)
     expect(a.renglones.map((r: any) => r.cantidad)).toEqual([-2])
-    expect((canjeErpDe(pedido({ origen: 'deposito' }), 'bdi', bdi, ['bdi']) as any).deposito).toBe('deposito_minorista')
+  })
+  it('🔴 lo que retira en el local va por la Caja; un id de Tienda Nube ⛔ sale ni cae a GN (Bruno, 22-dic)', () => {
+    expect((canjeErpDe(pedido({ origen: 'local' }), 'bdi', bdi, ['bdi']) as any).error).toMatch(/Caja › Publicidad/)
+    const tn = { product_id: 359143001, size_id: 1, quantity: 1 }
+    expect((canjeErpDe(pedido({ items: [tn] }), 'bdi', bdi, ['bdi']) as any).error).toMatch(/Tienda Nube/)
+    expect((canjeErpDe(pedido({ items: [{ product_id: 5, size_id: 50, quantity: 1 }, tn] }), 'bdi', bdi, ['bdi']) as any).error).toMatch(/Tienda Nube/)
   })
   it('⛔ es canje ⇒ null; sin id ⇒ error', () => {
     expect(canjeErpDe(pedido({ proposito: 'falla' }), 'bdi', bdi, ['bdi'])).toBeNull()

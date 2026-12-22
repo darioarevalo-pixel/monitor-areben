@@ -829,12 +829,12 @@ describe('caja · a dónde va el ticket: por el CORTE de su línea (`erp_corte`)
     conSesion(CAJERA)
     base.productos = [ZAT]
     corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
-    const publicidad = { persona: '  @sofi  ', aFavor: 10000 }
+    const publicidad = { persona: '  @sofi  ', aFavor: 10000, motivo: 'Sesión de fotos' }
     const mal = await correr(req('POST', {}, { ...VENTA, publicidad }))
     expect(mal.code).toBe(409)
     const total = (mal.body as { total: number }).total
     expect(total).toBeLessThan(21700)
-    const r = await correr(req('POST', {}, { ...VENTA, publicidad, total, pagaCon: null }))
+    const r = await correr(req('POST', {}, { ...VENTA, publicidad, total, pagaCon: null, encargada: { persona: 'encargada', pin: '1234' } }))
     expect(r.code).toBe(200)
     const fila = base.ventas.get(ID) as Fila
     expect(fila).toMatchObject({ subtotal: 25490, total })
@@ -846,13 +846,28 @@ describe('caja · a dónde va el ticket: por el CORTE de su línea (`erp_corte`)
     conSesion(CAJERA)
     base.productos = [STU]
     corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
-    const r = await correr(req('POST', {}, { ...VENTA, pagos: [], total: 0, pagaCon: null, publicidad: { persona: 'Sesión de fotos Mica', aFavor: 30000 } }))
+    const r = await correr(req('POST', {}, { ...VENTA, pagos: [], total: 0, pagaCon: null, publicidad: { persona: 'Sesión de fotos Mica', aFavor: 30000, motivo: 'Fotos de verano' }, encargada: { persona: 'encargada', pin: '1234' } }))
     expect(r.code).toBe(200)
     const fila = base.ventas.get(ID) as Fila
     expect(fila).toMatchObject({ destino: 'erp', estado: 'en_erp', subtotal: 25490, total: 0, pagos: [] })
     expect(fila.a_mano).toMatchObject({ venta: 0, publicidad: { persona: 'Sesión de fotos Mica', a_favor: 30000, usado: 25490, sobra: 4510 } })
     expect(registrarEnErp).toHaveBeenCalled()
     expect(gn.posts).toHaveLength(0)
+  })
+
+  it('🔴 publicidad a mano: sin PIN, sin motivo o con el PIN mal ⛔ se guarda nada; con PIN queda quién autorizó (Bruno, 22-dic)', async () => {
+    conSesion(CAJERA)
+    base.productos = [STU]
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
+    const v = { ...VENTA, pagos: [], total: 0, pagaCon: null, publicidad: { persona: 'Mica', aFavor: 30000 } }
+    const encargada = { persona: 'encargada', pin: '1234' }
+    expect((await correr(req('POST', {}, v))).code).toBe(400)
+    expect((await correr(req('POST', {}, { ...v, encargada }))).code).toBe(400)
+    autorizarPinDeVenta.mockResolvedValueOnce({ status: 403, error: 'PIN incorrecto' })
+    expect((await correr(req('POST', {}, { ...v, encargada, publicidad: { ...v.publicidad, motivo: 'Fotos' } }))).code).toBe(403)
+    expect(base.ventas.has(ID)).toBe(false)
+    expect((await correr(req('POST', {}, { ...v, encargada, publicidad: { ...v.publicidad, motivo: 'Fotos' } }))).code).toBe(200)
+    expect((base.ventas.get(ID) as Fila).a_mano).toMatchObject({ publicidad: { autoriza: 'encargada', motivo: 'Fotos' }, nota: 'Publicidad · Motivo: Fotos · Autorizó: encargada' })
   })
 
   // 🎁 La venta en $0 (Bruno 21-dic, `lib/caja/cero.core.js`): el descuento a mano al 100 % daba «Pago 1: queda en $0».

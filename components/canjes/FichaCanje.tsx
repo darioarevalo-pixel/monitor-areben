@@ -27,7 +27,7 @@ import { instagramParaMostrar } from '@/lib/canjes/instagram'
 import {
   MOTIVOS_NO_ACEPTO, MOTIVOS_RECHAZO, STORE_LABEL, TIPO_CANJE_LABEL,
   costoEstimado, esTerminal, estadoEnCriollo, nombrePersona, queDatoPide, quienApruebaCanje,
-  retiroLocalDisponible,
+  retiroLocalDisponible, vitrinaObligatoria,
   type CanjeRow, type CanjeStore, type EstadoCanje, type TopeTipo, type TopeUnidad,
 } from '@/lib/canjes/tipos'
 import { BloqueSeleccion } from './BloqueSeleccion'
@@ -234,7 +234,7 @@ export function FichaCanje({
           */}
           {(canje.estado === 'acuerdo'
             || (canje.retiro_local && (canje.estado === 'preparando' || canje.estado === 'en_curso'))) && (
-            <Button variant="solid" tone="brand" onClick={() => setMostrandoLink(true)}>
+            <Button variant="solid" tone="brand" disabled={vitrinaObligatoria(canje) && canje.vitrina_id == null} title={vitrinaObligatoria(canje) && canje.vitrina_id == null ? 'Falta la vitrina' : undefined} onClick={() => setMostrandoLink(true)}>
               Enviarle el link
             </Button>
           )}
@@ -668,7 +668,7 @@ function NoAcepto({
  * servidor corta por lo mismo —despachado o entregado— y no por el estado.
  *
  * No tiene botón de entregar a propósito: **desde acá no se entrega**. El que entrega es el que
- * tiene la mercadería y la persona enfrente, y lo hace desde su pantalla (Cupones y canjes). Un
+ * tiene la mercadería y la persona enfrente, y lo hace desde Caja › Publicidad. Un
  * botón acá marcaría entregado algo que nadie entregó, y encima crearía la venta en Gestión Nube,
  * que no se puede deshacer.
  */

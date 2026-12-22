@@ -2510,7 +2510,7 @@ pendientes
                     {bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(aCobrar) : aPagarC != null ? plata(aPagarC) : '—'}
                   </span>
                 </div>
-                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? (canjeFundas || faltaPinPub ? null : 'Si se lleva más, se cobra la diferencia.') : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
+                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? (canjeFundas ? null : 'Si se lleva más, se cobra la diferencia.') : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
                 {sinPrecio && <Notice tone="warning">Producto sin precio: escribirlo en el renglón.</Notice>}
                 {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? (canjePub.fundas != null ? 'Escaneá las fundas acordadas.' : 'Escaneá las bikinis acordadas.') : faltaEnPublicidad(bor.publicidad?.persona, aFavorN)}</span>}
                 {publicidadCubre ? (

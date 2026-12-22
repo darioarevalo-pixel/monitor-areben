@@ -126,8 +126,8 @@ ya tienen ficha:
   antes de tocar `components/ubicaciones-local/`, `lib/ubicaciones-local/` o `api/_ubicaciones-local.js`.
   ⛔ **`claveDe` es LA regla de «qué es el producto»**: la reusan el Conteo estándar y las etiquetas.
 - Canjes → **leer `docs/secciones/canjes.md`** antes de tocar `components/canjes/`, `lib/canjes/`,
-  `api/_canjes.js`, `api/_canje-portal.js` o `components/cupones/CanjesLocal.tsx` (la pestaña del
-  mostrador, que vive en Cupones y entrega canjes creando una venta en GN).
+  `api/_canjes.js`, `api/_canje-portal.js` o `api/_caja-canje.js` (lo que retira en el local se
+  entrega en Caja › Publicidad).
 - Tienda Nube → **leer `docs/secciones/tncat.md`** antes de tocar `components/tncat/`, `lib/tncat/`,
   `lib/tn-audit.ts`, `api/_tn-ignorados.js` o `api/_tn-fotos-verificadas.js`. ⛔ **Lo que escribe la
   tienda vive en OTRO repo** (`bdi-catalogo`) y un POST con una acción que ese deploy no conoce
