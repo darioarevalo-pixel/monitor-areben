@@ -1620,8 +1620,8 @@ pendientes
           }}>
           {canjeFundas ? (
             <>
-              {canjeFundas.deMas > 0 && <div>{`Se lleva ${canjeFundas.lleva} fundas y tiene ${canjePub?.fundas} acordadas: ${canjeFundas.deMas} de más, en $0.`}</div>}
-              {canjeFundas.bonificados.length > 0 && <div>{`Se bonifica: ${canjeFundas.bonificados.map((i) => bor.renglones[i].variante.product_name).join(', ')}.`}</div>}
+              {canjeFundas.deMas > 0 && <div>{`Acordado: ${canjePub?.fundas} fundas. Se lleva ${canjeFundas.lleva}: ${canjeFundas.deMas} de más en $0.`}</div>}
+              {canjeFundas.bonificados.length > 0 && <div>{`Bonificado: ${canjeFundas.bonificados.map((i) => bor.renglones[i].variante.product_name).join(', ')}.`}</div>}
             </>
           ) : `${bor.publicidad?.persona.trim()} tiene ${plata(aFavorN ?? 0)} a favor.`}
         </ModalPinYMotivo>
@@ -2510,7 +2510,7 @@ pendientes
                     {bor.renglones.length === 0 ? plata(0) : mostrarCobro && c ? plata(aCobrar) : aPagarC != null ? plata(aPagarC) : '—'}
                   </span>
                 </div>
-                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? (faltaPinPub ? 'Sin forma de pago: autoriza la encargada.' : canjeFundas ? 'Sin forma de pago.' : 'Si se lleva más, se cobra la diferencia.') : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
+                {!mostrarCobro && <span style={{ color: color.mut, fontSize: font.sm }}>{publicidadCubre ? (canjeFundas || faltaPinPub ? null : 'Si se lleva más, se cobra la diferencia.') : enCero ? 'Sin forma de pago: autoriza la encargada.' : 'El descuento de la forma de pago se ve al cobrar.'}</span>}
                 {sinPrecio && <Notice tone="warning">Producto sin precio: escribirlo en el renglón.</Notice>}
                 {enPublicidad && !publicidadLista && <span style={{ color: color.mut, fontSize: font.sm }}>{canjePub ? (canjePub.fundas != null ? 'Escaneá las fundas acordadas.' : 'Escaneá las bikinis acordadas.') : faltaEnPublicidad(bor.publicidad?.persona, aFavorN)}</span>}
                 {publicidadCubre ? (

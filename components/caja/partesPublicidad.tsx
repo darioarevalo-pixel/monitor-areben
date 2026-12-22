@@ -52,10 +52,10 @@ export function BandaPublicidad({ p, onCambio, onSalir, trabajando, canjeLleva, 
           <span style={{ fontSize: font.md, fontWeight: weight.bold, color: color.ink }}>{k.persona}</span>
           <span style={{ fontSize: font.sm, color: color.ink2 }}>
             {`Acordado: ${bk(k.fundas ?? k.bikinis)}. `}
-            {k.fundas != null ? (!fundas || fundas.lleva === 0 ? 'Escaneá las fundas que se lleva: salen en $0.' : `Se lleva ${bk(fundas.lleva)}.`) : canjeLleva == null || canjeLleva.lleva === 0 ? 'Escaneá las bikinis que se lleva: salen sin cargo.' : `Se lleva ${bk(canjeLleva.lleva)} sin cargo (${plata(canjeLleva.aFavor)}); lo demás se cobra.`}
+            {k.fundas != null ? (!fundas || fundas.lleva === 0 ? '' : `Se lleva ${fundas.lleva}.`) : canjeLleva == null || canjeLleva.lleva === 0 ? 'Escaneá las bikinis que se lleva: salen sin cargo.' : `Se lleva ${bk(canjeLleva.lleva)} sin cargo (${plata(canjeLleva.aFavor)}); lo demás se cobra.`}
           </span>
         </div>
-        {!!fundas?.deMas && <Badge tone="warning">{`${fundas.deMas} de más: autoriza la encargada`}</Badge>}
+        {!!fundas?.deMas && <Badge tone="warning">{`${fundas.deMas} de más · PIN de la encargada`}</Badge>}
         <Button variant="outline" onClick={() => onCambio({ persona: '', aFavor: '', canje: null })} disabled={trabajando} style={{ height: 40 }}>
           Cambiar persona
         </Button>
@@ -118,7 +118,7 @@ export function AparteDelCanje({ otros, onBonificar, trabajando }: { otros: { i:
   if (!otros.length) return null
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: space[1] }}>
-      <span style={{ fontSize: font.sm, color: color.mut }}>Aparte del canje</span>
+      <span style={{ fontSize: font.sm, color: color.mut }}>Aparte</span>
       {otros.map((o) => (
         <div key={o.i} style={{ display: 'flex', alignItems: 'center', gap: space[2], fontSize: font.sm }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: color.ink2 }}>{o.nombre}</span>
