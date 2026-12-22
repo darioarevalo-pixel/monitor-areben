@@ -8,6 +8,7 @@
 import { cambiosEnvioEnCurso } from './_erp-cambio-envio.js'
 import { devolucionesPendientes } from './_erp-cancelar.js'
 import { diferenciaParaLaFicha } from './_erp-diferencia.js'
+import { pagosConPrecios } from './_erp-descuento.js'
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
@@ -460,7 +461,9 @@ export async function corregirPrecioErp({ marca, body, usuario }, deps = {}) {
   if (typeof m?.corregirPrecio !== 'function') return { status: 409, error: ESPERA_AL_MOTOR }
   const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
   return correr(async (db) => {
-    const r = await m.corregirPrecio(db, { venta_id: body.ventaId, motivo, usuario, lineas })
+    // Una venta de la Caja: la cuenta con los precios nuevos (el % de la forma de pago se rehace; motor sql/129). Si ⛔, como siempre.
+    const pagos = await (deps.pagosConPrecios ?? pagosConPrecios)(db, { marca, ventaId: body.ventaId, precios: lineas })
+    const r = await m.corregirPrecio(db, { venta_id: body.ventaId, motivo, usuario, lineas, ...(pagos ? { pagos } : {}) })
     return r.ok ? { ok: true, correccion: r.correccion } : errorDe(r.error)
   })
 }
@@ -738,6 +741,8 @@ export async function extraDeVenta({ marca, id }, deps = {}) {
     facturas, cuentas, ...destinos, ...delMotor,
     // ¿Es un cambio de la Caja? (`api/_erp.js` le suma `cobroCambio`, motor sql/128).
     cambioDeCaja: v.tipo === 'cambio' && v.origen === 'caja',
+    // ¿Es una venta de la Caja? (`api/_erp.js` le suma `descuentos`, motor sql/129).
+    ventaDeCaja: v.tipo === 'venta' && v.origen === 'caja',
   }
 }
 

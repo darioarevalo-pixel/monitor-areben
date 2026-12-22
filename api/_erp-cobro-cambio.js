@@ -28,7 +28,7 @@ async function motorCobro() {
 }
 
 /** Las reglas con las que la Caja cobra HOY (las mismas del cambio de `erp › Caja`). */
-async function reglasDeLaCaja(marca, deps) {
+export async function reglasDeLaCaja(marca, deps) {
   if (deps.reglas) return deps.reglas
   const { url, key } = cfgDeMarca(marca)
   const sb = createClient(url, key)

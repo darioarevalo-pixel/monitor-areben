@@ -25,7 +25,9 @@ function base({ aCuenta, previas = [], pedido = null }: { aCuenta: boolean; prev
       if (s.startsWith('select id::text, empresa_id, numero, estado')) return rows([{ id: V, empresa_id: 'areben', numero: '33952', estado: 'confirmada' }])
       if (s.startsWith('select 1 from venta_factura')) return rows([])
       if (s.includes('venta_original_id')) return rows([{ hay: false }])
-      if (s.includes('from venta_linea l')) return rows([{ id: L, n: 1, cantidad: 10, sku: 'X', precio: 100, importe: 1000 }])
+      if (s.includes('from venta_linea l')) return rows([{ id: L, n: 1, cantidad: 10, sku: 'X', precio: 100, importe: 1000, descuento0: 0, rebaja0: 0, sacado: 0, origen: null }])
+      // El descuento vigente (motor sql/129, `productosVigentes`): sin correcciones de descuento.
+      if (s.includes("'descuento'")) return rows([])
       if (s.startsWith('select total_despues::float as t')) return rows(correcciones.length ? [{ t: correcciones.at(-1)!.total_despues }] : [])
       if (s.includes('from venta_diferencia')) return rows([{ saldo: 0 }])
       if (s.includes('from venta_pago')) return rows([{ cobrado: aCuenta ? 1000 : 1000 }])

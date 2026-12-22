@@ -702,8 +702,11 @@ export type ExtraDeVenta = {
   cobros?: CobroACorregir[]
   /** La plata de un cambio de la Caja (Bruno 21-dic); ⛔ viene = no es un cambio de la Caja o el servidor todavía ⛔ la manda. */
   cobroCambio?: CobroDeCambio | null
-  /** Las promos de la Caja que le tocaron a la venta (`caja_venta.renglones[].promos`): su %, y a qué productos (`n`). ⛔ Todavía no la manda el servidor: la maqueta. */
-  promos?: Array<{ id: string; nombre: string; pct: number; lineas: number[] }>
+  /** ¿Es una venta de la Caja? (con `descuentos`). */
+  ventaDeCaja?: boolean
+  /** Los descuentos de una venta de la Caja (motor sql/129): cómo están (`estado`, la cuenta la hace `lib/erp/descuento-venta.core.js`)
+   * o por qué ⛔ se corrigen (`motivo`). ⛔ viene = no es de la Caja, o el servidor o el motor todavía ⛔ lo tienen. */
+  descuentos?: { estado?: EstadoDescuentos; motivo?: string } | null
   ediciones: Array<{ campo: string; antes: string; despues: string; usuario: string; cuando: string }>
   notas: Array<{ cuando: string; texto: string; de: string; reemplaza: string | null }>
   nota: { id: string; texto: string; de: string } | null
@@ -967,9 +970,18 @@ export const corregirCobroDeCambio = (marca: MarcaErp, ventaId: string, c: { ref
   pedir<{ ok: true; monto: number }>(post({ accion: 'corregir-cobro-cambio', marca, ventaId, ...c }), '', 'No se pudo corregir el cobro.')
 /** Un descuento a mano, como el de la Caja (`CampoRebaja`): en % o en $. */
 export type DescuentoAMano = { tipo: 'pct' | 'pesos'; valor: number }
-/** Los DESCUENTOS de una venta ya hecha (Bruno 21-dic: «el descuento puede tener la venta completa o el producto… fijate las opciones que
- * tiene el pos de la caja, pq eso tiene que tener todo poderse editar»): el de cada producto, el de la venta y el de la forma de pago
- * (se deja o se saca). ⛔ Todavía no está en el motor: la maqueta. */
+/** Un producto con sus descuentos, como lo arma `estadoDeDescuentos`. */
+export type LineaDescuento = { n: number; sku: string | null; cantidad: number; precio: number; importe: number; descuento: number; rebaja: number; fija: boolean
+  /** La promo de la Caja en este producto ($) y sus nombres. */ promo: number; promos: string[]; mano: DescuentoAMano | null }
+/** Cómo están los descuentos de una venta de la Caja (`lib/erp/descuento-venta.core.js`). */
+export type EstadoDescuentos = {
+  lineas: LineaDescuento[]; promos: Array<{ id: string; nombre: string; lineas: number[] }>
+  compra: { id: string; nombre: string; valor: number } | null; pagos: Array<{ base: number; pct: number; cuenta: number }>; paso: number
+  forma: boolean; venta: DescuentoAMano | null; promosApagadas: string[]
+}
+/** Los DESCUENTOS de una venta de la Caja ya hecha (Bruno 21-dic: «el descuento puede tener la venta completa o el producto… fijate las
+ * opciones que tiene el pos de la caja, pq eso tiene que tener todo poderse editar»): el de cada producto, el de la venta, las promos y el
+ * de la forma de pago (se deja o se saca). Se manda lo ELEGIDO; la cuenta la hace el servidor (motor sql/129). */
 export const corregirDescuentoDeVenta = (marca: MarcaErp, ventaId: string, c: { ref: string; motivo: string; forma: boolean; venta: DescuentoAMano | null; lineas: Array<{ n: number; descuento: DescuentoAMano | null }>; promosApagadas: string[] }) =>
   pedir<{ ok: true; total: number }>(post({ accion: 'corregir-descuento', marca, ventaId, ...c }), '', 'No se pudo corregir el descuento.')
 export type CobroACorregir = { id: string; monto: number; medio: string; /** La cuenta de cobro. */ cuenta: string; cuentaReal: string | null }
