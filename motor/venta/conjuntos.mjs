@@ -110,3 +110,28 @@ export function conjuntoIncompleto(venta, lineas, devueltasPorLinea, nuevas = []
   }
   return null
 }
+
+/**
+ * 🔑 Bruno 22-dic: en una DEVOLUCIÓN la bikini vuelve COMPLETA («si se quiere cambiar por modelo, se cambia todo completo, lo mismo en el caso de la
+ * devolucion»). ⛔ Es `conjuntoIncompleto`: allá una parte sola puede volver si sale en otro talle; acá ⛔ sale nada. Lo que la venta trae de más
+ * de una pieza (una bombacha suelta, aparte del conjunto) se devuelve solo.
+ * @param {{ detalle?: any }} venta  @param {Array<{ id, product_id, size_id, cantidad }>} lineas  @param {Map<any, number>} devueltas  línea ⇒ unidades
+ * @returns {string|null} el nombre del conjunto que quedaría partido
+ */
+export function conjuntoPartido(venta, lineas, devueltas) {
+  const vendido = new Map(), vuelve = new Map()
+  for (const l of lineas) {
+    const k = clave(l.product_id, l.size_id)
+    vendido.set(k, (vendido.get(k) || 0) + Number(l.cantidad)); vuelve.set(k, (vuelve.get(k) || 0) + (Number(devueltas.get(l.id)) || 0))
+  }
+  for (const c of conjuntosDe(venta)) {
+    const n = Number(c.cantidad) || 0
+    const pz = (c.piezas || []).map((p) => { const k = clave(p.product_id, p.size_id), de = Number(p.cantidad) || 1; return { de, vuelve: vuelve.get(k) || 0, sueltas: (vendido.get(k) || 0) - n * de } })
+    // Una venta corregida: las piezas ya ⛔ están ⇒ ⛔ se inventa un conjunto.
+    if (!n || !pz.length || pz.some((p) => p.sueltas < 0)) continue
+    // Con `s` conjuntos enteros se explica lo que vuelve, y lo que sobra entra en lo que se vendió suelto.
+    const cierra = Array.from({ length: n + 1 }, (_, s) => s).some((s) => pz.every((p) => p.vuelve >= s * p.de && p.vuelve - s * p.de <= p.sueltas))
+    if (!cierra) return c.nombre || 'El conjunto'
+  }
+  return null
+}

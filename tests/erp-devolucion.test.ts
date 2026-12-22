@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { accionDevolucion, datosDevolucion } from '@/api/_erp-devolucion.js'
 import { permisoErpDe } from '@/lib/permisos.core.js'
-import { devolucionSinCostos, filaDeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada, tipoPorMonto } from '@/lib/erp/devolucion.core.js'
+import { botonDevolucion, devolucionSinCostos, filaDeDevolucion, hechosDeDevolucion, mensajeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada, tipoPorMonto, veDevolucion } from '@/lib/erp/devolucion.core.js'
 import { filaDeDevolucionCerrada } from '@/lib/erp/posventa.core.js'
 import { tareaDeDevolucionCompra } from '@/lib/erp/tarea-devolucion.core.js'
 
@@ -29,6 +29,7 @@ describe('la puerta de la devolución', () => {
     expect(permisoErpDe({ method: 'POST', accion: 'devolucion-recibir' })).toBe('desarmar')
     expect(permisoErpDe({ method: 'POST', accion: 'devolucion-devuelta' })).toBe('revisar-falla')
     expect(permisoErpDe({ method: 'POST', accion: 'devolucion-revisar' })).toBe('revisar-falla')
+    expect(permisoErpDe({ method: 'POST', accion: 'devolucion-reenviar' })).toBe('desarmar')
     expect(permisoErpDe({ method: 'POST', accion: 'devolucion-crear' })).toBe('cambiar')
     expect(permisoErpDe({ method: 'GET', vista: 'devolucion' })).toBe('cambiar')
   })
@@ -97,6 +98,22 @@ describe('la devolución en las otras pantallas', () => {
     expect(filaDeDevolucionCerrada(dev({ estado: 'cancelada' }))).toMatchObject({ etapa: 'Devolución cancelada' })
   })
 
+  it('«Reenviar sin devolver» sigue abierta, de quien tiene el producto, hasta que sale (Bruno 22-dic)', () => {
+    const recibido = { donde: 'deposito', como: 'usado', decision: 'reenviar', nota: 'manchada' }
+    const eventos = ['solicitud', 'propuesta', 'respuesta', 'etiqueta', 'recibida'].map((que) => ({ que, detalle: null, usuario: 'Local BDI', en: '2026-12-21T12:00:00Z' }))
+    const d = dev({ estado: 'reenviar', vuelve: true, via: 'correo', recibido, eventos })
+    expect(botonDevolucion(d)).toEqual({ abre: 'reenviar', t: 'Reenviar', pide: 'desarmar' })
+    expect(filaDeDevolucion(d)).toMatchObject({ estado: 'abierta', etapa: 'Reenviar', responsable: 'deposito' })
+    expect(filaDeDevolucion(dev({ estado: 'reenviar', recibido: { ...recibido, donde: 'local' } })).responsable).toBe('local')
+    const salio = dev({ ...d, estado: 'reenviada', eventos: [...d.eventos, { que: 'reenviada', detalle: { via: 'correo', codigo: 'HC-2-AR', costo: 7000 }, usuario: 'Depósito', en: '2026-12-22T12:00:00Z' }] })
+    expect(botonDevolucion(salio)).toBeNull()
+    expect(pasosDevolucion(salio).at(-1)).toMatchObject({ t: 'Reenviado', ok: true })
+    expect(filaDeDevolucionCerrada(salio)).toMatchObject({ estado: 'cerrada', etapa: 'Reenviado sin devolver' })
+    expect(hechosDeDevolucion([salio]).at(-1)).toMatchObject({ titulo: 'Devolución · Reenviado', detalle: 'Correo Argentino · HC-2-AR · Costo $ 7.000 · Depósito' })
+    expect(mensajeDevolucion('reenvio', { nombre: 'Ana Paz', marca: 'bdi', via: 'correo', codigo: 'HC-2-AR' })).toContain('HC-2-AR')
+    expect(mensajeDevolucion('reenvio', { nombre: 'Ana Paz', marca: 'bdi', via: 'local' })).toContain('retirar tu funda')
+  })
+
   it('sin costos la tarjeta sigue sabiendo si vuelve (los pasos ⛔ dependen del costo)', () => {
     const d = devolucionSinCostos(dev({ estado: 'vuelve', vuelve: true, via: 'correo', numeros: { ...dev().numeros, vuelve: true } }))
     expect(pasosDevolucion(d).map((p: { k: string }) => p.k)).toEqual(['solicitud', 'propuesta', 'respuesta', 'etiqueta', 'recibir', 'devolucion'])
@@ -120,6 +137,26 @@ describe('la clienta ya lo tiene y Tienda Nube no lo sabe (Bruno 22-dic, #7742: 
   const leer = (estado: string, venta?: Record<string, unknown>) => datosDevolucion({ marca: 'zattia', id: VENTA }, base(estado, venta).deps as never) as Promise<Record<string, unknown>>
   const crear = (estado: string, recibida?: string) => accionDevolucion({ accion: 'devolucion-crear', body: { marca: 'zattia', ventaId: VENTA, ref: 'r', lineas: [LINEA], recibida }, usuario: 'Local', puede: () => true }, base(estado).deps as never) as Promise<Record<string, unknown>>
 
+  it('el promocional y el conjunto salen de lo guardado, ⛔ de lo cobrado (Bruno 22-dic, #7856)', async () => {
+    const deps = (l: Record<string, unknown>[], detalle: unknown = null) => { const b = base('entregado', { detalle, subtotal: 54990, total: 54990 }); return { ...b.deps, conMotor: async (_m: string, _q: string, f: (pg: unknown) => unknown) => f({ query: async (s: string, p?: unknown[]) => (/coalesce\(p\.nombre/.test(s) ? { rows: l } : (b.deps.conMotor('', '', (pg) => (pg as { query: (s: string, p?: unknown[]) => unknown }).query(s, p)))) }) } }
+    const pieza = (id: string, nombre: string, product_id: string, precio: number, online: number, promocional = online) => ({ id, n: 1, nombre, talle: 'M', product_id, size_id: '1', cantidad: 1, precio, importe: precio, costo: 5000, online, promocional, quedan: 1 })
+    const bikini = [pieza('a', 'CORPIÑO', '1', 22930.54, 29490), pieza('b', 'BOMBACHA', '2', 32059.46, 25490)]
+    const conj = { tn: { conjuntos: [{ nombre: 'BIKINI JULIET', cantidad: 1, piezas: [{ product_id: 1, size_id: 1, cantidad: 1 }, { product_id: 2, size_id: 1, cantidad: 1 }] }] } }
+    const d = (await datosDevolucion({ marca: 'zattia', id: VENTA, numeros: true }, deps(bikini, conj) as never)) as never as { productos: Array<Record<string, unknown>>; numeros: { cupon: { monto: number }; sale: boolean } }
+    expect(d.productos.map((p) => [p.sale, p.lista, (p.conjunto as { k: number; nombre: string }).nombre])).toEqual([[false, 29490, 'BIKINI JULIET'], [false, 25490, 'BIKINI JULIET']])
+    expect(d.numeros).toMatchObject({ sale: false, cupon: { monto: 55000 } })
+    const s = (await datosDevolucion({ marca: 'zattia', id: VENTA, numeros: true }, deps([pieza('c', 'VESTIDO MALIA', '3', 9990, 22490, 9990)]) as never)) as never as typeof d
+    expect(s.productos[0]).toMatchObject({ sale: true, conjunto: null, precio: 9990, lista: 22490 })
+    expect(s.numeros.cupon.monto).toBe(10000)
+  })
+  it('abierta al equipo (Bruno 22-dic): el Local la ve, y lo que lee ⛔ trae costos ni ganancia', async () => {
+    expect(veDevolucion({ name: 'Local Zattia', admin: false })).toBe(true)
+    const local = (await datosDevolucion({ marca: 'zattia', id: VENTA }, base('entregado').deps as never)) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(local.productos[0]).toMatchObject({ pagado: 53091, costo: null })
+    expect(local.numeros).toMatchObject({ pagado: 53091, costo: null, gana: null, opciones: [], cupon: { monto: 59000, cuesta: null } })
+    expect(local).toMatchObject({ cobro: null, envioCosto: 0 })
+    expect(JSON.stringify(local)).not.toContain('25455')
+  })
   it('empaquetado o enviado: pide confirmar, ⛔ frena', async () => {
     for (const e of ['listo', 'despachado']) expect(await leer(e)).toMatchObject({ freno: null, confirmar: true, recibida: null })
   })

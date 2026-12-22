@@ -2686,7 +2686,7 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
-    // La DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic): `api/_erp-devolucion.js`. Sólo Bruno hasta probarla (`veDevolucion`); el permiso, paso por paso.
+    // La DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic): `api/_erp-devolucion.js`. Todo el equipo desde el 22-dic (`veDevolucion`); el permiso, paso por paso.
     const pideDevolucion = req.method === 'GET' ? req.query.vista === 'devolucion' : ACCIONES_DEVOLUCION.includes(body.accion)
     if (pideDevolucion) {
       const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')

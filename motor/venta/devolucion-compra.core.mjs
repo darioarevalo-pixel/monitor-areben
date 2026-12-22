@@ -7,20 +7,22 @@
  * ya recibió su compra online y la quiere devolver.
  *
  *   · La SOLICITUD la carga el Local desde la ficha de la venta, hasta 30 días desde que la recibió. El sistema calcula TODAS las opciones.
- *   · Primero se ofrece que SE QUEDE el producto con un CUPÓN (BDI 200% de la lista, Zattia 100% por ahora). «Devuelve y cupón» ⛔ existe:
+ *   · Primero se ofrece que SE QUEDE el producto con un CUPÓN (BDI 200%, Zattia 100% por ahora) del precio con que se vendió: el PROMOCIONAL si
+ *     tenía, si no el de lista; ⛔ se le resta el descuento por forma de pago ni el cupón (Bruno 22-dic). «Devuelve y cupón» ⛔ existe:
  *     «si vamos a mandar cupon es para que se quede lo que tiene, no para que devuelva lo que tiene».
- *   · Si quiere la plata: VUELVE sólo si conviene. ⛔ vuelve si la etiqueta cuesta lo mismo o más que el producto; en SALE, tampoco si la
+ *   · Si quiere la plata: VUELVE sólo si conviene. ⛔ vuelve si la etiqueta cuesta lo mismo o más que el producto; con PRECIO PROMOCIONAL, tampoco si la
  *     ganancia de la venta es igual o menor que la etiqueta. Si no vuelve, se queda el producto y se le devuelve la plata igual.
  *   · La etiqueta la emite y la paga el Local: Correo Argentino, de sucursal a sucursal (Andreani sólo si la localidad ⛔ tiene Correo).
  *     Si el producto ⛔ llega a los 20 días de la etiqueta, la devolución se CANCELA sola (Bruno 21-dic: sin producto ⛔ hay devolución).
  *   · Recibe y revisa el Local o el Depósito, donde llegue. Usado o dañado: elige quien recibe (reenviar sin devolver · una parte · todo).
- *     Con falla: pasa a Administración.
+ *     Con falla: pasa a Administración. «Reenviar sin devolver» sigue ABIERTA hasta que sale o la retira (Bruno 22-dic, sql/131).
+ *   · Un CONJUNTO (la bikini) se devuelve ENTERO (Bruno 22-dic): `conjuntoPartido` de `conjuntos.mjs`.
  *   · Administración devuelve a mano, con la misma forma de pago, SÓLO lo de los productos (⛔ el envío), y la registra.
  * Lo que vuelve se cuenta a COSTO (Bruno 21-dic: ⛔ «recuperar la funda para vender a lista»).
  */
 import { DEVOLUCIONES, FORMAS_DEVOLUCION, gananciaDe, LIMITE_CUPON, REGLA_FALLA } from './falla-envio.core.mjs'
 
-/** El cupón para que se quede el producto, en % de la LISTA (Bruno 21-dic: BDI «200 de lista»; Zattia «100% de lista» por ahora). */
+/** El cupón para que se quede el producto, en % del precio con que se vendió (Bruno 21-dic: BDI «200 de lista»; Zattia «100% de lista» por ahora; 22-dic: «si tiene precio promocional», de ése). */
 export const REGLA_DEVOLUCION = { bdi: { cupon: 200 }, zattia: { cupon: 100 }, stunned: { cupon: 100 } }
 /** Lo que se calcula que cuesta la etiqueta de vuelta hasta que el Local cargue la real. ⚠️ SIN MEDIR (~ el envío de ida): `¿?` de Bruno. */
 export const ETIQUETA_REFERENCIA = 7000
@@ -29,9 +31,9 @@ export const DIAS_DEVOLUCION = 30
 /** A los cuántos días de la etiqueta, sin el producto, se cancela sola (Bruno 21-dic). */
 export const DIAS_CANCELA = 20
 
-export const ESTADOS = ['solicitada', 'propuesta', 'etiqueta', 'vuelve', 'revisar', 'pendiente', 'devuelta', 'cupon', 'reenviar', 'cancelada']
+export const ESTADOS = ['solicitada', 'propuesta', 'etiqueta', 'vuelve', 'revisar', 'pendiente', 'devuelta', 'cupon', 'reenviar', 'reenviada', 'cancelada']
 /** Cerrada: ⛔ tiene paso ni se cancela. */
-export const CERRADAS = ['devuelta', 'cupon', 'reenviar', 'cancelada']
+export const CERRADAS = ['devuelta', 'cupon', 'reenviada', 'cancelada']
 export const OPCIONES = { cupon: 'Se queda + cupón', vuelve: 'Devuelve + la plata', queda: 'Se queda + la plata' }
 export const VIAS = ['correo', 'andreani', 'local']
 export const DONDES = ['local', 'deposito']
@@ -65,13 +67,21 @@ export function plazoDeDevolucion({ recibida }, ahora = Date.now()) {
 }
 
 /**
+ * ¿Tenía PRECIO PROMOCIONAL? (Bruno 22-dic: «el precio inicial… se llama precio de lista… luego se van haciendo descuentos… ahi se llama precio
+ * promocional… algo que esta en descuento es algo que tiene precio promocional», sea SALE o no). Los dos, vigentes el día de la venta
+ * (`producto_precio`: `online` = lista, `oferta` = promocional; sin descuento, la oferta es igual a la lista). ⛔ se adivina por lo cobrado: la
+ * pieza de una bikini lleva su parte del precio del conjunto y parecía rebajada (📏 130 líneas de Zattia en 30 días).
+ */
+export const conPromocional = ({ lista, promocional }) => Number(promocional) > 0 && Number(lista) > 0 && Number(promocional) < Number(lista)
+
+/**
  * ¿Vuelve el producto? (Bruno 21-dic: «no puede salir el envio mas caro que el costo del producto, y tampoco vuelve si el margen actual en
  * la venta es igual o menos que el costo del envio» · «completamente sirve solo para prendas de sale»).
  * @returns {{ vuelve: boolean, por: string }}
  */
 export function vuelveDe({ costo, gana, etiqueta, sale = false }) {
   if (!(Number(costo) > Number(etiqueta))) return { vuelve: false, por: 'La etiqueta cuesta más que el producto.' }
-  if (sale && !(Number(gana) > Number(etiqueta))) return { vuelve: false, por: 'Producto de sale: la etiqueta se come la ganancia.' }
+  if (sale && !(Number(gana) > Number(etiqueta))) return { vuelve: false, por: 'Con precio promocional, la etiqueta se come la ganancia.' }
   return { vuelve: true, por: sale ? 'El producto y la ganancia pesan más que la etiqueta.' : 'El producto cuesta más que la etiqueta.' }
 }
 
@@ -82,18 +92,21 @@ export function vuelveDe({ costo, gana, etiqueta, sale = false }) {
  *   · Se queda + la plata: perdemos el costo del producto.
  * 🔴 Con un producto SIN COSTO cargado ⛔ se calcula: `sinCosto`, sin ganancia ni opciones, y `vuelve: null` ⇒ si quiere la plata, lo dice
  * Administración (como el «¿vuelve?» de la falla).
- * @param {{ marca: string, lineas: Array<{ pagado: number, lista?: number|null, costo?: number|null, cantidad: number, sale?: boolean, nombre?: string }>,
+ * `precio` de cada línea: con cuánto se vendió, antes de los descuentos del pedido (cupón, forma de pago). De ahí sale el cupón; `base` es la suma.
+ * @param {{ marca: string, lineas: Array<{ pagado: number, precio?: number|null, lista?: number|null, costo?: number|null, cantidad: number, sale?: boolean, nombre?: string }>,
  *   envio?: number, envioCosto?: number, local?: boolean, cobro?: any, etiqueta?: number|null }} x
  */
 export function opcionesDe({ marca, lineas, envio = 0, envioCosto = 0, local = false, cobro = null, etiqueta = null }) {
   const m = marca === 'bdi' ? 'bdi' : marca === 'stunned' ? 'stunned' : 'zattia'
   const pagado = r2(lineas.reduce((s, l) => s + Number(l.pagado) * l.cantidad, 0))
   const lista = r2(lineas.reduce((s, l) => s + (Number(l.lista) > 0 ? Number(l.lista) : Number(l.pagado)) * l.cantidad, 0))
+  const de = (l) => [l.precio, l.lista, l.pagado].map(Number).find((x) => x > 0) ?? 0
+  const precio = r2(lineas.reduce((s, l) => s + de(l) * l.cantidad, 0))
   const sinCosto = lineas.filter((l) => !(Number(l.costo) > 0)).map((l) => l.nombre ?? 'Producto')
   const sale = lineas.some((l) => l.sale)
   const etq = Number(etiqueta) > 0 ? Number(etiqueta) : ETIQUETA_REFERENCIA
-  const pct = REGLA_DEVOLUCION[m].cupon, cupon = cien(lista * pct / 100), cuestaCupon = r2(cupon * REGLA_FALLA[m].costoLista)
-  const base = { pagado, lista, sale, etiqueta: etq, etiquetaMedida: Number(etiqueta) > 0, cupon: { pct, monto: cupon, cuesta: cuestaCupon } }
+  const pct = REGLA_DEVOLUCION[m].cupon, cupon = cien(precio * pct / 100), cuestaCupon = r2(cupon * REGLA_FALLA[m].costoLista)
+  const base = { pagado, lista, precio, sale, etiqueta: etq, etiquetaMedida: Number(etiqueta) > 0, cupon: { pct, monto: cupon, cuesta: cuestaCupon } }
   if (sinCosto.length) return { ...base, costo: null, gana: null, sinCosto, vuelve: null, por: 'Producto sin costo cargado: no se puede calcular.', ofrece: ['cupon'], opciones: [] }
   const costo = r2(lineas.reduce((s, l) => s + Number(l.costo) * l.cantidad, 0))
   const gana = gananciaDe({ pagado, costo, envio, envioCosto, local, cobro })
@@ -109,8 +122,10 @@ export function opcionesDe({ marca, lineas, envio = 0, envioCosto = 0, local = f
 /** ¿Vuelve? Lo que calculó el sistema o, sin costo, lo que dijo Administración al cargar la respuesta. null = falta decirlo. */
 export const vuelveDev = (d) => (typeof d?.vuelve === 'boolean' ? d.vuelve : d?.numeros?.vuelve ?? null)
 
-/** El tope del cupón: el 200% de la lista, como en la falla. */
-export const topeCuponDev = (d) => Math.ceil((Number(d?.numeros?.lista ?? d?.numeros?.pagado) || 0) * LIMITE_CUPON / 100 / 100) * 100
+/** Sobre qué se calcula el cupón: el precio con que se vendió (las de antes del 22-dic guardaron sólo la lista). */
+const baseCupon = (d) => Number(d?.numeros?.precio ?? d?.numeros?.lista ?? d?.numeros?.pagado) || 0
+/** El tope del cupón: el 200% de ese precio, como en la falla. */
+export const topeCuponDev = (d) => Math.ceil(baseCupon(d) * LIMITE_CUPON / 100 / 100) * 100
 /** El cupón ofrecido en la propuesta (lo puede cambiar Administración), si no el de la regla. */
 export const cuponOfrecido = (d) => {
   const p = [...(d?.eventos ?? [])].reverse().find((e) => e.que === 'propuesta')
@@ -146,7 +161,7 @@ export function frenoPropuestaDev(d, { cupon = null } = {}, { admin = false } = 
   const c = Number(cupon)
   if (!(c > 0)) return 'Falta el monto del cupón.'
   if (!admin && Math.abs(c - Number(d.numeros?.cupon?.monto)) > 0.5) return 'El monto del cupón lo cambia Administración.'
-  if (c > topeCuponDev(d)) return `El cupón llega hasta $ ${topeCuponDev(d).toLocaleString('es-AR')} (${LIMITE_CUPON}% de la lista).`
+  if (c > topeCuponDev(d)) return `El cupón llega hasta $ ${topeCuponDev(d).toLocaleString('es-AR')} (${LIMITE_CUPON}% del precio).`
   return null
 }
 
@@ -157,7 +172,7 @@ export function frenoRespuestaDev(d, { respuesta, monto = null, vuelve = null },
     const m = Number(monto)
     if (!(m > 0)) return 'Falta el monto del cupón.'
     if (!admin && Math.abs(m - cuponOfrecido(d)) > 0.5) return 'El monto del cupón lo cambia Administración.'
-    if (m > topeCuponDev(d)) return `El cupón llega hasta $ ${topeCuponDev(d).toLocaleString('es-AR')} (${LIMITE_CUPON}% de la lista).`
+    if (m > topeCuponDev(d)) return `El cupón llega hasta $ ${topeCuponDev(d).toLocaleString('es-AR')} (${LIMITE_CUPON}% del precio).`
     return null
   }
   if (respuesta !== 'plata') return 'Falta la respuesta.'
@@ -175,6 +190,16 @@ export function frenoEtiquetaDev(d, { via, codigo = null, costo = null }) {
   if (via === 'local') return null
   if (!String(codigo ?? '').trim()) return 'Falta el código de seguimiento.'
   if (!(Number(costo) > 0)) return 'Falta el costo de la etiqueta.'
+  return null
+}
+
+/** Reenviar sin devolver: por dónde sale (con su código y su costo) o la retira en el local. */
+export function frenoReenviarDev(d, { via, codigo = null, costo = null }) {
+  if (d.estado !== 'reenviar') return d.estado === 'reenviada' ? 'El reenvío ya está cargado.' : 'Esta devolución no se reenvía.'
+  if (!VIAS.includes(via)) return 'Falta cómo se le envía.'
+  if (via === 'local') return null
+  if (!String(codigo ?? '').trim()) return 'Falta el código de seguimiento.'
+  if (!(Number(costo) > 0)) return 'Falta el costo del envío.'
   return null
 }
 
