@@ -18,7 +18,7 @@ import { useContext, useEffect, useState } from 'react'
 import { accionDevolucion, leerDevolucion, type DatosDevolucion, type Devolucion, type MarcaErp, type NumerosDevolucion } from '@/lib/erp/cliente'
 import {
   CERRADAS_DEVOLUCION, COMO_LLEGO, DECISION_USADO, DEVOLUCIONES, DONDE, ESTADOS_DEVOLUCION, FORMAS_DEVOLUCION, RESPUESTAS_DEVOLUCION, VIAS,
-  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, pasosDevolucion, plazoDeDevolucion, recibidaCargada, tipoDevolucionDev, vuelveDev,
+  cancelaDevolucion, cuponOfrecido, diasEsperandoDev, formaDeVuelta, mensajeDevolucion, montoADevolver, pasosDevolucion, plazoDeDevolucion, recibidaCargada, tipoDevolucionDev, tipoPorMonto, vuelveDev,
 } from '@/lib/erp/devolucion.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
@@ -348,31 +348,28 @@ export function RevisarDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devol
 
 /**
  * La plata ya se devolvió (por afuera, con la misma forma de pago, sólo lo de los productos): la MISMA ventana que «Completar devolución» de la
- * falla (Bruno 21-dic: «devolucion completada o devolucion parcial completada»). Cierra la tarea de la Agenda.
+ * falla (Bruno 21-dic: «devolucion completada o devolucion parcial completada»); cuál de las dos sale del monto (Bruno 22-dic). Cierra la tarea de la Agenda.
  */
 export function CompletarDevolucionV({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const nombre = useContext(ClientaFalla)
-  const [tipo, setTipo] = useState<'completa' | 'parcial'>(tipoDevolucionDev(d) as 'completa' | 'parcial')
   const [monto, setMonto] = useState(String(montoADevolver(d)))
   const [forma, setForma] = useState<string | null>(formaDeVuelta(d.medio))
   const [nota, setNota] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ref] = useState(nuevaRef)
-  const m = leer(monto)
+  const m = leer(monto), tipo = tipoPorMonto(d, m) as 'completa' | 'parcial'
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho(`${DEVOLUCIONES[tipo]}.`, (await accionDevolucion('devolucion-devuelta', marcaDe(d), { id: d.id, ref, tipo, monto: m, forma, nota: nota.trim() || null })).devolucion) }
+    try { onHecho(`${DEVOLUCIONES[tipo]}.`, (await accionDevolucion('devolucion-devuelta', marcaDe(d), { id: d.id, ref, monto: m, forma, nota: nota.trim() || null })).devolucion) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
     <Dialogo titulo={`Completar devolución · venta ${ventaRef}`} icono="plata" ok="Guardar" traba={!(m > 0) || !forma} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       {pills(d)}
-      <div><span className="lbl">Devolución</span>
-        <div className="tiles dos">{(['parcial', 'completa'] as const).map((k) => (
-          <button key={k} type="button" className={`tile bajo ${tipo === k ? 'on' : ''}`} aria-pressed={tipo === k} onClick={() => setTipo(k)}><span>{DEVOLUCIONES[k]}</span></button>))}</div></div>
       <div><span className="lbl">Monto devuelto</span>
-        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto devuelto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div></div>
+        <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto devuelto" value={monto} onChange={(e) => setMonto(e.target.value)} /></div>
+        {m > 0 && <div className="adx" aria-live="polite"><span className={`pill ${tipo === 'completa' ? 't-ok' : 't-wa'}`}>{DEVOLUCIONES[tipo]} · {plata(m)} de {plata(d.numeros.pagado)}</span></div>}</div>
       <div><span className="lbl">Forma de pago</span>
         <div className="tiles dos">{FORMAS_DEVOLUCION.map((k) => (
           <button key={k} type="button" className={`tile bajo ${forma === k ? 'on' : ''}`} aria-pressed={forma === k} onClick={() => setForma(k)}><span>{k}</span></button>))}</div></div>
@@ -387,7 +384,7 @@ type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: st
 export function TarjetaDevolucion({ d, puede, abrir, onCancelar }: { d: Devolucion; puede: (verbo: string) => boolean; abrir: (que: VentanaDev) => void; onCancelar: (() => void) | null }) {
   const pasos = pasosDevolucion(d) as Paso[]
   const ahora = pasos.findIndex((p) => !p.ok)
-  const titulo = d.estado === 'cupon' ? 'Devolución · Cupón emitido' : d.estado === 'devuelta' ? `Devolución · ${DEVOLUCIONES[tipoDevolucionDev(d) as 'completa' | 'parcial']}` : d.estado === 'cancelada' ? 'Devolución cancelada' : 'Devolución'
+  const titulo = d.estado === 'cupon' ? 'Devolución · Cupón emitido' : d.estado === 'devuelta' ? `Devolución · ${DEVOLUCIONES[(d.devuelto?.tipo ?? tipoDevolucionDev(d)) as 'completa' | 'parcial']}` : d.estado === 'cancelada' ? 'Devolución cancelada' : 'Devolución'
   const v = vuelveDev(d)
   const dato = [plata(d.numeros.pagado), d.respuesta === 'plata' ? (v ? (d.via ? VIAS[d.via] : 'Vuelve') : v === false ? 'No vuelve' : null) : null, d.seguimiento, d.nota && `«${d.nota}»`].filter(Boolean).join(' · ')
   const dias = diasEsperandoDev(d) as number

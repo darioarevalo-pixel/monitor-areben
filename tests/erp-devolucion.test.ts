@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { accionDevolucion, datosDevolucion } from '@/api/_erp-devolucion.js'
 import { permisoErpDe } from '@/lib/permisos.core.js'
-import { devolucionSinCostos, filaDeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada } from '@/lib/erp/devolucion.core.js'
+import { devolucionSinCostos, filaDeDevolucion, pasosDevolucion, PENDIENTE_DEVOLUCION, recibidaCargada, tipoPorMonto } from '@/lib/erp/devolucion.core.js'
 import { filaDeDevolucionCerrada } from '@/lib/erp/posventa.core.js'
 import { tareaDeDevolucionCompra } from '@/lib/erp/tarea-devolucion.core.js'
 
@@ -53,6 +53,26 @@ describe('la puerta de la devolución', () => {
     expect(abrirTarea).not.toHaveBeenCalled()
     await pedir('devolucion-devuelta', () => true, { conMotor: conMotor({ ok: true, ya_existia: false, devolucion: dev({ estado: 'devuelta' }) }), abrirTarea, cerrarTarea })
     expect(cerrarTarea).toHaveBeenCalledWith({ ventaId: VENTA }, expect.anything())
+  })
+
+  it('completa o parcial sale del monto, contra lo que se devuelve; lo que mande la ventana ⛔ cuenta (Bruno 22-dic, #7742)', async () => {
+    const d = dev({ numeros: { ...dev().numeros, pagado: 53091 } })
+    expect([53091, 53090.6, 53090, 30000].map((x) => tipoPorMonto(d, x))).toEqual(['completa', 'completa', 'parcial', 'parcial'])
+    const guardar = async (monto: number, tipo: string) => {
+      let dado: string | undefined
+      const query = async (sql: string, p: unknown[] = []) => {
+        if (/insert into devolucion_compra_evento/.test(sql)) dado = JSON.parse(String(p[2])).tipo
+        if (/to_regclass/.test(sql)) return { rows: [{ hay: true }] }
+        if (/for update/.test(sql)) return { rows: [{ id: ID }] }
+        return { rows: /select d\.id::text, d\.marca/.test(sql) ? [d] : [] }
+      }
+      const r = await accionDevolucion({ accion: 'devolucion-devuelta', body: { marca: 'bdi', id: ID, ref: 'r', monto, tipo, forma: 'Mercado Pago' }, usuario: 'Bruno', puede: () => true },
+        { conMotor: async (_m: string, _q: string, f: (pg: unknown) => unknown) => f({ query }), cerrarTarea: vi.fn() } as never)
+      expect(r).toHaveProperty('devolucion')
+      return dado
+    }
+    expect(await guardar(53091, 'parcial')).toBe('completa')
+    expect(await guardar(30000, 'completa')).toBe('parcial')
   })
 
   it('un error del motor sale con su código', async () => {
