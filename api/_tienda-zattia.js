@@ -58,7 +58,7 @@ l as materialized (
   select l->>'product_id' as pid, (l->>'cantidad')::numeric as c, (l->>'precio')::numeric as p
   from venta_ficha v, jsonb_array_elements(v.lineas) l
   where v.estado = 'confirmada' and not v.prueba and v.tipo = 'venta' and v.ocurrida_en >= now() - interval '28 days'
-    and l->>'product_id' ~ '^[0-9]+$')  -- el ::bigint de abajo ⛔ tira con un id raro (nunca uniría con productos)
+    and l->>'product_id' ~ '^[0-9]+$')  -- el ::bigint de abajo tiraría error con un id raro (nunca uniría con productos)
 select k.t as id, sum(l.c) / max(piezas.n) as u
 from l
 join k on k.pid = l.pid
