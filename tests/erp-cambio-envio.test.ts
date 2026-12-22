@@ -51,9 +51,9 @@ describe('el plazo (Bruno 17-dic)', () => {
 })
 
 describe('las reglas', () => {
-  it('🔓 abierto al equipo (Bruno 18-dic), con la salida a Logística todavía apagada', () => {
+  it('🔓 abierto al equipo (Bruno 18-dic), con la salida a Logística prendida sólo en Stunned', () => {
     for (const p of [{ name: 'Bruno Arevalo', admin: true }, { name: 'Camila Budek' }]) expect(veCambioEnvio(p)).toBe(true)
-    expect(cambiosEnLogistica()).toBe(false)
+    expect(['stunned', 'bdi', 'zattia', undefined].map((m) => cambiosEnLogistica(m))).toEqual([true, false, false, false])
   })
   it('el permiso es el de cambiar, ⛔ uno más abierto', () => {
     expect(permisoErpDe({ method: 'GET', vista: 'cambio-envio' })).toBe('cambiar')

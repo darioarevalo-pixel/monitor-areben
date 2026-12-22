@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "eb0b4fc5243ed2a2a15114e085df1fad6401be46",
-  "traido_en": "2026-12-22T17:11:04.353Z",
+  "commit": "3648be2e5529a996b4a198ed25fb5805d79a30e6",
+  "traido_en": "2026-12-22T17:56:34.245Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -76,9 +76,9 @@
     "tn/vinculo-db.mjs": "fe810809bdabf3ee90b87dff4b43fc2c495fa225fc509a0deb346e76a6f5b31c",
     "tn/vinculo.mjs": "9eb653f265505f6872e93d971b40e6cbbe9f7d8e70ce90a1c0d5b4c74544504a",
     "venta/armar.mjs": "21aedc0e8d9a083eefdcfd6050de7884526256238b85963ff515481514590888",
-    "venta/cambio-envio-cierre.mjs": "f6cfaa049fd66126680b43c23e1c9c21376e867ee1eb6bb974878fe15e9d5f76",
+    "venta/cambio-envio-cierre.mjs": "85b316cdb84af872202031d89ca2bd42be4bcd1b5fa96e507a1dde0769e626a8",
     "venta/cambio-envio-plata.mjs": "1ad94d40999866213319719aae268914cfae9b7b5eb460cda8c9823df6382210",
-    "venta/cambio-envio.core.mjs": "71d83cea08812e32514722822dde6d6d5a8408e5d1f0bc4676bd2600ede362f1",
+    "venta/cambio-envio.core.mjs": "6810e79e6a6649d6aaba0e2d776e679f559acc51644b738be5bb29a3f4a78e26",
     "venta/cambio-envio.mjs": "bb7ee6170aee840cfb374fb45b5d4bd190e3fe8585201014ffcd3aa34217878a",
     "venta/cambio-gn.mjs": "2594e00a14c4a907690239303c141d28b3676a957d272490e4c0f26ca8624c42",
     "venta/cliente.mjs": "d5f24c098152d23bbe23276bb094a86ee240d773f76e76b85a05ab9a4e7e3890",
