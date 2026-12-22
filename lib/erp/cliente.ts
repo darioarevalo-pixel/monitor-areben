@@ -682,6 +682,8 @@ export type ExtraDeVenta = {
   fallasEnvio?: FallaEnvio[]
   /** Los redespachos de la venta (Bruno 21-dic, punto 1010); 🔴 todavía ⛔ los manda el servidor: sólo la maqueta. */
   redespachos?: Redespacho[]
+  /** Las devoluciones de la venta (Bruno 21-dic, motor sql/127); sólo a quien la ve (`veDevolucion`). */
+  devoluciones?: Devolucion[]
   /** Las «Alerta de stock» que abrió un cambio «Sin stock» del pedido (vacío en el servidor viejo). */
   alertasStock?: Array<{ cuando: string; titulo: string; quedan: string }>
   /** Lo que se cambió cuando era pedido (motor sql/103). */
@@ -1659,6 +1661,41 @@ export const leerFallaEnvio = (marca: MarcaErp, ventaId: string) => pedir<DatosF
 export const accionFallaEnvio = (accion: 'falla-registrar' | 'falla-foto' | 'falla-revisar' | 'falla-ofrecer' | 'falla-responder' | 'falla-cancelar' | 'falla-devolver', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ falla: FallaEnvio }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
 
+// ── LA DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic-2026; `lib/erp/devolucion.core.js`, motor sql/127, `api/_erp-devolucion.js`). ──
+export type OpcionDevolucion = { k: 'cupon' | 'vuelve' | 'queda'; t: string; recibe: string; deja: number; noVa?: boolean }
+export type NumerosDevolucion = {
+  pagado: number; lista: number; costo: number | null; gana: number | null; sale: boolean; etiqueta: number; etiquetaMedida: boolean
+  /** Los productos sin costo cargado: con alguno, ⛔ se calcula (ganancia, opciones ni si vuelve). */
+  sinCosto: string[]
+  cupon: { pct: number; monto: number; cuesta: number }; vuelve: boolean | null; por: string; ofrece: string[]; opciones: OpcionDevolucion[]
+}
+export type Devolucion = {
+  id: string; marca: string; venta_id: string; venta_numero: number; venta_cuando?: string; pedido?: string | null; cliente?: string | null
+  estado: 'solicitada' | 'propuesta' | 'etiqueta' | 'vuelve' | 'revisar' | 'pendiente' | 'devuelta' | 'cupon' | 'reenviar' | 'cancelada'
+  lineas: Array<{ linea_id: string; nombre: string; cantidad: number; pagado: number; lista: number; costo: number | null; sale?: boolean }>
+  numeros: NumerosDevolucion; nota: string | null; medio: string | null
+  respuesta: 'cupon' | 'plata' | null
+  /** Sin costo cargado, si vuelve lo dice Administración al cargar la respuesta. */
+  vuelve?: boolean | null; via: 'correo' | 'andreani' | 'local' | null; seguimiento: string | null; etiqueta_costo: number | null
+  /** Desde cuándo se espera el producto: a los 20 días sin llegar, se cancela sola. */
+  etiqueta_en?: string | null
+  recibido: { donde: 'local' | 'deposito'; deposito?: string; como: 'bien' | 'usado' | 'falla'; decision?: 'reenviar' | 'parte' | 'todo' | null; monto?: number | null; nota?: string | null; en?: string; por?: string; ajuste?: number } | null
+  cupon: { codigo: string; monto: number; vence: string | null } | null; devuelto: { tipo: 'completa' | 'parcial'; monto: number; forma: string; en: string } | null
+  usuario: string; creado_en: string; eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
+}
+export type DatosDevolucion = {
+  venta: { id: string; numero: number; pedido: string | null; marca: string }; recibida: string | null; vence: string | null; freno: string | null; medio: string
+  envio: number; envioCosto: number; local: boolean; cobro: { total: number; comision: number; plataforma: number; sin_comision?: number } | null
+  /** Por unidad; `quedan`: las unidades que se pueden devolver. El costo, sólo para los admins. */
+  productos: Array<{ linea_id: string; nombre: string; pagado: number; lista: number; costo: number | null; sale?: boolean; quedan: number }>
+  /** Las opciones para lo elegido (sin `lineas`, todo), calculadas en el servidor; sin costos para quien ⛔ es admin. */
+  numeros: NumerosDevolucion | null
+}
+export const leerDevolucion = (marca: MarcaErp, ventaId: string, lineas?: string) =>
+  pedir<DatosDevolucion>(null, `&vista=devolucion&marca=${marca}&id=${ventaId}${lineas ? `&lineas=${encodeURIComponent(lineas)}` : ''}`, 'No se pudo leer la venta.')
+export const accionDevolucion = (accion: 'devolucion-crear' | 'devolucion-propuesta' | 'devolucion-responder' | 'devolucion-etiqueta' | 'devolucion-recibir' | 'devolucion-revisar' | 'devolucion-devuelta' | 'devolucion-cancelar', marca: MarcaErp, body: Record<string, unknown>) =>
+  pedir<{ devolucion: Devolucion }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
+
 // ── POSVENTA (Bruno 21-dic-2026; `api/_erp-posventa.js`, motor sql/123) ──
 export type LecturaCorreo = {
   pieza: string | null; situacion: string; entregado: boolean; volvio: boolean
@@ -1672,7 +1709,7 @@ export type Incidencia = {
   responsable: string | null; transporte: 'correo' | 'andreani' | 'cadete' | 'otro' | null; codigo: string | null; sin_codigo: boolean
   correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string | null; creado_en: string; andreani: string | null
   /** Sólo en las filas de otras pantallas: de dónde vienen, su número allá, en qué están allá y dónde se abren. */
-  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero'; ref?: string; etapa?: string; abrir?: AbrirPosventa
+  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero' | 'devolucion'; ref?: string; etapa?: string; abrir?: AbrirPosventa
   /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
   vuelta?: VentaARecibir; depositos?: string[]
   /** Sólo en «Cerradas»: cuándo terminó. */

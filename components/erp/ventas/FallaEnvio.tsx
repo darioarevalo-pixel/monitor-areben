@@ -25,7 +25,7 @@ const MAX_FOTOS = 6
 const fecha = (x?: string | null) => (x ? new Date(x).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', year: 'numeric' }) : '—')
 
 /** El mensaje para la clienta, con su botón de copiar. ⛔ se manda solo. */
-function Mensaje({ titulo, texto }: { titulo: string; texto: string }) {
+export function Mensaje({ titulo, texto }: { titulo: string; texto: string }) {
   const [copiado, setCopiado] = useState(false)
   return (
     <div className="fe-msg">
@@ -134,7 +134,7 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
 }
 
 /** Un número grande con su nombre: lo que mira Administración de un vistazo. */
-const Dato = ({ t, v, sub, tono }: { t: string; v: string; sub?: string; tono?: 'ok' | 'ro' }) => (
+export const Dato = ({ t, v, sub, tono }: { t: string; v: string; sub?: string; tono?: 'ok' | 'ro' }) => (
   <div className={`fe-dato ${tono ?? ''}`}><span>{t}</span><b className="num">{v}</b>{sub && <small>{sub}</small>}</div>
 )
 

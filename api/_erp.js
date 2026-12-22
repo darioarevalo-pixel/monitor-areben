@@ -162,6 +162,8 @@ import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
 import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_erp-redespacho.js'
 import { veRedespacho } from '../lib/erp/redespacho.core.js'
+import { ACCIONES_DEVOLUCION, accionDevolucion, datosDevolucion, devolucionesDe } from './_erp-devolucion.js'
+import { veDevolucion } from '../lib/erp/devolucion.core.js'
 import { ACCIONES_POSVENTA, accionPosventa, datosPosventa, datosPosventaCerradas, preguntarAlCorreo } from './_erp-posventa.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
@@ -2659,6 +2661,19 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
+    // La DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic): `api/_erp-devolucion.js`. Sólo Bruno hasta probarla (`veDevolucion`); el permiso, paso por paso.
+    const pideDevolucion = req.method === 'GET' ? req.query.vista === 'devolucion' : ACCIONES_DEVOLUCION.includes(body.accion)
+    if (pideDevolucion) {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      if (!veDevolucion(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
+      if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      const lineas = req.query.lineas ? String(req.query.lineas).split(',').map((x) => x.trim().toLowerCase()).filter(Boolean) : null
+      const r = req.method === 'GET' ? await datosDevolucion({ marca, id: String(req.query.id || ''), lineas, numeros: esAdmin(perfil) }, { conMotor })
+        : await accionDevolucion({ accion: body.accion, body, usuario: perfil.name || perfil.user || 'sin nombre', numeros: esAdmin(perfil),
+          puede: (verbo) => puedeErp(perfil, marca, verbo, aprobaciones, guardados) }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
+    }
     // POSVENTA (Bruno 21-dic): las incidencias abiertas y los envíos que esperamos, con el Correo. `api/_erp-posventa.js`. El permiso ya lo pidió la puerta.
     // Nueva incidencia (maqueta v3): el código se le pregunta al Correo al tipearlo. Sólo lectura, ⛔ guarda nada.
     if (req.method === 'GET' && req.query.vista === 'posventa-correo') {
@@ -2667,9 +2682,9 @@ export default async function handler(req, res) {
     }
     const pidePosventa = req.method === 'GET' ? req.query.vista === 'posventa' : ACCIONES_POSVENTA.includes(body.accion)
     if (pidePosventa) {
-      const r = req.method === 'GET' && req.query.cerradas === '1' ? await datosPosventaCerradas({ marca: String(req.query.marca || '') }, { conMotor })
+      const r = req.method === 'GET' && req.query.cerradas === '1' ? await datosPosventaCerradas({ marca: String(req.query.marca || '') }, { conMotor, conDevolucion: veDevolucion(perfil) })
         : req.method === 'GET'
-        ? await datosPosventa({ marca: String(req.query.marca || ''), leer: req.query.leer === '1', prueba: req.query.prueba === '1' }, { conMotor })
+        ? await datosPosventa({ marca: String(req.query.marca || ''), leer: req.query.leer === '1', prueba: req.query.prueba === '1' }, { conMotor, conDevolucion: veDevolucion(perfil) })
         : await accionPosventa({ accion: body.accion, body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor })
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
@@ -2975,9 +2990,12 @@ export default async function handler(req, res) {
       const marca = String(req.query.marca || ''), id = String(req.query.id || '')
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cambiosEnvio, fallasEnvio] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined, conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined])
+      const conDev = veDevolucion(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
+      const [r, cambiosEnvio, fallasEnvio, devoluciones] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
+        conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined, conDev ? devolucionesDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined])
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
+      if (devoluciones && !r.status) r.devoluciones = devoluciones
       // El cobro de un cambio de la Caja (para «Editar» y «Cobros»): sólo si la venta es un cambio de la Caja.
       if (!r.status && r.cambioDeCaja) {
         const cc = await cobroCambioParaLaFicha({ marca, id }, { conMotor })
