@@ -58,8 +58,7 @@
 //   POST { action:'intento-entrega', id, nota? }                 → el correo pasó y no había nadie. NO cambia el estado.
 //   POST { action:'entregado', id }                              → CONGELA los `vence_el`.
 //   POST { action:'retiro', id, retiro_local }                   → envío ↔ retiro en el local.
-//   POST { action:'entrega-local', id, gn_venta_* }              → se lo llevó del local (lo hace EL LOCAL).
-//   GET  ?vista=local                                            → el mostrador: sin plata, sólo BDI.
+//   (lo que se retira en el local se entrega en Caja › Publicidad: `api/_caja-canje.js`, 22-dic)
 //   POST { action:'entregable-agregar'|'entregable-quitar', … }  → lo que prometió publicar.
 //   POST { action:'evidencia-agregar', id, entregable_id, … }    → la carga el EQUIPO, no ella.
 //   POST { action:'evidencia-verificar', id, evidencia_id, ok }  → sin verificar, no cuenta.
@@ -83,7 +82,7 @@ import { leerCostos } from './_costos.js';
 import { borrarBlob, pathnameDeBlob } from './_blob.js';
 // Los permisos se IMPORTAN, no se copian: es la única implementación, la misma que usa la app.
 // Ver el docblock de `lib/permisos.core.js` para por qué está en JS plano.
-import { esAdmin, puedeAtenderRetiroLocal, puedeSub, tieneFuncion } from '../lib/permisos.core.js';
+import { esAdmin, puedeSub, tieneFuncion } from '../lib/permisos.core.js';
 import { marcaDePermisos, marcasVisiblesCanjes } from '../lib/canjes/marcas.js';
 import { normalizarInstagram } from '../lib/canjes/instagram.core.js';
 import { provinciaCorregida } from '../lib/canjes/direccion.core.js';
@@ -92,7 +91,7 @@ import { provinciaCorregida } from '../lib/canjes/direccion.core.js';
 // handler no puede arrastrar `_auth.js` + `permisos.core.js` por una función de quince líneas.
 // Las reglas duras, LA implementación. El grafo lo consulta `puedeIr` y por eso `TRANSICIONES` no
 // se importa: se importaba sólo para re-exportarlo al test de espejo, que ya no existe.
-import { cancelarDevuelveStock, ESTADOS, fechaISO, MOTIVOS_NO_ACEPTO, noSePuedeEntregar, noSePuedeVenderEnGn, numeroCanje, puedeIr, resultadosDe, retiroLocalDisponible, seVaDelTope, TERMINALES } from '../lib/canjes/reglas.core.js';
+import { cancelarDevuelveStock, ESTADOS, fechaISO, MOTIVOS_NO_ACEPTO, noSePuedeVenderEnGn, numeroCanje, puedeIr, resultadosDe, retiroLocalDisponible, seVaDelTope, TERMINALES, vitrinaObligatoria } from '../lib/canjes/reglas.core.js';
 import { devolverCanjeAlErp } from './_salida-documento.js';
 
 /**
@@ -460,29 +459,10 @@ export default async function handler(req, res) {
   //    serviría de nada) y los canjes ajenos ya salen ciegos por `canjesDePersona`, desde el
   //    servidor: filtrar plata en la UI significa que la plata ya viajó al browser.
   //  - ESCRIBIR: hay que ver ESA marca. No se toca un canje de una marca que no te toca.
-  // ── La puerta chica del local ───────────────────────────────────────────────
-  //
-  // La chica del mostrador NO tiene la sección Canjes (es de Marketing), así que `visibles` le da
-  // vacío y los dos gates de abajo la echan. Esta es la única excepción, y es **una rendija, no una
-  // puerta**: la abre `puedeAtenderRetiroLocal` (que cuelga de `cupones` en BDI) y deja pasar
-  // exactamente una vista de lectura acotada y tres acciones, siempre sobre BDI.
-  //
-  // Que la acción esté en la lista no alcanza: `traerCanje` vuelve a exigir que ESE canje sea de
-  // retiro y no esté entregado. Sin eso, un `item-agregar` con un id cualquiera dejaría al local
-  // tocando canjes que se mandan por correo.
-  const ACCIONES_DEL_LOCAL = ['entrega-local', 'item-agregar', 'item-quitar'];
-  const pideElLocal = puedeAtenderRetiroLocal(perfil) && store === 'bdi' && (
-    req.method === 'GET'
-      ? String(req.query.vista || '') === 'local'
-      : ACCIONES_DEL_LOCAL.includes((req.body || {}).action)
-  );
-  /** Está entrando SÓLO por la rendija: no tiene Canjes en esta marca por la puerta grande. */
-  const soloLocal = pideElLocal && !visibles.includes(store);
-
-  if (!visibles.length && !pideElLocal) {
+  if (!visibles.length) {
     return res.status(403).json({ error: 'No tenés acceso a Canjes. Pedí el permiso en Config.' });
   }
-  if (req.method === 'POST' && !visibles.includes(store) && !pideElLocal) {
+  if (req.method === 'POST' && !visibles.includes(store)) {
     return res.status(403).json({ error: 'No tenés acceso a esa marca.' });
   }
 
@@ -528,11 +508,7 @@ export default async function handler(req, res) {
     if (error) throw new Error(error.message);
     if (!data) return { error: res.status(404).json({ error: 'no existe ese canje' }) };
     if (!visibles.includes(data.store)) {
-      // La rendija del local: sólo canjes de retiro que todavía no se entregaron. Se chequea acá y
-      // no en cada acción para que agregar una acción a `ACCIONES_DEL_LOCAL` no pueda saltearlo.
-      if (!(soloLocal && data.retiro_local && !data.entregado_at)) {
-        return { error: res.status(403).json({ error: 'Ese canje es de otra marca.' }) };
-      }
+      return { error: res.status(403).json({ error: 'Ese canje es de otra marca.' }) };
     }
     return { canje: data };
   }
@@ -578,56 +554,6 @@ export default async function handler(req, res) {
         const { data, error } = await supabase.from('canje_config').select('*').eq('store', store).maybeSingle();
         if (error) throw new Error(error.message);
         return res.status(200).json({ ok: true, config: data || null });
-      }
-
-      /**
-       * El mostrador: los canjes de BDI que se retiran en el local y todavía no se entregaron.
-       *
-       * **Es una vista aparte y no un filtro de la lista** porque el que la pide puede no tener
-       * Canjes: la chica del local ve esto y nada más. Por eso las columnas se enumeran a mano en
-       * vez de reusar `CANJE_COLS` —que trae balance, historial y la plata del acuerdo— y por eso
-       * de la persona salen cuatro campos y no el `PERSONA_COLS` entero, que incluye el domicilio.
-       *
-       * `tope_unidades` sí viaja: es literalmente lo que el local tiene que leer ("3 fundas").
-       * `tope_pvp` NO, aunque el canje sea por monto: en el mostrador nadie necesita saber por
-       * cuánta plata se acordó, y el tope igual lo hace cumplir el servidor.
-       */
-      if (vista === 'local') {
-        const { data: filas, error } = await supabase.from('canjes')
-          .select('id, persona_id, store, estado, titulo, acordado_at, tope_tipo, tope_unidades, created_at')
-          .eq('store', store).eq('retiro_local', true).is('entregado_at', null)
-          .in('estado', ['acuerdo', 'preparando'])
-          // 🔑 El filtro es `acuerdo`/`preparando`, o sea **que ella haya aceptado**: eso es la
-          // confirmación y no hace falta ninguna otra (decisión de Bruno, 11-ago). Lo que todavía
-          // está en `propuesta` o `enviada` no es un canje, es una oferta.
-          .order('acordado_at', { ascending: true });
-        if (error) throw new Error(error.message);
-        const canjes = filas || [];
-        if (!canjes.length) return res.status(200).json({ ok: true, canjes: [] });
-
-        const [personas, items, cfgLocal] = await Promise.all([
-          supabase.from('canje_personas').select('id, nombre, apellido, instagram, telefono, modelo_celular')
-            .in('id', [...new Set(canjes.map((c) => c.persona_id))]),
-          supabase.from('canje_items').select('*').in('canje_id', canjes.map((c) => c.id)),
-          configDe(store),
-        ]);
-        const porPersona = new Map((personas.data || []).map((p) => [p.id, p]));
-        const porCanje = new Map();
-        for (const i of items.data || []) {
-          if (!porCanje.has(i.canje_id)) porCanje.set(i.canje_id, []);
-          porCanje.get(i.canje_id).push(i);
-        }
-        return res.status(200).json({
-          ok: true,
-          canjes: canjes.map((c) => ({
-            ...c,
-            numero: numeroCanje(c.id),
-            persona: porPersona.get(c.persona_id) || null,
-            items: porCanje.get(c.id) || [],
-            // La palabra de la marca ("fundas"), para que el cartel no diga "3 productos".
-            unidad: cfgLocal.unidad_default || 'productos',
-          })),
-        });
       }
 
       if (vista === 'persona') {
@@ -1263,11 +1189,15 @@ export default async function handler(req, res) {
       // —los productos los carga el equipo— y el link sólo le pide los datos.
       const vit = await vitrinaValida(b.vitrina_id, store);
       if (vit.error) return { error: vit.error };
+      const retiro_local = !!b.retiro_local && retiroLocalDisponible(store);
+      // Con envío, en BDI la vitrina es obligatoria: las fundas las elige de ahí (Bruno, 22-dic).
+      if (vitrinaObligatoria({ store, retiro_local }) && !vit.id) return { error: 'Falta la vitrina: con envío elige las fundas de ahí.' };
       return {
         row: {
           store,
           tipo,
-          vitrina_id: vit.id,
+          // Lo que retira en el local va sin vitrina: elige ahí, hasta lo acordado.
+          vitrina_id: retiro_local ? null : vit.id,
           titulo: texto(b.titulo),
           nota: texto(b.nota),
           tope_tipo,
@@ -1279,7 +1209,7 @@ export default async function handler(req, res) {
           pago_estado: tipo === 'producto_plata' ? 'pendiente' : 'no_aplica',
           // Lo retira en el local. Se decide acá, al proponer, porque de eso dependen qué le pide el
           // portal y qué pantalla lo muestra. `retiroLocalDisponible` es la única marca con local.
-          retiro_local: !!b.retiro_local && retiroLocalDisponible(store),
+          retiro_local,
           usuario,
         },
         entregables: entregablesDelBody(b.entregables, cfgStore),
@@ -1560,8 +1490,10 @@ export default async function handler(req, res) {
       if (TERMINALES.includes(canje.estado)) {
         return res.status(409).json({ error: 'Este canje ya está cerrado.' });
       }
+      if (canje.retiro_local) return res.status(409).json({ error: 'Lo retira en el local: va sin vitrina.' });
       const vit = await vitrinaValida(b.vitrina_id, canje.store);
       if (vit.error) return res.status(400).json({ error: vit.error });
+      if (vitrinaObligatoria(canje) && !vit.id) return res.status(400).json({ error: 'Falta la vitrina: con envío elige las fundas de ahí.' });
       const { error } = await supabase.from('canjes')
         .update({ vitrina_id: vit.id, updated_at: ahora() }).eq('id', canjeId);
       if (error) throw new Error(error.message);
@@ -1787,14 +1719,7 @@ export default async function handler(req, res) {
 
       // ── El extra: lo que se le suma POR ENCIMA de lo acordado ───────────────────────────────
       //
-      // 🔴 **Por la rendija del mostrador NO se puede marcar.** `item-agregar` está en
-      // `ACCIONES_DEL_LOCAL`, y `soloLocal` es justamente "entró por la rendija y no tiene Canjes en
-      // esta marca por la puerta grande". El tope es el único control DURO del módulo: dejar que la
-      // caja marque un item como extra sería darle la llave para saltearlo desde la única acción de
-      // escritura que tiene. Acá el campo se ignora en silencio y la fila entra contando al tope,
-      // que es el comportamiento de siempre — no es un error del que carga, es que ese permiso no
-      // incluye esta decisión.
-      const extra = b.extra === true && !soloLocal;
+      const extra = b.extra === true;
 
       const nuevo = {
         canje_id: canjeId,
@@ -2012,18 +1937,6 @@ export default async function handler(req, res) {
     }
 
     /**
-     * Se lo llevó del local. **Colapsa compra, envío y entrega en un solo acto**, porque en el
-     * mostrador son un solo acto: no hay orden de Tienda Nube que tipear ni nada que despachar.
-     *
-     * ⚠️ **La venta en Gestión Nube ya está hecha cuando esto corre.** La crea el cliente
-     * (`entregarEnLocal`) contra `/api/crear-venta`, que es donde viven los tokens de ventas, y acá
-     * sólo se registra el número. Por eso el 409 de `entregado_at` importa tanto: es lo único que
-     * frena una segunda venta si alguien aprieta dos veces, y GN **no permite anular por API**.
-     *
-     * El resto es idéntico a `entregado`, incluido el congelamiento de los `vence_el`: que se
-     * retire en el local no cambia en nada cuándo tiene que publicar.
-     */
-    /**
      * Cambiar entre "se lo enviamos" y "lo retira en el local". **Acción propia y no parte de
      * `canje-editar`**, que sólo corre en `propuesta`/`enviada` porque protege lo PACTADO.
      *
@@ -2044,51 +1957,24 @@ export default async function handler(req, res) {
       if (quiere && !retiroLocalDisponible(canje.store)) {
         return res.status(409).json({ error: 'Esta marca no tiene local.' });
       }
+      // De local a envío, en BDI hace falta la vitrina: si no tiene y hay una sola activa, es ésa; con varias la elige la ficha.
+      let vitrina = {};
+      if (vitrinaObligatoria({ store: canje.store, retiro_local: quiere }) && !canje.vitrina_id) {
+        const { data: activas, error } = await supabase.from('canje_vitrinas').select('id').eq('store', canje.store).eq('estado', 'activa');
+        if (error) throw new Error(error.message);
+        if (!(activas || []).length) return res.status(409).json({ error: 'No hay ninguna vitrina activa: con envío elige las fundas de ahí.' });
+        if (activas.length === 1) vitrina = { vitrina_id: activas[0].id };
+      }
       await apilar(supabase, 'canjes', canjeId, {
         at: ahora(), usuario,
         nota: quiere ? 'pasa a retirarlo en el local' : 'pasa a envío',
-      }, { retiro_local: quiere });
+      }, { retiro_local: quiere, ...vitrina });
       return res.status(200).json({ ok: true, retiro_local: quiere });
     }
 
+    // Lo que se retira en el local se entrega en Caja › Publicidad (Bruno, 22-dic). Una pantalla vieja abierta ⛔ lo entrega dos veces.
     if (action === 'entrega-local') {
-      const items = await itemsDe(canjeId);
-      const motivo = noSePuedeEntregar(canje, items);
-      if (motivo) return res.status(409).json({ error: motivo });
-
-      const at = ahora();
-      const entregables = await entregablesDe(canjeId);
-      const base = new Date(at);
-      for (const e of entregables) {
-        const dias = e.plazo_dias == null ? Number(cfgCanje.plazo_entregable_dias_default) : Number(e.plazo_dias);
-        const d = new Date(base);
-        d.setDate(d.getDate() + (Number.isFinite(dias) ? dias : 10));
-        await supabase.from('canje_entregables')
-          .update({ vence_el: fechaISO(d), updated_at: at }).eq('id', e.id);
-      }
-
-      const gnNumero = texto(b.gn_venta_number);
-      const gnId = parseInt(b.gn_venta_id, 10) || null;
-      await apilar(supabase, 'canjes', canjeId, {
-        estado: 'en_curso', at, usuario,
-        nota: `retiró en el local${gnNumero ? ` — venta ${gnNumero}` : ''}`,
-      }, {
-        estado: 'en_curso',
-        entregado_at: at,
-        gn_venta_number: gnNumero,
-        gn_venta_id: gnId,
-        // No hay orden de TN y no hay despacho: los dos pendientes se cierran acá para que el canje
-        // no quede pidiendo pasos que en el local no existen.
-        compra_estado: 'hecho',
-        compra_at: at,
-        compra_por: usuario,
-        envio_via: 'presencial',
-        envio_estado: 'hecho',
-        envio_at: at,
-        stock_estado: 'hecho',
-        aviso_estado: 'no_aplica',
-      });
-      return res.status(200).json({ ok: true, entregables: entregables.length });
+      return res.status(409).json({ error: 'Lo que retira en el local se entrega en Caja › Publicidad.' });
     }
 
     // ── Lo que prometió publicar ──────────────────────────────────────────────

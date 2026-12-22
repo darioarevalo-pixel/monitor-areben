@@ -132,7 +132,8 @@ import { anotarAnuladasDelCierre } from '../lib/caja/anuladas.js'
 import { FALTA_ARQUEO, armarArqueo, billetesDelSobre, faltaColumnaArqueo, leerCodigo, sobreEsperado } from '../lib/caja/arqueo.core.js'
 import { aplicarPromos, normalizarPromos } from '../lib/caja/promos.core.js'
 import { aFavorDeCanje, cobroConPublicidad, conSaldo, cubreTodo, descuentoDePublicidad, limpiarPublicidad, resumenDePublicidad } from '../lib/caja/publicidad.core.js'
-import { canjeParaCobrar, canjesParaElPos, entregarCanjeEnPos } from './_caja-canje.js'
+import { canjeParaCobrar, canjesParaElPos, cerrarCanjeDeFundas, entregarCanjeEnPos, soltarCanje, tomarCanje } from './_caja-canje.js'
+import { MARCAS_CANJE_FUNDAS, esFundaDeCanje, loQueAutoriza, notaDePublicidad, repartoDeFundas } from '../lib/caja/canje-fundas.core.js'
 /** «Publicidad con saldo»: cuántos días para atrás se miran. */
 const DIAS_PUBLICIDAD = 120
 import { MAX_LOTE, csvDeLote, enmascarado, esCodigo, estadoGift, generarCodigos, normalizarCodigo } from '../lib/caja/gift.core.js'
@@ -506,6 +507,18 @@ export default async function handler(req, res) {
     if (error) throw new Error(error.message)
     const porId = new Map((data || []).map((p) => [Number(p.id), p]))
     return renglones.map((r) => lineaDelRenglon(store, r, porId.get(Number(r.product_id))))
+  }
+
+  /** El nombre y el SKU de cada renglón según el inventario (la misma tabla del buscador de la Caja), en el orden de `renglones`. */
+  async function productosDelTicket(renglones) {
+    const ids = [...new Set(renglones.map((r) => Number(r.product_id)).filter(Number.isInteger))]
+    const { data, error } = await sb.from('inventario').select('product_id, size_id, product_name, sku').in('product_id', ids).limit(1000)
+    if (error) throw new Error('No se pudo leer el inventario: la venta NO se guardó. Probá de nuevo en un momento.')
+    return renglones.map((r) => {
+      const p = (data || []).find((x) => Number(x.product_id) === Number(r.product_id) && Number(x.size_id) === Number(r.size_id)) || (data || []).find((x) => Number(x.product_id) === Number(r.product_id))
+      if (!p) throw new Error(`No se encontró el producto ${r.product_id} en el inventario.`)
+      return { nombre: p.product_name || null, sku: p.sku || null }
+    })
   }
 
   /**
@@ -1497,6 +1510,8 @@ export default async function handler(req, res) {
         let enCero = null
         const pideCero = leerCero(b.cero)
         if (pideCero && 'error' in pideCero) return res.status(400).json({ error: pideCero.error })
+        // El canje de fundas de BDI (Bruno, 22-dic, `lib/caja/canje-fundas.core.js`): el canje leído, cómo queda el pedido y lo que autoriza la encargada.
+        let deFundas = null, autorizaPub = null, pidePinPub = false
         let gift = null, saldoUso = null
         try {
           gift = leerGift({ items: b.items, usadas: b.giftPagos, conDescuento: b.descuentoVenta != null || b.publicidad != null })
@@ -1523,9 +1538,10 @@ export default async function handler(req, res) {
           if (publicidad && b.descuentoVenta != null) throw new Error('Con publicidad no va un descuento a mano a la venta: lo a favor ya es el descuento.')
           // 🔑 Con un canje (Bruno, 2-dic): la persona y lo acordado salen de Canjes; ⛔ de la pantalla.
           if (publicidad && publicidad.canjeId) {
-            const k = await canjeParaCobrar(store, publicidad.canjeId)
+            const k = await canjeParaCobrar(store, publicidad.canjeId, ...(MARCAS_CANJE_FUNDAS.includes(store) ? [id] : []))
             if (k.error) throw new Error(k.error)
-            publicidad = { ...publicidad, persona: k.persona, bikinis: k.bikinis }
+            if (k.fundas != null) deFundas = { canje: k.canje }
+            publicidad = { ...publicidad, persona: k.persona, ...(k.fundas != null ? { fundas: k.fundas } : { bikinis: k.bikinis }) }
           }
           // 🔑 W5: las promos se aplican ACÁ también, con las de la base y la fecha argentina: la
           // pantalla manda los renglones con el descuento A MANO nada más. Las categorías de TN las
@@ -1550,7 +1566,21 @@ export default async function handler(req, res) {
           if (reglas.medios) for (const p of b.pagos || []) {
             if (!medioDeCuenta(p.cuenta, reglas)) throw new Error(`La cuenta ${p.cuenta} no es una forma de pago de la Caja.`)
           }
-          if (publicidad && publicidad.canjeId) {
+          autorizaPub = publicidad ? loQueAutoriza(b.publicidad, filas.length) : null
+          if (autorizaPub && autorizaPub.bonificados.length && !deFundas) throw new Error('Lo bonificado va sólo con lo acordado de BDI.')
+          if (deFundas) {
+            // Qué es cada producto (funda, vidrio, accesorio) lo dice el inventario, ⛔ la pantalla.
+            const ps = await productosDelTicket(filas)
+            const rs = filas.map((f, i) => ({ ...ps[i], cantidad: f.cantidad, importe: f.importe, bonificar: autorizaPub.bonificados.includes(i) }))
+            const r = repartoDeFundas(publicidad.fundas, rs)
+            if (r.lleva === 0) throw new Error(`Tiene ${publicidad.fundas === 1 ? '1 funda acordada' : `${publicidad.fundas} fundas acordadas`} y en la venta no hay ninguna.`)
+            publicidad = { ...publicidad, aFavor: r.aFavor, lleva: r.lleva, deMas: r.deMas, bonificado: r.bonificados.map((i) => rs[i].nombre || `Producto ${filas[i].product_id}`) }
+            deFundas = { ...deFundas, salen: rs.map((x, i) => ({ i, funda: esFundaDeCanje(x) })).filter((x) => x.funda || r.bonificados.includes(x.i)) }
+            pidePinPub = r.pidePin
+          } else if (publicidad && !publicidad.canjeId) {
+            // La persona y el monto a mano: PIN y motivo en las dos marcas (Bruno, 22-dic).
+            pidePinPub = true
+          } else if (publicidad) {
             const { aFavor, lleva } = aFavorDeCanje(publicidad.bikinis, conPromo.items, filas)
             if (lleva === 0) throw new Error(`Tiene ${publicidad.bikinis === 1 ? '1 bikini acordada' : `${publicidad.bikinis} bikinis acordadas`} y en la venta no hay ninguna.`)
             publicidad = { ...publicidad, aFavor, lleva }
@@ -1659,6 +1689,15 @@ export default async function handler(req, res) {
           aMano.cero = { motivo: pideCero.motivo, autoriza: a.autoriza.usuario }
           aMano.nota = notaConCero(aMano.cero, aMano.nota ?? null)
         }
+        // Fundas de más, algo bonificado, o la persona y el monto a mano: PIN de la encargada y motivo. Queda en la venta quién y por qué.
+        if (pidePinPub) {
+          if (!b.encargada) return res.status(400).json({ error: 'La publicidad la autoriza la encargada con su PIN.', pidePin: true })
+          if (!autorizaPub.motivo) return res.status(400).json({ error: 'Escribí el motivo.', pidePin: true })
+          const a = await autorizarPinDeVenta(store, b.encargada.persona, b.encargada.pin)
+          if (!('autoriza' in a)) return res.status(a.status).json({ error: a.error, pidePin: true })
+          aMano.publicidad = { ...aMano.publicidad, motivo: autorizaPub.motivo, autoriza: a.autoriza.usuario }
+          aMano.nota = notaDePublicidad(aMano.publicidad, aMano.nota ?? null)
+        }
         const pagosConNombre = c.pagos.map(p => ({ ...p, nombre: nombreParaTicket(p.cuenta, reglas) }))
         const fila = {
           id, store, estado: espera > 0 ? 'esperando_pago' : 'borrador', espera_monto: espera > 0 ? espera : null, renglones: conNombre.map((f, i) => ({ ...f, linea: lineasT[i] })), pagos: pagosConNombre, subtotal: c.subtotal, total: c.total,
@@ -1668,7 +1707,17 @@ export default async function handler(req, res) {
           // La columna que leen los triggers del saldo (sql/migrate-caja-gift-uso.sql); sin gift card ⛔ se manda.
           ...(gift ? { gift } : {}),
         }
+        // 🔑 El canje de fundas se toma ANTES de guardar la venta: de dos cobros a la vez, el segundo ⛔ vende. Si la venta ⛔ se guarda, se suelta.
+        if (deFundas) {
+          const tomado = await tomarCanje({ store, canje: deFundas.canje, ventaId: id, usuario: perfil.name || null })
+          if (!tomado) return res.status(409).json({ error: 'Lo acordado ya figura entregado en Canjes. La venta NO se guardó.' })
+          deFundas.previo = tomado.previo
+        }
         const ins = await sb.from('caja_venta').insert(fila).select(COLUMNAS_ENVIO).single()
+        // `23505`: esta MISMA venta ya entró por otro pedido ⇒ el canje sigue siendo suyo.
+        if (ins.error && ins.error.code !== '23505' && deFundas && deFundas.previo) {
+          await soltarCanje({ canje: deFundas.previo, ventaId: id }).catch((e) => console.error('[caja] canje sin soltar:', e && e.message))
+        }
         if (ins.error && ins.error.code === '23505') {
           // Otro «confirmar» con el mismo id la guardó entre la lectura y el insert: ése la manda.
           return res.status(409).json({ error: 'La venta ya se está mandando. Mirá Pendientes en unos segundos.' })
@@ -1682,11 +1731,15 @@ export default async function handler(req, res) {
         const entregarCanje = async (numero) => {
           if (!(publicidad && publicidad.canjeId)) return null
           try {
+            if (deFundas) {
+              await cerrarCanjeDeFundas({ store, canjeId: publicidad.canjeId, ventaId: id, numero, usuario: perfil.name || null, publicidad: aMano.publicidad, renglones: deFundas.salen.map((x) => ({ ...conNombre[x.i], funda: x.funda })) })
+              return null
+            }
             const ok = await entregarCanjeEnPos({ store, canjeId: publicidad.canjeId, ventaId: id, numero, usuario: perfil.name || null, lleva: publicidad.lleva, bikinis: publicidad.bikinis })
             return ok ? null : 'En Canjes ya figuraba entregado: revisalo ahí.'
           } catch (e) {
             console.error('[caja] canje sin entregar:', e && e.message)
-            return 'La venta se guardó, pero en Canjes no quedó entregado: marcalo ahí.'
+            return deFundas ? 'La venta se guardó, pero en Canjes no quedó el detalle: revisalo ahí.' : 'La venta se guardó, pero en Canjes no quedó entregado: marcalo ahí.'
           }
         }
         // La transferencia todavía ⛔ llegó: la venta espera, y la pantalla pide `cruzar`.

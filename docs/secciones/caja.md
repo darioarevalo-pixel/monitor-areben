@@ -117,6 +117,9 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   `crearFalla` + `registrarVentaGN` (en una línea cortada, el ajuste «Fallado» del ERP). 🔴 **De dónde se descuenta lo decide el STOCK**
   (`ubicacionDeFalla`, ⛔ `'local'` fijo). 🔴 Si cargó y ⛔ descontó, el renglón queda con `fallaId` (⛔ se saca, ⛔ se sale de falla) y el
   reintento sólo descuenta. Tests `caja-falla-pos`, `caja-pos-falla`.
+- 🔑 **Publicidad con PIN (Bruno, 22-dic)**: la persona y el monto A MANO piden PIN de la encargada y motivo en BDI y Zattia (el servidor lo
+  exige: 400 `pidePin`); queda en `a_mano.publicidad` y en la nota. En BDI trae el canje de fundas: reglas en `docs/secciones/canjes.md` y
+  `lib/caja/canje-fundas.core.js`, tests `caja-canje-fundas`. Las bikinis de Zattia ⛔ cambian.
 - 🔑 **PUBLICIDAD en el POS (estado «Publicidad», ⛔ «Canje»; Bruno 25-nov)**: la MISMA venta con la persona (nombre, DNI o @instagram) y lo
   que tiene a favor (`bor.publicidad`). Las cuentas, en `lib/caja/publicidad.core.js` (pantalla y servidor): lo a favor ES el descuento
   a la venta en pesos (`descuentoDePublicidad`, cortado en el subtotal), reemplaza al descuento a mano y a la promo de compra (con los dos

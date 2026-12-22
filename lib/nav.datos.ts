@@ -729,8 +729,8 @@ export const PERM_CAT: PermCat[] = [
   {
     "key": "cupones",
     "area": "local",
-    "label": "Cupones y canjes",
-    "info": "Lo que el mostrador entrega por fuera de una venta normal. CUPONES: descuentos por cliente para aplicar al cobrar (nombre, descuento, vencimiento) — la empleada lo busca por nombre. CANJES (solo BDI): las creadoras que pasan por el local a buscar lo suyo; se carga qué se lleva y al entregarlo se descuenta el stock con una venta a $0 en Gestión Nube.",
+    "label": "Cupones",
+    "info": "Descuentos por cliente para aplicar al cobrar (nombre, descuento, vencimiento): se buscan por nombre. Lo que una creadora retira en el local se entrega en Caja › Publicidad.",
     "brands": [
       "bdi",
       "zattia"

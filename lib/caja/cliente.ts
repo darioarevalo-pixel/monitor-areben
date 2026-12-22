@@ -200,7 +200,7 @@ export const leerPendientes = () => get<{ ventas: Venta[] }>('action=pendientes'
 /** «Publicidad con saldo» (25-nov): las ventas con publicidad a las que les sobró algo a favor, de la más nueva a la más vieja. */
 export type VentaConPublicidad = { id: string; estado: string; subtotal: number; total: number; a_mano: AMano & { publicidad: PublicidadGuardada }; anulada?: boolean | null; gn_number: number | null; erp_numero: number | null; usuario: string | null; creada_en: string }
 /** El canje de bikinis en el POS (2-dic): los canjes de la marca que se pueden retirar, para el buscador de Publicidad. */
-export type CanjePos = { id: number; numero: string; persona: string; nombre: string; instagram: string | null; bikinis: number }
+export type CanjePos = { id: number; numero: string; persona: string; nombre: string; instagram: string | null; bikinis: number; /** BDI (22-dic): las fundas acordadas (`canje-fundas.core.js`); con ellas, `bikinis` va en 0. */ fundas?: number }
 export const leerCanjesPos = () => get<{ canjes: CanjePos[] }>('action=canjes', 'No se pudieron leer los canjes.')
 export const leerPublicidadConSaldo = () => get<{ ventas: VentaConPublicidad[]; dias: number }>('action=publicidad', 'No se pudo leer la publicidad con saldo.')
 /** B1: las ventas del turno (sin id, el abierto), de la más nueva a la más vieja: para reimprimir. */
@@ -323,7 +323,7 @@ export const leerGiftCard = (codigo: string, encargada?: { persona: string; pin:
 export const leerSaldoCaja = (doc: string) =>
   get<{ cliente: { nombre: string } | null; saldo: number }>(`action=saldo&doc=${encodeURIComponent(doc)}`, 'No se pudo leer el saldo a favor.')
 
-export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; saldoPago?: { doc: string; monto: number }; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; publicidad?: { persona: string; aFavor: number } | { canjeId: number } | null }) =>
+export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; saldoPago?: { doc: string; monto: number }; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; /** `motivo` y `bonificados` (los índices de los renglones): lo que autoriza la encargada con su PIN (Bruno, 22-dic). */ publicidad?: (({ persona: string; aFavor: number } | { canjeId: number }) & { motivo?: string; bonificados?: number[] }) | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
 
 /** Un pago de MP que puede ser el de la venta. ⛔ Trae datos de quien pagó. */

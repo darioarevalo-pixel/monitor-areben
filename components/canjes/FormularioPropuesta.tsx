@@ -26,7 +26,7 @@ import {
 } from '@/components/ui'
 import type { PropuestaSinPersona, VitrinaEnLista } from '@/lib/canjes/cliente'
 import {
-  CANJE_STORES, STORE_LABEL, TIPO_CANJE_LABEL, naceEn, retiroLocalDisponible, unidadDeLaMarca,
+  CANJE_STORES, STORE_LABEL, TIPO_CANJE_LABEL, naceEn, retiroLocalDisponible, unidadDeLaMarca, vitrinaObligatoria,
   type CanjeConfig, type CanjeStore, type EstadoCanje, type NivelAprobacion,
   type TipoCanje, type TopeTipo, type TopeUnidad,
 } from '@/lib/canjes/tipos'
@@ -71,10 +71,13 @@ export function useFormularioPropuesta({
     [vitrinas, marca],
   )
   // Cambiar de marca invalida la vitrina elegida: son de una marca cada una.
-  const vitrinaElegida = vitrinasDeLaMarca.some((v) => v.id === vitrinaId) ? vitrinaId : null
-
   const hayLocal = retiroLocalDisponible(marca)
   const retiroLocal = hayLocal && retiroCrudo
+  // Con envío, en BDI, la vitrina va sí o sí (Bruno, 22-dic). Si hay una sola activa, queda elegida.
+  const pideVitrina = vitrinaObligatoria({ store: marca, retiro_local: retiroLocal })
+  const vitrinaElegida = retiroLocal ? null
+    : vitrinasDeLaMarca.some((v) => v.id === vitrinaId) ? vitrinaId
+      : pideVitrina && vitrinasDeLaMarca.length === 1 ? vitrinasDeLaMarca[0].id : null
 
   const cfg = useMemo(() => configs.find((c) => c.store === marca) || null, [configs, marca])
   const unidadPorDefecto = unidadDeLaMarca(cfg)
@@ -92,7 +95,7 @@ export function useFormularioPropuesta({
   }
 
   const hayTope = topeTipo === 'monto' ? topePvp !== '' : unidadesLimpias.length > 0
-  const puede = hayTope && totalPedido(pedido) > 0
+  const puede = hayTope && totalPedido(pedido) > 0 && (!pideVitrina || vitrinaElegida != null)
 
   // Con qué firma sale. `naceEn` es la misma función que corre el servidor.
   const { estado: estadoAlNacer, nivel } = naceEn(canjeParcial, [], {
@@ -120,7 +123,7 @@ export function useFormularioPropuesta({
     armada, puede, canjeParcial, cfg, pedido, titulo, nivel, estadoAlNacer,
     campos: {
       marca, setMarca, tipo, setTipo, setTitulo, topeTipo, setTopeTipo, topePvp, setTopePvp,
-      montoPlata, setMontoPlata, setPedido, vitrinaId, setVitrinaId, unidades, setUnidades,
+      montoPlata, setMontoPlata, setPedido, vitrinaElegida, pideVitrina, setVitrinaId, unidades, setUnidades,
       retiroLocal, setRetiroCrudo, hayLocal,
       lineas, unidadPorDefecto, vitrinasDeLaMarca, sugeridas: cfg?.unidades_sugeridas || [],
     },
@@ -137,7 +140,7 @@ export function FormularioPropuesta({
 }) {
   const {
     marca, setMarca, tipo, setTipo, setTitulo, topeTipo, setTopeTipo, topePvp, setTopePvp,
-    montoPlata, setMontoPlata, setPedido, vitrinaId, setVitrinaId, setUnidades,
+    montoPlata, setMontoPlata, setPedido, vitrinaElegida, pideVitrina, setVitrinaId, setUnidades,
     retiroLocal, setRetiroCrudo, hayLocal,
     lineas, unidadPorDefecto, vitrinasDeLaMarca, sugeridas,
   } = estado.campos
@@ -224,11 +227,11 @@ export function FormularioPropuesta({
       )}
 
       {/* ── De dónde elige ──
-          Opcional a propósito: sin vitrina el canje funciona como siempre —los productos los cargás
-          vos— y el link sólo le pide los datos. */}
-      <div style={{ marginTop: space[4] }}>
+          Con envío, en BDI, va sí o sí (Bruno, 22-dic). Con retiro en el local no se pide: elige en el mostrador. */}
+      {!retiroLocal && <div style={{ marginTop: space[4] }}>
         <Field
           label="De qué vitrina elige"
+          required={pideVitrina}
           hint={
             vitrinasDeLaMarca.length
               ? 'Lo que va a ver al abrir el link. Se puede cambiar después, hasta que elija.'
@@ -236,17 +239,17 @@ export function FormularioPropuesta({
           }
         >
           <Select
-            value={vitrinaId == null ? '' : String(vitrinaId)}
+            value={vitrinaElegida == null ? '' : String(vitrinaElegida)}
             disabled={!vitrinasDeLaMarca.length}
             onChange={(e) => setVitrinaId(e.target.value ? Number(e.target.value) : null)}
           >
-            <option value="">Sin vitrina — los productos los cargás vos</option>
+            <option value="" disabled={pideVitrina}>{pideVitrina ? 'Elegir…' : 'Sin vitrina — los productos los cargás vos'}</option>
             {vitrinasDeLaMarca.map((v) => (
               <option key={v.id} value={v.id}>{v.nombre}</option>
             ))}
           </Select>
         </Field>
-      </div>
+      </div>}
 
       {/* ── Qué publica ── */}
       <div style={{ marginTop: space[5] }}>

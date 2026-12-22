@@ -19,7 +19,7 @@ Es la sección más grande del monitor (~18.700 líneas con tests) y **cruza cin
 | la llave del portal | `api/_canje-token.js` — qué abre un token. **La comparten el portal y `api/blob-upload.js`** |
 | el contenido | `components/canjes/PortalContenido.tsx` + `useSubirContenido.ts` (ella) · `ContenidoDeElla.tsx` (el equipo) |
 | el archivo en Drive | `lib/drive/subir.ts` (el browser sube) · `lib/canjes/drive.ts` (los nombres) · acción `evidencia-archivada` |
-| mostrador | `components/cupones/CanjesLocal.tsx` — la pestaña del local, adentro de **Cupones** |
+| lo que retira en el local | **Caja › Publicidad** (22-dic): `lib/caja/canje-fundas.core.js` · `api/_caja-canje.js`. La pestaña de Cupones se sacó |
 | base | 8 tablas `canje_*` en la base de **BDI, para las tres marcas** (`sql/migrate-canjes.sql`) |
 | tests | 13 archivos `tests/canje*.test.ts` (🆕 `canjes-venta-gn`) |
 
@@ -38,14 +38,23 @@ Portal público sin sesión: `/canje/<token>`, fuera del nav y resuelto antes de
 - **El precio de la vitrina ya no es de Canjes**: `precioDeVitrina` es un re-export de
   `precioVigente` (`lib/tienda.core.js:58`), que usa también el buscador de **Atención**. Cambiar la
   regla del precio cambia lo que se cotiza por WhatsApp.
-- **La pestaña del local vive en Cupones** (`components/cupones/`, la sección se llama «Cupones y
-  canjes» y la pestaña sólo aparece en BDI): quien toca Cupones está tocando Canjes.
+- 🔑 **Lo que retira en el local lo entrega la CAJA** (Bruno, 22-dic; antes, una pestaña de Cupones): Caja › Publicidad trae el canje
+  de BDI `retiro_local` en `acuerdo`/`preparando` con sus fundas. Es la ÚNICA puerta: `entrega-local` contesta 409 y `crear-venta` con
+  `proposito: 'canje'` y `origen: 'local'` también (una pantalla vieja abierta ⛔ baja el stock dos veces).
+  - **El tope cuenta sólo fundas** (`tipoBdi`, con el nombre y el SKU del inventario, ⛔ de la pantalla) y salen en $0. **De más**: $0
+    con PIN de la encargada y motivo; sin PIN ⛔, ni pagándolas. **Vidrio/accesorio**: se cobra, o se bonifica con PIN y motivo.
+  - Quién autorizó, el motivo y cuántas de más quedan en la venta (`a_mano.publicidad` y su nota) y en el canje (`historial`).
+  - 🔴 **`tomarCanje` va ANTES de guardar la venta**: el WHERE deja pasar una sola (dos cobros a la vez ⇒ el segundo 409, sin venta).
+    Si la venta ⛔ se guarda, `soltarCanje`; si se cortó en el medio, la misma venta lo retoma (`gn_venta_number = 'POS <id>'`).
+  - Lo que se llevó reemplaza a `canje_items` (lo elegido por el link trae ids de Tienda Nube): lo de más va `extra`.
+- 🔑 **Con envío, en BDI, la vitrina es obligatoria** (`vitrinaObligatoria`; crear, lote y `canje-vitrina`). Lo que retira en el local va
+  sin vitrina: el portal ⛔ la ofrece aunque tuviera una de antes, y si vuelve a envío la conserva (sin ninguna, toma la única activa).
 - 🔴 **`api/blob-upload.js` ahora tiene una cara pública por culpa de acá.** La creadora sube sus
   fotos y videos desde `/canje/<token>` sin sesión del Monitor, y esa rama corre **antes** de
   `exigirUsuario`. El archivo lo comparten además Fundas, Diseños, la galería de Ingresos y las
   piezas de Meta Ads: un guard nuevo "arriba de todo" ahí se lo come también el portal, y un guard
   que asuma que hay sesión, en esa rama no la tiene. Las reglas viven en `api/_canje-token.js`.
-- **La entrega en el mostrador escribe una venta real en Gestión Nube** por `api/crear-venta.js`,
+- **La compra del canje con envío escribe por `api/crear-venta.js`** (🔴 un producto con id de Tienda Nube ⇒ 409, `canjeErpDe`),
   que es también de Sesión de fotos y de Fallas. 🔴 Su CORS no se puede sacar.
   🔑 **Desde el corte de BDI** (`erp_corte`, 15/16-nov) el canje ⛔ va a GN: es un **ajuste «Canje» del ERP aplicado en el acto**
   (`canjeAlErp`, `api/_salida-documento.js`; mismo `ref` que la sombra de antes, `canje-<id>:<depósito>`). La «venta» que vuelve es
@@ -54,8 +63,6 @@ Portal público sin sesión: `/canje/<token>`, fuera del nav y resuelto antes de
   🔑 **Cancelar con el stock ya descontado lo decide dónde está la prenda** (`cancelarDevuelveStock`, Bruno 9-nov): sigue acá ⇒ vuelve
   al mismo depósito con su costo (`devolverCanje` del motor, sólo lo salido desde el corte), y si no se puede devolver el canje ⛔ se
   cancela. Ya recibida o despachada ⇒ ⛔ vuelve sola. 🔴 El despacho que ve esto es el que se marca en la ficha: Logística ⛔ lo escribe.
-- `puedeAtenderRetiroLocal` (`lib/permisos.core.js:395`) es **la única rendija** por la que alguien
-  sin la sección `canjes` —que es de Marketing— toca un canje.
 - `lib/canjes/seguimiento.ts` importa `diasDesde`/`addDiasISO` de `lib/crm/core.ts`, no los copia.
 
 ## Lo que ya está comentado, y hay que leer antes de tocar
@@ -181,9 +188,6 @@ no re-preguntarlas.**
     en `preparando` y `en_curso`: antes, después de la entrega, no había forma de volver a pasárselo.
     Y `mensajeLinkDatos` tiene su variante — no le promete un envío que no va a existir y le dice
     dónde deja el contenido.
-  - ⛔ **El mostrador no reparte el link** (y no es un olvido): la rendija de `puedeAtenderRetiroLocal`
-    deja pasar **una** vista de lectura y tres acciones, y `vista=token` no es ninguna. Repartir
-    tokens desde ahí es abrir la rendija, y no hace falta: cuando llega al local ya lo tiene.
 - 🆕 🔑 **AHORA SE PUEDE BORRAR, de los dos lados** (24-ago-2026). Ella, desde su link
   (`contenido-borrar`), **sólo lo suyo y sólo mientras nadie lo tocó**: verificado, rechazado, atado
   a un entregable o ya en Drive contesta 409 —un archivo que ya se dio por cumplido no se puede caer
@@ -277,10 +281,6 @@ no re-preguntarlas.**
     en `itemsVivos` «para simplificar» es el atajo que hace que un canje esconda lo que regaló, y
     **no rompe ninguna pantalla**: se ve en la plata, meses después. Los dos lados están juntos en
     `tests/canje-extras.test.ts` justamente para que ese cambio no pase.
-  - 🔴 **El mostrador NO lo puede marcar.** `item-agregar` está en `ACCIONES_DEL_LOCAL`, la rendija
-    de `puedeAtenderRetiroLocal`: dejarle poner `extra` sería darle a la caja la llave para saltear
-    el único control duro del módulo desde la única acción de escritura que tiene. En esa rama el
-    campo se ignora (`soloLocal`) y la fila entra contando al tope.
   - ⚠️ **El portal cuenta aparte y hay que acordarse**: `laVitrina` (`api/_canje-portal.js`) calcula
     el saldo **a mano**, campo por campo, así que la regla está escrita dos veces. Sin excluir el
     extra ahí, un regalo le achicaría a ella el tope que acordó. ⛔ Y el regalo **no** aparece en «lo
@@ -329,7 +329,7 @@ no re-preguntarlas.**
   **vacío a propósito** — no cae al de ella, y así se ve que falta.
 - 🔑 **QUE ELLA ACEPTE ES LA CONFIRMACIÓN** (Bruno, textual). Se empezó a construir un paso aparte de
   «confirmar para el local» y lo frenó antes de que llegara a la base: apenas el canje pasa a
-  `acuerdo` le aparece al mostrador, y no hay nada en el medio.
+  `acuerdo` aparece en Caja › Publicidad, y no hay nada en el medio.
 - ⛔ **Cambiar envío ↔ retiro no es el trato, es logística.** «Ya lo acordamos y después me dice que
   pasa por el local» es el caso normal ⇒ es acción propia y el corte es **haber salido**, no el
   estado. ⚠️ La lección general: un campo que se elige al crear casi siempre necesita también dónde
@@ -417,10 +417,6 @@ Dos tandas del 21-ago-2026, y la segunda **borra**. Leer esto antes de tocar `Co
 
 ## Pendiente
 
-- 🐢 **La entrega en el mostrador va LENTA.** Es lo único que reportaron del uso real: no falla,
-  tarda. Hace dos idas —crear la venta en GN y recién después registrar—, así que el candidato obvio
-  es esa cadena, con el cliente esperando adelante. **Nadie midió cuánto tarda**: es una queja, no un
-  número. Primero medir.
 - ▶️ **Nadie midió cuánto pesa el store del Blob, y no lo puede medir Bruno**: el monitor deploya en
   el Vercel **de Darío** (Hobby, con cuota incluida), así que `vercel blob list` va con esa cuenta.
   Desde que existe «Mandar a Drive» el buzón se vacía solo, pero lo viejo sigue arriba.
