@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "1d9cb686904b361b8d6e4e6d9cf50161746d3fb3",
-  "traido_en": "2026-12-22T00:33:53.411Z",
+  "commit": "5e12eee2a7a2bd48bae3bb1496b0ff37b2331263",
+  "traido_en": "2026-12-22T01:01:52.570Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -30,7 +30,7 @@
     "cuentas/rutas.mjs": "cb4b905a7488b4b71c40c2dfe8102e3d29bb2100aa30ec92dcf210e78028e3b3",
     "db.mjs": "01c415367a1f3373a2d71ba9c4d7d61d5231a51867213cd702abea22b562d98c",
     "depositos.mjs": "7b1d7709b8b26cd012108e9f901b38d22c781b23db5cd5437dd93388e6a67960",
-    "evento.mjs": "1bb1b71032afe54bcbf0fcb2865dab22b4ce42156de28fdb3bbafcad5f9f29d0",
+    "evento.mjs": "d3b6b0d407b0b73b239a3181bf6d39e9758eb412d74832c86836c517fa72df8d",
     "ext/contrato.mjs": "fffd72dc42e076d7760c15466ed95aefd915b9359ba4cfd0434fc841c4b66c4e",
     "ext/tokens.mjs": "d2f44970dfa9097e560ce38385515e6976e9aad1a730cbaa1e481611bf44a2d2",
     "ficha-ingresos.mjs": "38aaf1920b1462dcc7a04c67e325466719216a13801712b5c18ca8db2134894d",
