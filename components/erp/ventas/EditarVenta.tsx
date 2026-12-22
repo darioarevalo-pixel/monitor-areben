@@ -18,10 +18,11 @@ import { useEffect, useRef, useState } from 'react'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import {
   buscarPrendas, corregirCobroDeCambio, corregirDescuentoDeVenta, corregirPrecioDeVenta, corregirProductosDeVenta, editarVentaErp, guardarNotaDeVenta, leerExtraDeVenta, leerFichaDeVenta, leerPrecioDeProducto,
-  type CambiosDeVenta, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type PrendaEncontrada, type QueSabeElMotor,
+  type CambiosDeVenta, type DescuentoAMano, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type PrendaEncontrada, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { deLaTienda } from '@/lib/erp/linea-erp'
 import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
+import { cuentaDeDescuentos, PROMO_COMPRA } from '@/lib/erp/descuento-venta.core.js'
 import { parsearMonto } from '@/lib/compromisos/plata.core.js'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { Capa, ChipsVar, Cu, I, Miniatura, useFotoTN } from './CambiarProductoTN'
@@ -41,14 +42,13 @@ export function precioVigente(extra: ExtraDeVenta | null | undefined, n: number,
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const LISTA_DE_CANAL: Record<string, string> = { local: 'local', online: 'online', mayorista: 'mayorista', ml: 'online' }
 const CONDICIONES: Array<[string, string]> = [['5', 'Consumidor final'], ['6', 'Monotributo'], ['1', 'Responsable inscripto'], ['4', 'Exento']]
-/** Editar los descuentos (el de cada producto, el de la venta, la forma de pago y las promos): cuando el motor tenga `corregir-descuento`. */
-const EDITA_DESCUENTOS = false
 const PCT: Record<string, number> = { efectivo: 15, transferencia: 10, debito: 10, credito: 0 }
 
 /** Un producto del buscador (una variante con su stock en el depósito de la venta y su precio de lista, cuando llega). */
 type Item = { producto: string; talle: string; nombre: string; talleNombre: string | null; sku: string | null; disponible: number; precio: number | null }
 /** El descuento a mano mientras se escribe (el %/$ se elige ANTES de escribir, como en la Caja). */
 type Desc = { tipo: 'pct' | 'pesos'; valor: string }
+const aDesc = (d: DescuentoAMano | null): Desc | null => (d ? { tipo: d.tipo, valor: String(d.valor) } : null)
 type Ren = { id: string; n: number; nombre: string; talle: string | null; sku: string | null; max: number; unit: number; lista: number; cantidad: number; estado: '' | 'eliminado' | 'cambiado'; por: Item | null; precio: string | null
   /** El descuento del producto: el de hoy (`desc0`, lo que tiene de rebaja) y el que queda; `abierto`: se está editando. */
   desc0: Desc | null; desc: Desc | null; abierto: boolean }
@@ -110,11 +110,14 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
 
   // ── Productos: el renglón de «Cambiar producto». ──
   const devuelve = ficha.lineas.filter((l) => l.devuelta)
+  // Los descuentos de una venta de la Caja (etapa 3, motor sql/129): la MISMA cuenta que hace el servidor al guardar.
+  const dsc = !esCambio ? extra.descuentos?.estado ?? null : null
   const [ren, setRen] = useState<Ren[]>(() => ficha.lineas.filter((l) => !l.devuelta).map((l) => {
     const max = l.cantidad - l.cambiado
-    const pctPromo0 = (extra.promos ?? []).filter((x) => x.lineas.includes(l.n)).reduce((a, x) => a + x.pct, 0)
-    const reb = Math.round((l.precio * l.cantidad * (1 - pctPromo0 / 100) - l.importe) * 100) / 100
-    const desc0: Desc | null = !esCambio && reb > 0.5 ? { tipo: 'pesos', valor: String(Math.round(reb)) } : null
+    // El descuento a mano de hoy: el de la Caja (`descuentos`, motor sql/129); sin eso, lo que le falta al importe para la lista.
+    const d = dsc?.lineas.find((x) => x.n === l.n)
+    const reb = Math.round((l.precio * l.cantidad - l.importe) * 100) / 100
+    const desc0: Desc | null = dsc ? aDesc(d?.mano ?? null) : !esCambio && reb > 0.5 ? { tipo: 'pesos', valor: String(Math.round(reb)) } : null
     return { id: l.id, n: l.n, nombre: l.nombre ?? l.sku ?? 'Sin nombre', talle: l.talleNombre ?? null, sku: l.sku, max, unit: l.cantidad ? l.importe / l.cantidad : 0, lista: l.precio, cantidad: max, estado: '', por: null, precio: null, desc0, desc: desc0, abierto: false }
   }))
   const [nuevos, setNuevos] = useState<Array<Item & { cantidad: number }>>([])
@@ -167,19 +170,40 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
   const montoDesc = (d: Desc | null, bruto: number) => { const v = valorDe(d); return !d || !(v > 0) ? 0 : Math.round(Math.min(d.tipo === 'pct' ? bruto * Math.min(v, 100) / 100 : v, bruto) * 100) / 100 }
   const brutoDe = (r: Ren) => (precioNuevo(r) ?? vigente(r)) * r.cantidad
   // Las promos de la Caja (Bruno 21-dic: «las promos podrian activarse o desactivarse… como opcional»): prendidas por defecto, sobre la lista.
-  const promos = !esCambio ? extra.promos ?? [] : []
-  const [promosOff, setPromosOff] = useState<string[]>([])
-  // Editar los descuentos espera al motor (etapa 3, `corregir-descuento`): hasta entonces se ven, ⛔ se tocan.
-  const conDesc = conPrecio && EDITA_DESCUENTOS
-  const promoDe = (r: Ren) => Math.round(brutoDe(r) * promos.filter((x) => !promosOff.includes(x.id) && x.lineas.includes(r.n)).reduce((a, x) => a + x.pct, 0)) / 100
-  const montoPromo = (id: string) => { const pr = promos.find((x) => x.id === id)!; return Math.round(ren.filter((r) => r.estado === '' && pr.lineas.includes(r.n)).reduce((a, r) => a + brutoDe(r) * pr.pct / 100, 0) * 100) / 100 }
-  const importeDe = (r: Ren) => brutoDe(r) - montoDesc(r.desc, brutoDe(r)) - promoDe(r)
+  const promos = dsc?.promos ?? []
+  const [promosOff, setPromosOff] = useState<string[]>(dsc?.promosApagadas ?? [])
+  // Editar los descuentos: quien corrige precios, en una venta de la Caja (motor sql/129).
+  const conDesc = conPrecio && !!dsc
+  const [formaOn, setFormaOn] = useState(dsc?.forma ?? true)
+  const desc0Venta = aDesc(dsc?.venta ?? null)
+  const [desc, setDesc] = useState<Desc | null>(desc0Venta)
+  const aMano = (d: Desc | null): DescuentoAMano | null => (d && valorDe(d) > 0 ? { tipo: d.tipo, valor: valorDe(d) } : null)
+  const enLaVenta = ren.filter((r) => r.estado === '')
+  const cuenta = dsc ? cuentaDeDescuentos(dsc, {
+    forma: formaOn, venta: aMano(desc), promosApagadas: promosOff,
+    manos: Object.fromEntries(enLaVenta.map((r) => [String(r.n), aMano(r.desc)])),
+    precios: Object.fromEntries(enLaVenta.flatMap((r) => { const p = precioNuevo(r); return p != null && Number.isFinite(p) && p >= 0 ? [[String(r.n), p]] : [] })),
+  }) : null
+  const kDe = (r: Ren) => cuenta?.lineas.find((x) => x.n === r.n) ?? null
+  const cantDe = (r: Ren) => dsc?.lineas.find((x) => x.n === r.n)?.cantidad ?? r.max
+  /** Lo que vale el producto con sus descuentos (por la cantidad que queda). */
+  const importeDe = (r: Ren) => { const k = kDe(r); return k ? k.importe / cantDe(r) * r.cantidad : brutoDe(r) - montoDesc(r.desc, brutoDe(r)) }
+  /** Lo que descuenta en ESTE producto: su descuento a mano o la promo. */
+  const descDe = (r: Ren) => { const k = kDe(r); return k ? Math.max(0, k.precio * r.cantidad - importeDe(r)) : montoDesc(r.desc, brutoDe(r)) }
+  const promoDe = (r: Ren) => { const k = kDe(r); return k && k.promo > 0 ? k.promo / cantDe(r) * r.cantidad : 0 }
+  const montoPromo = (id: string) => Math.round((cuenta?.lineas ?? []).filter((x) => x.promo > 0 && dsc!.lineas.find((l) => l.n === x.n)?.promos.includes(id)).reduce((a, x) => a + x.promo, 0) * 100) / 100
   const mismoDesc = (a: Desc | null, b: Desc | null) => (valorDe(a) > 0 ? `${a!.tipo}${valorDe(a)}` : '') === (valorDe(b) > 0 ? `${b!.tipo}${valorDe(b)}` : '')
-  let delta = 0, descLineas = 0
+  // Lo que cambia por los PRODUCTOS (sacar, cambiar, agregar): el motor lo suma tal cual, al importe vigente de cada uno.
+  let delta = 0, descLineas = 0, bruto = 0
   for (const r of ren) {
-    if (r.estado === 'eliminado') delta -= r.unit * r.max
-    else if (r.estado === 'cambiado') delta += (r.por?.precio ?? r.unit) * r.max - r.unit * r.max
-    else { delta += importeDe(r) - r.unit * r.max; descLineas += montoDesc(r.desc, brutoDe(r)) + promoDe(r) }
+    const unit = kDe(r) ? kDe(r)!.importe / cantDe(r) : r.unit
+    if (r.estado === 'eliminado') delta -= unit * r.max
+    else if (r.estado === 'cambiado') delta += (r.por?.precio ?? r.unit) * r.max - unit * r.max
+    else {
+      if (dsc) delta -= unit * (r.max - r.cantidad)
+      else delta += importeDe(r) - r.unit * r.max
+      descLineas += descDe(r); bruto += importeDe(r) + descDe(r)
+    }
   }
   for (const nn of nuevos) delta += (nn.precio ?? 0) * nn.cantidad
   // En una venta, lo que se corrige es el precio de LISTA: el descuento que ya tenía (forma de pago, promo) se aplica igual sobre lo nuevo.
@@ -188,16 +212,17 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
   const base = esCambio ? sub0 : Number(ficha.venta.total)
   // Los descuentos de la venta: el de la forma de pago (se deja o se saca) y uno más, en % o en $ (sólo quien corrige precios).
   const pagoConDesc = !esCambio ? ficha.pagos.find((p) => (p.porcentaje ?? 0) > 0) ?? null : null
-  const tieneForma = !esCambio && factor < 0.9999
-  const [formaOn, setFormaOn] = useState(true)
-  const [desc, setDesc] = useState<Desc | null>(null)
+  const pctForma = dsc ? Math.max(0, ...dsc.pagos.map((p) => Math.round(p.pct * 100) / 100)) : pagoConDesc?.porcentaje ?? Math.round((1 - factor) * 100)
+  const tieneForma = !esCambio && (dsc ? pctForma > 0 : factor < 0.9999)
   const productos = sub0 + delta
-  const dForma = tieneForma && formaOn ? Math.round(productos * (1 - factor) * 100) / 100 : 0
-  const vDesc = valorDe(desc)
-  const dMan = montoDesc(desc, productos - dForma)
-  const ahora = Math.round((esCambio ? productos : productos - dForma - dMan) * 100) / 100
-  const lineasDesc = ren.filter((r) => r.estado === '' && !mismoDesc(r.desc, r.desc0))
-  const cambiaDescuento = conDesc && ((tieneForma && !formaOn) || dMan > 0 || lineasDesc.length > 0 || promosOff.length > 0)
+  const dForma = cuenta ? cuenta.pagos.reduce((a, p) => a + p.descuento, 0) : tieneForma && formaOn ? Math.round(productos * (1 - factor) * 100) / 100 : 0
+  const dMan = cuenta ? (cuenta.venta ? cuenta.aVenta : 0) : 0
+  const dCompra = cuenta && !cuenta.venta ? cuenta.aVenta : 0
+  const dRedondeo = cuenta ? cuenta.pagos.reduce((a, p) => a + p.redondeo, 0) : 0
+  const ahora = Math.round((esCambio ? productos : cuenta ? cuenta.total + delta : productos - dForma) * 100) / 100
+  const lineasDesc = enLaVenta.filter((r) => !mismoDesc(r.desc, r.desc0))
+  const cambiaPromos = [...promosOff].sort().join('|') !== [...(dsc?.promosApagadas ?? [])].sort().join('|')
+  const cambiaDescuento = conDesc && (formaOn !== dsc!.forma || !mismoDesc(desc, desc0Venta) || lineasDesc.length > 0 || cambiaPromos)
   const faltaPrecio = nuevos.some((x) => x.precio == null) || ren.some((r) => r.estado === 'cambiado' && r.por?.precio == null)
   const precioMalo = ren.some((r) => { const p = precioNuevo(r); return p != null && !(Number.isFinite(p) && p >= 0) })
   const cambiaProductos = ren.some((r) => r.estado !== '' || r.cantidad !== r.max || (precioNuevo(r) != null && precioNuevo(r) !== vigente(r))) || nuevos.length > 0
@@ -248,7 +273,7 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
           ...ren.filter((r) => r.estado === 'cambiado' && r.por).map((r) => ({ producto: r.por!.producto, talle: r.por!.talle, cantidad: r.max, precio: r.por!.precio ?? 0 })),
           ...nuevos.map((x) => ({ producto: x.producto, talle: x.talle, cantidad: x.cantidad, precio: x.precio ?? 0 })),
         ]
-        if (cambiaDescuento) await corregirDescuentoDeVenta(marca, fila.id, { ref: `${fila.id}:descuento:${s0}`, motivo: m, forma: !tieneForma || formaOn, venta: desc && dMan > 0 ? { tipo: desc.tipo, valor: vDesc } : null, lineas: lineasDesc.map((x) => ({ n: x.n, descuento: x.desc && valorDe(x.desc) > 0 ? { tipo: x.desc.tipo, valor: valorDe(x.desc) } : null })), promosApagadas: promosOff })
+        if (cambiaDescuento) await corregirDescuentoDeVenta(marca, fila.id, { ref: `${fila.id}:descuento:${s0}`, motivo: m, forma: formaOn, venta: aMano(desc), lineas: lineasDesc.map((x) => ({ n: x.n, descuento: aMano(x.desc) })), promosApagadas: promosOff })
         if (sacar.length || agregar.length) await corregirProductosDeVenta(marca, fila.id, { motivo: m, ref: `${fila.id}:editar:${s0}`, ...(encargada ? { encargada } : {}), sacar, agregar })
         if (recobra && cc) await corregirCobroDeCambio(marca, fila.id, { ref: `${fila.id}:cobro:${s0}`, medio, bonificacion, motivo: m, ...(encargada ? { encargada } : {}) })
         aviso = recobra ? `Cambio ${fila.ref}: cobro de ${plata(cobroNuevo ?? 0)}.` : `Venta ${fila.ref} corregida.`
@@ -299,14 +324,14 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
       </div>
     )
     const p = precioNuevo(r)
-    const dl = montoDesc(r.desc, brutoDe(r))
+    const dl = valorDe(r.desc) > 0 ? descDe(r) : 0
     const tocado = r.cantidad !== r.max || (p != null && p !== vigente(r)) || !mismoDesc(r.desc, r.desc0)
     const conPromo = promoDe(r) > 0
-    const conDescLinea = conDesc && !esCambio
+    const conDescLinea = conDesc && !esCambio && !dsc!.lineas.find((x) => x.n === r.n)?.fija
     return (
       <div key={r.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div className={`tk ${busca === i || r.abierto ? 'activo' : ''}`}>{foto(r.nombre, r.sku)}
-        <div className="x"><div className="n">{r.nombre}</div>{chips(r.talle, <>{promos.filter((x) => x.lineas.includes(r.n)).map((x) => <span key={x.id} className={`pill ${promosOff.includes(x.id) ? 't-ne' : 't-ok'}`} style={promosOff.includes(x.id) ? { textDecoration: 'line-through' } : undefined}>{x.nombre}</span>)}{dl > 0 ? <span className="pill t-ok"><I k="etiqueta" />− {textoDesc(r.desc)}</span> : null}{tocado ? <span className="pill t-wa">Editado</span> : null}</>)}</div>
+        <div className="x"><div className="n">{r.nombre}</div>{chips(r.talle, <>{promos.filter((x) => x.lineas.includes(r.n)).map((x) => <span key={x.id} className={`pill ${conPromo ? 't-ok' : 't-ne'}`} style={conPromo ? undefined : { textDecoration: 'line-through' }}>{x.nombre}</span>)}{dl > 0 ? <span className="pill t-ok"><I k="etiqueta" />− {textoDesc(r.desc)}</span> : null}{tocado ? <span className="pill t-wa">Editado</span> : null}</>)}</div>
         {conCantidades && r.max > 1 && masMenos(r.cantidad, (n) => poner(i, (x) => ({ ...x, cantidad: n })), r.max, r.nombre)}
         {r.precio != null
           ? <span className="campo chico" style={{ flex: 'none', width: 120 }}>$<input inputMode="decimal" autoFocus aria-label={`Precio de ${r.nombre}`} value={r.precio} onChange={(e) => { const v = e.target.value; poner(i, (x) => ({ ...x, precio: v })) }} /></span>
@@ -329,7 +354,9 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
     )
   }
 
-  const enCurso = new Set([...ren.filter((r) => r.estado !== 'eliminado').map((r) => (r.por ? `${r.por.producto}/${r.por.talle}` : '')), ...nuevos.map((x) => `${x.producto}/${x.talle}`)])
+  // Lo que ya está en la venta ⛔ se vuelve a elegir (21-dic: el buscador ofrecía el MISMO talle): lo que queda, lo que entra y el que se cambia.
+  const varDe = new Map(ficha.lineas.map((l) => [l.id, `${l.producto}/${l.talle}`]))
+  const enCurso = new Set([...ren.flatMap((r) => (r.estado === 'eliminado' ? [] : [r.por ? `${r.por.producto}/${r.por.talle}` : '', varDe.get(r.id) ?? ''])), ...nuevos.map((x) => `${x.producto}/${x.talle}`)])
   const ref0 = typeof busca === 'number' ? ren[busca].unit : null
   const buscador = busca === null ? null : (
     <div className="pick">
@@ -401,16 +428,17 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
           {tipoDif === 'cobrar' ? <div className="dif cob"><Cu k="sube" tono="wa" tam="s" /><span>A cobrar</span><b className="num">{plata(ahora - cobrado)}</b></div>
             : tipoDif === 'devolver' ? <div className="dif dev"><Cu k="baja" tono="in" tam="s" /><span>A devolver</span><b className="num">{plata(cobrado - ahora)}</b></div>
               : tipoDif === 'igual' ? <div className="dif igual"><Cu k="check" tono="ok" tam="s" /><span>Sin diferencia</span></div> : null}
-          {!esCambio && (tieneForma || conPrecio || descLineas > 0 || promos.length > 0) && <div><span className="lbl">Descuentos</span>
-            <div className="dr" style={{ color: 'var(--mo-ink)' }}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="bolsa" c="ic14" />Productos</span><span className="num">{plata(productos + descLineas)}</span></div>
-            {promos.map((pr) => { const on = !promosOff.includes(pr.id); const m = Math.round(ren.filter((r) => r.estado === '' && pr.lineas.includes(r.n)).reduce((a, r) => a + brutoDe(r) * pr.pct / 100, 0) * 100) / 100
+          {!esCambio && (tieneForma || conDesc || descLineas > 0 || promos.length > 0) && <div><span className="lbl">Descuentos</span>
+            {extra.descuentos?.motivo && conPrecio && <div className="dr" style={{ color: 'var(--mo-mut)' }}><span>{extra.descuentos.motivo}</span><span /></div>}
+            <div className="dr" style={{ color: 'var(--mo-ink)' }}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="bolsa" c="ic14" />Productos</span><span className="num">{plata(dsc ? bruto : productos + descLineas)}</span></div>
+            {promos.map((pr) => { const on = !promosOff.includes(pr.id); const m = on ? montoPromo(pr.id) : 0
               return conDesc
-                ? <div key={pr.id} className={`dr ${on ? '' : 'off'}`}><label><input type="checkbox" checked={on} onChange={(e) => { const v = e.target.checked; setPromosOff((x) => (v ? x.filter((y) => y !== pr.id) : [...x, pr.id])) }} />{pr.nombre} {pr.pct}%</label><span className="num">− {plata(m)}</span></div>
-                : <div key={pr.id} className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{pr.nombre} {pr.pct}%</span><span className="num">− {plata(m)}</span></div> })}
+                ? <div key={pr.id} className={`dr ${on ? '' : 'off'}`}><label><input type="checkbox" checked={on} onChange={(e) => { const v = e.target.checked; setPromosOff((x) => (v ? x.filter((y) => y !== pr.id) : [...x, pr.id])) }} />{pr.nombre}</label><span className="num">{on ? `− ${plata(m)}` : ''}</span></div>
+                : <div key={pr.id} className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{pr.nombre}</span><span className="num">− {plata(m)}</span></div> })}
             {descLineas - promos.reduce((a, pr) => a + (promosOff.includes(pr.id) ? 0 : montoPromo(pr.id)), 0) > 0.5 && <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento de productos</span><span className="num">− {plata(descLineas - promos.reduce((a, pr) => a + (promosOff.includes(pr.id) ? 0 : montoPromo(pr.id)), 0))}</span></div>}
-            {tieneForma && (conDesc
-              ? <div className={`dr ${formaOn ? '' : 'off'}`}><label><input type="checkbox" checked={formaOn} onChange={(e) => setFormaOn(e.target.checked)} />{pagoConDesc?.cuenta ?? 'Forma de pago'} {pagoConDesc?.porcentaje ?? Math.round((1 - factor) * 100)}%</label><span className="num">− {plata(productos * (1 - factor))}</span></div>
-              : <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{pagoConDesc?.cuenta ?? 'Forma de pago'} {pagoConDesc?.porcentaje ?? Math.round((1 - factor) * 100)}%</span><span className="num">− {plata(dForma)}</span></div>)}
+            {dsc?.compra && !desc && (conDesc
+              ? <div className={`dr ${promosOff.includes(PROMO_COMPRA) ? 'off' : ''}`}><label><input type="checkbox" checked={!promosOff.includes(PROMO_COMPRA)} onChange={(e) => { const v = e.target.checked; setPromosOff((x) => (v ? x.filter((y) => y !== PROMO_COMPRA) : [...x, PROMO_COMPRA])) }} />{dsc.compra.nombre}</label><span className="num">{dCompra > 0 ? `− ${plata(dCompra)}` : ''}</span></div>
+              : <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{dsc.compra.nombre}</span><span className="num">− {plata(dCompra)}</span></div>)}
             {conDesc && (desc
               ? <>
                 <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento a la venta{dMan > 0 ? ` · ${textoDesc(desc)}` : ''}</span>
@@ -418,6 +446,11 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
                 {editorDesc(desc, setDesc, 'Descuento a la venta')}
               </>
               : <button className="mas" style={{ marginTop: 6, height: 38 }} onClick={() => setDesc({ tipo: 'pct', valor: '' })}><I k="mas" c="ic16" />Descuento a la venta</button>)}
+            {!conDesc && dMan > 0 && <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />Descuento a la venta</span><span className="num">− {plata(dMan)}</span></div>}
+            {tieneForma && (conDesc
+              ? <div className={`dr ${formaOn ? '' : 'off'}`}><label><input type="checkbox" checked={formaOn} onChange={(e) => setFormaOn(e.target.checked)} />{pagoConDesc?.cuenta ?? 'Forma de pago'} {pctForma}%</label><span className="num">{formaOn ? `− ${plata(dForma)}` : ''}</span></div>
+              : <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="etiqueta" c="ic14" />{pagoConDesc?.cuenta ?? 'Forma de pago'} {pctForma}%</span><span className="num">− {plata(dForma)}</span></div>)}
+            {Math.abs(dRedondeo) > 0.5 && <div className="dr" style={{ color: 'var(--mo-mut)' }}><span>Redondeo</span><span className="num">{dRedondeo > 0 ? '+' : '−'} {plata(Math.abs(dRedondeo))}</span></div>}
           </div>}
           {cc && cc.diferencia > 0 && <>
             <label className={`sw ${bonifOn ? 'on' : ''}`}><Cu k="regalo" tono="pk" tam="s" /><span className="x">Bonificar la diferencia<small>{plata(cc.diferencia)}</small></span>
@@ -459,10 +492,10 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
               {nuevos.map((x, k) => <div key={`c${k}`} className="rq"><span className="pill t-ok"><I k="mas" />{x.nombre}{x.talleNombre ? ` · ${x.talleNombre}` : ''}{x.cantidad > 1 ? ` × ${x.cantidad}` : ''}</span></div>)}
               <div className="cuentas" style={{ marginTop: 6 }}>
                 {Math.abs(ahora - base) > 0.01 && <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{esCambio ? 'Diferencia' : 'Total'}</span><span className="num"><s style={{ color: 'var(--mo-mut2)' }}>{plata(base)}</s> → <b>{plata(ahora)}</b></span></div>}
-                {tieneForma && !formaOn && <div className="r" style={{ color: 'var(--mo-mut)' }}><span>Sin el {pagoConDesc?.porcentaje ?? Math.round((1 - factor) * 100)}% de {pagoConDesc?.cuenta ?? 'la forma de pago'}</span><span /></div>}
-                {promos.filter((pr) => promosOff.includes(pr.id)).map((pr) => <div key={`p${pr.id}`} className="r" style={{ color: 'var(--mo-mut)' }}><span>Sin la {pr.nombre} ({pr.pct}%)</span><span /></div>)}
-                {lineasDesc.map((x) => <div key={`d${x.id}`} className="r" style={{ color: 'var(--mo-success-ink)' }}><span>{x.nombre} · {valorDe(x.desc) > 0 ? `descuento ${textoDesc(x.desc)}` : 'sin descuento'}</span><span className="num">{valorDe(x.desc) > 0 ? `− ${plata(montoDesc(x.desc, brutoDe(x)))}` : ''}</span></div>)}
-                {dMan > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>Descuento a la venta · {textoDesc(desc)}</span><span className="num">− {plata(dMan)}</span></div>}
+                {dsc && formaOn !== dsc.forma && <div className="r" style={{ color: 'var(--mo-mut)' }}><span>{formaOn ? 'Con' : 'Sin'} el {pctForma}% de {pagoConDesc?.cuenta ?? 'la forma de pago'}</span><span /></div>}
+                {cambiaPromos && [...promos, ...(dsc?.compra ? [dsc.compra] : [])].filter((pr) => promosOff.includes(pr.id) !== (dsc?.promosApagadas ?? []).includes(pr.id)).map((pr) => <div key={`p${pr.id}`} className="r" style={{ color: 'var(--mo-mut)' }}><span>{promosOff.includes(pr.id) ? 'Sin' : 'Con'} la {pr.nombre}</span><span /></div>)}
+                {lineasDesc.map((x) => <div key={`d${x.id}`} className="r" style={{ color: 'var(--mo-success-ink)' }}><span>{x.nombre} · {valorDe(x.desc) > 0 ? `descuento ${textoDesc(x.desc)}` : 'sin descuento'}</span><span className="num">{valorDe(x.desc) > 0 ? `− ${plata(descDe(x))}` : ''}</span></div>)}
+                {!mismoDesc(desc, desc0Venta) && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>Descuento a la venta · {dMan > 0 ? textoDesc(desc) : 'sin descuento'}</span><span className="num">{dMan > 0 ? `− ${plata(dMan)}` : ''}</span></div>}
                 {bonificacion > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>Bonificación</span><span className="num">− {plata(bonificacion)}</span></div>}
                 {cc && cobroNuevo != null && <div className="r" style={{ fontWeight: 700 }}><span>Cobro · {NOMBRE_MEDIO[medio]}</span><span className="num"><s style={{ color: 'var(--mo-mut2)', fontWeight: 500 }}>{plata(cobrado)}</s> → {plata(cobroNuevo)}</span></div>}
                 {tipoDif && tipoDif !== 'igual' && <div className="r" style={{ color: tipoDif === 'devolver' ? 'var(--mo-info)' : 'var(--mo-warning-ink)', fontWeight: 700 }}><span>{tipoDif === 'devolver' ? 'A devolver' : 'A cobrar'}</span><span className="num">{plata(Math.abs(ahora - cobrado))}</span></div>}

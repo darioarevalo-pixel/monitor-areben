@@ -1,8 +1,8 @@
 /**
  * CORREGIR EL PRECIO de una venta ya hecha, CASO 1: sin mover plata (sql/036; Bruno 24-oct). La venta, sus líneas y sus
  * pagos ⛔ se editan: la corrección es una fila inmutable con el precio antes/después de cada línea, el motivo y quién.
- * El total nuevo = el vigente + la diferencia de importes de las líneas corregidas (el descuento por forma de pago ⛔ se
- * recalcula). Se compara con lo COBRADO y la diferencia queda guardada y visible, para resolverla a mano. Si la venta está A CUENTA,
+ * El total nuevo = el vigente + la diferencia de importes de las líneas corregidas; con `pagos` (la cuenta de la Caja que arma el
+ * monitor, sql/129, Bruno 21-dic) = lo que dan esos pagos ⇒ el % de la forma de pago se rehace sobre el precio nuevo. Se compara con lo COBRADO y la diferencia queda guardada y visible, para resolverla a mano. Si la venta está A CUENTA,
  * la diferencia va a la cuenta corriente (25-nov).
  * Con factura (`venta_factura`) ⇒ `FACTURADA`. Quién puede (el interruptor `precio`) lo decide el monitor, ⛔ el motor.
  *
@@ -14,6 +14,7 @@ import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { ajustarSinStock } from '../stock/sin-stock.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
+import { cuentaDePagos, importeDe, productosVigentes } from './descuento.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -42,8 +43,9 @@ async function vigentes(db, ventaId) {
 }
 
 /**
- * @param {{ venta_id: string, motivo: string, usuario: string, lineas: { n?: number, linea_id?: string, precio: number }[] }} e
- *   Cada línea se nombra por `n` (el renglón de la venta) o por `linea_id`; `precio` es el UNITARIO nuevo.
+ * @param {{ venta_id: string, motivo: string, usuario: string, lineas: { n?: number, linea_id?: string, precio: number }[], pagos?: any[] }} e
+ *   Cada línea se nombra por `n` (el renglón de la venta) o por `linea_id`; `precio` es el UNITARIO nuevo. `pagos` (opcional): la cuenta
+ *   de la venta con los precios nuevos (`cuentaDePagos`): el total es lo que dan.
  */
 export async function corregirPrecio(db, e) {
   if (!UUID.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
@@ -79,7 +81,7 @@ async function dentro(db, e, motivo, usuario, pedidas) {
   if (f) return falla('FACTURADA', `La venta ${v.numero} ya tiene factura: el precio se corrige con una nota de crédito`)
   const [c] = await q(db, `select exists (select 1 from venta where venta_original_id = $1 and estado = 'confirmada') as hay`, [v.id])
   if (c.hay) return falla('CON_CAMBIO', `La venta ${v.numero} ya tuvo un cambio: el precio ya no se corrige acá`)
-  const lineas = await vigentes(db, v.id)
+  const lineas = await productosVigentes(db, v.id)   // con el descuento vigente (sql/129)
   const vistas = new Set()
   const filas = []
   for (const [i, p] of pedidas.entries()) {
@@ -88,13 +90,22 @@ async function dentro(db, e, motivo, usuario, pedidas) {
     if (vistas.has(l.id)) return falla('ENTRADA_INVALIDA', 'La misma línea dos veces', `lineas[${i}]`)
     vistas.add(l.id)
     if (pesos(l.precio) === p.precio) continue   // ⛔ fila de un «cambio» que deja todo igual
+    // Un descuento en % (el de la Caja) sigue siendo ese % del precio nuevo; uno en $, los mismos pesos (sql/129).
+    const pct = Number(l.descuento ?? 0)
     filas.push({ id: l.id, precio_antes: pesos(l.precio), precio_despues: p.precio, importe_antes: pesos(l.importe),
-      importe_despues: pesos(l.importe + (p.precio - l.precio) * l.cantidad) })
+      importe_despues: pct > 0 ? importeDe({ cantidad: l.cantidad, precio: p.precio, descuento: pct, rebaja: Number(l.rebaja ?? 0) }) : pesos(l.importe + (p.precio - l.precio) * l.cantidad) })
   }
   if (!filas.length) return falla('SIN_CAMBIO', 'Los precios ya son esos')
   const [ult] = await q(db, 'select total_despues::float as t from venta_correccion where venta_id = $1 order by creada_en desc, id desc limit 1', [v.id])
   const totalAntes = pesos(ult ? ult.t : v.total)
-  const totalDespues = pesos(totalAntes + filas.reduce((s, x) => s + x.importe_despues - x.importe_antes, 0))
+  let totalDespues = pesos(totalAntes + filas.reduce((s, x) => s + x.importe_despues - x.importe_antes, 0))
+  let cuentaNueva = null
+  if (e.pagos != null) {
+    const nuevo = new Map(filas.map((x) => [x.id, x.importe_despues]))
+    cuentaNueva = cuentaDePagos(e.pagos, pesos(lineas.reduce((s, l) => s + (nuevo.get(l.id) ?? l.importe), 0)))
+    if (!cuentaNueva.ok) return cuentaNueva
+    totalDespues = cuentaNueva.total
+  }
   if (totalDespues < 0) return falla('ENTRADA_INVALIDA', 'El total no puede quedar en negativo', 'lineas')
   const pagado = await cobradoDe(db, v.id)
   // A CUENTA (Darío 25-nov, pedido M-124 de Fabio): la diferencia la toma la cuenta corriente, como al cambiar un pedido
@@ -102,9 +113,13 @@ async function dentro(db, e, motivo, usuario, pedidas) {
   const compra = await compraACuenta(db, v)
   const cobrado = compra ? pesos(pagado + totalDespues - totalAntes) : pesos(pagado)
   const diferencia = compra ? 0 : pesos(totalDespues - pagado)
-  const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id::text, creada_en`,
-  [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, cobrado, diferencia, v.prueba, usuario])
+  const [k] = cuentaNueva
+    ? await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, detalle)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning id::text, creada_en`,
+    [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, cobrado, diferencia, v.prueba, usuario, JSON.stringify({ pagos: cuentaNueva.pagos })])
+    : await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id::text, creada_en`,
+    [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, cobrado, diferencia, v.prueba, usuario])
   for (const x of filas) {
     await q(db, `insert into venta_correccion_linea (correccion_id, venta_linea_id, precio_antes, precio_despues, importe_antes, importe_despues)
       values ($1, $2, $3, $4, $5, $6)`, [k.id, x.id, x.precio_antes, x.precio_despues, x.importe_antes, x.importe_despues])
