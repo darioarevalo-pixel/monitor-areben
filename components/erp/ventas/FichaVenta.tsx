@@ -35,7 +35,7 @@ import { DondeCambia, TarjetaEnvio, VentanaEnvio, type FallaParaEnviar } from '.
 import { CargarFoto, ClientaFalla, CompletarDevolucion, EnviarPropuesta, RegistrarFalla, ResponderFalla, RevisarFalla, TarjetaFalla, type VentanaFalla } from './FallaEnvio'
 import { botonFalla, hechosDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
-import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
+import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, ofreceRetiro, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
 import { EtiquetaRedespacho, NoVolvioRedespacho, PrepararRedespacho, ReclamoRedespacho, RecibirRedespacho, TarjetaRedespacho, VentanaRedespacho, type VentanaRed } from './Redespacho'
 import { aRedespacho, esRedespacho, hechosDeRedespacho } from '@/lib/erp/redespacho.core.js'
 import { NuevaDevolucion, TarjetaDevolucion, VentanasDevolucion, type VentanaDev } from './Devolucion'
@@ -677,7 +677,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       )}
       </div>
 
-      {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onRetira={conRetiro ? () => setDonde('retira') : undefined} onCerrar={cerrarDonde} />}
+      {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onRetira={conRetiro && ofreceRetiro(fila.linea) ? () => setDonde('retira') : undefined} onCerrar={cerrarDonde} />}
       {/* Bruno 21-dic: la falla arranca SIEMPRE como falla; en el local o con envío se elige con la respuesta. */}
       <ClientaFalla.Provider value={fila.cliente ?? null}>
       {ventanaFalla?.que === 'registrar' && <RegistrarFalla marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}

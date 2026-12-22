@@ -15,7 +15,7 @@
  */
 import { catalogoDe, conDisponible, entranDe, nombreDeItem } from './_erp-catalogo-tn.js'
 import { avisarStock, cambiosParaLaFicha, LINEAS_DE, tareaDelCambio } from './_erp-cambio-envio-plata.js'
-import { favorPendiente, plataDe, plazoDeCambio, retiroEnElLocal } from '../lib/erp/cambio-envio.core.js'
+import { favorPendiente, ofreceRetiro, plataDe, plazoDeCambio, retiroEnElLocal } from '../lib/erp/cambio-envio.core.js'
 import { leerDestino } from '../motor/venta/cambio-envio.core.mjs'
 import { leerHistoriaCorreo, situacionDe } from '../lib/seguimiento-envios/core.core.js'
 
@@ -152,7 +152,10 @@ export async function crearCambioEnvioErp({ body, usuario }, deps) {
   const deFalla = b.fallaId != null
   if (deFalla && !UUID.test(String(b.fallaId))) return mal('Falla inválida')
   const plazo = plazoDe(f, deps, deFalla)
-  const pideDireccion = retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio })
+  // Lo que se retira en el local ⛔ viaja: sin dirección, transporte, envío ni productos de más (se suman en la Caja).
+  const retira = b.camino === 'retira'
+  if (retira && !ofreceRetiro(r.v.marca)) return mal('Todavía no disponible.', 409)
+  const pideDireccion = !retira && retiroEnElLocal({ envioTipo: r.v.envio_tipo, envio: f.envio })
   const agregados = Array.isArray(b.agregados) ? b.agregados.slice(0, 30) : []
   // Sin productos que cambiar (ya en curso, o el reintento de un pedido que sí entró) lo contesta el motor con su motivo.
   const entra = entranDe(r.items, cambios.map((c) => c.variantId)), deMas = entranDe(r.items, agregados, { agregado: true })
@@ -170,7 +173,7 @@ export async function crearCambioEnvioErp({ body, usuario }, deps) {
   if (destino && !destino.ok) return mal(`Falta ${destino.falta}.`, 400, 'FALTA_DIRECCION')
   const hecho = await deps.conMotor(b.marca, 'Cambio con envío · guardar', async (pg) => {
     const { crearCambioEnvio } = await import('../motor/venta/cambio-envio.mjs')
-    return crearCambioEnvio(pg, { ref, marca: r.v.marca, venta_id: b.ventaId, motivo: deFalla ? 'Falla' : b.motivo, ...(deFalla ? { falla_id: String(b.fallaId), bonifica: b.bonifica === true } : {}), camino: b.camino, transporte: b.transporte, envio: b.envio ?? null, precarga: b.precarga || null, precarga_vuelta: b.precarga_vuelta || null, destino: destino?.destino ?? null,
+    return crearCambioEnvio(pg, { ref, marca: r.v.marca, venta_id: b.ventaId, motivo: deFalla ? 'Falla' : b.motivo, ...(deFalla ? { falla_id: String(b.fallaId), bonifica: b.bonifica === true } : {}), camino: b.camino, transporte: retira ? null : b.transporte, envio: retira ? null : b.envio ?? null, precarga: b.precarga || null, precarga_vuelta: b.precarga_vuelta || null, destino: destino?.destino ?? null,
       usuario, detalle: { entregada: f.entregada, salio: f.salio, vence: plazo.vence }, sale: [...sale.values()], entra: [...entra, ...deMas] })
   })
   if (hecho.status) return hecho
@@ -221,8 +224,9 @@ export async function cambiosEnvioEnCurso(sb) {
   const leerEstado = (estado, cols) => sb.from('cambio_envio').select(`venta_id, estado, camino, envio, ${cols}`).eq('estado', estado).eq('prueba', false).order('creado_en', { ascending: false }).limit(1000)
   // ponytail: de los que ya salieron mira los últimos 1.000; si algún día son más, filtrar por lo pendiente en la base.
   const CON_108 = `forma, seguimiento, enviado_en, preparado_en, ${LINEAS}, ${PLATA}`, VUELTA = 'numero, salio_en, recibido_en, no_volvio_en, seguimiento_vuelta, precarga, precarga_vuelta'
-  let [curso, cancelados, cerrados] = await Promise.all([leerEstado('en_curso', `${VUELTA}, ${CON_108}`), leerEstado('cancelado', PLATA.replace('(', '!inner(')), leerEstado('cerrado', `forma, ${LINEAS}, ${PLATA}`)])
+  let [curso, cancelados, cerrados] = await Promise.all([leerEstado('en_curso', `en_local_en, ${VUELTA}, ${CON_108}`), leerEstado('cancelado', PLATA.replace('(', '!inner(')), leerEstado('cerrado', `forma, ${LINEAS}, ${PLATA}`)])
   if (cerrados.error && !curso.error) console.error('[erp] ventas: cambios que ya salieron', cerrados.error.message)
+  if (curso.error) curso = await leerEstado('en_curso', `${VUELTA}, ${CON_108}`)
   if (curso.error) curso = await leerEstado('en_curso', CON_108)
   if (curso.error) curso = await leerEstado('en_curso', `forma, ${LINEAS}, ${PLATA}`)
   if (curso.error) { curso = await leerEstado('en_curso', LINEAS); cancelados = { data: [] }; cerrados = { data: [] } }
@@ -232,7 +236,7 @@ export async function cambiosEnvioEnCurso(sb) {
   }
   const eventos = (c) => [...(c.cambio_envio_pago ?? [])].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))
   const armar = (c) => {
-    const x = { estado: c.estado, camino: c.camino ?? 'novuelve', numero: c.numero ?? null, salio_en: c.salio_en ?? null, recibido_en: c.recibido_en ?? null, no_volvio_en: c.no_volvio_en ?? null,
+    const x = { estado: c.estado, camino: c.camino ?? 'novuelve', numero: c.numero ?? null, en_local_en: c.en_local_en ?? null, salio_en: c.salio_en ?? null, recibido_en: c.recibido_en ?? null, no_volvio_en: c.no_volvio_en ?? null,
       seguimiento_vuelta: c.seguimiento_vuelta ?? null, precarga: c.precarga ?? null, precarga_vuelta: c.precarga_vuelta ?? null, envio: c.envio == null ? null : Number(c.envio), forma: c.forma ?? null, seguimiento: c.seguimiento ?? null, enviado_en: c.enviado_en ?? null, preparado_en: c.preparado_en ?? null,
       diferencia: (c.cambio_envio_linea || []).reduce((s, l) => s + (l.lado === 'entra' ? 1 : -1) * Number(l.precio) * l.cantidad, 0) }
     // `medio_pct` (el descuento de la compra) ⛔ se lee acá: la lista mira en qué está lo que quedó a favor, ⛔ cuánto es.

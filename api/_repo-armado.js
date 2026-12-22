@@ -32,7 +32,8 @@ import { cfgDeMarca } from './_recepciones-base.js'
 import { GN_BASE, GN_TOKENS, dormir } from './_gn.js'
 import { autorizarConPin } from './_erp-pin.js'
 import { conMotor } from './_motor-pg.js'
-import { cambiosEnLogistica } from '../motor/venta/cambio-envio.core.mjs'
+import { marcarLlegados } from './_erp-retiro-local.js'
+import { cambiosEnLogistica, MARCAS_RETIRO } from '../motor/venta/cambio-envio.core.mjs'
 
 import {
   PARA_PREPARAR,
@@ -91,14 +92,19 @@ const sinColumna = (e) => !!e && (e.code === '42703' || e.code === 'PGRST204' ||
 /**
  * Los cambios con envío ENVIADOS A PREPARAR y todavía sin preparar (Bruno 18-dic): «genera una orden … descuenta de local, pero si falta para
  * cumplir repone». Con su número («CB-1001»). Apartan la unidad igual que un pedido: `reserva`. Con la salida a Logística de la marca apagada ⛔ hay ninguno.
+ * Los que se RETIRAN EN EL LOCAL (Bruno 22-dic) entran desde que se piden y reservan hasta que los retiran o se cancelan: si dejaran de reservar al
+ * llegar, Devolución los mandaría de vuelta. ⛔ dependen de Logística.
  */
 async function prendasDeCambios(marca) {
-  if (!cambiosEnLogistica(marca)) return { prendas: [], noLeidas: 0 }
+  if (!cambiosEnLogistica(marca) && !MARCAS_RETIRO.includes(marca)) return { prendas: [], noLeidas: 0 }
+  // Antes de decidir qué se lleva: lo que quedó libre en el local (otra solicitud cancelada, algo que volvió) ya es de la que espera.
+  await marcarLlegados({ linea: marca }, { conMotor })
   try {
-    const r = await conMotor('zattia', 'Reposición › cambios con envío', async (pg) => ({ filas: (await pg.query(`select c.numero::int, l.sku, l.nombre, l.cantidad::int from cambio_envio c join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'entra'
-      where c.marca = $1 and c.estado = 'en_curso' and c.enviado_en is not null and c.preparado_en is null and to_jsonb(c)->>'salio_en' is null order by c.numero, l.n`, [marca])).rows }))
+    const r = await conMotor('zattia', 'Reposición › cambios con envío', async (pg) => ({ filas: (await pg.query(`select c.numero::int, c.camino, l.sku, l.nombre, l.cantidad::int from cambio_envio c join venta v on v.id = c.venta_id join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'entra'
+      where c.marca = $1 and c.estado = 'en_curso' and ((c.camino = 'retira' and not c.prueba and v.estado = 'confirmada')
+        or ($2 and c.enviado_en is not null and c.preparado_en is null and to_jsonb(c)->>'salio_en' is null)) order by c.numero, l.n`, [marca, cambiosEnLogistica(marca)])).rows }))
     if (!r.filas) throw new Error(r.error)
-    return { prendas: r.filas.map((x) => ({ numero: `CB-${x.numero}`, sku: x.sku ?? '', nombre: x.nombre ?? '', cantidad: x.cantidad, reserva: true })), noLeidas: 0 }
+    return { prendas: r.filas.map((x) => ({ numero: `CB-${x.numero}${x.camino === 'retira' ? ' · Retira en el local' : ''}`, sku: x.sku ?? '', nombre: x.nombre ?? '', cantidad: x.cantidad, reserva: true })), noLeidas: 0 }
   } catch (e) {
     console.error(`[repo-armado] cambios con envío: ${e?.message ?? e}`)
     return { prendas: [], noLeidas: 1 }
@@ -472,6 +478,7 @@ async function transferir(sb, res, armado, b, perfil) {
     const nuevoTransferido = sumar(transferido, pendiente)
     const transfer = { tandas: [...(previo.tandas || []), tanda], transferido: nuevoTransferido, transfer_id: null, erp: doc.numero, unidades: Object.values(nuevoTransferido).reduce((x, n) => x + n, 0), enCurso: null, seguir: null, descripcion: null, unidadesEnCurso: null }
     await marcar(seguir ? { estado: 'en_curso', transfer, error: null } : { estado: 'transferido', transfer, error: null, cerrado_en: new Date().toISOString() })
+    if (enMotor[1] === 'local') await marcarLlegados({ linea: armado.linea, llegaron: pendiente, usuario: perfil.name || armado.persona }, { conMotor })
     return res.status(200).json({ ok: true, transfer, tanda })
   }
 

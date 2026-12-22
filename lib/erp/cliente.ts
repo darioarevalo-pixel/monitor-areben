@@ -241,6 +241,8 @@ export const eliminarAjuste = (linea: LineaErp, ajusteId: string) =>
 export type VentaPropia = {
   id: string; numero: number; marca: 'bdi' | 'zattia' | 'stunned'; tipo: 'venta' | 'cambio'; estado: 'confirmada' | 'anulada'
   origen: string; canal: string; deposito: string; total: number; prueba: boolean; ocurridaEn: string; cliente: string | null
+  /** El CB que se retira en el local y ya llegó (Bruno 22-dic); lo pone sólo el buscador (`vista=ventas`). */
+  retira?: import('@/components/caja/useCambio').CambioARetirar | null
 }
 
 /** 🩱 Una bikini de la venta (motor `detalle.tn.conjuntos` / `detalle.conjuntos`): qué partes, en qué talle, van juntas. */
@@ -381,7 +383,7 @@ export type ClienteCambio = { doc: string; nombre: string; whatsapp?: string | n
 export type CruceCambio = { estado: string; motivo?: string }
 export type PagoMp = { id: string; monto: number; cuando: string; origen?: string; coincide: boolean; diferencia: number }
 export type RespuestaCambio =
-  | { ok: true; esperando?: false; venta: { id: string; numero: number; diferencia?: number }; total: number; aFavor: number; desestimado?: number; saldo: number | null; ncPendiente: boolean; yaExistia: boolean; mail?: { error?: string } }
+  | { ok: true; esperando?: false; venta: { id: string; numero: number; diferencia?: number }; total: number; aFavor: number; desestimado?: number; saldo: number | null; ncPendiente: boolean; yaExistia: boolean; mail?: { error?: string }; /** «Exclusivo online»: lo que quedó en el local y vuelve al depósito (al retirar un CB). */ alDeposito?: string[] }
   | { ok: true; esperando: true; espera: number; total: number; desde: string; cruce: CruceCambio; recientes?: PagoMp[]; cuentaMp?: string | null }
 
 /**
@@ -406,6 +408,8 @@ export const cambiarVenta = (marca: MarcaErp, c: {
   ventaId?: string
   /** «Cambiar en el local» de una falla (parte 6c): lo que vuelve va a «Fallado». */
   fallaId?: string
+  /** El CB que se retira en el local: este cambio lo cierra. */
+  cambioId?: string
   /** El cambio SUELTO: una venta de Gestión Nube (el servidor pone el precio pagado) o, con `sinTicket`, ninguna (precio de la cajera + PIN). */
   gnVentaId?: string; sinTicket?: boolean; pin?: string; pinPersona?: string
   /** Varias ventas del ERP en un cambio (Bruno 7-dic): cada devuelta con la `lineaId` de SU venta, ⛔ `ventaId`. */
@@ -1533,7 +1537,7 @@ type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | nul
 /** A dónde va, si retiró en el local. */
 export type DestinoCambioEnvio = { calle: string; numero: string; piso?: string; depto?: string; cp: string; localidad: string; provincia: string }
 export type CambioEnvio = {
-  id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero' | 'retira'; en_local_en?: string | null; transporte: string
+  id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero' | 'retira'; en_local_en?: string | null; /** null: se retira en el local. */ transporte: string | null
   envio: number | null; direccion: string | null; deposito: string; usuario: string; creado_en: string; cancelado_por: string | null; cancelado_en: string | null
   sale: LineaCambioEnvio[]; entra: LineaCambioEnvio[]; diferencia: number
   /** Sólo el REDESPACHO: su reclamo a terceros (sql/124), o null sin la tabla. */

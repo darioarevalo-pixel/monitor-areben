@@ -158,7 +158,8 @@ import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.
 import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
-import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '../lib/erp/cambio-envio.core.js'
+import { alDepositoDe, conRetiros, frenoDelRetiro, ventaDelCB } from './_erp-retiro-local.js'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, veRetiro } from '../lib/erp/cambio-envio.core.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
 import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_erp-redespacho.js'
 import { veRedespacho } from '../lib/erp/redespacho.core.js'
@@ -851,7 +852,11 @@ export async function buscarVentas({ marca, q, desde, hasta, propias = false }) 
   const { url, key } = cfgDeMarca(marca)
   const sb = createClient(url, key)
   let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, cliente:cliente_id (nombre, doc)')
-  if (b.numero != null) consulta = consulta.eq('numero', b.numero)
+  // El CB que se retira en el local, con «CB-1001» o el número solo (que también puede ser el de una venta).
+  const delCB = marca === 'zattia' && (b.cb ?? b.numero) != null ? await ventaDelCB(sb, b.cb ?? b.numero) : null
+  if (b.cb != null && !delCB) return { ventas: [], cortado: false }
+  if (b.cb != null) consulta = consulta.eq('id', delCB)
+  else if (b.numero != null) consulta = delCB ? consulta.or(`numero.eq.${b.numero},id.eq.${delCB}`) : consulta.eq('numero', b.numero)
   // Sin la historia de GN ANTES del tope de 100 (una clienta con muchas compras en GN taparía las del ERP).
   if (propias) consulta = consulta.neq('origen', 'gn')
   if (b.cliente) {
@@ -866,7 +871,7 @@ export async function buscarVentas({ marca, q, desde, hasta, propias = false }) 
   if (r.hasta) consulta = consulta.lt('ocurrida_en', r.hasta)
   const { data, error } = await consulta.order('ocurrida_en', { ascending: false }).limit(101)
   if (error) throw new Error(`venta: ${error.message}`)
-  return { ventas: data.slice(0, 100).map(filaDeVenta), cortado: data.length > 100 }
+  return { ventas: await conRetiros(sb, marca, data.slice(0, 100).map(filaDeVenta), { conMotor, nombres: nombresDeVariantes }), cortado: data.length > 100 }
 }
 
 /** La ficha de una venta propia (`venta_ficha`), con el nombre de cada prenda y sus cambios. */
@@ -1351,6 +1356,9 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     if (c.total != null && Math.round(c.total * 100) !== Math.round(cobrado.total * 100)) {
       return { status: 409, error: 'El total cambió: recargá la venta.', total: cobrado.total }
     }
+    // El CB que ⛔ se puede retirar se dice ANTES de que la clienta transfiera.
+    const freno = c.cambioId ? await frenoDelRetiro(db, { id: c.cambioId, ventaId: c.ventaId, cambioRef: c.id }) : null
+    if (freno) return { status: 409, error: freno }
     // 🔑 Con transferencia se ESPERA el pago, como en la Caja (Bruno, 14-oct): recién con el pago encontrado
     // en Mercado Pago (o confirmado a mano con el comprobante, sin cuenta conectada) se registra el cambio.
     let mp = null
@@ -1380,6 +1388,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       origen: 'caja', origen_ref: c.id, marca: marcaVenta, usuario: usuario || 'erp', prueba, deposito: 'local',
       ...(c.modo === 'erp' ? { venta_original_id: c.ventaId } : {}),
       ...(c.fallaId ? { falla_id: c.fallaId } : {}),
+      ...(c.cambioId ? { cambio_retiro_id: c.cambioId } : {}),
       ...(original_gn ? { original_gn } : {}),
       ...(autoriza ? { autoriza } : {}),
       ...(c.desestimar ? { devolucion: { forma: 'desestima' } } : {}),
@@ -1392,7 +1401,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       ? { mp, venta: { id: c.id, total: cobrado.total, espera_monto: cobrado.espera, erp_numero: Number(r.venta?.numero) || null, creada_en: mp.desde || new Date().toISOString(),
         renglones: c.nuevas.map((n) => ({ nombre: n.nombre ?? n.product_name ?? null, talle: n.talle ?? n.size_name ?? null, cantidad: n.cantidad })) } }
       : null
-    return { ok: true, venta: r.venta, total: cobrado.total, aFavor: r.a_favor, desestimado: r.desestimado ?? 0, saldo: r.saldo ?? null, ncPendiente: r.nc_pendiente, yaExistia: !!r.ya_existia, alerta }
+    return { ok: true, venta: r.venta, total: cobrado.total, aFavor: r.a_favor, desestimado: r.desestimado ?? 0, saldo: r.saldo ?? null, ncPendiente: r.nc_pendiente, yaExistia: !!r.ya_existia, ...(marca === 'zattia' ? { alDeposito: await alDepositoDe(db, { ventaId: r.venta.id, cambioId: c.cambioId }) } : {}), alerta }
   }).then(async (out) => {
     if (!out || !out.alerta) return out
     const { alerta, ...resto } = out
@@ -2657,6 +2666,7 @@ export default async function handler(req, res) {
       const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
       if (!veCambioEnvio(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
       if (!MARCAS_CAMBIO_ENVIO.includes(marca)) return res.status(400).json({ error: 'Todavía no disponible.' })
+      if (body.accion === 'cambio-envio-crear' && body.camino === 'retira' && !veRetiro(perfil)) return res.status(403).json({ error: 'Todavía no disponible.' })
       const usuario = perfil.name
       const r = req.method === 'GET' ? await datosCambioEnvio({ marca, id: String(req.query.id || ''), falla: req.query.falla ? String(req.query.falla) : null }, { conMotor })
         : body.accion === 'cambio-envio-crear' ? await crearCambioEnvioErp({ body, usuario }, { conMotor }) : await cancelarCambioEnvioErp({ body, usuario }, { conMotor })

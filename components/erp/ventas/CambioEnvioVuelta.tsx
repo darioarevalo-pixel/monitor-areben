@@ -23,7 +23,7 @@ const Productos = ({ de, tono }: { de: { nombre: string; cantidad: number }[]; t
 export function Etiqueta(p: PropsPlata) {
   const { c, onCerrar } = p
   const g = useAccion(p)
-  const [transporte, setTransporte] = useState(c.transporte)
+  const [transporte, setTransporte] = useState(c.transporte ?? '')
   const [ida, setIda] = useState(c.seguimiento ?? ''), [vuelta, setVuelta] = useState(c.seguimiento_vuelta ?? '')
   const [pdf, setPdf] = useState(c.etiqueta_url ?? null), [pdfVuelta, setPdfVuelta] = useState(c.etiqueta_vuelta_url ?? null)
   const [subiendo, setSubiendo] = useState(0)
