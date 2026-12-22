@@ -8,6 +8,7 @@
  *   etiquetaDevolucion   el Local emite y paga la etiqueta (o la trae al local). Desde acá cuentan los 20 días.
  *   recibirDevolucion    llegó al Local o al Depósito: bien ⇒ entra al stock de ahí; usado o dañado ⇒ quien recibe decide; con falla ⇒ Administración.
  *   revisarDevolucion    Administración decide la que llegó con falla.
+ *   reenviarDevolucion   «Reenviar sin devolver»: salió (código y costo) o la retira en el local. Recién ahí se cierra (sql/131).
  *   devueltaDevolucion   Administración ya devolvió la plata (por afuera) y la registra.
  *   cancelarDevolucion   se cargó de más, o ⛔ quiere seguir. Hasta que se recibe.
  *   cancelarVencidas     la que espera el producto más de 20 días desde la etiqueta se cancela sola (Bruno 21-dic).
@@ -18,11 +19,12 @@
  */
 import { randomUUID } from 'node:crypto'
 import { enTransaccion } from './cambio-envio.mjs'
+import { conjuntoPartido } from './conjuntos.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 import { insertarMovimientos } from './registrar.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import {
-  CERRADAS, cancelaDevolucion, depositoDe, frenoDevueltaDev, frenoEtiquetaDev, frenoPropuestaDev, frenoRecibirDev, frenoRespuestaDev, frenoRevisarDev,
+  CERRADAS, cancelaDevolucion, conPromocional, depositoDe, frenoDevueltaDev, frenoEtiquetaDev, frenoPropuestaDev, frenoRecibirDev, frenoReenviarDev, frenoRespuestaDev, frenoRevisarDev,
   opcionesDe, pagadoDeLineas, vencidaDev, DIAS_CANCELA,
 } from './devolucion-compra.core.mjs'
 
@@ -35,8 +37,6 @@ const MARCAS = ['bdi', 'zattia', 'stunned']
 const MAX_LINEAS = 20
 /** El grupo de los movimientos de lo que vuelve: lo mira `invariantes.mjs` (`devolucion_recibida_sin_stock`). */
 export const GRUPO_DEVOLUCION = 'devolucion-compra:'
-/** Un precio de lista mayor que lo cobrado en más de esto ⇒ el producto estaba en SALE (promocional). */
-const SALE_SI = 1.05
 
 /** ¿Está la 127? El motor se publica antes que la migración: sin ella, «Todavía no disponible.». */
 export const hayDevolucionCompra = async (db) => (await q(db, `select to_regclass('devolucion_compra') is not null as hay`))[0].hay
@@ -88,7 +88,7 @@ async function lineasEnDevolucion(db, ids) {
 /**
  * La carga el Local. `e`: `{ ref, marca, venta_id, usuario, nota?, medio?, detalle?: { recibida, vence }, lineas: [{ linea_id, cantidad?, nombre }] }`.
  * El monitor controla antes el plazo de 30 días (la fecha de entrega sale de Tienda Nube) y lo deja en `detalle`. Lo pagado, con el descuento de la
- * compra repartido y SIN el envío; la lista, el precio Online vigente cuando se vendió (si es mayor que lo cobrado, estaba en SALE).
+ * compra repartido y SIN el envío; la lista y el promocional, los vigentes cuando se vendió. Un conjunto va entero.
  */
 export async function crearDevolucion(db, e) {
   const ref = texto(e?.ref, 120), usuario = texto(e?.usuario, 100), marca = texto(e?.marca, 20)
@@ -102,7 +102,7 @@ export async function crearDevolucion(db, e) {
   if (!(await hayDevolucionCompra(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
 
   return enTransaccion(db, async () => {
-    const [v] = await q(db, `select v.id::text, v.empresa_id, v.marca, v.numero::int, v.tipo, v.estado, v.origen, v.prueba, v.ocurrida_en, v.subtotal::float, v.total::float,
+    const [v] = await q(db, `select v.id::text, v.empresa_id, v.marca, v.numero::int, v.tipo, v.estado, v.origen, v.prueba, v.ocurrida_en, v.subtotal::float, v.total::float, v.detalle,
         o.envio::float, o.envio_costo::float, o.envio_tipo
       from venta v left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text where v.id = $1 for update of v`, [e.venta_id])
     if (!v || (v.marca !== marca && !(marca === 'zattia' && v.marca === 'stunned'))) return falla('NO_ENCONTRADA', 'Esa venta no existe')
@@ -115,7 +115,9 @@ export async function crearDevolucion(db, e) {
 
     const lineas = await q(db, `select l.id::text, l.product_id::text, l.size_id::text, l.sku, l.cantidad, l.precio::float, l.importe::float, l.costo_unitario::float,
         (select p.precio::float from producto_precio p where p.marca = $2 and p.product_id = l.product_id and p.lista = 'online' and p.vigente_desde <= $3
-          order by p.vigente_desde desc, p.creada_en desc limit 1) as online
+          order by p.vigente_desde desc, p.creada_en desc limit 1) as online,
+        (select p.precio::float from producto_precio p where p.marca = $2 and p.product_id = l.product_id and p.lista = 'oferta' and p.vigente_desde <= $3
+          order by p.vigente_desde desc, p.creada_en desc limit 1) as promocional
       from venta_linea l where l.venta_id = $1 and l.cantidad > 0`, [v.id, v.marca, v.ocurrida_en])
     const ya2 = await lineasEnDevolucion(db, pide.map((l) => l.linea_id.toLowerCase()))
     const pagados = pagadoDeLineas(lineas, { subtotal: v.subtotal, total: v.total, envio: Number(v.envio) || 0 })
@@ -127,10 +129,12 @@ export async function crearDevolucion(db, e) {
       const usadas = (ya2.get(l.id) ?? 0) + filas.filter((x) => x.venta_linea_id === l.id).reduce((s, x) => s + x.cantidad, 0)
       if (usadas + cantidad > l.cantidad) return falla('YA_DEVUELTO', `${texto(p.nombre, 200)} ya está en otra devolución`, `lineas[${i}]`)
       const unidad = Number(l.precio) || Number(l.importe) / l.cantidad
-      const lista = Math.max(unidad, Number(l.online) || 0)
+      const lista = Number(l.online) > 0 ? Number(l.online) : unidad
       filas.push({ venta_linea_id: l.id, product_id: l.product_id, size_id: l.size_id, sku: l.sku, nombre: texto(p.nombre, 200), cantidad,
-        pagado: r2(pagados[k] / l.cantidad), lista: r2(lista), costo: l.costo_unitario, sale: lista > unidad * SALE_SI })
+        pagado: r2(pagados[k] / l.cantidad), precio: r2(unidad), lista: r2(lista), costo: l.costo_unitario, sale: conPromocional({ lista: l.online, promocional: l.promocional }) })
     }
+    const partido = conjuntoPartido(v, lineas, new Map(lineas.map((l) => [l.id, filas.filter((f) => f.venta_linea_id === l.id).reduce((s, f) => s + f.cantidad, 0)])))
+    if (partido) return falla('CONJUNTO_PARTIDO', `${partido}: el conjunto se devuelve completo`, 'lineas')
     // Lo cobrado en la venta, con su comisión real y lo que se quedó Tienda Nube (sql/061), para la ganancia (como la falla).
     const fuente = await fuentePagos(db)
     const [{ hay_plataforma }] = await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = $1 and column_name = 'costo_plataforma') as hay_plataforma`, [fuente])
@@ -287,6 +291,21 @@ export const revisarDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x) 
   await q(db, `update devolucion_compra set recibido = $2::jsonb, estado = $3, actualizado_en = now() where id = $1`, [d.id, JSON.stringify(recibido), estado])
   await evento(db, d, { que: 'revisada', detalle: { decision: e.decision, monto, ...(ajuste ? { ajuste } : {}) }, ...x })
   return { ok: true, pasa: estado }
+})
+
+/**
+ * «Reenviar sin devolver»: el producto salió para la clienta (`via` correo | andreani, con código y costo) o lo retira en el local. ⛔ Toca stock
+ * (nunca entró) ni plata. `{ id, marca, usuario, ref, via, codigo?, costo? }`.
+ */
+export const reenviarDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x) => {
+  const freno = frenoReenviarDev(d, { via: e.via, codigo: e.codigo, costo: e.costo })
+  if (freno) return falla(d.estado === 'reenviar' ? 'ENTRADA_INVALIDA' : 'FUERA_DE_ORDEN', freno, enCampo(freno, { via: /cómo se le envía/, codigo: /código/, costo: /costo/ }))
+  const conEnvio = e.via !== 'local'
+  const reenvio = { via: e.via, codigo: conEnvio ? String(e.codigo).trim().toUpperCase().slice(0, 60) : null, costo: conEnvio ? r2(e.costo) : null }
+  await q(db, `update devolucion_compra set recibido = $2::jsonb, estado = 'reenviada', actualizado_en = now() where id = $1`,
+    [d.id, JSON.stringify({ ...d.recibido, reenvio: { ...reenvio, en: new Date().toISOString(), por: x.usuario } })])
+  await evento(db, d, { que: 'reenviada', detalle: reenvio, ...x })
+  return { ok: true, pasa: 'reenviada' }
 })
 
 /** Administración ya devolvió la plata: `{ id, marca, usuario, ref, tipo: 'completa' | 'parcial', monto, forma, nota? }`. ⛔ Mueve plata. */
