@@ -30,6 +30,8 @@ import { TIPOS_PAQUETE, alertasDePaquetes } from '../lib/alertas/pedidos-cancela
 import { pedidosCanceladosEnPaquete } from '../motor/tn/paquete.mjs'
 import { TIPOS_CAMBIO_A_RECIBIR, TIPOS_VUELTA, alertasDeCambios, alertasDeVueltas } from '../lib/erp/a-recibir.core.js'
 import { ventasARecibir } from './_erp-stock.js'
+import { CAMPO_VENTA_ML, TIPO_VENTA_ML, alertasDeVentasML, conciliarTareasML } from '../lib/alertas/venta-ml.core.js'
+import { ventasMLSinEntrar } from '../motor/ml/sin-entrar.mjs'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -234,6 +236,28 @@ async function sincronizarCambios(sb) {
   await guardarAlertas(sb, alertasDeCambios({ cambios: pendientes, leidas, existentes: existentes || [], ahora: new Date().toISOString() }))
 }
 
+/**
+ * «Venta sin registrar» (Darío 21-dic): la venta paga de Mercado Libre que ⛔ entró. Va en `sincronizar` (también con el contador del
+ * menú) para que la tarea de Administración nazca ⛔ sólo cuando alguien abre la bandeja: el motor primero cuenta las candidatas, y casi
+ * siempre ⛔ hay ninguna. La base que ⛔ contesta ⛔ cierra nada.
+ */
+async function sincronizarVentasML(sb) {
+  const ventas = await conMotor('bdi', 'Alertas › ventas de Mercado Libre', ventasMLSinEntrar)
+  if (!Array.isArray(ventas)) return
+  const leer = async () => {
+    const { data, error } = await sb.from('alertas').select(CAMPOS).eq('tipo', TIPO_VENTA_ML)
+    if (error) throw error
+    return data || []
+  }
+  const existentes = await leer()
+  if (!ventas.length && !existentes.length) return
+  const r = alertasDeVentasML({ ventas, existentes, ahora: new Date().toISOString() })
+  await guardarAlertas(sb, r)
+  const { data: items, error } = await sb.from('agenda_items').select('id, activo, datos').not(`datos->${CAMPO_VENTA_ML}`, 'is', null)
+  if (error) throw error
+  await guardarTareas(sb, conciliarTareasML(r.nuevas.length || r.cambios.length ? await leer() : existentes, items || [], hoyAR()))
+}
+
 async function guardarAlertas(sb, { nuevas, cambios }) {
   if (nuevas.length) {
     const { error } = await sb.from('alertas').upsert(nuevas, { onConflict: 'clave' })
@@ -250,6 +274,7 @@ async function sincronizar(sb) {
   await sincronizarNoEncontrados(sb)
   await cerrarPorAjustes(sb)
   await tareasDeAgenda(sb).catch((e) => console.error('[alertas] agenda', e))
+  await sincronizarVentasML(sb).catch((e) => console.error('[alertas] ventas de Mercado Libre', e))
 }
 
 /**
@@ -262,7 +287,10 @@ export async function tareasDeAgenda(sb) {
   if (error) throw error
   const { data: items, error: e1 } = await sb.from('agenda_items').select('id, activo, datos').not(`datos->${CAMPO_NO_ENCONTRADO}`, 'is', null)
   if (e1) throw e1
-  const { crear, apagar } = conciliarTareas(alertas || [], items || [], hoyAR())
+  await guardarTareas(sb, conciliarTareas(alertas || [], items || [], hoyAR()))
+}
+
+async function guardarTareas(sb, { crear, apagar }) {
   if (crear.length) {
     const filas = crear.map((f) => ({ id: `it${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ...f }))
     const { error: e2 } = await sb.from('agenda_items').insert(filas)

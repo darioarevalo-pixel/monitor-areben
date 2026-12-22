@@ -33,6 +33,8 @@ const TIPO: Record<TipoAlerta, { nombre: string; tono: 'danger' | 'warning' | 'b
   'cambio-a-recibir': { nombre: 'Cambio a recibir', tono: 'warning' },
   // Bruno 13-dic: el cambio de productos de un pedido de TN con «Sin stock», si todavía quedan unidades en alguna ubicación.
   'alerta-stock': { nombre: 'Alerta de stock', tono: 'danger' },
+  // Darío 21-dic: la venta paga de Mercado Libre que no entró (el stock no bajó).
+  'venta-ml-sin-registrar': { nombre: 'Venta sin registrar', tono: 'danger' },
 }
 
 const fecha = (iso?: string | null) => {
@@ -196,6 +198,8 @@ function Fila({ a, enviado, trabajando, onAccion }: { a: Alerta; enviado: boolea
           <>Anulada el {fecha(a.datos.anuladaEn)} con {a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto' : 'productos'} sin recibir. Areben Gestión › Stock › Pedidos cancelados › A recibir.</>
         ) : a.tipo === 'cambio-a-recibir' ? (
           <>{a.datos.productos ?? '—'} {a.datos.productos === 1 ? 'producto' : 'productos'} sin recibir desde el {fecha(a.datos.desde)}. Areben Gestión › Ventas › Cambios, venta #{a.datos.numero}.</>
+        ) : a.tipo === 'venta-ml-sin-registrar' ? (
+          <>Se vendió el {fecha(a.datos.vendidaEn)} y no bajó el stock. {a.datos.porque} {a.datos.detalle}</>
         ) : (
           <>El armado de la reposición no lo encontró en el Depósito {veces === 1 ? '1 vez' : `${veces} veces`} (la primera el {fecha(a.datos.primera)}{veces > 1 ? `, la última el ${fecha(a.datos.ultima)}` : ''}). Revisá el stock de este artículo en el Depósito.</>
         )}

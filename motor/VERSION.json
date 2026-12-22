@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "2399a76c26358650786fb87f5cc40ecc2174e795",
-  "traido_en": "2026-12-22T01:54:32.158Z",
+  "commit": "9a53113cbe6d7244efdc4f29b017792ebed7394a",
+  "traido_en": "2026-12-22T12:58:47.895Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -37,8 +37,12 @@
     "gasto/gasto.mjs": "d5298f733e246194d4d254126d9e89c8686e64fbdcdfb37e64e8e43e88bdcd5a",
     "invariantes.mjs": "6902b2c2a9eef51e35484ed5168df5f6e3ba61e287b3393ea8c3530e3d7d3497",
     "llave-corte.mjs": "2c06cdffdf3778e1e18b39a48da6d181158f04807b57554d53eb0e197e3eab82",
+    "ml/aplicar.mjs": "225bcb7eacdf04f57fa692ccf43e59268ca38a0787eeba19451885732711175f",
+    "ml/envio.mjs": "a0bdd6768add3a92f4e57cdc1065eef7215fef36bc15c8efaf8c6bd196c30bd5",
+    "ml/guardar.mjs": "79c585be64408ca18fefda3b3a492cff0ce751be9484a0100e472c409f0b93f8",
     "ml/orden.mjs": "14e4ae1b408d09f87caf9bd4a85dedc26f7e3d4183e1ee2be9e8c92ab0fd6b94",
-    "ml/stock.mjs": "909e7e0316030c267113776018f8de2f2afc73d394c983d513ad9d7419c0385f",
+    "ml/sin-entrar.mjs": "3fcaba1bbfa325012134a39f4cdfc4f8cce759ca2c3621e0a8c8fc7c8c34df3a",
+    "ml/stock.mjs": "114dbe68dca5d3c5ff09151587b9a9f534b34e1562b2d3eee270d371817be640",
     "ml/venta.mjs": "685b296b8c798bf3a2346e6fd65a17d9902dcea09e49072592713b8bb706982d",
     "pedido/apartado.mjs": "bb141f92eb76ea09edfd12f0ca5e39037bd394afef90b765598053fbfe641072",
     "pedido/venta.mjs": "ee2cb76a4b0d72d97a83505e9b99018d54f28ecf17f3b7280ad57da068b70b76",
@@ -103,7 +107,7 @@
     "venta/reclamo-tercero.mjs": "fc04e5766626d644cd214d744f19fc87646ee56e275b9c74b8ff758ad49338ce",
     "venta/redondeo-db.mjs": "56ef4b54d3159b5f62db3c6743c77c5fabe722a30a7c215f1bbb9b3302582c9e",
     "venta/redondeo.mjs": "5e06ed407a5aa5e5dc32f7bfdaff3d61d48b14f78a79bb0e8a8a448f68a22a13",
-    "venta/registrar.mjs": "8dbfd7f550224000215424992658dde81233f8850d290e3c13e27420c586bcb7",
+    "venta/registrar.mjs": "f0a88de42d50f4c3c9e2439fcc482a1fcae29bb3dabf49603d2bbb4150bfa740",
     "venta/reglas-db.mjs": "b8d0bf468b3bd5f8bcb966367139025f7c17f0383201a2fc8e4519af9aa6ef50",
     "venta/reglas.mjs": "c356d1743ce274a52b77c11628e4510510e3661360fcb5f18efcca66f5540ad4"
   }

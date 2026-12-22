@@ -43,6 +43,8 @@ function consulta(tabla: string) {
   return q
 }
 const motor = vi.hoisted(() => ({ ajustes: [] as Record<string, unknown>[] }))
+const ml = vi.hoisted(() => ({ ventas: [] as Record<string, unknown>[] }))
+vi.mock('../motor/ml/sin-entrar.mjs', () => ({ ventasMLSinEntrar: async () => ml.ventas }))
 vi.mock('../api/_motor-pg.js', () => ({ conMotor: async (_m: string, _q: string, fn: (pg: unknown) => unknown) => fn({ query: async () => ({ rows: motor.ajustes }) }) }))
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => consulta(t) }) }))
 
@@ -56,6 +58,7 @@ beforeEach(() => {
   db.armados.length = 0
   db.agenda.length = 0
   motor.ajustes.length = 0
+  ml.ventas.length = 0
   perfil = BRUNO
   process.env.ZATTIA_SUPABASE_URL = 'https://z.supabase.co'
   process.env.ZATTIA_SUPABASE_SERVICE_KEY = 'k'
@@ -113,6 +116,19 @@ describe('api/_alertas.js', () => {
     expect(db.alertas[0]).toMatchObject({ estado: 'resuelta', como: 'a_mano', resuelta_por: 'Bruno Arevalo' })
     perfil = LORENA
     expect((await correr('GET', { vista: 'no-encontrados', store: 'zattia', linea: 'zattia' })).body!.vivos).toEqual({})
+  })
+  it('🔑 22-dic: la venta de Mercado Libre que no entró abre la alerta y UNA tarea de Administración; al entrar se cierran las dos', async () => {
+    ml.ventas.push({ clave: '2000016', motivo: 'sin_variante', fecha: '2026-12-22T12:00:00Z', total: 19990, productos: [{ sku: 'F-213', titulo: 'Funda', cantidad: 1, falta: true }] })
+    await correr('GET', { vista: 'contador' })
+    await correr('GET', {})
+    expect(db.alertas).toHaveLength(1)
+    expect(db.alertas[0]).toMatchObject({ tipo: 'venta-ml-sin-registrar', store: 'bdi', estado: 'abierta' })
+    expect(db.agenda).toHaveLength(1)
+    expect(db.agenda[0]).toMatchObject({ activo: true, destino: { tipo: 'roles', roles: ['administracion'] } })
+    ml.ventas.length = 0
+    await correr('GET', { vista: 'contador' })
+    expect(db.alertas[0]).toMatchObject({ estado: 'resuelta', como: 'se_corrigio' })
+    expect(db.agenda.map((t) => t.activo)).toEqual([false])
   })
   it('🔴 la etiqueta pide el permiso de Reposición de ESA marca', async () => {
     perfil = LORENA
