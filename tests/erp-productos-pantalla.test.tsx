@@ -139,6 +139,42 @@ describe('la lista de productos', () => {
     expect(leerListaDeProductos).toHaveBeenCalledTimes(2)
   })
 
+  it('subir el Online de un producto EN OFERTA pregunta qué hacer con ella y ⛔ deja guardar sin elegir (Bruno 16-dic)', async () => {
+    const lista = (l: string, nombre: string, precio: number) => ({ lista: l, nombre, precio, fuente: 'carga', desde: '2026-12-01T12:00:00Z', usuario: 'bruno', motivo: null, deLista: null, sigue: null, puedeSoltar: false })
+    const con = (oferta: number) => ({ ...precio, listas: [lista('online', 'Online', 20000), lista('oferta', 'Tienda Nube con oferta', oferta)] })
+    const escribir = async (input: HTMLInputElement, v: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    leerPrecioDeProducto.mockResolvedValue(con(15000))
+    try {
+      await montar()
+      await clic(filaDe('TOP SAHARA'))
+      const tabla = document.querySelector('[aria-label="Precio por lista"]')!
+      await clic(boton('Editar online', tabla))
+      await escribir(tabla.querySelector('input')!, '24.000')
+      expect(tabla.textContent).toContain('En oferta a')
+      expect(boton('Guardar', tabla).disabled).toBe(true)
+      await act(async () => { tabla.querySelectorAll<HTMLInputElement>('input[type=radio]')[2].click() })
+      expect(boton('Guardar', tabla).disabled).toBe(false)
+      await clic(boton('Guardar', tabla))
+      expect(cargarPrecioCosto).toHaveBeenCalledWith('zattia', expect.objectContaining({ lista: 'online', monto: 24000, oferta: 'sacar' }))
+    } finally { leerPrecioDeProducto.mockResolvedValue(precio) }
+  })
+
+  it('sin oferta (igual al Online) la ficha lo dice y ⛔ pregunta', async () => {
+    const lista = (l: string, nombre: string) => ({ lista: l, nombre, precio: 20000, fuente: 'carga', desde: '2026-12-01T12:00:00Z', usuario: 'bruno', motivo: null, deLista: null, sigue: null, puedeSoltar: false })
+    leerPrecioDeProducto.mockResolvedValue({ ...precio, listas: [lista('online', 'Online'), lista('oferta', 'Tienda Nube con oferta')] })
+    try {
+      await montar()
+      await clic(filaDe('TOP SAHARA'))
+      const tabla = document.querySelector('[aria-label="Precio por lista"]')!
+      expect(tabla.textContent).toContain('Sin oferta')
+      await clic(boton('Editar online', tabla))
+      expect(tabla.querySelector('input[type=radio]')).toBeNull()
+    } finally { leerPrecioDeProducto.mockResolvedValue(precio) }
+  })
+
   it('«Corregir datos» (tabla, Darío 20-nov) cambia el nombre y el código de barras de una variante con UN guardar, y manda sólo lo que cambió', async () => {
     await montar()
     await clic(filaDe('TOP SAHARA'))
