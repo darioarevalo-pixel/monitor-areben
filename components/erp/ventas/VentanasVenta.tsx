@@ -16,8 +16,8 @@ import { useEffect, useState } from 'react'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Button, Field, Input, Modal, Notice, Select, color, font, space, weight } from '@/components/ui'
 import {
-  cobrarPedidoTn, cobrarVentaErp, editarVentaErp, guardarNotaDeVenta, leerCobrosDeVenta, leerExtraDeVenta, leerFichaDeVenta,
-  type CambiosDeVenta, type CobroDeVenta, type ExtraDeVenta, type FilaVentaLista, type MarcaErp, type PedidoACobrar, type QueSabeElMotor,
+  cobrarPedidoTn, cobrarVentaErp, leerCobrosDeVenta, leerExtraDeVenta, leerFichaDeVenta,
+  type CobroDeVenta, type ExtraDeVenta, type FilaVentaLista, type MarcaErp, type PedidoACobrar, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { paraEditar, parsearMonto } from '@/lib/compromisos/plata.core.js'
 import { diaArgentino } from '@/lib/envios/portal.core.js'
@@ -26,6 +26,7 @@ import { ChipEstado, cuandoCorto } from '@/components/ui/PiezasLista'
 import { CampoCuentaReal } from './CampoCuentaReal'
 import { pideCuentaReal } from '@/lib/erp/cobro-destino.core.js'
 import { useChequeDelCobro } from '@/components/erp/ventas/CamposCheque'
+import { EditarVenta } from './EditarVenta'
 
 const ESPERA = 'Todavía no disponible.'
 
@@ -281,8 +282,6 @@ export function VentanaCobroPedido({ marca, fila, onCerrar, onHecho }: {
   )
 }
 
-const CONDICIONES: Array<[string, string]> = [['5', 'Consumidor final'], ['6', 'Monotributo'], ['1', 'Responsable inscripto'], ['4', 'Exento']]
-
 type PropsEditar = {
   marca: MarcaErp
   fila: FilaVentaLista
@@ -295,113 +294,7 @@ type PropsEditar = {
   anular: () => void
 }
 
-/** Lee lo de hoy y recién ahí arma el formulario (los campos nacen con lo que la venta tiene). */
+/** «Editar»: la ventana de `EditarVenta` (la forma de «Cambiar producto»). */
 export function VentanaEditar(p: PropsEditar) {
-  const { extra, error } = useExtra(p.marca, p.fila.id, true)
-  if (!extra) {
-    return (
-      <Modal abierto onCerrar={p.onCerrar} titulo={`Editar la venta ${p.fila.ref}`} pie={<Button variant="outline" onClick={p.onCerrar}>Cancelar</Button>}>
-        {error ? <Notice tone="danger">{error}</Notice> : <span style={{ color: color.mut }}>Leyendo…</span>}
-      </Modal>
-    )
-  }
-  return <FormEditar {...p} extra={extra} />
-}
-
-function FormEditar({ marca, fila, puede, vendedores, onCerrar, onHecho, irACaja, abrirCobro, anular, extra }: PropsEditar & { extra: ExtraDeVenta }) {
-  // Lo de hoy: lo que se compara para mandar SÓLO lo que cambió.
-  const hoy = {
-    vendedor: extra.vendedor ?? '', entrega: extra.entrega?.tipo ?? '', direccion: extra.entrega?.direccion ?? '',
-    facDoc: extra.facturar?.doc ?? '', facCond: extra.facturar ? String(extra.facturar.condicion_iva) : '', nota: extra.nota?.texto ?? fila.nota?.texto ?? '',
-  }
-  const [doc, setDoc] = useState('')
-  const [vendedor, setVendedor] = useState(hoy.vendedor)
-  const [entrega, setEntrega] = useState(hoy.entrega)
-  const [direccion, setDireccion] = useState(hoy.direccion)
-  const [facDoc, setFacDoc] = useState(hoy.facDoc)
-  const [facCond, setFacCond] = useState(hoy.facCond)
-  const [nota, setNota] = useState(hoy.nota)
-  const [error, setError] = useState<string | null>(null)
-  const [trabajando, setTrabajando] = useState(false)
-  // 10-nov: los caminos de abajo, sólo los que el rol puede (el servidor frena igual; ⛔ un botón que termina en 403).
-  const rol = usePuedeErp(marca)
-
-  const cambios: CambiosDeVenta = {}
-  if (vendedor.trim() !== hoy.vendedor) cambios.vendedor = vendedor.trim() || null
-  if (entrega !== hoy.entrega || direccion.trim() !== hoy.direccion) cambios.entrega = entrega ? { tipo: entrega as 'retira' | 'envio' | 'cadete', ...(direccion.trim() ? { direccion: direccion.trim() } : {}) } : null
-  if (!fila.facturada && (facDoc.trim() !== hoy.facDoc || facCond !== hoy.facCond)) cambios.facturar = facDoc.trim() && facCond ? { doc: facDoc.replace(/\D/g, ''), condicion_iva: Number(facCond) as 1 | 4 | 5 | 6 } : null
-  const cambiaNota = nota.trim() !== hoy.nota.trim() && !!nota.trim()
-  const cambiaCliente = !!doc.trim()
-  const hayAlgo = Object.keys(cambios).length > 0 || cambiaNota || cambiaCliente
-  const faltaDireccion = (entrega === 'envio' || entrega === 'cadete') && !direccion.trim()
-  const bloqueoEditar = !puede.editar && (Object.keys(cambios).length > 0 || cambiaCliente) ? ESPERA : null
-  const bloqueoNota = !puede.notas && cambiaNota ? ESPERA : null
-
-  async function guardar() {
-    setTrabajando(true)
-    try {
-      if (Object.keys(cambios).length || cambiaCliente) await editarVentaErp(marca, fila.id, cambios, cambiaCliente ? doc : null)
-      if (cambiaNota) await guardarNotaDeVenta(marca, fila.id, nota.trim(), extra.nota?.id ?? null)
-      onHecho('Cambios guardados.')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo guardar.')
-    } finally {
-      setTrabajando(false)
-    }
-  }
-
-  const fila2: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: space[3] }
-  return (
-    <Modal
-      abierto onCerrar={onCerrar} titulo={`Editar la venta ${fila.ref}`} ancho="ancho" cerrarConFondo={false}
-      pie={<>
-        <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-        <Button disabled={!hayAlgo || trabajando || faltaDireccion || !!bloqueoEditar || !!bloqueoNota} onClick={() => void guardar()}>Guardar</Button>
-      </>}
-    >
-      <p style={{ marginTop: 0, color: color.mut }}>{fila.cliente} · {cuandoCorto(fila.pedidoEn)}</p>
-      {(bloqueoEditar || bloqueoNota) && <Notice tone="warning">{bloqueoEditar || bloqueoNota}</Notice>}
-      {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
-        <div style={fila2}>
-          <Field label="Cliente" hint={`Hoy: ${fila.cliente}.`}>
-            <Input inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="DNI o CUIT" />
-          </Field>
-          <Field label="Vendió">
-            <Input list="erp-vendedores" value={vendedor} onChange={(e) => setVendedor(e.target.value)} placeholder={fila.vendio} />
-            <datalist id="erp-vendedores">{vendedores.map((x) => <option key={x} value={x} />)}</datalist>
-          </Field>
-          <Field label="Entrega">
-            <Select value={entrega} onChange={(e) => setEntrega(e.target.value)}>
-              <option value="">Sin dato</option><option value="retira">Retira</option><option value="envio">Envío</option><option value="cadete">Cadete</option>
-            </Select>
-          </Field>
-          {(entrega === 'envio' || entrega === 'cadete') && (
-            <Field label="Dirección" required><Input value={direccion} onChange={(e) => setDireccion(e.target.value)} /></Field>
-          )}
-        </div>
-        <div style={fila2}>
-          <Field label="Datos para facturar · documento" hint={fila.facturada ? 'Ya está facturada: se cambia con nota de crédito.' : undefined}>
-            <Input inputMode="numeric" disabled={fila.facturada} value={facDoc} onChange={(e) => setFacDoc(e.target.value)} placeholder="DNI o CUIT" />
-          </Field>
-          <Field label="Condición frente al IVA">
-            <Select disabled={fila.facturada} value={facCond} onChange={(e) => setFacCond(e.target.value)}>
-              <option value="">Sin dato</option>{CONDICIONES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-            </Select>
-          </Field>
-        </div>
-        <Field label="Nota de la venta" hint={extra.nota ? `De ${extra.nota.de}.` : undefined}>
-          <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={nota} onChange={(e) => setNota(e.target.value)} />
-        </Field>
-        <div style={{ padding: '12px 14px', borderRadius: 10, background: color.bg, border: `1px dashed ${color.line2}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span style={{ fontWeight: weight.semibold }}>Para cambiar productos, precios o cobros:</span>
-          <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
-            {rol('cambiar') && <Button size="sm" variant="outline" onClick={() => irACaja('cambio')}>Cambiar producto</Button>}
-            {rol('cobrar') && <Button size="sm" variant="outline" disabled={!(fila.saldo > 0)} onClick={abrirCobro}>Registrar cobro</Button>}
-            {rol('anular') && <Button size="sm" variant="outline" tone="danger" onClick={anular}>Cancelar</Button>}
-          </div>
-        </div>
-      </div>
-    </Modal>
-  )
+  return <EditarVenta marca={p.marca} fila={p.fila} puede={p.puede} vendedores={p.vendedores} onCerrar={p.onCerrar} onHecho={p.onHecho} />
 }
