@@ -160,15 +160,13 @@ describe('la ficha y las ventanas', () => {
     puede = { editar: false, notas: false, cobrar: false }
   })
 
-  it('Editar: productos y cobros con candado; sin cambios ⛔ se guarda', async () => {
+  // Bruno 21-dic: «Editar» engloba productos, precio y cobro (como en GN); ⛔ manda a la Caja. Sin cambios ⛔ se guarda.
+  it('Editar: sin cambios ⛔ se guarda', async () => {
     await montar()
     await clic(boton('Editar', filaDe('#301')))
     await act(async () => {})
     expect(todo()).toContain('Editar la venta #301')
-    expect(todo()).toContain('Para cambiar productos, precios o cobros:')
     expect((boton('Guardar') as HTMLButtonElement).disabled).toBe(true)
-    await clic(boton('Cambiar producto'))
-    expect(irACaja).toHaveBeenCalledWith('cambio', '301') // con el número: la pantalla Cambio arranca con esa venta (13-dic)
   })
 
   // Bruno 17-dic (Tablero 2557): una online que la clienta YA tiene se cambia en la Caja, ⛔ en el pedido de Tienda Nube.

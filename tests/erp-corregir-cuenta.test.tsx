@@ -50,33 +50,34 @@ async function abrirMenu(facturada: boolean, estado = 'confirmada') {
   host = document.createElement('div'); document.body.appendChild(host)
   await act(async () => { root = createRoot(host); root.render(<ConfirmProvider><FichaVenta {...props} /></ConfirmProvider>) })
   await act(async () => {}); await act(async () => {})
-  const mas = boton(/Más acciones/)
-  if (mas) await clic(mas)
+  // «Cobros» (Bruno 21-dic): las correcciones del cobro pasaron del «⋯» a esa ventana.
+  const cobrosB = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cobros')
+  if (cobrosB) await clic(cobrosB)
 }
 
 describe('Corregir la cuenta del cobro de una venta facturada', () => {
   it('con factura ofrece SÓLO la cuenta: ⛔ forma de pago, monto, precio ni productos', async () => {
     await abrirMenu(true)
-    expect(todo()).toContain('Cambiar cuenta…')
-    expect(todo()).not.toMatch(/Corregir forma de pago…|Corregir monto del cobro…|Corregir precio…|Corregir productos…/)
+    expect(todo()).toContain('Cambiar cuenta')
+    expect(todo()).not.toMatch(/Corregir forma de pago|Corregir monto/)
   })
   it('sin factura, lo de siempre y ⛔ la nueva', async () => {
     await abrirMenu(false)
-    expect(todo()).toContain('Corregir forma de pago…')
-    expect(todo()).not.toContain('Cambiar cuenta…')
+    expect(todo()).toContain('Corregir forma de pago')
+    expect(todo()).not.toContain('Cambiar cuenta')
   })
   it('un servidor viejo (sin los cobros) o una anulada ⛔ la ofrecen', async () => {
     cobros = undefined
     await abrirMenu(true)
-    expect(todo()).not.toContain('Cambiar cuenta…')
+    expect(todo()).not.toContain('Cambiar cuenta')
   })
   it('anulada ⇒ ⛔', async () => {
     await abrirMenu(true, 'anulada')
-    expect(todo()).not.toContain('Cambiar cuenta…')
+    expect(todo()).not.toContain('Cambiar cuenta')
   })
   it('manda el cobro como está y cambia sólo la cuenta donde entró la plata', async () => {
     await abrirMenu(true)
-    await clic(boton(/Cambiar cuenta…/))
+    await clic(boton(/^Cambiar cuenta$/))
     expect(todo()).toMatch(/Figura: Mercado Pago · Cuenta Corriente \$\s?44\.100/)
     const sel = [...document.querySelectorAll('select')].at(-1)!
     expect([...sel.options].map((o) => o.textContent)).toEqual(['Elegí la cuenta…', 'Naranja X · Caja de Ahorro · de Bruno'])
@@ -90,7 +91,7 @@ describe('Corregir la cuenta del cobro de una venta facturada', () => {
   it('con varios cobros hay que decir cuál', async () => {
     cobros = [COBRO, { ...COBRO, id: 'p2', monto: 1000 }]
     await abrirMenu(true)
-    await clic(boton(/Cambiar cuenta…/))
+    await clic(boton(/^Cambiar cuenta$/))
     expect(todo()).toContain('Elegí el cobro…')
     expect([...document.querySelectorAll('select')].at(-1)!.disabled).toBe(true)
   })

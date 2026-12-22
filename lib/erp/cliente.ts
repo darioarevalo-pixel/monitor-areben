@@ -700,6 +700,10 @@ export type ExtraDeVenta = {
   cuentasReales?: CuentaRealDeCobro[]
   /** Los cobros en plata como VALEN hoy, con la cuenta donde entró cada uno. ⛔ viene = servidor viejo. */
   cobros?: CobroACorregir[]
+  /** La plata de un cambio de la Caja (Bruno 21-dic); ⛔ viene = no es un cambio de la Caja o el servidor todavía ⛔ la manda. */
+  cobroCambio?: CobroDeCambio | null
+  /** Las promos de la Caja que le tocaron a la venta (`caja_venta.renglones[].promos`): su %, y a qué productos (`n`). ⛔ Todavía no la manda el servidor: la maqueta. */
+  promos?: Array<{ id: string; nombre: string; pct: number; lineas: number[] }>
   ediciones: Array<{ campo: string; antes: string; despues: string; usuario: string; cuando: string }>
   notas: Array<{ cuando: string; texto: string; de: string; reemplaza: string | null }>
   nota: { id: string; texto: string; de: string } | null
@@ -739,7 +743,7 @@ export type CorreccionHecha = { total_antes: number; total_despues: number; cobr
 export const corregirPrecioDeVenta = (marca: MarcaErp, ventaId: string, motivo: string, lineas: Array<{ n: number; precio: number }>) =>
   pedir<{ ok: true; correccion: CorreccionHecha }>(post({ accion: 'corregir-precio', marca, ventaId, motivo, lineas }), '', 'No se pudo corregir el precio.')
 /** Corregir los PRODUCTOS (motor sql/088): `ref` es el del guardado (el reintento devuelve lo mismo). */
-export type ProductosACorregir = { motivo: string; ref: string; sacar: Array<{ lineaId: string; cantidad: number }>; agregar: Array<{ producto: string; talle: string; cantidad: number; precio: number }> }
+export type ProductosACorregir = { motivo: string; ref: string; encargada?: { persona: string; pin: string }; sacar: Array<{ lineaId: string; cantidad: number }>; agregar: Array<{ producto: string; talle: string; cantidad: number; precio: number }> }
 export const corregirProductosDeVenta = (marca: MarcaErp, ventaId: string, c: ProductosACorregir) =>
   pedir<{ ok: true; correccion: CorreccionHecha; avisos: Array<{ codigo: string; sku: string | null; nivel: number }>; yaExistia: boolean }>(
     post({ accion: 'corregir-productos', marca, ventaId, ...c }), '', 'No se pudieron corregir los productos.')
@@ -945,6 +949,29 @@ export const leerCuentasCorrientes = (marca: MarcaErp, linea: string, prueba: bo
 
 export type RenglonMayor = { fecha: string; tipo: 'compra' | 'pago'; ref: string; detalle: string; debe: number; haber: number; saldo: number }
 export type RutaDeCobroLeida = { marca: string; canal: string; medio: string; cuenta_real_id: string | null; desde: string }
+/**
+ * La plata de un CAMBIO DE LA CAJA, para «Corregir el cobro» (Bruno 21-dic, la #33381): la diferencia de LISTA, lo bonificado, los
+ * cobros vigentes, lo que se lleva (el % de la forma de pago depende de la prenda) y las reglas de la Caja (el MISMO cálculo que cobró).
+ * `caja`: la caja (turno) del cambio; si ya cerró, se recalcula.
+ */
+export type CobroDeCambio = {
+  diferencia: number
+  bonificacion: number
+  cobrado: number
+  pagos: Array<{ id: string; medio: string; cuenta: string; monto: number; cuentaGn: number | null }>
+  nuevas: Array<{ product_id: number; importe: number }>
+  reglas: Record<string, unknown>
+  caja: { codigo: string | null; abierta: boolean } | null
+}
+export const corregirCobroDeCambio = (marca: MarcaErp, ventaId: string, c: { ref: string; medio: string | null; bonificacion: number; motivo: string; encargada?: { persona: string; pin: string } }) =>
+  pedir<{ ok: true; monto: number }>(post({ accion: 'corregir-cobro-cambio', marca, ventaId, ...c }), '', 'No se pudo corregir el cobro.')
+/** Un descuento a mano, como el de la Caja (`CampoRebaja`): en % o en $. */
+export type DescuentoAMano = { tipo: 'pct' | 'pesos'; valor: number }
+/** Los DESCUENTOS de una venta ya hecha (Bruno 21-dic: «el descuento puede tener la venta completa o el producto… fijate las opciones que
+ * tiene el pos de la caja, pq eso tiene que tener todo poderse editar»): el de cada producto, el de la venta y el de la forma de pago
+ * (se deja o se saca). ⛔ Todavía no está en el motor: la maqueta. */
+export const corregirDescuentoDeVenta = (marca: MarcaErp, ventaId: string, c: { ref: string; motivo: string; forma: boolean; venta: DescuentoAMano | null; lineas: Array<{ n: number; descuento: DescuentoAMano | null }>; promosApagadas: string[] }) =>
+  pedir<{ ok: true; total: number }>(post({ accion: 'corregir-descuento', marca, ventaId, ...c }), '', 'No se pudo corregir el descuento.')
 export type CobroACorregir = { id: string; monto: number; medio: string; /** La cuenta de cobro. */ cuenta: string; cuentaReal: string | null }
 export type CuentaRealDeCobro = { id: string; titular: string | null; nombre: string; banco: string | null }
 export type CuentaDeCliente = {

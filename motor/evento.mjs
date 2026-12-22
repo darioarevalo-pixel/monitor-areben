@@ -166,6 +166,37 @@ export async function limpiar(c, ahora = new Date()) {
   return rowCount + agenda
 }
 
+/** El minuto de cada hora (UTC) en que el cron limpia. Una vez por hora alcanza: entran ~2.900 filas por día. */
+export const MINUTO_LIMPIEZA = 23
+/** Si la limpieza tarda más que esto, se corta y la toma la hora siguiente. */
+const LIMPIEZA_TOPE_MS = 15_000
+
+/**
+ * La limpieza del cron (21-dic, caída de BDI): antes corría en CADA vuelta del minuto y, con la base lenta, ⛔ terminaba y
+ * se apilaba con la del minuto siguiente (máximos de 76 s y 65 s en pg_stat_statements). Ahora:
+ * - corre UNA vez por hora (`MINUTO_LIMPIEZA`); si Vercel se saltea ese minuto, limpia la hora siguiente;
+ * - con candado de la transacción: si otra limpieza sigue corriendo, ésta se saltea (⛔ espera);
+ * - con tope de tiempo: ⛔ queda colgada;
+ * - ⛔ tira: un tropiezo de la limpieza ⛔ hace fallar la vuelta de la cola.
+ * Devuelve cuántas filas borró (0 si ⛔ le tocaba, si se salteó o si falló).
+ */
+export async function limpiarSiToca(c, ahora = new Date()) {
+  if (ahora.getUTCMinutes() !== MINUTO_LIMPIEZA) return 0
+  try {
+    await c.query('begin')
+    const { rows } = await c.query(`select pg_try_advisory_xact_lock(hashtext('motor_evento:limpiar')) as libre`)
+    if (!rows[0].libre) { await c.query('rollback'); return 0 }
+    await c.query(`set local statement_timeout = ${LIMPIEZA_TOPE_MS}`)
+    const n = await limpiar(c, ahora)
+    await c.query('commit')
+    return n
+  } catch (e) {
+    await c.query('rollback').catch(() => {})
+    console.warn(`[erp] eventos: la limpieza ⛔ corrió (${sinSecretosTexto(e.message)})`)
+    return 0
+  }
+}
+
 /**
  * Para las puertas (TN, el pedido mayorista): avisa con SU conexión a la base de BDI y ⛔ tira — un aviso perdido lo cubre
  * la red (el recálculo de cada hora y el cron diario), y la puerta ⛔ debe fallar por eso.

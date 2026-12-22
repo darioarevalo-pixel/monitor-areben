@@ -122,6 +122,7 @@ import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, sinCost
 import { configPg } from '../lib/pg.core.js'
 import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
+import { cobroCambioParaLaFicha, corregirCobroCambioErp } from './_erp-cobro-cambio.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, ultimaFacturaAtada, claveDeRefactura, vivasYAcreditadas, puedeRefacturar } from '../lib/erp/factura.core.js'
 import { cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
@@ -2994,6 +2995,11 @@ export default async function handler(req, res) {
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       if (devoluciones && !r.status) r.devoluciones = devoluciones
+      // El cobro de un cambio de la Caja (para «Editar» y «Cobros»): sólo si la venta es un cambio de la Caja.
+      if (!r.status && r.cambioDeCaja) {
+        const cc = await cobroCambioParaLaFicha({ marca, id }, { conMotor })
+        if (cc) r.cobroCambio = cc
+      }
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'ventas') {
@@ -3143,6 +3149,11 @@ export default async function handler(req, res) {
     }
     if (body.accion === 'corregir-monto') {
       const r = await corregirMontoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'corregir-cobro-cambio') {
+      const marcaC = String(body.marca || '')
+      const r = await corregirCobroCambioErp({ marca: marcaC, body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, marcaC, 'corregir-monto', aprobaciones, guardados) }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-precio') {

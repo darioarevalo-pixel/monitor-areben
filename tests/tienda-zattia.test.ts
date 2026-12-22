@@ -58,6 +58,9 @@ describe('tienda-zattia (lo que la tienda online le pide al ERP)', () => {
     expect(SQL_EXCLUSIVO).toMatch(/sum\(greatest\(coalesce\(s\.loc, 0\), 0\)\) = 0/)
     expect(SQL_BIKINIS).toMatch(/interval '28 days'/)
     expect(SQL_BIKINIS).toMatch(/not v\.prueba/)
+    // 21-dic: sin esto, productos se recorría entera por cada venta (1,5 s por llamada; con esto, 87 ms).
+    expect(SQL_BIKINIS).toMatch(/l as materialized \(/)
+    expect(SQL_BIKINIS).toMatch(/join productos pr on pr\.id = l\.pid::bigint/)
     expect(SQL_BIKINIS).toMatch(/\(1 - \$1::numeric\) \* pr\.retailer_price/)
   })
 })

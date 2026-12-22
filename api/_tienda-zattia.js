@@ -51,15 +51,19 @@ with k as (
   from tn_kit_pieza k join tn_variante v on v.tienda = k.tienda and v.variant_id = k.variant_id
   where k.tienda = 'zattia'),
 piezas as (select t, count(distinct pid) as n from k group by 1),
-l as (
+-- 🔴 materialized + la unión por la clave numérica (21-dic, caída de BDI): sin esto, el plan volvía a recorrer
+-- productos entera por cada venta de 28 días (1.395 veces por llamada, 1,5 s; 6,4 millones de recorridos desde abril).
+-- Con esto: 1 recorrido, 87 ms, mismo resultado (medido contra la base de Zattia).
+l as materialized (
   select l->>'product_id' as pid, (l->>'cantidad')::numeric as c, (l->>'precio')::numeric as p
   from venta_ficha v, jsonb_array_elements(v.lineas) l
-  where v.estado = 'confirmada' and not v.prueba and v.tipo = 'venta' and v.ocurrida_en >= now() - interval '28 days')
+  where v.estado = 'confirmada' and not v.prueba and v.tipo = 'venta' and v.ocurrida_en >= now() - interval '28 days'
+    and l->>'product_id' ~ '^[0-9]+$')  -- el ::bigint de abajo tiraría error con un id raro (nunca uniría con productos)
 select k.t as id, sum(l.c) / max(piezas.n) as u
 from l
 join k on k.pid = l.pid
 join piezas on piezas.t = k.t
-join productos pr on pr.id::text = l.pid
+join productos pr on pr.id = l.pid::bigint
 where l.p > 0 and pr.retailer_price > 0 and l.p > (1 - $1::numeric) * pr.retailer_price
 group by 1
 order by 2 desc, 1`

@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "4a1851b4371fa1f7180f9e18dc5782a00eaa0b95",
-  "traido_en": "2026-12-22T00:27:21.564Z",
+  "commit": "5e12eee2a7a2bd48bae3bb1496b0ff37b2331263",
+  "traido_en": "2026-12-22T01:04:33.159Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -30,7 +30,7 @@
     "cuentas/rutas.mjs": "cb4b905a7488b4b71c40c2dfe8102e3d29bb2100aa30ec92dcf210e78028e3b3",
     "db.mjs": "01c415367a1f3373a2d71ba9c4d7d61d5231a51867213cd702abea22b562d98c",
     "depositos.mjs": "7b1d7709b8b26cd012108e9f901b38d22c781b23db5cd5437dd93388e6a67960",
-    "evento.mjs": "1bb1b71032afe54bcbf0fcb2865dab22b4ce42156de28fdb3bbafcad5f9f29d0",
+    "evento.mjs": "d3b6b0d407b0b73b239a3181bf6d39e9758eb412d74832c86836c517fa72df8d",
     "ext/contrato.mjs": "fffd72dc42e076d7760c15466ed95aefd915b9359ba4cfd0434fc841c4b66c4e",
     "ext/tokens.mjs": "d2f44970dfa9097e560ce38385515e6976e9aad1a730cbaa1e481611bf44a2d2",
     "ficha-ingresos.mjs": "38aaf1920b1462dcc7a04c67e325466719216a13801712b5c18ca8db2134894d",
@@ -77,6 +77,7 @@
     "venta/cambio-envio.mjs": "bb7ee6170aee840cfb374fb45b5d4bd190e3fe8585201014ffcd3aa34217878a",
     "venta/cambio-gn.mjs": "2594e00a14c4a907690239303c141d28b3676a957d272490e4c0f26ca8624c42",
     "venta/cliente.mjs": "d5f24c098152d23bbe23276bb094a86ee240d773f76e76b85a05ab9a4e7e3890",
+    "venta/cobro-cambio.mjs": "9f4abfa2ec6cee795b7b5b3f1c96748bb87d0637bebd168dc424d07af88400fa",
     "venta/cobros.mjs": "42873e24c25e84bb8f4fae70c5f11bc52d32b7225ec2d46ff55393f9724bb97a",
     "venta/conjuntos.mjs": "05fae20d51db7a7f38d73a98ed65ace1da8b69eb6621abfbedab161f26e502db",
     "venta/contraentrega.mjs": "37619fe7366824ff16a65f7894cc24ff366aeb05bdd966b0f2eea5413ae1af1b",
