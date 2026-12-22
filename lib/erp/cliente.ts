@@ -717,7 +717,7 @@ export type ExtraDeVenta = {
       /** De productos (motor sql/088): los renglones que agregó (negativo = lo que se sacó). */
       renglones?: Array<{ linea_id: string; n: number; product_id: string; size_id: string; sku: string | null; cantidad: number; precio: number; importe: number; linea_origen_id: string | null }>
       /** «Cambiar producto» de Tienda Nube (motor sql/090 `detalle`). */
-      detalle?: { cambio_tn?: boolean; pedido?: number | null; sin_stock?: boolean; bonificacion?: number | null; forma?: string | null; porcentaje?: number | null; descuento_forma?: number | null; cupon?: number | null; notificar?: boolean } | null }>
+      detalle?: { cambio_tn?: boolean; ml?: { pack: string; orden: string; vuelta: string }; pedido?: number | null; sin_stock?: boolean; bonificacion?: number | null; forma?: string | null; porcentaje?: number | null; descuento_forma?: number | null; cupon?: number | null; notificar?: boolean } | null }>
     total: number | null; cobrado: number | null; diferencia: number
     /** Venta a cuenta: la diferencia la tiene la cuenta corriente (25-nov). */
     aCuenta?: boolean
@@ -789,9 +789,10 @@ export const resolverPaquete = (a: { marca: MarcaErp; tienda: string; tnId: stri
 export type VentaARecibir = {
   id: string; numero: number; marca: 'bdi' | 'zattia' | 'stunned'; deposito: string; motivo: string | null; anulada_en: string | null
   cliente: string | null; pedido: number | null; dias: number | null; atrasada: boolean
+  /** Un producto sacado de un carrito de Mercado Libre (la venta sigue): se resuelve por su corrección. `empaquetado`: no salió. */ correccionId?: string; empaquetado?: boolean
   lineas: Array<{ id: string; variante: string; product_id: string; size_id: string; sku: string | null; barcode: string | null; cantidad: number; costo: number; nombre: string; talleNombre: string }>
 }
-export const resolverVuelta = (a: { marca: MarcaErp; ventaId: string; recibidas: Record<string, number>; deposito: string; motivo: string }) =>
+export const resolverVuelta = (a: { marca: MarcaErp; ventaId: string; correccionId?: string; recibidas: Record<string, number>; deposito: string; motivo: string }) =>
   pedir<{ ok: true; recibidas: number; no_volvieron: number; movimientos: number; ajuste: { id: string; numero: number } | null }>(post({ accion: 'resolver-vuelta', ...a }), '', 'No se pudo guardar.')
 export type ListaDeStock = { filas: FilaStock[]; /** «Pedidos cancelados»: por pedido (vacía en una base sin la 098). */ pedidosCancelados?: PedidoCancelado[]; aRecibir?: VentaARecibir[]; /** Las ubicaciones ACTIVAS de la base, en orden (`depositosALaVista`): una desactivada ⛔ es columna. */ depositos: string[]; libroHasta: string | null; pedidosLeidosEn: string | null; pedidos: number; sinVariante: number; sinVariantePorTienda?: Record<string, number> }
 export const leerListaDeStock = (marca: MarcaErp, { reusar = false } = {}) =>

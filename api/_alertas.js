@@ -32,6 +32,7 @@ import { TIPOS_CAMBIO_A_RECIBIR, TIPOS_VUELTA, alertasDeCambios, alertasDeVuelta
 import { ventasARecibir } from './_erp-stock.js'
 import { CAMPO_VENTA_ML, TIPO_VENTA_ML, alertasDeVentasML, conciliarTareasML } from '../lib/alertas/venta-ml.core.js'
 import { ventasMLSinEntrar } from '../motor/ml/sin-entrar.mjs'
+import { abrirTareaPlataML } from './_erp-tarea-devolucion.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -258,6 +259,17 @@ async function sincronizarVentasML(sb) {
   await guardarTareas(sb, conciliarTareasML(r.nuevas.length || r.cambios.length ? await leer() : existentes, items || [], hoyAR()))
 }
 
+/**
+ * La plata de los productos cancelados en Mercado Libre que Administración tiene que revisar (el motor los saca de la venta solo, ⛔ hay
+ * quien apriete «Devolver la plata»): una tarea por venta. La cierra «Registrar devolución».
+ */
+async function tareasDePlataML() {
+  const filas = await conMotor('bdi', 'Alertas › plata de Mercado Libre', async (pg) => (await pg.query(`select d.venta_id::text as "ventaId", d.numero::text as numero, (-d.pendiente)::float as monto
+    from venta_diferencia_vigente d join venta v on v.id = d.venta_id where v.origen = 'ml' and not d.prueba and d.pide_plata_en is not null and d.pendiente < -0.01`)).rows)
+  if (!Array.isArray(filas)) return
+  for (const f of filas) if (f.ventaId) await abrirTareaPlataML({ marca: 'bdi', ...f })
+}
+
 async function guardarAlertas(sb, { nuevas, cambios }) {
   if (nuevas.length) {
     const { error } = await sb.from('alertas').upsert(nuevas, { onConflict: 'clave' })
@@ -275,6 +287,7 @@ async function sincronizar(sb) {
   await cerrarPorAjustes(sb)
   await tareasDeAgenda(sb).catch((e) => console.error('[alertas] agenda', e))
   await sincronizarVentasML(sb).catch((e) => console.error('[alertas] ventas de Mercado Libre', e))
+  await tareasDePlataML().catch((e) => console.error('[alertas] plata de Mercado Libre', e))
 }
 
 /**

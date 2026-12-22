@@ -250,6 +250,8 @@ export async function correccionesDe(db, { venta_id }) {
  * Frena lo mismo que el precio (anulada, cambio, factura, ya cambiada) y además: la de TN/ML (se corrige en su plataforma),
  * la mayorista y la que dejó algo a cuenta (fase 2: la cuenta corriente), y la de GN (su stock lo movió GN).
  * `ref` (opcional): la misma en la misma venta devuelve la misma corrección (el «Guardar» dos veces).
+ * `ml` (`lib/ml/carrito.mjs`): la orden caída de un carrito `{ pack, orden, vuelta }`. Si `vuelta` ⛔ es «ya», el libro espera (sql/130); la
+ * plata queda «Pendiente de devolución» en el acto.
  * `seco`: hace TODO igual y lo deshace ⇒ dice si se puede ANTES de tocar Tienda Nube (16-dic: el 7773 cambió allá y acá ⛔).
  * @param {import('pg').ClientBase} db
  * @param {{ venta_id: string, motivo: string, usuario: string, ref?: string,
@@ -279,7 +281,7 @@ export async function corregirProductos(db, e, { seco = false } = {}) {
   if (tn && !tn.ok) return tn
   await db.query('begin')
   try {
-    const r = await productosDentro(db, { venta_id: e.venta_id, motivo, usuario, ref, sacar, agregar, tn: tn?.tn ?? null })
+    const r = await productosDentro(db, { venta_id: e.venta_id, motivo, usuario, ref, sacar, agregar, tn: tn?.tn ?? null, ml: e.ml ?? null })
     await db.query(r.ok && !seco ? 'commit' : 'rollback')
     return r
   } catch (x) {
@@ -288,7 +290,7 @@ export async function corregirProductos(db, e, { seco = false } = {}) {
   }
 }
 
-async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agregar, tn = null }) {
+async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agregar, tn = null, ml = null }) {
   const [v] = await q(db, 'select * from venta where id = $1 for update', [venta_id])
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   if (ref) {
@@ -302,7 +304,8 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   const [c] = await q(db, `select exists (select 1 from venta where venta_original_id = $1 and estado = 'confirmada') as hay`, [v.id])
   if (c.hay) return falla('CON_CAMBIO', `La venta ${v.numero} ya tuvo un cambio: los productos ya no se corrigen acá`)
   if (tn && v.origen !== 'tn') return falla('NO_ES_DE_LA_TIENDA', `La venta ${v.numero} no es de Tienda Nube`)
-  if (!tn && (v.origen === 'tn' || v.origen === 'ml')) return falla('DE_LA_TIENDA', `La venta ${v.numero} es de ${v.origen === 'tn' ? 'Tienda Nube' : 'Mercado Libre'}: se corrige el pedido allá`)
+  if (ml && v.origen !== 'ml') return falla('NO_ES_DE_LA_TIENDA', `La venta ${v.numero} no es de Mercado Libre`)
+  if (!tn && !ml && (v.origen === 'tn' || v.origen === 'ml')) return falla('DE_LA_TIENDA', `La venta ${v.numero} es de ${v.origen === 'tn' ? 'Tienda Nube' : 'Mercado Libre'}: se corrige el pedido allá`)
   if (v.origen === 'mayorista') return falla('ES_MAYORISTA', `La venta ${v.numero} es mayorista: el pedido se cambia desde el panel`)
   const [cta] = await q(db, `select exists (select 1 from cuenta_movimiento where ref = $1) as hay`, [`venta:${v.id}`]).catch(() => [{ hay: false }])
   if (cta.hay) return falla('A_CUENTA', `La venta ${v.numero} dejó algo a cuenta: todavía no se corrige acá`)
@@ -352,9 +355,16 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   const diferencia = pesos(totalDespues - cobrado)
   const [k] = await q(db, `insert into venta_correccion (empresa_id, marca, venta_id, motivo, total_antes, total_despues, cobrado, diferencia, prueba, usuario, tipo, ref, detalle)
     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'productos', $11, $12::jsonb) returning id::text`,
-  [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, pesos(cobrado), diferencia, v.prueba, usuario, ref, tn ? JSON.stringify(tn.detalle) : null])
+  [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, pesos(cobrado), diferencia, v.prueba, usuario, ref,
+    // `cambio_tn`: la marca que leen la diferencia (`diferencia.core.mjs`) y su vista (sql/126).
+    tn ? JSON.stringify(tn.detalle) : ml ? JSON.stringify({ cambio_tn: true, ml: { pack: String(ml.pack), orden: String(ml.orden), vuelta: ml.vuelta } }) : null])
   // TN de después del corte: el libro lo mueve el ARMADO del pedido (TN avisa la edición ⇒ `lib/tn/armado.mjs`), ⛔ la corrección.
-  const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, tn ? { mueveLibro: mueveStock(v) } : {})
+  const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, tn ? { mueveLibro: mueveStock(v) } : ml ? { mueveLibro: ml.vuelta === 'ya' } : {})
+  if (ml) {
+    if (ml.vuelta !== 'ya' && !v.prueba) await q(db, 'insert into venta_correccion_vuelta (correccion_id, venta_id, vuelta) values ($1, $2, $3)', [k.id, v.id, ml.vuelta])
+    if (diferencia < -0.01) await q(db, `insert into venta_diferencia (empresa_id, marca, venta_id, que, monto, ref, usuario, prueba) values ($1, $2, $3, 'pide_plata', $4, $5, $6, $7)`,
+      [v.empresa_id, v.marca, v.id, -diferencia, `${ref ?? k.id}:plata`, usuario, v.prueba])
+  }
   // «Sin stock» (Bruno 13-dic: «en principio resta lo que falto» · «del lugar donde vende»): lo que salió ⛔ existe ⇒ sale del libro
   // con un ajuste APLICADO en el DEPÓSITO DE LA VENTA, en esta transacción (`lib/stock/sin-stock.mjs`: queda en 0, ⛔ en negativo). La de prueba ⛔ ajusta.
   let ajuste = null

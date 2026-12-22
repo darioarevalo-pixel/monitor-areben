@@ -94,6 +94,7 @@ describe('ventasARecibir (la lectura)', () => {
     const pg = {
       query: async (sql: string) => {
         consultas.push(sql)
+        if (sql.includes('to_regclass')) return { rows: [{ hay: false }] }
         if (sql.includes('venta_vuelta_pendiente')) return { rows: [{ id: 'v1', numero: 33745, marca: 'bdi', deposito: 'deposito', motivo: 'x', anulada_en: new Date('2026-11-16T15:00:00Z'), cliente: null, pedido: 22542 }] }
         return { rows: [{ id: 'l1', venta_id: 'v1', product_id: '1', size_id: '2', sku: 'S', barcode: null, cantidad: 1, costo: 10 }, { id: 'l9', venta_id: 'otra', product_id: '1', size_id: '2', sku: 'S', barcode: null, cantidad: 1, costo: 10 }] }
       },
@@ -104,5 +105,18 @@ describe('ventasARecibir (la lectura)', () => {
     expect(r[0].atrasada).toBe(true)
     expect(r[0].lineas.map((l: { id: string }) => l.id)).toEqual(['l1'])
     expect(consultas[0]).toContain("p.vuelta = 'a_recibir' and not v.prueba")
+  })
+})
+
+describe('un producto sacado de un carrito de Mercado Libre (22-dic)', () => {
+  it('se lista por su corrección aunque no haya ventas anuladas, y dice si está empaquetado', async () => {
+    const pg = { query: async (sql: string) => {
+      if (sql.includes('to_regclass')) return { rows: [{ hay: true }] }
+      if (sql.includes('from venta_correccion_vuelta')) return { rows: [{ id: 'k1', vuelta: 'a_desarmar', numero: 34900, marca: 'bdi', deposito: 'deposito_minorista', motivo: 'Cancelado en Mercado Libre', creada_en: new Date('2026-12-10T12:00:00Z'), cliente: 'Ana', lineas: [{ id: 'l1', product_id: '1', size_id: '2', sku: 'S', barcode: null, cantidad: 1, costo: 10 }] }] }
+      return { rows: [] }
+    } }
+    const [v] = await ventasARecibir(pg as never, Date.parse('2026-12-20T12:00:00Z'))
+    expect(v).toMatchObject({ id: 'k1', correccionId: 'k1', empaquetado: true, numero: 34900, pedido: null, dias: 10, atrasada: true })
+    expect(v).not.toHaveProperty('vuelta')
   })
 })

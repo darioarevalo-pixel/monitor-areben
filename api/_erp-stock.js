@@ -68,6 +68,7 @@ async function paquetesDe(pg, marca) {
 /**
  * Las ventas anuladas que esperan que el producto vuelva («a recibir», motor sql/028), ⛔ las de prueba: con el pedido de TN,
  * la clienta, el motivo y cada producto con su costo de la venta (el gasto si ⛔ vuelve). `atrasada` = más de 7 días (Bruno 12-dic).
+ * + (22-dic, Darío) `sacadosARecibir`: UN producto cancelado de un carrito de Mercado Libre; la venta sigue en pie.
  */
 export async function ventasARecibir(pg, ahora = Date.now()) {
   const ventas = (await pg.query(`select v.id::text as id, v.numero::int as numero, v.marca, v.deposito, a.motivo, a.anulada_en,
@@ -76,14 +77,38 @@ export async function ventasARecibir(pg, ahora = Date.now()) {
     left join cliente c on c.id = v.cliente_id
     left join tn_orden o on v.origen = 'tn' and o.tienda = split_part(v.origen_ref, ':', 1) and o.tn_id::text = split_part(v.origen_ref, ':', 2)
     where p.vuelta = 'a_recibir' and not v.prueba order by a.anulada_en`)).rows
-  if (!ventas.length) return []
+  const sacados = await sacadosARecibir(pg, ahora)
+  if (!ventas.length) return sacados
   const lineas = (await pg.query(`select id::text as id, venta_id::text as venta_id, product_id::text as product_id, size_id::text as size_id, sku, barcode,
-      cantidad::int as cantidad, coalesce(costo_unitario, 0)::float as costo
-    from venta_linea where venta_id = any($1::uuid[]) and cantidad > 0 order by venta_id, n`, [ventas.map((v) => v.id)])).rows
-  return ventas.map((v) => {
+      quedan::int as cantidad, coalesce(costo_unitario, 0)::float as costo
+    from (select l.*, l.cantidad + coalesce((select sum(d.cantidad) from venta_linea d where d.linea_origen_id = l.id and d.venta_id = l.venta_id), 0) as quedan
+      from venta_linea l where l.venta_id = any($1::uuid[]) and l.cantidad > 0) l
+    where quedan > 0 order by venta_id, n`, [ventas.map((v) => v.id)])).rows
+  return [...sacados, ...ventas.map((v) => {
     const anulada = v.anulada_en ? new Date(v.anulada_en).toISOString() : null
     const dias = diasDesde(anulada, ahora)
     return { ...v, anulada_en: anulada, dias, atrasada: atrasada(dias), lineas: lineas.filter((l) => l.venta_id === v.id) }
+  })]
+}
+
+/**
+ * Lo que se SACÓ de una venta y todavía no volvió (motor sql/130): el producto cancelado de un carrito de Mercado Libre. `id` es el de la
+ * corrección (`correccionId`), ⛔ el de la venta; `empaquetado`: el paquete no salió, se saca de ahí. Sin la 130, ninguno.
+ */
+async function sacadosARecibir(pg, ahora) {
+  const [t] = (await pg.query(`select to_regclass('venta_correccion_vuelta') is not null as hay`)).rows
+  if (!t?.hay) return []
+  const filas = (await pg.query(`select w.correccion_id::text as id, w.vuelta, v.numero::int as numero, v.marca, v.deposito, k.motivo, w.creada_en, c.nombre as cliente,
+      (select jsonb_agg(jsonb_build_object('id', l.id::text, 'product_id', l.product_id::text, 'size_id', l.size_id::text, 'sku', l.sku, 'barcode', l.barcode,
+          'cantidad', -l.cantidad, 'costo', coalesce(l.costo_unitario, 0)) order by l.n)
+        from venta_correccion_renglon r join venta_linea l on l.id = r.venta_linea_id where r.correccion_id = w.correccion_id and l.cantidad < 0) as lineas
+    from venta_correccion_vuelta w join venta v on v.id = w.venta_id join venta_correccion k on k.id = w.correccion_id
+    left join cliente c on c.id = v.cliente_id
+    where w.resuelta_en is null and not v.prueba order by w.creada_en`)).rows
+  return filas.map(({ vuelta, creada_en, lineas, ...f }) => {
+    const desde = new Date(creada_en).toISOString()
+    const dias = diasDesde(desde, ahora)
+    return { ...f, pedido: null, correccionId: f.id, empaquetado: vuelta === 'a_desarmar', anulada_en: desde, dias, atrasada: atrasada(dias), lineas: lineas || [] }
   })
 }
 
