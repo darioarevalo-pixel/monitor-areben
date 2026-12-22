@@ -101,7 +101,7 @@ export function LineasPublicidad({ persona, usado, sobra }: { persona: string; u
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], fontSize: font.md, color: color.brand }}>
         <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{persona.trim() ? `A favor de ${persona.trim()}` : 'A favor'}</span>
-        <b style={{ fontVariantNumeric: 'tabular-nums' }}>{usado == null ? '—' : `−${plata(usado)}`}</b>
+        <b style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{usado == null ? '—' : `−${plata(usado)}`}</b>
       </div>
       {sobra != null && sobra > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2], fontSize: font.sm }}>
@@ -122,7 +122,7 @@ export function AparteDelCanje({ otros, onBonificar, trabajando }: { otros: { i:
       {otros.map((o) => (
         <div key={o.i} style={{ display: 'flex', alignItems: 'center', gap: space[2], fontSize: font.sm }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: color.ink2 }}>{o.nombre}</span>
-          <b style={{ fontVariantNumeric: 'tabular-nums', color: o.bonificar ? color.successInk : color.ink }}>{o.bonificar ? 'Bonificado' : `Se cobra ${plata(o.importe)}`}</b>
+          <b style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: o.bonificar ? color.successInk : color.ink }}>{o.bonificar ? 'Bonificado' : `Se cobra ${plata(o.importe)}`}</b>
           <Button size="sm" variant="outline" disabled={trabajando} onClick={() => onBonificar(o.i, !o.bonificar)}>
             {o.bonificar ? 'Cobrar' : 'Bonificar'}
           </Button>

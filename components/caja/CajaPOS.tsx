@@ -1516,7 +1516,9 @@ function POS() {
   const gnOk = gnSenal ? gnSenal.ok : sinLlegar === 0
   // 🔴 La caja del EVENTO sólo vende Stunned, al ERP: ahí ⛔ hay Gestión Nube que nombrar (Bruno 29-oct: «que sea conectado o algo así»).
   const enEvento = puestoCaja() === 'evento'
-  const gnPorque = enEvento ? (sinLlegar ? `${sinLlegar} cobradas sin llegar a Areben Gestión.` : 'Sin ventas pendientes.') : gnSenal ? `Gestión Nube: ${gnSenal.que}.` : sinLlegar ? `Gestión Nube: ${sinLlegar} cobradas sin llegar.` : 'Gestión Nube: sin ventas pendientes.'
+  // Con la marca ya en el ERP, las ventas van ahí: el cartel de la cabecera lo nombra (Bruno, 22-dic).
+  const sistema = enEvento || (config?.erp_lineas ?? []).includes(storeCaja()) ? 'Areben Gestión' : 'Gestión Nube'
+  const gnPorque = enEvento ? (sinLlegar ? `${sinLlegar} cobradas sin llegar a Areben Gestión.` : 'Sin ventas pendientes.') : gnSenal ? `${sistema}: ${gnSenal.que}.` : sinLlegar ? `${sistema}: ${sinLlegar} cobradas sin llegar.` : `${sistema}: sin ventas pendientes.`
   const subtotalFilas = filas ? filas.reduce((s, f) => s + f.importe, 0) : null
 
 
@@ -1538,9 +1540,9 @@ pendientes
   const avisoSinLlegarJSX =
     sinLlegar > 0 && (
             <Notice tone="danger">
-              Cobradas sin llegar a {enEvento ? 'Areben Gestión' : 'Gestión Nube'}: {sinLlegar}.{' '}
+              Cobradas sin llegar a {sistema}: {sinLlegar}.{' '}
               {rechazadas > 0
-                ? `${rechazadas === 1 ? 'Una la rechazó' : `${rechazadas} las rechazó`} {enEvento ? 'Areben Gestión' : 'Gestión Nube'}: revisar desde la pestaña Caja.`
+                ? `${rechazadas === 1 ? 'Una la rechazó' : `${rechazadas} las rechazó`} {sistema}: revisar desde la pestaña Caja.`
                 : 'Se reintentan solas cada 3 min mientras el POS está abierto.'}
             </Notice>
     )
@@ -2206,7 +2208,7 @@ pendientes
               <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Caja {MARCA_CAJA.nombre}</span>
             </span>
             <span className={`pm-gn${gnOk ? '' : ' off'}`} title={gnPorque} role="status">
-              {enEvento ? (gnOk ? 'Conectado' : 'Sin conexión') : gnOk ? 'Gestión Nube' : 'GN sin respuesta'}
+              {enEvento ? (gnOk ? 'Conectado' : 'Sin conexión') : gnOk ? sistema : `${sistema} sin respuesta`}
             </span>
             <button type="button" className="pm-ic" onClick={() => setMenuMovil(true)} aria-label="Más opciones" title="Más opciones" style={{ height: 44 }}>
               <Icono nombre="puntos" size={22} />
@@ -2244,7 +2246,7 @@ pendientes
             {enFalla ? (
               <span style={{ color: color.mut, fontSize: font.sm }}>Sin mail, sin descuento y sin forma de pago: no se cobra.</span>
             ) : (
-            <Card style={{ display: 'grid', gap: space[2], padding: space[3] }}>
+            <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: space[2], padding: space[3] }}>
               <Field label="Mail para el ticket (opcional)">
                 <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
               </Field>
@@ -2361,7 +2363,7 @@ pendientes
           {turno ? `caja abierta desde ${horaAr(turno.abierto_en)} · ${turno.abierto_por ?? ''}` : 'sin caja abierta'}{soloMirar ? ' · vista previa' : ''}
         </span>
         <span className={`pos-gn${gnOk ? '' : ' off'}`} title={gnPorque} role="status">
-          {enEvento ? (gnOk ? 'Conectado' : 'Sin conexión') : gnOk ? 'Gestión Nube' : 'Gestión Nube sin respuesta'}
+          {enEvento ? (gnOk ? 'Conectado' : 'Sin conexión') : gnOk ? sistema : `${sistema} sin respuesta`}
         </span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center' }}>
           <button
@@ -2476,7 +2478,7 @@ pendientes
               {renglonesJSX}
             </div>
             {/* El pie SIEMPRE a la vista (prototipo del 6-oct): con el pedido vacío, TOTAL $0 y el cobro apagado. */}
-            <div style={{ flexShrink: 0, display: 'grid', gap: space[2], padding: `${space[3]}px ${space[4]}px ${space[4]}px`, borderTop: `1px solid ${color.line}`, background: color.bg }}>
+            <div style={{ flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: space[2], padding: `${space[3]}px ${space[4]}px ${space[4]}px`, borderTop: `1px solid ${color.line}`, background: color.bg }}>
                 <Field label="Mail para el ticket (opcional)">
                   <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} />
                 </Field>
