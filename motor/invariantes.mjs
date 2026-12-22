@@ -11,7 +11,7 @@
  */
 
 /** Lo que cada regla necesita para poder evaluarse: si falta una tabla, la regla se OMITE y la corrida lo dice. */
-const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio' }
+const T = { venta: 'venta', linea: 'venta_linea', producto: 'producto', anulacion: 'venta_anulacion', pendiente: 'venta_vuelta_pendiente', variante: 'variante', deposito: 'deposito', transferencia: 'stock_transferencia', transferenciaRenglon: 'stock_transferencia_renglon', cheque: 'cheque', chequeEvento: 'cheque_evento', factura: 'venta_factura', cambioEnvio: 'cambio_envio', devolucionCompra: 'devolucion_compra' }
 // 🎁 La línea de una GIFT CARD (sql/120) ⛔ mueve el libro a propósito: ⛔ falta su movimiento al venderla ni al anularla.
 const NO_ES_GIFT = `not exists (select 1 from producto gp where gp.id = l.product_id and to_jsonb(gp) ->> 'clase' = 'gift_card')`
 
@@ -19,7 +19,11 @@ const NO_ES_GIFT = `not exists (select 1 from producto gp where gp.id = l.produc
 // La venta de TN de después del corte ⛔ mueve: lo mueve el armado del pedido (`detalle.stock_por_armado`, Bruno 16-nov).
 const VENTA_QUE_MUEVE = `not v.prueba and v.gn_sale_id is null and coalesce(v.detalle->>'gn_sale_id', '') = '' and v.origen <> 'gn' and coalesce(v.detalle->>'stock_por_armado', '') <> 'true'`
 /** Lo que vuelve de un cambio con envío (sql/121): su movimiento es del cambio, ⛔ de una venta. Lo mira `cambio_recibido_sin_stock`. */
-const DE_CAMBIO_ENVIO = `coalesce(m.grupo, '') like 'cambio-envio:%'`
+const DE_CAMBIO_ENVIO_SOLO = `coalesce(m.grupo, '') like 'cambio-envio:%'`
+/** Lo que vuelve de una DEVOLUCIÓN de una compra ya recibida (sql/127): igual, entra aparte. Lo mira `devolucion_recibida_sin_stock`. */
+const DE_DEVOLUCION_COMPRA = `coalesce(m.grupo, '') like 'devolucion-compra:%'`
+/** Lo que entra con `cambio_entra` sin una venta de cambio detrás: un cambio con envío o una devolución. */
+const DE_CAMBIO_ENVIO = `(${DE_CAMBIO_ENVIO_SOLO} or ${DE_DEVOLUCION_COMPRA})`
 const TIPOS_DE_VENTA = `('venta', 'cambio_entra', 'cambio_sale')`
 
 /**
@@ -151,7 +155,22 @@ export const REGLAS = [
             select 'cambio-envio:' || c.id as grupo, sum(l.cantidad)::int as n from cambio_envio c join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'sale'
             where not c.prueba and to_jsonb(c)->>'recibido_estado' = 'vender' group by 1
           ), libro as (
-            select m.grupo, sum(m.cantidad)::int as n from stock_movimiento m where m.tipo = 'cambio_entra' and ${DE_CAMBIO_ENVIO} group by 1
+            select m.grupo, sum(m.cantidad)::int as n from stock_movimiento m where m.tipo = 'cambio_entra' and ${DE_CAMBIO_ENVIO_SOLO} group by 1
+          )
+          select coalesce(e.grupo, b.grupo) as ref, 'entraron ' || coalesce(b.n, 0) || ' en vez de ' || coalesce(e.n, 0) as detalle
+          from esperado e full join libro b on b.grupo = e.grupo where coalesce(e.n, 0) <> coalesce(b.n, 0)`,
+  },
+  {
+    id: 'devolucion_recibida_sin_stock',
+    titulo: 'Una devolución cuyo producto llegó bien y no entró al stock (o entró de más)',
+    gravedad: 'falla',
+    necesita: [T.devolucionCompra],
+    // Sólo lo que llegó BIEN entra; usado o con falla va a un ajuste. La de prueba ⛔ mueve.
+    sql: `with esperado as (
+            select 'devolucion-compra:' || d.id as grupo, sum(l.cantidad)::int as n from devolucion_compra d join devolucion_compra_linea l on l.devolucion_id = d.id
+            where not d.prueba and d.recibido->>'como' = 'bien' group by 1
+          ), libro as (
+            select m.grupo, sum(m.cantidad)::int as n from stock_movimiento m where m.tipo = 'cambio_entra' and ${DE_DEVOLUCION_COMPRA} group by 1
           )
           select coalesce(e.grupo, b.grupo) as ref, 'entraron ' || coalesce(b.n, 0) || ' en vez de ' || coalesce(e.n, 0) as detalle
           from esperado e full join libro b on b.grupo = e.grupo where coalesce(e.n, 0) <> coalesce(b.n, 0)`,

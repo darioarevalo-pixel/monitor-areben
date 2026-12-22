@@ -736,6 +736,8 @@ export async function extraDeVenta({ marca, id }, deps = {}) {
     cobroEnEntrega: v.detalle?.entrega ? { entrego: v.detalle.entrega.entrego ?? null, fecha: v.detalle.entrega.fecha ?? null, formaPago: v.detalle.entrega.forma_pago ?? null, porVerificar: v.detalle.entrega.por_verificar === true } : null,
     tn: o ? { numero: o.numero, estado: o.estado, envioTipo: v.detalle?.cobro_erp?.retira_local ? 'pickup' : o.envio_tipo, creadaEn: o.creada_en, actualizadaEn: o.actualizada_en, link: ADMIN[o.tienda] ? `${ADMIN[o.tienda]}/orders/${o.tn_id}` : null } : null,
     facturas, cuentas, ...destinos, ...delMotor,
+    // ¿Es un cambio de la Caja? (`api/_erp.js` le suma `cobroCambio`, motor sql/128).
+    cambioDeCaja: v.tipo === 'cambio' && v.origen === 'caja',
   }
 }
 

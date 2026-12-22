@@ -17,7 +17,7 @@ import { usePantallaAngosta } from '@/lib/movil'
 import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
-  leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, corregirPrecioDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
+  leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
   accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type FallaEnvio, type Redespacho, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, descuentoDeLinea, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
@@ -26,8 +26,8 @@ import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { CancelarVenta } from './CancelarVenta'
-import { CorregirProductos } from './CorregirProductos'
 import { CorregirCuenta } from './CorregirCuenta'
+import { VentanaCobros } from './VentanaCobros'
 import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, noEsEste, usePagosPosibles, type QueVentana } from './DiferenciaVenta'
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
@@ -130,8 +130,6 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const fotoDe = useFotoTN(fila.linea)
   const [error, setError] = useState<string | null>(null)
   const [anulando, setAnulando] = useState(accionInicial === 'anular')
-  const [corrigiendo, setCorrigiendo] = useState(false)
-  const [corrigiendoProductos, setCorrigiendoProductos] = useState(false)
   // Corregir el MEDIO (29-oct, Bruno: lo hace el local): eligió «Efectivo» en Tienda Nube y pagó con tarjeta ⇒ el cierre de la
   // Caja esperaría ese efectivo. ⛔ Mueve plata ni cambia el monto: cambia por dónde entró.
   const [medioAbierto, setMedioAbierto] = useState(false)
@@ -143,9 +141,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const [montoNuevo, setMontoNuevo] = useState('')
   const [motivoMonto, setMotivoMonto] = useState('')
   const [cuentaReal, setCuentaReal] = useState('')
+  // «Cobros» (Bruno 21-dic): la ventana con lo cobrado; desde ahí se abren las correcciones (antes, en el «⋯»). Productos y precio
+  // pasaron a «Editar». En un cambio de la Caja, la bonificación y el cobro también van por «Editar»; cambiarle la FORMA de pago
+  // todavía ⛔ (el motor corrige el monto, ⛔ el medio).
+  const [cobrosAbierto, setCobrosAbierto] = useState(false)
   const puedeErp = usePuedeErp(marca)
-  const [precios, setPrecios] = useState<Record<number, string>>({})
-  const [motivoPrecio, setMotivoPrecio] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const { confirmar } = useConfirmar()
   const esPedido = fila.kind === 'pedido'
@@ -310,30 +310,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     }, 'No se pudo registrar la devolución.')
   }
 
-  // Precio vigente de cada línea = el de la última corrección (el motor las guarda aparte: la venta ⛔ se edita).
   const corr = extra?.correcciones
-  const vigente = (n: number, original: number) => {
-    for (let i = (corr?.correcciones.length ?? 0) - 1; i >= 0; i--) {
-      const l = corr!.correcciones[i].lineas.find((x) => x.n === n)
-      if (l) return l.precio_despues
-    }
-    return original
-  }
-  const abrirCorregir = () => {
-    setPrecios(Object.fromEntries((ficha?.lineas ?? []).filter((l) => !l.devuelta).map((l) => [l.n, String(vigente(l.n, l.precio))])))
-    setMotivoPrecio('')
-    setCorrigiendo(true)
-  }
-  const nuevos = (ficha?.lineas ?? []).filter((l) => !l.devuelta).map((l) => ({ n: l.n, precio: Number(String(precios[l.n] ?? '').replace(',', '.')), antes: vigente(l.n, l.precio) }))
-  const cambian = nuevos.filter((x) => Number.isFinite(x.precio) && x.precio >= 0 && x.precio !== x.antes)
-  const preciosMalos = nuevos.some((x) => !Number.isFinite(x.precio) || x.precio < 0)
-  const confirmarCorregir = () => correr(async () => {
-    const r = await corregirPrecioDeVenta(marca, fila.id, motivoPrecio, cambian.map((x) => ({ n: x.n, precio: x.precio })))
-    setCorrigiendo(false)
-    const d = r.correccion.diferencia
-    if (r.correccion.cuenta?.length) { onCambio('Precio corregido y cargado en la cuenta.'); return }
-    onCambio(d === 0 ? 'Precio corregido.' : d > 0 ? `Precio corregido: faltan cobrar ${plata(d)}.` : `Precio corregido: sobran ${plata(-d)}.`)
-  }, 'No se pudo corregir el precio.')
 
   // Adónde fue la plata: la cuenta REAL que dice la ruta de ERP › Cuentas para el medio en este canal (⛔ las cuentas de GN), u
   // otra elegida como excepción (Bruno 29-oct: el TN #135 eligió efectivo y transfirió al alias del local).
@@ -370,19 +347,24 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   }
 
   const debe = fila.saldo > 0 && !esPedido && !faltaDif
+  const esCambioCaja = fila.tipo === 'cambio' && fila.origen === 'caja'
+  const cc = extra?.cobroCambio ?? null
+  // Lo que se corrige desde «Cobros», con los MISMOS permisos que tenían en el «⋯».
+  const accionesCobros = {
+    ...(debe && puedeErp('cobrar') ? { registrar: () => { setCobrosAbierto(false); abrirVentana('cobro') } } : {}),
+    ...(esCambioCaja
+      ? {}
+      : puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && extra ? { forma: () => { setCobrosAbierto(false); setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } } : {}),
+    ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && ficha ? { monto: () => { setCobrosAbierto(false); setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } } : {}),
+    // Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150).
+    ...(puedeErp('corregir-medio') && !fila.anulada && fila.facturada && fila.tipo === 'venta' && extra?.cobros?.length && cuentasReales.length ? { cuenta: () => { setCobrosAbierto(false); setCuentaAbierta(true) } } : {}),
+  }
   const v = ficha?.venta
   const menu: AccionMenu[] = esPedido ? [] : [
     ...(puedeErp('facturar-venta') && ficha?.facturada && v?.estado === 'anulada' && !ficha.acreditadaEntera ? [{ key: 'nc', label: 'Hacer nota de crédito', icono: 'factura' as const, tone: 'danger' as const, onClick: () => void hacerNC() }] : []),
     ...(puedeErp('facturar-venta') && !fila.facturada && !fila.anulada && fila.tipo === 'venta' ? [{ key: 'fac', label: 'Facturar', icono: 'factura' as const, onClick: () => irACaja('factura', fila.id) }] : []),
     // «Facturar a otra empresa» (Darío 21-dic): la misma ventana de Facturar, que con la venta ya facturada lo ofrece.
     ...(puedeErp('facturar-venta') && fila.facturada && !fila.anulada && fila.tipo === 'venta' ? [{ key: 'fac-otra', label: 'Facturar a otra empresa', icono: 'factura' as const, onClick: () => irACaja('factura', fila.id) }] : []),
-    // Corregir precio y forma de pago usan lo de `venta-extra` (correcciones, cuentas reales): esperan a que llegue.
-    ...(puede.corregir && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'precio', label: 'Corregir precio…', icono: 'lapiz' as const, disabled: !extra || !ficha, onClick: abrirCorregir }] : []),
-    ...(puede.corregirProductos && puedeErp('corregir-precio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && !['tn', 'ml', 'mayorista'].includes(fila.origen) ? [{ key: 'productos', label: 'Corregir productos…', icono: 'lapiz' as const, onClick: () => setCorrigiendoProductos(true) }] : []),
-    ...(puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'medio', label: 'Corregir forma de pago…', icono: 'pesos' as const, disabled: !extra, onClick: () => { setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } }] : []),
-    // Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150).
-    ...(puedeErp('corregir-medio') && !fila.anulada && fila.facturada && fila.tipo === 'venta' && extra?.cobros?.length && cuentasReales.length ? [{ key: 'cuenta', label: 'Cambiar cuenta…', icono: 'pesos' as const, onClick: () => setCuentaAbierta(true) }] : []),
-    ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' ? [{ key: 'monto', label: 'Corregir monto del cobro…', icono: 'pesos' as const, disabled: !ficha, onClick: () => { setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } }] : []),
   ]
   // «Cancelar» (Bruno 14-dic): rojo de borde y separado; se apaga si el pedido ya salió (es una devolución) o si ⛔ se puede anular.
   const frenoCancelar = fila.anulada ? null : ficha?.puedeAnular ?? (SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null)
@@ -422,7 +404,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           : dif?.estado === 'a_devolver' && cobraDif ? { label: 'Devolver la plata', onClick: () => abrirDif('plata') }
           : dif?.estado === 'pendiente_devolucion' && puedeErp('registrar-devolucion') ? { label: 'Registrar devolución', onClick: () => abrirDif('devuelta') } : undefined,
         otra: puedeErp('editar-venta') ? { label: 'Editar', disabled: fila.anulada, onClick: () => abrirVentana('editar') } : undefined,
-        mas: [...verEnTn, ...masEnvio, ...masFalla, ...masRed, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
+        mas: [...verEnTn, { key: 'cobros', label: 'Cobros', icono: 'pesos' as const, disabled: !ficha, onClick: () => setCobrosAbierto(true) }, ...masEnvio, ...masFalla, ...masRed, ...(dif?.estado === 'a_devolver' && cobraDif ? [{ key: 'saldo', label: `Dejar saldo a favor · ${plata(dif.favor!.lista)}`, icono: 'pesos' as const, onClick: () => abrirDif('saldo') }] : []), ...(puedeErp('cambiar') && !enCambio ? [{ key: 'cambio', label: 'Cambiar producto', icono: 'cambios' as const, disabled: fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha) || !!cerradoTN, hint: cerradoTN ?? undefined, onClick: cambiar }] : []), ...menu,
           ...(puedeRegistrarDev ? [{ key: 'devolucion', label: 'Registrar devolución', icono: 'pesos' as const, onClick: () => void registrarDev() }] : []),
           ...(puedeCancelar ? [{ key: 'cancelar', label: 'Cancelar', icono: 'anular' as const, tone: 'danger' as const, disabled: !ficha || !dev || !!frenoCancelar, hint: frenoCancelar ?? undefined, onClick: () => setAnulando(true) }] : [])],
       }
@@ -520,6 +502,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           {EMPAQUETADO.includes(fila.estadoKey) && <span className="pill t-ne" title={cerradoTN}><I k="caja" />Empaquetado</span>}
         </> : <button type="button" className="b suave" disabled={fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
         {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
+        {!esPedido && <button type="button" className="b" disabled={!ficha} onClick={() => setCobrosAbierto(true)}><I k="plata" c="ic16" />Cobros</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
         {puedeCancelar && <><span style={{ flex: 1 }} />
           <button type="button" className="b ro" disabled={!ficha || !dev || !!frenoCancelar} title={frenoCancelar ?? undefined} onClick={() => setAnulando(true)}><I k="anular" c="ic16" />Cancelar</button></>}
@@ -696,29 +679,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           renglon={(l, extra) => <Producto nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe} marcas={extra} />}
           onCambiarProducto={pedidoTN && puedeErp('cambiar') && !cerradoTN ? () => { setAnulando(false); cambiar() } : null} />
       )}
-      <Modal
-        abierto={corrigiendo} onCerrar={() => setCorrigiendo(false)} titulo={`Corregir el precio de la venta ${fila.ref}`}
-        pie={<>
-          <Button variant="outline" onClick={() => setCorrigiendo(false)}>Cancelar</Button>
-          <Button disabled={trabajando || !cambian.length || preciosMalos || motivoPrecio.trim().length < MOTIVO_MINIMO} onClick={() => void confirmarCorregir()}>Corregir precio</Button>
-        </>}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
-          {fila.facturada && <Notice tone="neutral">Con factura no se puede: va nota de crédito.</Notice>}
-          {(ficha?.lineas ?? []).filter((l) => !l.devuelta).map((l) => (
-            <Field key={l.id} label={`${l.nombre ?? 'Sin nombre'} · variante ${l.talleNombre ?? l.talle} · ${l.cantidad} u.`} hint={`Ahora: ${plata(vigente(l.n, l.precio))}`}>
-              <input className="mo-input" inputMode="decimal" value={precios[l.n] ?? ''} onChange={(e) => setPrecios({ ...precios, [l.n]: e.target.value })} />
-            </Field>
-          ))}
-        </div>
-        <Field label="Motivo" required>
-          <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivoPrecio} onChange={(e) => setMotivoPrecio(e.target.value)} />
-        </Field>
-      </Modal>
-      {ficha && corrigiendoProductos && (
-        <CorregirProductos marca={marca} fila={fila} ficha={ficha} abierto={corrigiendoProductos} onCerrar={() => setCorrigiendoProductos(false)}
-          onListo={(aviso) => { setCorrigiendoProductos(false); onCambio(aviso) }} />
-      )}
+      {cobrosAbierto && ficha && <VentanaCobros fila={fila} ficha={ficha} cc={esCambioCaja ? cc : null} acciones={accionesCobros} onCerrar={() => setCobrosAbierto(false)} />}
       {cuentaAbierta && extra?.cobros?.length ? (
         <CorregirCuenta marca={marca} ventaId={fila.id} ventaRef={fila.ref} cobros={extra.cobros} cuentas={cuentasReales} nombreDe={nombreReal}
           onCerrar={() => setCuentaAbierta(false)} onListo={(aviso) => { setCuentaAbierta(false); onCambio(aviso) }} />
