@@ -117,7 +117,7 @@ export function LineasPublicidad({ persona, usado, sobra }: { persona: string; u
 export function AparteDelCanje({ otros, onBonificar, trabajando }: { otros: { i: number; nombre: string; importe: number; bonificar: boolean }[]; onBonificar: (i: number, si: boolean) => void; trabajando: boolean }) {
   if (!otros.length) return null
   return (
-    <div style={{ display: 'grid', gap: space[1] }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: space[1] }}>
       <span style={{ fontSize: font.sm, color: color.mut }}>Aparte del canje</span>
       {otros.map((o) => (
         <div key={o.i} style={{ display: 'flex', alignItems: 'center', gap: space[2], fontSize: font.sm }}>
