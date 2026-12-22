@@ -54,6 +54,7 @@ describe('el núcleo', () => {
 
 // La #32822 (pedido 7722, TOP SQUARE, Zattia): un producto, a preparar, cobrada por Pago Nube.
 let estadoTN: string | null
+let filasML: Record<string, unknown>[] = []
 let venta: Record<string, unknown> | null
 const sqls: string[] = []
 const pg = {
@@ -61,6 +62,8 @@ const pg = {
     sqls.push(sql)
     if (sql.includes('insert into venta_devolucion_pendiente')) return { rowCount: 1, rows: [] }
     if (sql.includes('from venta where id')) return { rows: venta ? [venta] : [] }
+    if (sql.includes("to_regclass('logistica_pedido')")) return { rows: [{ hay: true }] }
+    if (sql.includes('from logistica_pedido')) return { rows: filasML }
     if (sql.includes('from tn_orden')) return { rows: [{ numero: '7722', estado: estadoTN }] }
     if (sql.includes('from venta_linea l')) return { rows: [{ id: L1, product_id: '433', size_id: '7', quedan: 1 }] }
     if (sql.includes('to_regclass')) return { rows: [{ hay: true }] }
@@ -119,6 +122,11 @@ describe('cancelar (el servidor)', () => {
     expect(h.alertas[0]).toMatchObject({ tipo: 'alerta-stock', linea: 'zattia' })
     expect(r).toMatchObject({ ok: true, ajuste: { numero: 81 }, pendiente: { monto: 46791 }, tiendaNube: true })
     expect(sqls.some((s) => s.includes('insert into venta_devolucion_pendiente'))).toBe(true)
+  })
+  it('22-dic, Mercado Libre: despachada ⛔ se cancela aunque el pedido ya figure cancelado', async () => {
+    venta = { ...venta, origen: 'ml', origen_ref: 'ml:2000016' }
+    filasML = [{ estado: 'cancelled', eventos: [{ status: 'dispatched', at: '2026-12-01T10:00:00Z' }, { status: 'cancelled', at: '2026-12-02T10:00:00Z' }], actualizado_en: '2026-12-02T10:00:00Z' }]
+    expect(await pedir({ motivo: 'arrepentimiento', sinStock: [] })).toEqual({ status: 409, error: 'El pedido ya salió.' })
   })
   it('ya salió: ⛔ anula nada', async () => {
     estadoTN = 'entregado'

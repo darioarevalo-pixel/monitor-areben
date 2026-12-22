@@ -14,6 +14,7 @@ import { aLaListaDeLaCaja, armarAnulacion, armarCambio, armarVenta, esCambioSuel
 import { yaCambiadoDeGN } from './cambio-gn.mjs'
 import { VENTA_DE_CAMBIO } from './cambio-envio.core.mjs'
 import { costosDe } from './costo.mjs'
+import { estadoDelPedidoML } from '../ml/envio.mjs'
 import { armarDevolucion, autorizacion, leerDevolucion, pagosDePlata, vueltaDe } from './devolucion.core.mjs'
 import { frena } from '../cuenta/cuenta.core.mjs'
 import { anularCompraDe, cuentaBloqueada, filaCompra, insertarFila } from '../cuenta/libro.mjs'
@@ -595,8 +596,9 @@ async function pagosDe(db, ventaId) {
   return filas.map((p) => ({ cuenta_cobro_id: p.cuenta_cobro_id, medio: p.medio ?? null, cuenta_real_id: p.cuenta_real_id ?? null, cuenta_medio: p.cuenta_medio, monto: Number(p.monto) }))
 }
 
-/** 37a: el estado del pedido de TN de la venta (sql/015), o null si no es de TN o la base ⛔ lo tiene. */
+/** 37a: el estado del pedido de la venta: el de TN (sql/015) o, en Mercado Libre, lo que dijo Logística. null si es otra o ⛔ se sabe. */
 async function estadoDelPedido(db, venta) {
+  if (venta.origen === 'ml') return estadoDelPedidoML((sql, p) => q(db, sql, p), venta.origen_ref)
   if (venta.origen !== 'tn') return null
   const [{ hay }] = await q(db, `select exists (select 1 from information_schema.columns
     where table_schema = current_schema() and table_name = 'tn_orden' and column_name = 'estado') as hay`)

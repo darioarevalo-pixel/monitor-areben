@@ -7,7 +7,9 @@
  * ML), sin SKU, SKU que el ERP ⛔ conoce y la misma variante en dos publicaciones (`repetida`: ⛔ se escribe).
  * 🔑 ML al llegar a 0 (docs de ML, 28-oct): la publicación pasa a `paused` con `sub_status` `out_of_stock` y se REACTIVA
  * SOLA cuando le suben el stock; la pausada por el vendedor (`paused_by_seller`) ⛔ vuelve sola ⇒ el empuje lee también las
- * pausadas POR STOCK (si leyera sólo `active`, la que llegó a 0 quedaba pausada para siempre) y ⛔ toca las pausadas a mano.
+ * pausadas POR STOCK (si leyera sólo `active`, la que llegó a 0 quedaba pausada para siempre).
+ * 🔑 Las pausadas A MANO (Darío 21-dic): se les pone el stock también, y siguen pausadas (docs de ML), para que al reactivarlas ⛔
+ * salgan a vender con el número del día de la pausa. Van en un plan APARTE (`planPausadasML`): ⛔ cuentan para el freno.
  */
 import { DEPOSITOS_ML, variantesML } from '../conciliacion.mjs'
 import { nivelDe } from '../tn/stock.mjs'
@@ -32,6 +34,19 @@ export const ESTADOS_EMPUJE_ML = ['active', 'paused']
 export function entraAlEmpujeML(item) {
   if (item?.status === 'active') return true
   return item?.status === 'paused' && (item.sub_status ?? []).includes('out_of_stock') && !(item.sub_status ?? []).includes('paused_by_seller')
+}
+
+/** La que pausó una persona: recibe el stock, pero ⛔ se reactiva ni cuenta para el freno. */
+export const pausadaAMano = (item) => item?.status === 'paused' && (item.sub_status ?? []).includes('paused_by_seller')
+
+/**
+ * El plan de las pausadas a mano. `repetida` se mira contra TODAS (`items` = las del empuje): la misma variante en una activa y en una
+ * pausada ⛔ se le pone a la pausada, y la activa se escribe igual que siempre (su plan ⛔ ve las pausadas).
+ */
+export function planPausadasML({ items, pausadas, ...resto }) {
+  const ids = new Set(pausadas.map((i) => String(i.id)))
+  const { cambios } = planStockML({ items: [...items, ...pausadas], ...resto })
+  return { cuenta: planStockML({ items: pausadas, ...resto }).cuenta, cambios: cambios.filter((c) => ids.has(String(c.item_id))) }
 }
 
 /**

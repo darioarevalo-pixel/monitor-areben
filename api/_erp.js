@@ -973,6 +973,19 @@ export async function ticketDeVentaErp({ marca, id }) {
   return { cajaVenta, cambioDe: v.tipo === 'cambio' ? (v.detalle && v.detalle.cambio_de) || null : null }
 }
 
+/** El estado del pedido de Mercado Libre de una venta `ml:<pack u orden>`, con la regla del motor (`estadoDeLogisticaML`). */
+async function estadoDeVentaMl(sb, origenRef) {
+  const clave = /^ml:(\d{1,18})$/.exec(String(origenRef || ''))?.[1]
+  if (!clave) return null
+  const { estadoDeLogisticaML } = await import('../motor/ml/envio.mjs')
+  const { data: ordenes, error } = await sb.from('ml_orden').select('orden_id').eq('pack_id', clave)
+  if (error) throw new Error(`ml_orden: ${error.message}`)
+  const { data, error: e2 } = await sb.from('logistica_pedido').select('estado, eventos, actualizado_en').eq('negocio', 'bdi').eq('canal', 'mercadolibre')
+    .in('external_id', [clave, ...(ordenes || []).map((o) => String(o.orden_id))])
+  if (e2) throw new Error(`logistica_pedido: ${e2.message}`)
+  return estadoDeLogisticaML(data)
+}
+
 /**
  * §17 Lo que la ficha lee para anular y desarmar: los pagos con el medio de su cuenta (qué fue plata), el estado del
  * pedido de TN (adónde iría la prenda), lo devuelto (`venta_devolucion`) y si la prenda ya volvió (`venta_vuelta`).
@@ -990,10 +1003,12 @@ async function devolucionDeVenta(sb, f) {
     sb.from('venta_devolucion_pendiente').select('monto, medio, usuario, creada_en, registrada_por, registrada_en').eq('venta_id', f.id).maybeSingle(),
   ])
   if (pagos.error) throw new Error(`venta_pago: ${pagos.error.message}`)
+  // Mercado Libre: si salió o está empaquetado lo dice Logística (la regla del motor, la misma con la que anula).
+  const estadoMl = f.origen === 'ml' ? await estadoDeVentaMl(sb, f.origen_ref) : null
   if (orden.error) throw new Error(`tn_orden: ${orden.error.message}`)
   const plata = pagosDePlata((pagos.data || []).map((p) => ({ monto: Number(p.monto), cuenta_medio: p.cuenta?.medio ?? null }))).reduce((a, p) => a + p.monto, 0)
   return devolucionDeFicha({
-    plata, subtotal: Number(f.subtotal), total: Number(f.total), vueltaSiAnula: vueltaDe(orden.data?.estado ?? null), pin: pinEn(f.marca),
+    plata, subtotal: Number(f.subtotal), total: Number(f.total), vueltaSiAnula: vueltaDe(orden.data?.estado ?? estadoMl), pin: pinEn(f.marca),
     devoluciones: devs.error ? [] : devs.data, volvio: volvio.error ? null : volvio.data, conDevolucion: !devs.error,
     pendiente: pend?.error ? null : pend?.data ?? null,
   })
