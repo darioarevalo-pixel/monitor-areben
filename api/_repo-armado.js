@@ -90,10 +90,10 @@ const sinColumna = (e) => !!e && (e.code === '42703' || e.code === 'PGRST204' ||
 
 /**
  * Los cambios con envío ENVIADOS A PREPARAR y todavía sin preparar (Bruno 18-dic): «genera una orden … descuenta de local, pero si falta para
- * cumplir repone». Con su número («CB-1001»). Apartan la unidad igual que un pedido: `reserva`. Con la salida a Logística apagada ⛔ hay ninguno.
+ * cumplir repone». Con su número («CB-1001»). Apartan la unidad igual que un pedido: `reserva`. Con la salida a Logística de la marca apagada ⛔ hay ninguno.
  */
 async function prendasDeCambios(marca) {
-  if (!cambiosEnLogistica()) return { prendas: [], noLeidas: 0 }
+  if (!cambiosEnLogistica(marca)) return { prendas: [], noLeidas: 0 }
   try {
     const r = await conMotor('zattia', 'Reposición › cambios con envío', async (pg) => ({ filas: (await pg.query(`select c.numero::int, l.sku, l.nombre, l.cantidad::int from cambio_envio c join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'entra'
       where c.marca = $1 and c.estado = 'en_curso' and c.enviado_en is not null and c.preparado_en is null and to_jsonb(c)->>'salio_en' is null order by c.numero, l.n`, [marca])).rows }))
