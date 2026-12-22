@@ -20,10 +20,10 @@ import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorr
 
 type Envio = Exclude<Incidencia['envio'], 'revisar'>
 /** Las filas de otras pantallas (parte 2): de dónde vienen y el botón que las abre allá. ⛔ Se cierran acá. */
-const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho' }
+const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho', devolucion: 'Devolución' }
 /** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla ya la dice (A recibir decía «A recibir» dos veces). */
 const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) ? i.etapa : null].filter(Boolean).join(' · ')
-const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
+const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
 const PATH: Record<string, string> = {
