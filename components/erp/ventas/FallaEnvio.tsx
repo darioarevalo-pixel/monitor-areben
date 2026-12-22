@@ -11,7 +11,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { DEVOLUCIONES, FORMAS_DEVOLUCION, RESPUESTAS, USOS, cancelaFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
+import { DEVOLUCIONES, FORMAS_DEVOLUCION, fechaVenceCupon, RESPUESTAS, USOS, cancelaFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, mensajeGuardado, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
@@ -320,7 +320,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
   const pideMonto = respuesta === 'cupon' || respuesta === 'dinero'
   const traba = !respuesta || (pideMonto && !(m > 0)) || (respuesta === 'dinero' && !!o?.dinero && (m > (o.dinero.techo ?? primera) || (m > primera && !admin)))
   const vence = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('es-AR') }, [])
-  const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) : vence)
+  const fecha = (iso: string | null) => fechaVenceCupon(iso) ?? vence
   const redirige = respuesta === 'enviar' || respuesta === 'local'
   const guardar = async () => {
     if (respuesta === 'enviar') return onEnviarOtro()
@@ -420,15 +420,21 @@ export function CompletarDevolucion({ f, ventaRef, onCerrar, onHecho }: { f: Fal
 
 export type VentanaFalla = 'foto' | 'revisar' | 'ofrecer' | 'responder' | 'devolver'
 /** En la ficha: la falla con sus pasos. */
-export function TarjetaFalla({ f, puede, abrir, onCancelar }: { f: FallaEnvio; puede: (verbo: string) => boolean; abrir: (que: VentanaFalla) => void; onCancelar: (() => void) | null }) {
+export function TarjetaFalla({ f, nombre = null, puede, abrir, onCancelar }: { f: FallaEnvio; nombre?: string | null; puede: (verbo: string) => boolean; abrir: (que: VentanaFalla) => void; onCancelar: (() => void) | null }) {
   const pasos = pasosFalla(f) as Paso[]
+  // «Ver mensaje» (Bruno 21-dic, pedido de Micaela Resolani: «los mensajes se pierden si se cierra»): el último, armado de nuevo con lo guardado.
+  const msg = mensajeGuardado(f, { nombre }) as { titulo: string; texto: string } | null
+  const [verMsg, setVerMsg] = useState(false)
   const ahora = pasos.findIndex((p) => !p.ok)
   const titulo = f.estado === 'rechazada' ? 'Falla rechazada' : f.estado === 'cancelada' ? 'Falla cancelada' : f.estado === 'resuelta' ? `Falla · ${f.respuesta === 'cupon' ? 'Cupón emitido' : RESPUESTAS[f.respuesta!]}` : 'Falla'
   const dato = [unidadesDeFalla(f), entregaDeFalla(f), motivoTexto(f), f.uso && USOS[f.uso], f.motivo_rechazo, f.nota && `«${f.nota}»`].filter(Boolean).join(' · ')
   return (
     <section className="seg-c" aria-label="Falla">
       <div className="top"><Cu k="cambio" tono="wa" tam="s" /><div style={{ minWidth: 0 }}><b>{titulo}</b><div className="w">{dato}</div></div>
-        {onCancelar && cancelaFalla(f) && <button type="button" className="b" style={{ marginLeft: 'auto' }} onClick={onCancelar}><I k="x" c="ic16" />Cancelar falla</button>}</div>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          {msg && <button type="button" className="b" aria-expanded={verMsg} onClick={() => setVerMsg((v) => !v)}><I k="copiar" c="ic16" />{verMsg ? 'Ocultar mensaje' : 'Ver mensaje'}</button>}
+          {onCancelar && cancelaFalla(f) && <button type="button" className="b" onClick={onCancelar}><I k="x" c="ic16" />Cancelar falla</button>}</span></div>
+      {verMsg && msg && <Mensaje titulo={msg.titulo} texto={msg.texto} />}
       <div className="trk">{pasos.map((p, i) => {
         const clase = `paso ${p.ok ? 'ya' : i === ahora ? 'ahora' : ''}`, dentro = <><span className="o">{p.ok ? <I k="check" c="ic14" /> : i + 1}</span>{p.t}</>
         return <span key={p.k} style={{ display: 'contents' }}>{i > 0 && <span className="flecha"><I k="flecha" c="ic14" /></span>}

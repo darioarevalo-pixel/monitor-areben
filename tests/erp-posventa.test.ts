@@ -241,3 +241,28 @@ describe('«Cerradas»: cómo terminó cada una', () => {
     expect(enPestania(r, 'revisar', AHORA)).toBe(false)
   })
 })
+
+describe('el vencimiento del cupón en el mensaje (21-dic: decía 20/12/2027 y Tienda Nube vence el 21)', () => {
+  it('la fecha sola de Resorty se muestra tal cual; una hora real, en hora argentina', async () => {
+    const { fechaVenceCupon } = await import('@/lib/erp/falla-envio.core.js')
+    expect(fechaVenceCupon('2027-12-21T00:00:00.000Z')).toBe('21/12/2027')
+    expect(fechaVenceCupon('2027-12-21')).toBe('21/12/2027')
+    expect(fechaVenceCupon('2027-01-05T02:59:00.000Z')).toBe('4/1/2027')
+    expect(fechaVenceCupon(null)).toBeNull()
+  })
+})
+
+describe('«Ver mensaje» (21-dic, pedido de Micaela Resolani: «los mensajes se pierden si se cierra»)', () => {
+  it('arma de nuevo el último mensaje con lo guardado', async () => {
+    const { mensajeGuardado } = await import('@/lib/erp/falla-envio.core.js')
+    const cupon = { marca: 'bdi', estado: 'resuelta', respuesta: 'cupon', eventos: [{ que: 'respuesta', detalle: { respuesta: 'cupon', monto: 22000, codigo: 'BDI-7AAD4W', vence: '2027-12-21T00:00:00.000Z' } }] }
+    const m = mensajeGuardado(cupon, { nombre: 'Renzo Pla' })
+    expect(m?.texto).toContain('¡Listo, Renzo! Tu cupón es BDI-7AAD4W, por $ 22.000, y es válido hasta el 21/12/2027')
+    expect(mensajeGuardado({ ...cupon, respuesta: 'dinero', eventos: [{ que: 'respuesta', detalle: { respuesta: 'dinero', monto: 7800 } }] })?.texto).toContain('devolución de $ 7.800')
+    expect(mensajeGuardado({ marca: 'bdi', estado: 'revisar', fotos: [] })?.texto).toContain('¿nos podés enviar una foto')
+    expect(mensajeGuardado({ marca: 'bdi', estado: 'rechazada' })?.texto).toContain('corresponde al uso')
+    expect(mensajeGuardado({ marca: 'bdi', estado: 'aceptada', uso: 'se_usa', ofrecida_en: 'x', numeros: { ofrecido: { cupon: 22000, plata: 5600 } } })).toMatchObject({ titulo: 'La propuesta' })
+    expect(mensajeGuardado({ marca: 'bdi', estado: 'aceptada' })).toBeNull()               // todavía ⛔ hay mensaje: se arma en «Enviar propuesta»
+    expect(mensajeGuardado({ marca: 'bdi', estado: 'resuelta', respuesta: 'local' })).toBeNull()
+  })
+})
