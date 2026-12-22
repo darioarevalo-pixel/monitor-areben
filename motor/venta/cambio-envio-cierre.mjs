@@ -81,9 +81,9 @@ export const guardarEtiqueta = (db, e) => conCierre(db, () => sobre(db, e, {}, a
 
 /**
  * Enviar a preparar. `seguimiento`: el que vio quien confirma (si lo corrigieron en el medio ⇒ `CAMBIO_LA_ETIQUETA`).
- * 🔒 Con la salida a Logística apagada (`cambiosEnLogistica`) ⛔ envía nada: diría «enviado» de algo que el depósito ⛔ ve.
+ * 🔒 Con la salida a Logística de esa marca apagada (`cambiosEnLogistica`) ⛔ envía nada: diría «enviado» de algo que el depósito ⛔ ve.
  */
-export const enviarAPreparar = (db, e, { abierto = cambiosEnLogistica() } = {}) => conCierre(db, () => (!abierto ? falla('TODAVIA_NO', 'Todavía no disponible.') : sobre(db, e, {}, async (l, x) => {
+export const enviarAPreparar = (db, e, { abierto = cambiosEnLogistica(e?.marca) } = {}) => conCierre(db, () => (!abierto ? falla('TODAVIA_NO', 'Todavía no disponible.') : sobre(db, e, {}, async (l, x) => {
   if (l.v.estado !== 'confirmada') return falla('ANULADA', `La venta ${l.v.numero} está anulada`)
   const freno = frenoEnviar(l.c)
   if (freno) return falla(frenoEtiqueta(l.c) ? 'FALTA_COBRO' : !l.c.seguimiento ? 'FALTA_ETIQUETA' : l.c.camino === 'primero' && !l.c.recibido_en ? 'FALTA_RECIBIR' : 'FALTA_DIRECCION', freno)
