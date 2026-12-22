@@ -90,8 +90,11 @@ export const esRedespacho = (c) => c?.motivo === MOTIVO_REDESPACHO && !!MOTIVOS_
 /** El envío lo pagamos nosotros (⛔ se le cobra a la clienta): va a gasto al salir. */
 export const envioNuestro = (c) => esFalla(c) || esRedespacho(c)
 
+/** «Retira en el local» (sql/132): viene del Depósito por la Reposición de Zattia, que es la que lleva los CB. BDI ⛔. */
+export const MARCAS_RETIRO = ['zattia', 'stunned']
+
 /** ¿Este cambio todavía espera el producto viejo? */
-export const esperaVuelta = (c) => c.estado === 'en_curso' && c.camino !== 'novuelve' && !c.recibido_en && !c.no_volvio_en
+export const esperaVuelta = (c) => c.estado === 'en_curso' && !['novuelve', 'retira'].includes(c.camino) && !c.recibido_en && !c.no_volvio_en
 /** Por qué todavía ⛔ se recibe el viejo, o null. */
 export function frenoRecibir(c) {
   if (c.recibido_en) return 'Ya se recibió.'
@@ -122,10 +125,12 @@ export function leerDestino(d) {
 
 /**
  * Cómo está la plata de un cambio. Puro.
- * @param {{ estado: string, envio?: number|null, forma?: string|null, diferencia: number, medio_pct?: number, eventos?: any[], motivo?: string|null, detalle?: any }} c
+ * @param {{ estado: string, envio?: number|null, forma?: string|null, diferencia: number, medio_pct?: number, eventos?: any[], motivo?: string|null, detalle?: any, camino?: string|null }} c
  *   `diferencia`: a lista (> 0 la clienta debe, < 0 le queda a favor). `eventos`: las filas de `cambio_envio_pago`, la más vieja primero.
  */
-export function plataDelCambio({ estado, envio = null, forma = null, diferencia, medio_pct = 0, eventos = [], motivo = null, detalle = null }) {
+export function plataDelCambio({ estado, envio = null, forma = null, diferencia, medio_pct = 0, eventos = [], motivo = null, detalle = null, camino = null }) {
+  // La que se retira en el local (sql/132): la diferencia la cobra o la devuelve la Caja. Acá ⛔ se debe nada.
+  if (camino === 'retira') diferencia = 0
   // Una FALLA (parte 6c): el envío va a cargo nuestro (⛔ se le cobra: es un gasto al cerrar) y la diferencia de un modelo más caro se puede
   // bonificar (Bruno 19-dic: «aca se puede bonificar la diferencia tambien, como opcional»). Lo que le queda a favor sigue el camino de siempre.
   const deFalla = esFalla({ motivo, detalle }), bonifica = deFalla && !!detalle?.falla?.bonifica

@@ -24,6 +24,7 @@ import { fuentePagos, hayPlataDeCambios, soltarGift } from './pagos-fuente.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { fallaParaSalir, resolverFalla } from './falla-salida.mjs'
 import { enCambioConEnvio, hayCambioEnvio } from '../pedido/apartado.mjs'
+import { cerrarRetiro, retiroParaCerrar } from './cambio-retiro.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
 
@@ -415,10 +416,18 @@ async function frenarEnCambioConEnvio(db, e, leidas) {
   for (const { venta, lineas } of leidas) {
     for (const l of lineas) {
       const n = enCurso.get(String(l.id))
-      if (n && (pedidas.get(String(l.id)) ?? 0) + Number(l.cambiado || 0) + n > Number(l.cantidad)) return falla('CAMBIO_EN_CURSO', `La venta ${venta.numero} tiene un cambio con envío en curso`, 'devueltas')
+      if (n && (pedidas.get(String(l.id)) ?? 0) + Number(l.cambiado || 0) + n > Number(l.cantidad)) return falla('CAMBIO_EN_CURSO', await mensajeEnCurso(db, venta, l.id), 'devueltas')
     }
   }
   return null
+}
+
+/** Lo que se retira en el local se cambia, pero abriéndolo por su CB (Bruno 22-dic): si no, queda reservando. */
+async function mensajeEnCurso(db, venta, linea) {
+  const [c] = await q(db, `select camino, to_jsonb(c)->>'numero' as numero, to_jsonb(c)->>'en_local_en' as llego from cambio_envio c where venta_id = $1 and estado = 'en_curso'
+    and exists (select 1 from cambio_envio_linea l where l.cambio_id = c.id and l.venta_linea_id = $2)`, [venta.id, linea])
+  if (c?.camino !== 'retira') return `La venta ${venta.numero} tiene un cambio con envío en curso`
+  return c.llego ? `La venta ${venta.numero} tiene el CB-${c.numero}, que se retira en el local: buscalo por ese número` : `La venta ${venta.numero} tiene el CB-${c.numero} y el producto todavía no está en el local`
 }
 
 /** §1 registrarCambio. @param {import('pg').ClientBase} db @param {any} e */
@@ -439,7 +448,10 @@ export async function registrarCambio(db, e) {
     // Varias ventas en un cambio (Bruno 7-dic): cada devuelta trae la línea de SU venta; cada venta se lee (y se bloquea) como
     // la del cambio de una venta, con lo ya cambiado y la lista de la Caja.
     const origenes = suelto ? await leerOrigenes(db, e.devueltas) : new Map()
-    const enCurso = await frenarEnCambioConEnvio(db, e, [...(original ? [original] : []), ...origenes.values()])
+    // «Retira en el local» (sql/132): este cambio ES el de la solicitud. La cierra al final, en la misma transacción.
+    const retiro = e?.cambio_retiro_id == null ? null : await retiroParaCerrar(db, { id: e.cambio_retiro_id, venta: original?.venta, devueltas: e.devueltas })
+    if (retiro && !retiro.ok) return retiro
+    const enCurso = retiro ? null : await frenarEnCambioConEnvio(db, e, [...(original ? [original] : []), ...origenes.values()])
     if (enCurso) return enCurso
     // «Cambiar en el local» de una FALLA (parte 6c, Bruno 21-dic): lo que vuelve es lo de la falla aceptada y va a «Fallado», ⛔ al stock.
     let deLaFalla = null
@@ -528,6 +540,7 @@ export async function registrarCambio(db, e) {
     if (dev) await insertarDevolucion(db, venta, dev.filas, { usuario, autoriza, en: venta.ocurrida_en })
     if (armada.usa_saldo > 0) await insertar(db, 'saldo_favor_movimiento', [movSaldo(venta, -armada.usa_saldo, 'uso', usuario)])
     const enCuenta = await anotarCompra(db, venta, armada.usa_cuenta)
+    if (retiro) await cerrarRetiro(db, retiro, { venta, lineas: armada.lineas, usuario })
     let fallado = null
     if (deLaFalla) {
       // Lo que volvió (el talle escaneado) entra con el cambio y sale enseguida como «Fallado», al costo de la venta: ⛔ queda para vender.
