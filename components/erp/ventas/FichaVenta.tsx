@@ -108,7 +108,7 @@ function ListaHechos({ hechos }: { hechos: Hecho[] }) {
   )
 }
 
-export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, conDevolucion = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
+export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false, conFalla = false, conRedespacho = false, conDevolucion = false, conRetiro = false, onCerrar, onCambio, abrirVentana, irACaja, version }: {
   marca: MarcaErp
   fila: FilaVentaLista
   accionInicial?: 'anular' | 'cambiar' | 'cobrar'
@@ -119,6 +119,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   conFalla?: boolean
   /** 🔒 El REDESPACHO (Bruno 21-dic, punto 1010): todavía MAQUETA, sin tabla ni API ⇒ apagado en producción. */
   conRedespacho?: boolean
+  /** El cambio que se retira en el local (Bruno 22-dic). */
+  conRetiro?: boolean
   /** 🔒 La DEVOLUCIÓN de una compra ya recibida (Bruno 21-dic): todavía MAQUETA, sin tabla ni API ⇒ apagada en producción. */
   conDevolucion?: boolean
   onCerrar: () => void
@@ -166,7 +168,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const enElLocal = cambiaEnElLocal(fila)
   // Entregada: «En el local» (la Caja) o «Con envío» (Bruno 17-dic, Tablero 2557). A quien ⛔ lo ve le abre la Caja, como siempre.
   const eligeDonde = conEnvio && enElLocal && !!pedidoTN && !fila.prueba
-  const [donde, setDonde] = useState<'pregunta' | 'envio' | null>(null)
+  const [donde, setDonde] = useState<'pregunta' | 'envio' | 'retira' | null>(null)
   // El REDESPACHO se guarda como un cambio con envío (motivo «Redespacho»): tiene su tarjeta propia, ⛔ la del cambio.
   const cambiosEnvio = extra?.cambiosEnvio?.filter((c) => !esRedespacho(c))
   const enCambio = cambiosEnvio?.find((c) => c.estado === 'en_curso') ?? null
@@ -305,11 +307,11 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   }
   async function cancelarEnvio() {
     if (!enCambio) return
-    const ok = await confirmar({ titulo: `¿Cancelar el cambio de la venta ${fila.ref}?`, mensaje: `${enCambio.entra.map((x) => x.nombre).join('\n')}\nReservado → Disponible${enCambio.plata?.pagado.total ? `\nPagado ${plata(enCambio.plata.pagado.total)} → Pendiente de devolución` : ''}`, ok: 'Cancelar cambio', cancelar: 'Volver', tono: 'danger' })
+    const ok = await confirmar({ titulo: `¿Cancelar ${enCambio.camino === 'retira' ? 'la solicitud' : 'el cambio'} de la venta ${fila.ref}?`, mensaje: `${enCambio.entra.map((x) => x.nombre).join('\n')}\nReservado → Disponible${enCambio.plata?.pagado.total ? `\nPagado ${plata(enCambio.plata.pagado.total)} → Pendiente de devolución` : ''}`, ok: enCambio.camino === 'retira' ? 'Cancelar solicitud' : 'Cancelar cambio', cancelar: 'Volver', tono: 'danger' })
     if (!ok) return
     await correr(async () => {
       const r = await cancelarCambioEnvio(marca, enCambio.id), debe = r.cambio.plata?.a_devolver ?? 0
-      conCambio(`Cambio de la venta ${fila.ref} cancelado.${debe > 0 ? ` Pendiente de devolución: ${plata(debe)}.` : ''}`, r.cambio)
+      conCambio(`${enCambio.camino === 'retira' ? `Solicitud de la venta ${fila.ref} cancelada.` : `Cambio de la venta ${fila.ref} cancelado.`}${debe > 0 ? ` Pendiente de devolución: ${plata(debe)}.` : ''}`, r.cambio)
     }, 'No se pudo cancelar el cambio.')
   }
   async function cancelarRed(r: Redespacho) {
@@ -631,8 +633,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
             {redespachos.filter((r) => r.estado !== 'cancelado').map((r) => <TarjetaRedespacho key={r.id} r={r} puede={puedeErp} abrir={(que) => setVentanaRed({ que, id: r.id })} onCancelar={!extra?.redespachos?.includes(r) && puedeErp('cambiar') ? () => void cancelarRed(r) : null} />)}
             {cambiosVistos.map((c) => (
               <TarjetaEnvio key={c.id} c={c} trabajando={trabajando} puede={puedeErp} abrir={(que) => setVentanaEnvio({ que, id: c.id })} onCancelar={c === enCambio && !c.enviado_en && puedeErp('cambiar') ? () => void cancelarEnvio() : null}>
-                <CuentaEnvio c={c} posibles={c.id === esperaPago?.id ? posiblesEnvio : []} cobra={puedeErp('cobrar')} trabajando={trabajando} conectar={(p) => setVentanaEnvio({ que: { conectar: p }, id: c.id })}
-                  noEs={(p) => void correr(async () => { const r = await noEsEsteEnvio(marca, c, p); conCambio('Pago descartado.', r.cambio) }, 'No se pudo guardar.')} />
+                {c.camino !== 'retira' && <CuentaEnvio c={c} posibles={c.id === esperaPago?.id ? posiblesEnvio : []} cobra={puedeErp('cobrar')} trabajando={trabajando} conectar={(p) => setVentanaEnvio({ que: { conectar: p }, id: c.id })}
+                  noEs={(p) => void correr(async () => { const r = await noEsEsteEnvio(marca, c, p); conCambio('Pago descartado.', r.cambio) }, 'No se pudo guardar.')} />}
               </TarjetaEnvio>
             ))}
             {nota ? (
@@ -675,7 +677,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       )}
       </div>
 
-      {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onCerrar={cerrarDonde} />}
+      {queDonde === 'pregunta' && <DondeCambia ventaRef={fila.ref} onLocal={() => { cerrarDonde(); aLaCaja() }} onEnvio={() => setDonde('envio')} onRetira={conRetiro ? () => setDonde('retira') : undefined} onCerrar={cerrarDonde} />}
       {/* Bruno 21-dic: la falla arranca SIEMPRE como falla; en el local o con envío se elige con la respuesta. */}
       <ClientaFalla.Provider value={fila.cliente ?? null}>
       {ventanaFalla?.que === 'registrar' && <RegistrarFalla marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaFalla(null)} onHecho={conFallaHecha} />}
@@ -695,7 +697,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         const p = { r: redAbierto, marca, ventaRef: fila.ref, onCerrar: () => setVentanaRed(null), onHecho: conRed }
         return { etiqueta: <EtiquetaRedespacho {...p} />, preparar: <PrepararRedespacho {...p} />, recibir: <RecibirRedespacho {...p} />, novolvio: <NoVolvioRedespacho {...p} />, reclamo: <ReclamoRedespacho {...p} /> }[ventanaRed.que]
       })()}
-      {queDonde === 'envio' && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
+      {(queDonde === 'envio' || queDonde === 'retira') && <VentanaEnvio retira={queDonde === 'retira'} marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
       {enviarFalla && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} falla={enviarFalla} onCerrar={() => setEnviarFalla(null)} onHecho={(aviso, c) => {
         // La falla quedó resuelta con el cambio (lo hizo el motor); hasta releer la ficha, se ve así.
         const id = enviarFalla.id

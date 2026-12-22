@@ -14,7 +14,7 @@ import { Button, color, font, space, weight } from '@/components/ui'
 import { ChipMarca, FotoProducto, IconoMarca, type Marca } from './partes'
 
 /** Los colores de cada grupo: el borde izquierdo de su tarjeta. */
-const COLOR_GRUPO = { pedidos: '#067647', reposicion: '#4f46e5', devolucion: '#c11574', manual: '#0e7490' } as const
+const COLOR_GRUPO = { pedidos: '#067647', reposicion: '#4f46e5', devolucion: '#c11574', online: '#b54708', manual: '#0e7490' } as const
 export type ClaveGrupoLista = keyof typeof COLOR_GRUPO
 
 export type VarLista = {

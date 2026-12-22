@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import { leerCambioEnvio, type DatosCambioEnvio, type ItemCambioEnvio } from '@/lib/erp/cliente'
-import { CAMINOS, TRANSPORTES } from '@/lib/erp/cambio-envio.core.js'
+import { nombreCamino, TRANSPORTES } from '@/lib/erp/cambio-envio.core.js'
 import { leerSeguimiento, RECIBE_EN } from '@/motor/venta/cambio-envio.core.mjs'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { BuscadorEnvio, conVariante } from './BuscadorEnvio'
@@ -45,7 +45,7 @@ export function Etiqueta(p: PropsPlata) {
   return (
     <Dialogo titulo={`Etiqueta · venta ${p.ventaRef}`} icono="etiqueta" ok="Guardar" traba={traba} trabajando={g.trabajando} error={g.error} onCerrar={onCerrar}
       onOk={() => g.hacer({ accion: 'etiqueta', transporte, ...cambio }, () => 'Etiqueta guardada.')}>
-      <div className="cuentas"><div className="r"><span>Retorno</span><b>{CAMINOS[c.camino]}</b></div></div>
+      <div className="cuentas"><div className="r"><span>Retorno</span><b>{nombreCamino(c.camino)}</b></div></div>
       <div><span className="lbl">Transporte</span>
         <div className="tiles dos">{TRANSPORTES.map((t) => { const no = c.camino === 'inversa' && t !== 'Andreani'; return (
           <button key={t} type="button" className={`tile bajo ${transporte === t ? 'on' : ''}`} aria-pressed={transporte === t} disabled={no} title={no ? 'La logística inversa es sólo por Andreani.' : undefined} onClick={() => setTransporte(t)}><Cu k="camion" tono="in" tam="s" />{t}</button>) })}</div></div>

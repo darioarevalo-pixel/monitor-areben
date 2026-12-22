@@ -1533,7 +1533,7 @@ type LineaCambioEnvio = { product_id: string; size_id: string; sku: string | nul
 /** A dónde va, si retiró en el local. */
 export type DestinoCambioEnvio = { calle: string; numero: string; piso?: string; depto?: string; cp: string; localidad: string; provincia: string }
 export type CambioEnvio = {
-  id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero'; transporte: string
+  id: string; venta_id: string; estado: 'en_curso' | 'cancelado' | 'cerrado'; motivo: string; camino: 'novuelve' | 'inversa' | 'primero' | 'retira'; en_local_en?: string | null; transporte: string
   envio: number | null; direccion: string | null; deposito: string; usuario: string; creado_en: string; cancelado_por: string | null; cancelado_en: string | null
   sale: LineaCambioEnvio[]; entra: LineaCambioEnvio[]; diferencia: number
   /** Sólo el REDESPACHO: su reclamo a terceros (sql/124), o null sin la tabla. */

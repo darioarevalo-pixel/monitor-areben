@@ -31,14 +31,14 @@ export function BandaCambio({ paso, c, onBuscar, onSiguiente, onVolver, onSalir 
         <span style={pasoStyle(2)}>2 Lo que se lleva</span>
       </span>
       <span style={{ flex: '1 1 260px', fontSize: font.base }}>
-        {paso === 1 ? 'Tocá o escaneá lo que la clienta devuelve, o buscá la venta original.' : 'Tocá o escaneá lo que se lleva.'}
+        {c.retiro ? <><b>CB-{c.retiro.numero} · Retira en el local</b>{paso === 1 && c.faltaEscanear.length > 0 && ' · Escanear lo que devuelve'}{paso === 2 && (c.faltaLlevar.length > 0 || !c.nuevas.length) && ' · Escanear lo que se lleva'}</> : paso === 1 ? 'Tocá o escaneá lo que la clienta devuelve, o buscá la venta original.' : 'Tocá o escaneá lo que se lleva.'}
       </span>
       <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
         {paso === 1 ? (
           <>
             {/* Con productos ya devueltos de una venta de Areben Gestión, la próxima se SUMA al cambio (Bruno 7-dic). */}
-            <Button variant="outline" onClick={onBuscar}>{porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Buscar la venta'}</Button>
-            <Button variant="solid" tone="brand" onClick={onSiguiente} disabled={!c.devueltas.length || c.trabajando}>Siguiente →</Button>
+            {!c.retiro && <Button variant="outline" onClick={onBuscar}>{porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Buscar la venta'}</Button>}
+            <Button variant="solid" tone="brand" onClick={onSiguiente} disabled={!c.devueltas.length || c.faltaEscanear.length > 0 || c.trabajando}>Siguiente →</Button>
           </>
         ) : (
           <Button variant="outline" onClick={onVolver}>← Lo que devuelve</Button>
@@ -58,7 +58,7 @@ const rotuloDe = (o: Origen) => (o.tipo === 'gn' ? 'Gestión Nube' : 'Areben Ges
  * «Venta original del cambio»: se busca por número de venta (de Gestión Nube o del ERP) o por cliente (las del ERP). Al elegir una,
  * cada producto muestra lo que se pagó y cuántas unidades se devuelven. Se toma lo pagado, ⛔ el precio de hoy.
  */
-export function ModalVentaOriginal({ store, c, onCerrar }: { store: MarcaErp; c: Cambio; onCerrar: () => void }) {
+export function ModalVentaOriginal({ store, c, onCerrar, onRetiro }: { store: MarcaErp; c: Cambio; onCerrar: () => void; onRetiro?: () => void }) {
   const [q, setQ] = useState('')
   const [lista, setLista] = useState<FilaVenta[] | null>(null)
   const [mirando, setMirando] = useState<Mirando | null>(null)
@@ -84,7 +84,9 @@ export function ModalVentaOriginal({ store, c, onCerrar }: { store: MarcaErp; c:
   async function abrir(f: FilaVenta) {
     setBuscando(true)
     try {
-      setMirando(await f.abrir())
+      const v = await f.abrir()
+      if (f.retira) { c.abrirRetiro(v, f.retira); c.setError(null); onRetiro?.(); return }
+      setMirando(v)
       setCant({})
       setAviso(null)
     } catch (e) {
@@ -118,7 +120,7 @@ export function ModalVentaOriginal({ store, c, onCerrar }: { store: MarcaErp; c:
           <>
             <form onSubmit={(e) => { e.preventDefault(); void buscar() }} style={{ display: 'flex', gap: space[2], alignItems: 'flex-end' }}>
               <Field label="Venta" style={{ flex: 1 }}>
-                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscala por número de venta, de factura o por cliente" autoFocus />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscala por número de venta, de factura, de cambio (CB) o por cliente" autoFocus />
               </Field>
               <Button type="submit" variant="solid" tone="brand" loading={buscando}>Buscar</Button>
             </form>
@@ -129,7 +131,7 @@ export function ModalVentaOriginal({ store, c, onCerrar }: { store: MarcaErp; c:
                   <button key={f.clave} type="button" onClick={() => void abrir(f)} style={{ height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: `${space[2]}px ${space[3]}px`, border: `1px solid ${color.line}`, borderRadius: radius.lg, background: color.surface, cursor: 'pointer', color: color.ink }}>
                     <b style={{ minWidth: 64 }}>#{f.numero}</b>
                     <span style={{ flex: 1, minWidth: 0 }}>{f.cliente ?? 'Consumidor final'}</span>
-                    <Badge tone={f.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{f.rotulo}</Badge>
+                    {f.retira ? <Badge tone="success">CB-{f.retira.numero} · Retira en el local</Badge> : <Badge tone={f.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{f.rotulo}</Badge>}
                     {f.prueba && <Badge tone="warning">Prueba</Badge>}
                     <span style={{ color: color.mut, fontSize: font.sm }}>{f.fecha ? cuandoCorto(f.fecha) : ''}</span>
                     <b style={tabular}>{plata(f.total)}</b>
@@ -310,7 +312,14 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
       </div>
       <div className="pos-renglones" style={{ padding: `0 ${space[4]}px ${space[3]}px` }}>
         <div style={{ margin: `${space[3]}px 0 ${space[1]}px`, fontWeight: weight.heavy, fontSize: font.sm, letterSpacing: '.05em', color: color.danger }}>DEVUELVE</div>
-        {!c.devueltas.length
+        {/* El que se retira en el local: lo pedido espera el lector (Bruno 22-dic: «habria que escanearlo para confirmar»). */}
+        {c.faltaEscanear.map((d) => (
+          <div key={`f${d.clave}`} style={{ display: 'grid', justifyItems: 'start', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
+            <span style={{ fontWeight: weight.semibold, color: color.mut }}>{d.nombre} · {d.talle}{d.cantidad > 1 ? ` × ${d.cantidad}` : ''}</span>
+            <Badge tone="warning">Sin escanear</Badge>
+          </div>
+        ))}
+        {c.faltaEscanear.length > 0 && !c.devueltas.length ? null : !c.devueltas.length
           ? <div style={{ color: color.mut, fontSize: font.base, padding: `${space[2]}px 0` }}>Todavía no hay nada devuelto.</div>
           : [...c.devueltas].sort((a, b) => (a.ventaNumero ?? 0) - (b.ventaNumero ?? 0)).map((d, i, xs) => (
             <div key={d.clave} style={{ display: 'grid', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
@@ -321,8 +330,9 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
                 <span style={{ color: color.danger, ...tabular }}>− {plata(Number(d.precio || 0) * d.cantidad)}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
-                <TalleQueVuelve c={c} d={d} fijo={paso !== 1} />
-                {paso === 1
+                <TalleQueVuelve c={c} d={d} fijo={paso !== 1 || !!c.retiro} />
+                {c.retiro && <Badge tone="success">✓ Escaneado</Badge>}
+                {paso === 1 && !c.retiro
                   ? <PasoCantidad valor={d.cantidad} onCambio={(n) => { try { c.cambiarCantidadDevuelta(d.clave, n); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se puede devolver ese producto.') } }} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" />
                   : <span style={{ color: color.mut }}>{d.cantidad} {d.cantidad === 1 ? 'unidad' : 'unidades'}</span>}
                 {sinVenta && paso === 1
@@ -342,10 +352,13 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
                   {/* Como en la venta: cuántas quedan en el local o «ÚLTIMA» (Bruno 30-nov). Sin stock leído (la pantalla del ERP) ⛔ dice nada. */}
                   {n.stock && <span style={{ fontSize: font.xs, color: color.mut }}><StockDelLocal stock={n.stock} cantidad={n.cantidad} /></span>}
                   <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
-                    <PasoCantidad valor={n.cantidad} onCambio={(x) => c.cambiarCantidadNueva(i, x)} etiqueta="producto" etiquetaPlural="productos" />
+                    {c.reservada(n.variante)
+                      ? <>{c.llevaEscaneada(n.variante) ? <Badge tone="success">✓ Escaneado</Badge> : <Badge tone="warning">Sin escanear</Badge>}<span style={{ color: color.mut }}>{n.cantidad} {n.cantidad === 1 ? 'unidad' : 'unidades'}</span></>
+                      : <PasoCantidad valor={n.cantidad} onCambio={(x) => c.cambiarCantidadNueva(i, x)} etiqueta="producto" etiquetaPlural="productos" />}
                     {n.conjunto || n.parte
                       ? <span style={tabular}>{plata(Number(n.precio))} c/u</span>
                       : <NumberField value={n.precio} prefix="$" onChange={(p) => c.cambiarNueva(i, { precio: p })} invalid={!(Number(n.precio) > 0)} width={120} />}
+                    {c.reservada(n.variante) && <Button size="sm" variant="ghost" tone="danger" aria-label={`Eliminar «${n.variante.product_name} · ${n.variante.size_name}» del cambio`} onClick={() => c.eliminarReservada(n.variante)}>Eliminar</Button>}
                   </div>
                 </div>
               ))}
