@@ -5,7 +5,8 @@
  *   GET  ?recurso=erp&vista=devolucion&marca=…&id=<venta>[&lineas=<id>,<id>]   lo que abre «Devolución»: productos, plazo, forma de pago y
  *        las opciones calculadas para lo elegido (`numeros`; sin `lineas`, todo)
  * El permiso de cada paso lo pide la puerta (`PERMISO_DE_ACCION` de `lib/permisos.core.js`): cambiar · desarmar (recibir) · revisar-falla.
- *   POST { accion: 'devolucion-crear', marca, ventaId, ref, lineas: [<id de línea>], nota? }                     (permiso `cambiar`)
+ *   POST { accion: 'devolucion-crear', marca, ventaId, ref, lineas: [<id de línea>], nota?, recibida? }          (permiso `cambiar`)
+ *        `recibida` (AAAA-MM-DD): sólo si la lectura pidió `confirmar`: Tienda Nube ⛔ la da por entregada y quien la carga dice que ya la tiene
  *   POST { accion: 'devolucion-propuesta', marca, id, ref, cupon? }       el monto lo cambia Administración       (`cambiar`)
  *   POST { accion: 'devolucion-responder', marca, id, ref, respuesta, monto?, vuelve? }   el cupón lo crea Resorty (`cambiar`)
  *   POST { accion: 'devolucion-etiqueta', marca, id, ref, via, codigo?, costo? }                                  (`cambiar`)
@@ -21,7 +22,7 @@
 import { fechasDe } from './_erp-cambio-envio.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
 import { abrirTareaDevolucionCompra, cerrarTareaDevolucionCompra } from './_erp-tarea-devolucion.js'
-import { devolucionSinCostos, numerosSinCostos } from '../lib/erp/devolucion.core.js'
+import { devolucionSinCostos, numerosSinCostos, recibidaCargada } from '../lib/erp/devolucion.core.js'
 import { opcionesDe, pagadoDeLineas, plazoDeDevolucion } from '../motor/venta/devolucion-compra.core.mjs'
 import { cuponResorty } from '../motor/venta/falla-cupon.mjs'
 
@@ -30,6 +31,8 @@ const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { co
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
 export const ACCIONES_DEVOLUCION = ['devolucion-crear', 'devolucion-propuesta', 'devolucion-responder', 'devolucion-etiqueta', 'devolucion-recibir', 'devolucion-revisar', 'devolucion-devuelta', 'devolucion-cancelar']
 const ENTREGADAS = ['entregado', 'retirado']
+/** Ya salió de nuestras manos (o estaba por salir): la clienta puede tenerla aunque nadie la marcó entregada (Bruno 22-dic). */
+const PUEDE_TENERLA = ['listo', 'despachado']
 const SALE_SI = 1.05
 
 const SQL_VENTA = `select v.id::text, v.marca, v.numero::int, v.estado, v.tipo, v.origen, v.prueba, v.ocurrida_en, v.subtotal::float, v.total::float, o.tienda, o.tn_id::text,
@@ -51,7 +54,7 @@ const nombreDe = (l) => [l.nombre, l.talle].filter(Boolean).join(' · ')
 function frenoDe(v, plazo, abierta) {
   if (v.estado !== 'confirmada') return 'La venta está anulada.'
   if (v.origen !== 'tn' || v.tipo !== 'venta' || !v.tienda) return 'La venta no es de Tienda Nube.'
-  if (!ENTREGADAS.includes(v.estado_tn)) return 'El pedido todavía no está entregado.'
+  if (![...ENTREGADAS, ...PUEDE_TENERLA].includes(v.estado_tn)) return 'El pedido todavía no está entregado.'
   if (abierta) return 'Ya tiene una devolución abierta.'
   return plazo.freno
 }
@@ -88,6 +91,8 @@ export async function datosDevolucion({ marca, id, lineas = null, numeros = fals
   const r = await leer(marca, id, deps)
   if (r.status) return r
   const recibida = r.f.entregada ?? null
+  // Sin entrega en Tienda Nube (o sin su fecha), lo confirma quien la carga: la fecha del Correo, si está, va propuesta.
+  const confirmar = !recibida || !ENTREGADAS.includes(r.v.estado_tn)
   const plazo = plazoDeDevolucion({ recibida }, deps.ahora?.() ?? Date.now())
   const productos = productosDe(r)
   const elegidos = lineas ? productos.filter((p) => lineas.includes(p.linea_id)) : productos
@@ -96,7 +101,7 @@ export async function datosDevolucion({ marca, id, lineas = null, numeros = fals
   const cobro = Number(r.cobro?.total) > 0 ? { total: Number(r.cobro.total), comision: Number(r.cobro.comision) || 0, plataforma: 0, sin_comision: 0 } : null
   const n = elegidos.length ? opcionesDe({ marca: r.v.marca, lineas: elegidos.map((p) => ({ ...p, cantidad: p.quedan })), envio: Number(r.v.envio) || 0, envioCosto: Number(r.v.envio_costo) || 0, local, cobro }) : null
   return {
-    venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, recibida, vence: plazo.vence, freno: recibida ? frenoDe(r.v, plazo, r.abierta) : frenoDe(r.v, plazo, r.abierta) ?? 'Todavía no se sabe cuándo la recibió.',
+    venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, recibida, vence: plazo.vence, freno: frenoDe(r.v, confirmar ? { freno: null } : plazo, r.abierta), confirmar, comprada: r.v.ocurrida_en,
     medio: r.v.medio ?? '', envio: Number(r.v.envio) || 0, envioCosto: numeros ? Number(r.v.envio_costo) || 0 : 0, local, cobro: numeros ? cobro : null,
     productos: numeros ? productos : productos.map((p) => ({ ...p, costo: null })), numeros: numeros ? n : numerosSinCostos(n),
   }
@@ -121,7 +126,16 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
     // El plazo y los productos se leen otra vez: la ventana pudo quedar abierta.
     const d = await datosDevolucion({ marca, id, numeros: true }, deps)
     if (d.status) return d
+    // Lo cargado a mano manda sobre la fecha propuesta: el plazo se mira con ésa.
     if (d.freno) return mal(d.freno, 409, 'FRENO')
+    let { recibida, vence } = d
+    if (d.confirmar) {
+      const c = recibidaCargada(body.recibida, { venta: d.comprada, ahora: deps.ahora?.() ?? Date.now() })
+      if (c.error) return mal(c.error)
+      const p = plazoDeDevolucion({ recibida: c.recibida }, deps.ahora?.() ?? Date.now())
+      if (p.freno) return mal(p.freno, 409, 'FRENO')
+      recibida = c.recibida; vence = p.vence
+    }
     const pide = Array.isArray(body.lineas) ? body.lineas.map((x) => String(x).toLowerCase()) : []
     const lineas = []
     for (const lid of pide) {
@@ -131,7 +145,7 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
     }
     if (!lineas.length) return mal('Falta qué devuelve.')
     return salida(await deps.conMotor(marca, 'Devolución · crear', (pg) => m.crearDevolucion(pg, { ref: ref(body), marca, venta_id: id, usuario, nota: body.nota, medio: d.medio,
-      detalle: { recibida: d.recibida, vence: d.vence }, lineas })))
+      detalle: { recibida, vence }, lineas })))
   }
   const id = String(body.id || '')
   if (!UUID.test(id)) return mal('Devolución inválida')
