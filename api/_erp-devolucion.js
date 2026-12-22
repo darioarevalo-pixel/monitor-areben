@@ -12,7 +12,7 @@
  *   POST { accion: 'devolucion-etiqueta', marca, id, ref, via, codigo?, costo? }                                  (`cambiar`)
  *   POST { accion: 'devolucion-recibir', marca, id, ref, donde, como, decision?, monto?, nota? }   entra al stock (`desarmar`)
  *   POST { accion: 'devolucion-revisar', marca, id, ref, decision, monto? }    la que llegó con falla               (`revisar-falla`)
- *   POST { accion: 'devolucion-devuelta', marca, id, ref, tipo, monto, forma, nota? }   la plata ya devuelta     (`revisar-falla`)
+ *   POST { accion: 'devolucion-devuelta', marca, id, ref, monto, forma, nota? }   la plata ya devuelta (completa o parcial sale del monto) (`revisar-falla`)
  *   POST { accion: 'devolucion-cancelar', marca, id, ref, nota? }                                                (`cambiar`)
  *
  * Del navegador llegan IDs: el nombre, lo pagado, la lista, el costo y la entrega los lee el servidor. Los COSTOS salen sólo para los ADMINS
@@ -22,7 +22,7 @@
 import { fechasDe } from './_erp-cambio-envio.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
 import { abrirTareaDevolucionCompra, cerrarTareaDevolucionCompra } from './_erp-tarea-devolucion.js'
-import { devolucionSinCostos, numerosSinCostos, recibidaCargada } from '../lib/erp/devolucion.core.js'
+import { devolucionSinCostos, numerosSinCostos, recibidaCargada, tipoPorMonto } from '../lib/erp/devolucion.core.js'
 import { opcionesDe, pagadoDeLineas, plazoDeDevolucion } from '../motor/venta/devolucion-compra.core.mjs'
 import { cuponResorty } from '../motor/venta/falla-cupon.mjs'
 
@@ -150,7 +150,7 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
   const id = String(body.id || '')
   if (!UUID.test(id)) return mal('Devolución inválida')
   const e = { id, marca, usuario, ref: ref(body) }
-  const r = await deps.conMotor(marca, `Devolución · ${accion}`, (pg) => (
+  const r = await deps.conMotor(marca, `Devolución · ${accion}`, async (pg) => (
     accion === 'devolucion-propuesta' ? m.propuestaDevolucion(pg, { ...e, cupon: body.cupon ?? null, admin })
       // El CUPÓN lo crea Resorty por la MISMA puerta de la falla (llave: el id de la devolución). ⛔ código escrito; si falla, se reintenta.
       : accion === 'devolucion-responder' ? m.responderDevolucion(pg, { ...e, respuesta: body.respuesta, monto: body.monto, ...(typeof body.vuelve === 'boolean' ? { vuelve: body.vuelve } : {}), admin },
@@ -158,7 +158,7 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
       : accion === 'devolucion-etiqueta' ? m.etiquetaDevolucion(pg, { ...e, via: body.via, codigo: body.codigo, costo: body.costo })
       : accion === 'devolucion-recibir' ? m.recibirDevolucion(pg, { ...e, donde: body.donde, como: body.como, decision: body.decision, monto: body.monto, nota: body.nota })
       : accion === 'devolucion-revisar' ? m.revisarDevolucion(pg, { ...e, decision: body.decision, monto: body.monto })
-      : accion === 'devolucion-devuelta' ? m.devueltaDevolucion(pg, { ...e, tipo: body.tipo, monto: body.monto, forma: body.forma, nota: body.nota })
+      : accion === 'devolucion-devuelta' ? m.devueltaDevolucion(pg, { ...e, tipo: tipoPorMonto(await m.unaDevolucion(pg, id), body.monto), monto: body.monto, forma: body.forma, nota: body.nota })
         : m.cancelarDevolucion(pg, { ...e, nota: body.nota })))
   if (r.ok && !r.ya_existia) await tareaDe(accion, r, deps)
   return salida(r)
