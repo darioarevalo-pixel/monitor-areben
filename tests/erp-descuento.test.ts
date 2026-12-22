@@ -91,7 +91,7 @@ describe('corregir los descuentos de una venta de la Caja', () => {
     const pedidos: unknown[] = []
     const correccion = { corregirPrecio: async (_db: unknown, e: unknown) => { pedidos.push(e); return { ok: true, correccion: {} } } }
     await corregirPrecioErp({ marca: 'zattia', body: { ventaId: ID, motivo: 'Precio mal', lineas: [{ n: 1, precio: 30000 }] }, usuario: 'bruno' },
-      { correccion, db, pagosConPrecios: (dbx: unknown, x: unknown) => pagosConPrecios(dbx, x, deps) })
+      { correccion, db, pagosConPrecios: (dbx: unknown, x: Parameters<typeof pagosConPrecios>[1]) => pagosConPrecios(dbx, x, deps) })
     expect(pedidos[0]).toMatchObject({ pagos: [{ monto: 40800 }] })
   })
 
