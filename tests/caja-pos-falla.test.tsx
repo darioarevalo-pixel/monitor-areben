@@ -224,10 +224,25 @@ describe('POS · estado «Publicidad»', () => {
     expect(t).not.toContain('Continuar al cobro')
     const reg = botones('Registrar publicidad')[0]
     expect(reg.disabled).toBe(false)
-    await act(async () => reg.click())
-    await act(async () => {})
-    expect(confirmar).toHaveBeenCalledTimes(1)
-    expect(confirmar.mock.calls[0][0]).toMatchObject({ pagos: [], total: 0, descuentoVenta: null, publicidad: { persona: 'Mica', aFavor: 30000 } })
+    // La persona y el monto a mano piden PIN y motivo (Bruno, 22-dic): sin eso ⛔ sale nada.
+    const autorizar = async (pin: string) => {
+      await act(async () => botones('Registrar publicidad')[0].click())
+      await act(async () => {})
+      const enVentana = [...document.querySelectorAll('[role="dialog"] input')] as HTMLInputElement[]
+      expect(enVentana).toHaveLength(3)
+      await escribir(enVentana[0], 'Sesión de fotos')
+      await escribir(enVentana[1], 'ana')
+      await escribir(enVentana[2], pin)
+      await act(async () => botones('Registrar publicidad').at(-1)!.click())
+      await act(async () => {})
+    }
+    // Con el PIN mal, la venta ⛔ se guarda y el próximo intento lo VUELVE a pedir.
+    confirmar.mockRejectedValueOnce(Object.assign(new Error('PIN incorrecto.'), { status: 403, datos: { pidePin: true } }))
+    await autorizar('0000')
+    expect(texto()).toContain('PIN incorrecto.')
+    await autorizar('1234')
+    expect(confirmar).toHaveBeenCalledTimes(2)
+    expect(confirmar.mock.calls[1][0]).toMatchObject({ pagos: [], total: 0, descuentoVenta: null, encargada: { persona: 'ana', pin: '1234' }, publicidad: { persona: 'Mica', aFavor: 30000, motivo: 'Sesión de fotos' } })
     // La venta quedó: el estado se apaga con el pedido.
     expect(texto()).not.toContain('Salir de publicidad')
   })

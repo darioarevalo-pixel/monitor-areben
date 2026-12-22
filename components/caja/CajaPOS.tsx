@@ -1312,6 +1312,12 @@ function POS() {
         setSinStock({ faltan: rebote.faltan ?? [], error: encargada ? (e as Error).message : null })
         return
       }
+      // El PIN o el motivo de la publicidad ⛔ pasó (⛔ se guardó nada): se olvida, y el próximo intento lo vuelve a pedir.
+      if ((e as { datos?: { pidePin?: boolean } }).datos?.pidePin) {
+        setAutorizoPub(null)
+        setAviso({ tono: 'danger', texto: (e as Error).message })
+        return
+      }
       // 🔴 A1: con este id ya se cobró OTRO pedido (la respuesta se había perdido). La cobrada pasa a
       // «Última venta» para reimprimir, y el carrito de ahora queda con un id nuevo: si es otra venta, se cobra.
       const yaCobrada = (e as { datos?: { yaCobrada?: boolean; venta?: Venta } }).datos
