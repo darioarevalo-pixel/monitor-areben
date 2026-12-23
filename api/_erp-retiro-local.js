@@ -95,14 +95,16 @@ export async function frenoDelRetiro(db, { id, ventaId, cambioRef }) {
 }
 
 /** Los Exclusivo online, de la config de Reposición. Hoy sólo publica los de Zattia: los de Stunned ⛔ salen por acá (los propone igual Devolución). */
-let guardado = { en: 0, online: null }
+let guardado = { en: 0, online: /** @type {Set<string> | null} */ (null) }
+/** @returns {Promise<Set<string>>} */
 async function leerOnline() {
   if (guardado.online && Date.now() - guardado.en < 5 * 60_000) return guardado.online
   const r = await fetch(REPO_ONLINE, { signal: AbortSignal.timeout(2500) })
   const d = r.ok ? await r.json() : null
   if (!Array.isArray(d?.online)) throw new Error(`Reposición contestó ${r.status}`)
-  guardado = { en: Date.now(), online: new Set(d.online.map(String)) }
-  return guardado.online
+  const online = new Set(d.online.map(String))
+  guardado = { en: Date.now(), online }
+  return online
 }
 
 const SQL_VOLVIO = `select l.product_id::text as p, p.nombre, va.talle, (-l.cantidad)::int as cantidad from venta_linea l join venta v on v.id = l.venta_id
