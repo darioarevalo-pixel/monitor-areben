@@ -98,6 +98,16 @@ export function pedidosDeLoQueSeLleva(numeros: NroPedido[], local: number, cant:
 /** Los números para mostrar, sin repetir: «#7758 · #7764». */
 export const textoPedidos = (nros: NroPedido[] | undefined) => [...new Set(nros ?? [])].map((n) => (esCambio(n) ? n : `#${n}`)).join(' · ')
 
+/**
+ * Lo que dice arriba la etiqueta de 50 × 25: el número grande y, si es de un cambio que se retira, «Retira en el local» en su propio renglón
+ * (23-dic-2026: todo junto bajaba la letra de 19 a 10 y se cortaba en la vista previa). Puro.
+ */
+export function tituloEtiquetaPedido(n: NroPedido): { titulo: string; nota: string } {
+  if (!esCambio(n)) return { titulo: `PEDIDO ${n}`, nota: '' }
+  const [titulo, ...nota] = n.split(' · ')
+  return { titulo, nota: nota.join(' · ') }
+}
+
 const CLAVE_ETIQUETA = 'repo-etiqueta-pedido'
 /** ¿Sale sola la etiqueta del pedido al escanear? Se elige en la preparación y la recuerda esta compu (Bruno 16-dic-2026). */
 export function leerEtiquetaPedido(): boolean {

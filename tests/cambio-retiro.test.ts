@@ -1,5 +1,6 @@
 // «RETIRA EN EL LOCAL» en el servidor (Bruno 22-dic-2026): quién lo pide, qué viaja, qué ve Reposición, cómo lo abre la Caja y qué vuelve al depósito.
 // Que la reserva y el stock cierren lo prueba el motor contra Postgres (`test/cambio-retiro-pg.mjs`).
+import { tituloEtiquetaPedido } from '@/lib/reposicion/paraPedido'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { estadoCambioEnvio, ofreceRetiro, pasosCambioEnvio, retiroVencido, veRetiro } from '../lib/erp/cambio-envio.core.js'
 import { ESTADO } from '../lib/erp/ventas-lista.core.js'
@@ -34,6 +35,11 @@ describe('las reglas', () => {
     expect(filasDeCambio({ ...c, en_local_en: null })).toEqual([]); expect(filasDeCambio({ ...c, en_local_en: hace(2) })).toEqual([])
     const [f, ...mas] = filasDeCambio({ ...c, en_local_en: hace(8) })
     expect(mas).toEqual([]); expect(f).toMatchObject({ ref: 'CB-1001', envio: 'revisar', producto: 'JEAN · 38' }); expect(f.etapa).toMatch(/^No lo retiró · venció \d\d\/\d\d$/)
+  })
+  it('la etiqueta: el CB grande y «Retira en el local» en su renglón; la de un pedido sigue igual', () => {
+    expect(tituloEtiquetaPedido('CB-1001 · Retira en el local')).toEqual({ titulo: 'CB-1001', nota: 'Retira en el local' })
+    expect(tituloEtiquetaPedido('CB-1001')).toEqual({ titulo: 'CB-1001', nota: '' })
+    expect(tituloEtiquetaPedido(7761)).toEqual({ titulo: 'PEDIDO 7761', nota: '' })
   })
   it('la preparación de Reposición conserva el número con «Retira en el local»', () => {
     const l = { vid: '1-1', pid: '1', sid: '1', cant: 1, paraPedido: 1 }
