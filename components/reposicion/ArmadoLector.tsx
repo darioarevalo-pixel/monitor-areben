@@ -18,7 +18,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, guardarEtiquetaPedido, leerEtiquetaPedido, textoPedidos, type NroPedido } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, guardarEtiquetaPedido, leerEtiquetaPedido, textoPedidos, tituloEtiquetaPedido, type NroPedido } from '@/lib/reposicion/paraPedido'
 import { modeloDe, ordenarModelo } from '@/lib/reposicion/grupos'
 import { buildEtiquetasPdf, buildPedidoPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import {
@@ -740,7 +740,8 @@ function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extr
         {l.nro && (
           <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap', margin: `${space[2]}px 0` }}>
             <div role="img" aria-label={`Etiqueta de 50 × 25 ${typeof l.nro === 'string' ? l.nro : `del pedido #${l.nro}`}`} style={{ width: 200, height: 100, boxSizing: 'border-box', background: '#fff', color: '#000', border: `1px solid ${color.line2}`, borderRadius: 4, padding: '8px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', overflow: 'hidden', flex: 'none' }}>
-              <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>{typeof l.nro === 'string' ? l.nro : `PEDIDO ${l.nro}`}</div>
+              <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>{tituloEtiquetaPedido(l.nro).titulo}</div>
+              {tituloEtiquetaPedido(l.nro).nota && <div style={{ fontSize: 13, fontWeight: 800, lineHeight: 1 }}>{tituloEtiquetaPedido(l.nro).nota}</div>}
               <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.15 }}>{l.linea.name}</div>
               <div style={{ fontSize: 13, lineHeight: 1 }}>{talle(l.linea.size)}</div>
             </div>

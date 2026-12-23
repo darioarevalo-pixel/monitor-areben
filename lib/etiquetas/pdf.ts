@@ -8,6 +8,7 @@
  * ver lib/sesionfotos/pdf.ts): son de cliente y el bundle no los sube hasta imprimir.
  */
 
+import { tituloEtiquetaPedido } from '@/lib/reposicion/paraPedido'
 import type { LabelItem, LineaEtiqueta, ModoEtiqueta, Promo, VarianteEti } from './tipos'
 import { claveDe, PREFIJO_ESTANTE } from '../ubicaciones-local/core.core.js'
 
@@ -416,18 +417,24 @@ export async function buildPedidoPdf(p: { /** El del pedido, o «CB-1001» (un c
   const W = 50, Hh = 25, M = 2.5, ancho = W - M * 2
   const pdf = new jsPDF({ unit: 'mm', format: [W, Hh], orientation: 'landscape' })
   pdf.setTextColor(0)
-  const titulo = typeof p.numero === 'string' ? p.numero : `PEDIDO ${p.numero}`
+  const { titulo, nota } = tituloEtiquetaPedido(p.numero)
   pdf.setFont('helvetica', 'bold')
-  let fs = 19
+  // Con nota («Retira en el local») son cuatro renglones: todo sube y se achica apenas para que el talle entre.
+  const y = nota ? { fs: 17, titulo: 2, cuerpo: 9, nombre: 12.6, talle: 20 } : { fs: 19, titulo: 3, cuerpo: 9.5, nombre: 11.5, talle: 19.6 }
+  let fs = y.fs
   pdf.setFontSize(fs)
   while (fs > 10 && pdf.getTextWidth(titulo) > ancho) pdf.setFontSize(--fs)
-  pdf.text(titulo, M, 3, { baseline: 'top' })
-  pdf.setFontSize(9.5)
-  pdf.text(pdf.splitTextToSize((p.name || '—').toUpperCase(), ancho).slice(0, 2), M, 11.5, { baseline: 'top' })
+  pdf.text(titulo, M, y.titulo, { baseline: 'top' })
+  if (nota) {
+    pdf.setFontSize(10)
+    pdf.text(nota, M, 8.4, { baseline: 'top' })
+  }
+  pdf.setFontSize(y.cuerpo)
+  pdf.text(pdf.splitTextToSize((p.name || '—').toUpperCase(), ancho).slice(0, 2), M, y.nombre, { baseline: 'top' })
   if (p.size) {
     pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(9.5)
-    pdf.text(pdf.splitTextToSize(p.size, ancho).slice(0, 1), M, 19.6, { baseline: 'top' })
+    pdf.setFontSize(y.cuerpo)
+    pdf.text(pdf.splitTextToSize(p.size, ancho).slice(0, 1), M, y.talle, { baseline: 'top' })
   }
   return pdf
 }
