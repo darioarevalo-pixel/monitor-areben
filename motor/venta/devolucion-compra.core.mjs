@@ -137,17 +137,18 @@ export function montoADevolver(d) {
   if (d?.respuesta !== 'plata') return 0
   const r = d.recibido, pagado = Number(d.numeros?.pagado) || 0
   if (!r || r.como === 'bien') return pagado
-  return r.decision === 'todo' ? pagado : r.decision === 'parte' ? Number(r.monto) || 0 : 0
+  // «Reenviar» con otro producto que llegó bien (sql/133): se devuelve lo de ése.
+  return r.decision === 'todo' ? pagado : r.decision === 'parte' ? Number(r.monto) || 0 : Number(r.bien) || 0
 }
 /** Completa o parcial, como la falla. */
 export const tipoDevolucionDev = (d) => (montoADevolver(d) < (Number(d?.numeros?.pagado) || 0) ? 'parcial' : 'completa')
 
 /** Se cancela hasta que se recibe (después ya entró al stock o se devolvió la plata). */
-export const cancelaDevolucion = (d) => !CERRADAS.includes(d?.estado) && !d?.recibido && d?.estado !== 'pendiente'
+export const cancelaDevolucion = (d) => !CERRADAS.includes(d?.estado) && !d?.recibido && !d?.recepciones?.length && d?.estado !== 'pendiente'
 
 /** ¿Venció? Esperando el producto más de 20 días desde la etiqueta. */
 export function vencidaDev(d, ahora = Date.now()) {
-  if (d?.estado !== 'vuelve' || d.recibido) return false
+  if (d?.estado !== 'vuelve' || d.recibido || d.recepciones?.length) return false
   const t = Date.parse(d.etiqueta_en ?? '')
   return Number.isFinite(t) && ahora - t > DIAS_CANCELA * DIA
 }

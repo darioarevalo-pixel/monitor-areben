@@ -642,6 +642,14 @@ async function anularDentro(db, e) {
     const [w] = await q(db, `select exists (select 1 from cambio_envio c where c.venta_id = $1 and c.estado = 'en_curso' and to_jsonb(c)->>'recibido_en' is not null) as hay`, [actual.venta.id])
     if (w.hay) return falla('YA_VOLVIO', `La venta ${actual.venta.numero} tiene un cambio con el producto ya recibido: no se anula`)
   }
+  // Algo de esta venta ya se recibió escaneando (sql/133: devolución, cambio a medio recibir o incidencia): igual, anular lo sumaría otra vez.
+  if (actual && (await q(db, `select to_regclass('posventa_recepcion') is not null and to_regclass('cambio_envio') is not null and to_regclass('devolucion_compra') is not null as hay`))[0].hay) {
+    const [w] = await q(db, `select exists (select 1 from posventa_recepcion r where not r.prueba and (
+        (r.origen = 'cambio' and r.caso_id in (select id from cambio_envio where venta_id = $1 and estado = 'en_curso'))
+        or (r.origen = 'devolucion' and r.caso_id in (select id from devolucion_compra where venta_id = $1))
+        or (r.origen = 'incidencia' and r.caso_id in (select l.incidencia_id from incidencia_linea l join venta_linea vl on vl.id = l.venta_linea_id where vl.venta_id = $1)))) as hay`, [actual.venta.id])
+    if (w.hay) return falla('YA_VOLVIO', `La venta ${actual.venta.numero} tiene productos ya recibidos en Posventa: no se anula`)
+  }
   const leida = leerDevolucion(e?.devolucion)
   if (leida.ok === false) return leida
   // Con el libro mandando en la marca (su corte, `lib/llave-corte.mjs`), GN ya ⛔ devuelve la prenda: la anulación de una venta

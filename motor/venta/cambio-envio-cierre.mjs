@@ -23,6 +23,8 @@ import { cambiosEnLogistica, envioNuestro, esFalla, esRedespacho, frenoEnviar, f
 import { escribir, insertar, insertarMovimientos, leerConf, leerParaCambiar, ponerCosto } from './registrar.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { registrarGasto } from '../gasto/gasto.mjs'
+import { faltaRecibir, leerRenglones, peorEstado, unidades } from '../posventa/recepcion.core.mjs'
+import { entraRecibido, guardarRecepcion, hayRecepcion, vezDe } from '../posventa/recepcion.mjs'
 
 const q = async (db, sql, p = []) => (db.q ? db.q(sql, p) : (await db.query(sql, p)).rows)
 const falla = (codigo, mensaje, campo) => ({ ok: false, error: campo ? { codigo, mensaje, campo } : { codigo, mensaje } })
@@ -162,10 +164,14 @@ export const devolucionDe = (venta, p) => ({
   monto: Number(p.monto), prueba: venta.prueba, usuario: p.usuario, ocurrida_en: p.cobrado_en, creado_en: new Date().toISOString(),
 })
 
-/** Lo que tenía la clienta, una fila por variante, con el costo con que se VENDIÓ (⛔ el de hoy). `signo`: +1 entra, −1 sale. */
-function loQueTenia(c, original, signo) {
+/**
+ * Lo que tenía la clienta, una fila por variante, con el costo con que se VENDIÓ (⛔ el de hoy). `signo`: +1 entra, −1 sale. `solo`: esos
+ * renglones y cantidades (`[{ n, cantidad }]`); sin él, todo.
+ */
+function loQueTenia(c, original, signo, solo = null) {
   const porVariante = new Map(), costos = new Map()
-  for (const s of c.sale) {
+  const sale = solo ? c.sale.map((s) => ({ ...s, cantidad: unidades(solo.filter((x) => Number(x.n) === Number(s.n))) })).filter((s) => s.cantidad > 0) : c.sale
+  for (const s of sale) {
     const o = original.lineas.find((l) => l.id === s.linea_id), k = `${s.product_id}:${s.size_id}`, p = porVariante.get(k)
     if (p) p.cantidad += signo * Number(s.cantidad)
     else porVariante.set(k, { product_id: Number(s.product_id), size_id: Number(s.size_id), sku: s.sku, barcode: o?.barcode ?? null, cantidad: signo * Number(s.cantidad) })
@@ -180,7 +186,9 @@ const codigoDe = (c) => (c.numero ? `cambio CB-${c.numero}` : 'cambio')
  * En una FALLA es un «Fallado» (Bruno 21-dic, a «la funda que no vuelve, ¿Fallado o post-venta?»: «a fallado»).
  */
 async function gastoDePostventa(db, c, original, { usuario, porque }) {
-  const { renglones, costos } = loQueTenia(c, original, -1)
+  // Si algo ya volvió (sql/133), el gasto es sólo lo que falta.
+  const falta = faltaRecibir(c.sale, c.recepciones).map((x) => ({ n: x.n, cantidad: x.quedan }))
+  const { renglones, costos } = loQueTenia(c, original, -1, c.recepciones?.length ? falta : null)
   const r = await guardarAjuste(db, {
     linea: c.marca, deposito: c.deposito, motivo: esFalla(c) ? 'fallado' : 'no_volvio', fuente: 'vuelta', sin_movimiento: true, usuario,
     detalle: `Venta ${original.venta.numero}: ${codigoDe(c)}, ${porque}`, ref: `cambio-envio:${c.id}`, renglones,
@@ -195,11 +203,14 @@ const conVuelta = async (db, fn) => ((await hayVuelta(db)) ? fn() : falla('FALTA
  * RECIBIR lo que vuelve (Bruno 18-dic): `{ id, marca, usuario, ref, deposito, estado: 'vender' | 'falla' }`. Entra al stock de donde llegó. Con
  * falla ⛔ queda para vender: va a un ajuste «Fallado», al costo, sin pasar por el stock (la pérdida queda igual que en cualquier fallado).
  * La inversa se cierra acá; en «Vuelve primero» habilita «Enviar a preparar».
+ * Con `renglones` (`[{ n, cantidad?, estado }]`, Bruno 23-dic: «al momento de recibir, escanear la prenda») se recibe lo escaneado: `recibirEscaneado`.
  */
 export const recibirCambio = (db, e) => conVuelta(db, () => sobre(db, e, { enviado: true }, async (l, x) => {
   const freno = frenoRecibir(l.c)
   if (freno) return falla(l.c.recibido_en ? 'YA_VOLVIO' : 'TODAVIA_NO', freno)
   if (!RECIBE_EN[l.c.marca]?.includes(e.deposito)) return falla('ENTRADA_INVALIDA', 'Falta a dónde llegó', 'deposito')
+  // Empezado por renglones, el resto también: ⛔ entra dos veces lo que ya se recibió.
+  if (e.renglones || l.c.recepciones?.length) return recibirEscaneado(db, l, x, e)
   if (!['vender', 'falla'].includes(e.estado)) return falla('ENTRADA_INVALIDA', 'Falta el estado del producto', 'estado')
   // Lo que vuelve de una FALLA ⛔ queda para vender: va a «Fallado», aunque se marque otra cosa.
   if (esFalla(l.c) && e.estado !== 'falla') return falla('ENTRADA_INVALIDA', 'Es una falla: vuelve como «Con falla».', 'estado')
@@ -223,6 +234,42 @@ export const recibirCambio = (db, e) => conVuelta(db, () => sobre(db, e, { envia
   await anotar(db, l, x, { que: 'recibido', detalle: { en, deposito: e.deposito, estado: e.estado, ...(l.c.salio_en ? { cierra: true } : {}), ...(ajuste ? { ajuste } : {}) } })
   return { ok: true }
 }))
+
+/**
+ * Lo escaneado, producto por producto (sql/133): lo que está para vender entra al stock de donde llegó y lo que tiene falla va a «Fallado». Lo
+ * que ⛔ se escaneó sigue «A recibir»; con todo recibido, el cambio sigue como siempre. En una FALLA alguno tiene que ser el de la falla.
+ */
+async function recibirEscaneado(db, l, x, e) {
+  if (!(await hayRecepcion(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
+  const antes = l.c.recepciones ?? []
+  const pide = e.renglones ?? faltaRecibir(l.c.sale, antes).filter((p) => p.quedan).map((p) => ({ n: p.n, cantidad: p.quedan, estado: e.estado }))
+  const r = leerRenglones(pide, l.c.sale, antes, { conFalla: esFalla(l.c) })
+  if (!r.ok) return falla('ENTRADA_INVALIDA', r.mensaje, r.campo)
+  const original = await leerParaCambiar(db, l.v.id), en = new Date().toISOString(), vez = vezDe(antes)
+  const conFalla = r.nuevas.filter((n) => n.estado === 'falla'), bien = r.nuevas.filter((n) => n.estado === 'vender')
+  let ajuste = null
+  if (conFalla.length) {
+    const { renglones, costos } = loQueTenia(l.c, original, -1, conFalla)
+    const a = await guardarAjuste(db, { linea: l.c.marca, deposito: e.deposito, motivo: 'fallado', fuente: 'vuelta', sin_movimiento: true, usuario: x.usuario,
+      detalle: `Venta ${l.v.numero}: ${codigoDe(l.c)}, volvió con falla`, ref: `cambio-envio-falla:${l.c.id}${vez > 1 ? `:${vez}` : ''}`, renglones }, { instantaneo: true, costos })
+    if (!a.ok) return a
+    ajuste = Number(a.ajuste.numero)
+  }
+  if (bien.length && mueveStock({ prueba: l.v.prueba, origen: 'postventa', detalle: {} })) {
+    await entraRecibido(db, { linea: l.c.marca, grupo: VENTA_DE_CAMBIO + l.c.id, vez, deposito: e.deposito, en, renglones: loQueTenia(l.c, original, 1, bien).renglones,
+      detalle: { venta_numero: Number(l.v.numero), ...(l.c.numero ? { cambio_envio: l.c.numero } : {}) } })
+  }
+  await guardarRecepcion(db, { origen: 'cambio', caso_id: l.c.id, vez, deposito: e.deposito, nuevas: r.nuevas, usuario: x.usuario, prueba: l.v.prueba })
+  const estado = peorEstado([...antes, ...r.nuevas]), cierra = r.completa && !!l.c.salio_en
+  if (r.completa) {
+    await q(db, `update cambio_envio set recibido_en = $2, recibido_por = $3, recibido_deposito = $4, recibido_estado = $5, actualizado_en = now()${cierra ? `, estado = 'cerrado', cerrado_en = $2` : ''} where id = $1`,
+      [l.c.id, en, x.usuario, e.deposito, estado])
+  } else await q(db, 'update cambio_envio set actualizado_en = now() where id = $1', [l.c.id])
+  const productos = r.nuevas.map((n) => ({ nombre: l.c.sale.find((s) => Number(s.n) === n.n)?.nombre, cantidad: n.cantidad, estado: n.estado }))
+  const quedan = unidades(l.c.sale) - unidades(antes) - unidades(r.nuevas)
+  await anotar(db, l, x, { que: 'recibido', detalle: { en, deposito: e.deposito, estado: peorEstado(r.nuevas), productos, ...(quedan ? { quedan } : {}), ...(cierra ? { cierra: true } : {}), ...(ajuste ? { ajuste } : {}) } })
+  return { ok: true, quedan }
+}
 
 /** «No volvió» (la inversa): gasto de post-venta al costo, y se cierra. Lo hace Administración; el sistema ⛔ lo cierra solo. */
 export const noVolvioCambio = (db, e) => conVuelta(db, () => sobre(db, e, { enviado: true }, async (l, x) => {

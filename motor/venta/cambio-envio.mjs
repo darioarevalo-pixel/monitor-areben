@@ -19,6 +19,7 @@ import { fallaParaSalir, reabrirFalla, resolverFalla } from './falla-salida.mjs'
 import { esFalla, frenoRetorno, leerDestino, leerPrecarga, leerSeguimiento, MARCAS_RETIRO, MOTIVO_FALLA, MOTIVO_REDESPACHO, MOTIVOS_DE_REDESPACHO, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
 import { abrirReclamo } from './reclamo-tercero.mjs'
 import { RETIRA } from './cambio-retiro.mjs'
+import { recepcionesDe } from '../posventa/recepcion.mjs'
 
 /** Por marca, los retornos, el más común primero. BDI abre los tres (Bruno 18-dic: si la funda vuelve, se recibe igual). Cuándo va cada uno: `frenoRetorno`. */
 export const CAMINOS_DE = { bdi: ['novuelve', 'inversa', 'primero'], zattia: ['inversa', 'primero', 'novuelve'], stunned: ['inversa', 'primero', 'novuelve'] }
@@ -305,11 +306,12 @@ export async function cancelarCambioEnvio(db, { id, marca, usuario }) {
     // Primero la VENTA y después el cambio: el mismo orden que crear, cobrar y anular (⛔ se traban entre sí).
     await q(db, 'select 1 from venta where id = (select venta_id from cambio_envio where id = $1) for update', [id])
     const [c] = await q(db, `select id::text, estado, to_jsonb(c)->>'enviado_en' as enviado_en, to_jsonb(c)->>'recibido_en' as recibido_en from cambio_envio c where id = $1 and marca = $2 for update`, [id, marca])
+    const llego = c ? (await recepcionesDe(db, 'cambio', [c.id])).get(c.id).length > 0 : false
     if (!c) return falla('NO_ENCONTRADA', 'Ese cambio no existe')
     if (c.estado === 'cerrado') return falla('CERRADO', 'El cambio ya se cerró')
     if (c.estado === 'cancelado') return { ok: true, ya_existia: true, cambio: await unCambio(db, c.id) }
     if (c.enviado_en) return falla('ENVIADO', 'El pedido ya se envió a preparar')
-    if (c.recibido_en) return falla('YA_VOLVIO', 'El producto ya volvió')
+    if (c.recibido_en || llego) return falla('YA_VOLVIO', 'El producto ya volvió')
     const plata = await soltarPlata(db, { cambio_id: c.id, usuario: quien })
     if (!plata.ok) return plata
     await q(db, `update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where id = $1`, [c.id, quien])
@@ -345,12 +347,13 @@ async function completos(db, filas) {
   if (!filas.length) return []
   const [{ hay, hay_tn }] = await q(db, `select to_regclass('cambio_envio_pago') is not null as hay, to_regclass('tn_orden') is not null as hay_tn`)
   const eventos = hay ? await q(db, SQL_EVENTOS, [filas.map((c) => c.id)]) : []
+  const recibido = await recepcionesDe(db, 'cambio', filas.map((c) => c.id))
   const medios = hay_tn ? await q(db, `select v.id::text, o.medio from venta v join tn_orden o on v.origen_ref = o.tienda || ':' || o.tn_id where v.id = any($1::uuid[])`, [filas.map((c) => c.venta_id)]) : []
   return filas.map(({ lineas, ...c }) => {
     const sinLado = (lado) => lineas.filter((l) => l.lado === lado).map(({ lado: _, ...l }) => l)
     const diferencia = diferenciaDeLineas(lineas), suyos = eventos.filter((x) => x.cambio_id === c.id)
     const medio_pct = pctDeLaCompra(medios.find((m) => m.id === c.venta_id)?.medio)
-    return { ...c, sale: sinLado('sale'), entra: sinLado('entra'), diferencia, plata: plataDelCambio({ ...c, diferencia, medio_pct, eventos: suyos }), eventos: suyos }
+    return { ...c, sale: sinLado('sale'), entra: sinLado('entra'), diferencia, plata: plataDelCambio({ ...c, diferencia, medio_pct, eventos: suyos }), eventos: suyos, recepciones: recibido.get(c.id) ?? [] }
   })
 }
 /** Uno, completo (dentro de la transacción del que llama, si hay). */

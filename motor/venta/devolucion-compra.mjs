@@ -23,8 +23,10 @@ import { conjuntoPartido } from './conjuntos.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 import { insertarMovimientos } from './registrar.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
+import { faltaRecibir, leerRenglones, peorEstado, unidades } from '../posventa/recepcion.core.mjs'
+import { entraRecibido, guardarRecepcion, hayRecepcion, recepcionesDe, vezDe } from '../posventa/recepcion.mjs'
 import {
-  CERRADAS, cancelaDevolucion, conPromocional, depositoDe, frenoDevueltaDev, frenoEtiquetaDev, frenoPropuestaDev, frenoRecibirDev, frenoReenviarDev, frenoRespuestaDev, frenoRevisarDev,
+  CERRADAS, DECISIONES, DONDES, cancelaDevolucion, conPromocional, depositoDe, frenoDevueltaDev, frenoEtiquetaDev, frenoPropuestaDev, frenoRecibirDev, frenoReenviarDev, frenoRespuestaDev, frenoRevisarDev,
   opcionesDe, pagadoDeLineas, vencidaDev, DIAS_CANCELA,
 } from './devolucion-compra.core.mjs'
 
@@ -53,7 +55,8 @@ async function completas(db, filas) {
   const lineas = await q(db, `select devolucion_id::text, n, venta_linea_id::text as linea_id, product_id::text, size_id::text, sku, nombre, cantidad, pagado::float, lista::float, costo::float, sale
     from devolucion_compra_linea where devolucion_id = any($1::uuid[]) order by n`, [ids])
   const eventos = await q(db, `select devolucion_id::text, que, detalle, usuario, en from devolucion_compra_evento where devolucion_id = any($1::uuid[]) order by en, id`, [ids])
-  return filas.map((d) => ({ ...d, lineas: lineas.filter((l) => l.devolucion_id === d.id), eventos: eventos.filter((e) => e.devolucion_id === d.id) }))
+  const recibido = await recepcionesDe(db, 'devolucion', ids)
+  return filas.map((d) => ({ ...d, recepciones: recibido.get(d.id) ?? [], lineas: lineas.filter((l) => l.devolucion_id === d.id), eventos: eventos.filter((e) => e.devolucion_id === d.id) }))
 }
 export const unaDevolucion = async (db, id) => (await completas(db, await q(db, `${SQL_DEV} where d.id = $1`, [id])))[0] ?? null
 /** Las devoluciones de una venta, la más nueva primero. Sin la 127, ninguna. */
@@ -227,9 +230,10 @@ export const etiquetaDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x)
 })
 
 /** Lo que entra (o se da por perdido) de una devolución, una fila por variante, con el costo con que se VENDIÓ. */
-function renglonesDe(d, signo) {
+function renglonesDe(d, signo, solo = null) {
   const porVariante = new Map(), costos = new Map()
-  for (const l of d.lineas) {
+  const lineas = solo ? d.lineas.map((l) => ({ ...l, cantidad: unidades(solo.filter((x) => Number(x.n) === Number(l.n))) })).filter((l) => l.cantidad > 0) : d.lineas
+  for (const l of lineas) {
     const k = `${l.product_id}:${l.size_id}`, p = porVariante.get(k)
     if (p) p.cantidad += signo * l.cantidad
     else porVariante.set(k, { product_id: Number(l.product_id), size_id: Number(l.size_id), sku: l.sku, cantidad: signo * l.cantidad })
@@ -239,8 +243,9 @@ function renglonesDe(d, signo) {
 }
 
 /** Usado o con falla y con plata devuelta: un «Fallado» al costo de la venta, sin movimiento (⛔ se vende). */
-async function aFallado(db, d, deposito, { usuario, porque }) {
-  const { renglones, costos } = renglonesDe(d, -1)
+async function aFallado(db, d, deposito, { usuario, porque, recepciones = d.recepciones }) {
+  // Recibida por renglones (sql/133): sólo lo que ⛔ llegó para vender.
+  const { renglones, costos } = renglonesDe(d, -1, recepciones?.length ? recepciones.filter((r) => r.estado !== 'vender') : null)
   const r = await guardarAjuste(db, { linea: d.marca, deposito, motivo: 'fallado', fuente: 'vuelta', sin_movimiento: true, usuario,
     detalle: `Venta ${d.venta_numero}: devolución, ${porque}`, ref: `${GRUPO_DEVOLUCION}${d.id}`, renglones }, { instantaneo: true, costos })
   return r.ok ? { ok: true, ajuste: Number(r.ajuste.numero) } : r
@@ -252,6 +257,7 @@ async function aFallado(db, d, deposito, { usuario, porque }) {
  * (reenviar sin devolver · una parte · todo); con plata, a «Fallado». Con falla ⇒ Administración (`revisarDevolucion`).
  */
 export const recibirDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x) => {
+  if (e.renglones || (d.recepciones.length && !d.recibido)) return recibirEscaneada(db, d, x, e)
   const freno = frenoRecibirDev(d, e)
   if (freno) return falla(d.recibido ? 'YA_RECIBIDA' : d.estado !== 'vuelve' ? 'FUERA_DE_ORDEN' : 'ENTRADA_INVALIDA', freno, enCampo(freno, { donde: /dónde llegó/, como: /cómo llegó/, decision: /qué se hace/, monto: /monto/, nota: /qué tiene/ }))
   const deposito = depositoDe(d.marca, e.donde), en = new Date().toISOString()
@@ -274,6 +280,60 @@ export const recibirDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x) 
   await evento(db, d, { que: 'recibida', detalle: { donde: e.donde, como: e.como, decision, monto, nota: recibido.nota, ...(ajuste ? { ajuste } : {}), ...(movimientos ? { movimientos } : {}) }, ...x })
   return { ok: true, pasa: estado }
 })
+
+/**
+ * Lo escaneado, producto por producto (sql/133; Bruno 23-dic): `{ …, donde, renglones: [{ n, cantidad?, estado: 'vender' | 'usado' | 'falla' }],
+ * decision?, monto?, nota? }`. Lo que está para vender entra al stock en el momento; lo que ⛔ se escaneó sigue «A recibir». Con todo recibido
+ * manda el peor: alguno con falla ⇒ Administración · alguno usado o dañado ⇒ lo que decidió quien recibió · si no, pendiente de la plata.
+ */
+async function recibirEscaneada(db, d, x, e) {
+  if (!(await hayRecepcion(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
+  if (d.estado !== 'vuelve') return falla('FUERA_DE_ORDEN', 'Todavía no se espera el producto.')
+  if (!DONDES.includes(e.donde)) return falla('ENTRADA_INVALIDA', 'Falta dónde llegó.', 'donde')
+  const antes = d.recepciones, COMO = { bien: 'vender', usado: 'usado', falla: 'falla' }
+  const pide = e.renglones ?? faltaRecibir(d.lineas, antes).filter((p) => p.quedan).map((p) => ({ n: p.n, cantidad: p.quedan, estado: COMO[e.como] }))
+  const r = leerRenglones(pide, d.lineas, antes, { usado: true })
+  if (!r.ok) return falla('ENTRADA_INVALIDA', r.mensaje, r.campo)
+  const todas = [...antes, ...r.nuevas], peor = peorEstado(todas), nota = texto(e.nota, 500)
+  if (r.nuevas.some((n) => n.estado !== 'vender') && !nota) return falla('ENTRADA_INVALIDA', 'Falta qué tiene.', 'nota')
+  // Con algo con falla decide Administración: a quien recibe ⛔ se le pide.
+  let detalle = null
+  if (peor === 'usado' && r.nuevas.some((n) => n.estado === 'usado')) {
+    if (!DECISIONES.includes(e.decision)) return falla('ENTRADA_INVALIDA', 'Falta qué se hace.', 'decision')
+    if (e.decision === 'parte' && !(Number(e.monto) > 0 && Number(e.monto) < Number(d.numeros?.pagado))) return falla('ENTRADA_INVALIDA', 'El monto tiene que ser menos de lo que pagó.', 'monto')
+    detalle = { decision: e.decision, monto: e.decision === 'parte' ? r2(e.monto) : null }
+  }
+  const deposito = depositoDe(d.marca, e.donde), en = new Date().toISOString(), vez = vezDe(antes)
+  const bien = r.nuevas.filter((n) => n.estado === 'vender')
+  let movimientos = 0
+  if (bien.length && !d.prueba) {
+    const [lv] = await q(db, `select coalesce(jsonb_object_agg(id::text, barcode), '{}'::jsonb) as b from venta_linea where id = any($1::uuid[])`, [d.lineas.map((l) => l.linea_id)])
+    const renglones = bien.map((n) => { const l = d.lineas.find((y) => Number(y.n) === n.n); return { ...l, barcode: lv.b?.[l.linea_id] ?? null, cantidad: n.cantidad } })
+    movimientos = (await entraRecibido(db, { linea: d.marca, grupo: GRUPO_DEVOLUCION + d.id, vez, deposito, renglones, en, detalle: { venta_numero: d.venta_numero, devolucion: true } })).length
+  }
+  await guardarRecepcion(db, { origen: 'devolucion', caso_id: d.id, vez, deposito, nuevas: r.nuevas, detalle: detalle || nota ? { ...detalle, nota } : null, usuario: x.usuario, prueba: d.prueba })
+  const quedan = unidades(d.lineas) - unidades(todas)
+  const productos = r.nuevas.map((n) => ({ nombre: d.lineas.find((l) => Number(l.n) === n.n)?.nombre, cantidad: n.cantidad, estado: n.estado }))
+  const como = (k) => ({ vender: 'bien', usado: 'usado', falla: 'falla' }[k])
+  let estado = 'vuelve', ajuste = null
+  if (r.completa) {
+    const anterior = [...antes].reverse().find((y) => y.detalle?.decision)?.detalle
+    const { decision = null, monto = null } = peor === 'usado' ? detalle ?? anterior ?? {} : {}
+    if (decision === 'parte' || decision === 'todo') {
+      const a = await aFallado(db, d, deposito, { usuario: x.usuario, porque: 'llegó usado o dañado', recepciones: todas })
+      if (!a.ok) return a
+      ajuste = a.ajuste
+    }
+    // Lo pagado por lo que llegó bien, si otro ⛔: si ése se reenvía, esto igual se devuelve.
+    const pagadoBien = peor === 'vender' ? 0 : r2(todas.filter((y) => y.estado === 'vender').reduce((s, y) => s + Number(d.lineas.find((l) => Number(l.n) === Number(y.n))?.pagado || 0) * Number(y.cantidad), 0))
+    const notas = [...new Set([...antes.map((y) => y.detalle?.nota), nota].filter(Boolean))].join(' · ') || null
+    const recibido = { donde: e.donde, deposito, como: como(peor), decision, monto, nota: notas, en, por: x.usuario, ...(pagadoBien ? { bien: pagadoBien } : {}), ...(ajuste ? { ajuste } : {}) }
+    estado = peor === 'falla' ? 'revisar' : decision === 'reenviar' ? 'reenviar' : 'pendiente'
+    await q(db, `update devolucion_compra set recibido = $2::jsonb, estado = $3, actualizado_en = now() where id = $1`, [d.id, JSON.stringify(recibido), estado])
+  } else await q(db, 'update devolucion_compra set actualizado_en = now() where id = $1', [d.id])
+  await evento(db, d, { que: 'recibida', detalle: { donde: e.donde, como: como(peorEstado(r.nuevas)), productos, decision: detalle?.decision ?? null, monto: detalle?.monto ?? null, nota, ...(quedan ? { quedan } : {}), ...(ajuste ? { ajuste } : {}), ...(movimientos ? { movimientos } : {}) }, ...x })
+  return { ok: true, pasa: estado }
+}
 
 /** Con falla, Administración: `{ id, marca, usuario, ref, decision: 'reenviar' | 'parte' | 'todo', monto? }`. Con plata, a «Fallado». */
 export const revisarDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x) => {
@@ -302,10 +362,12 @@ export const reenviarDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x)
   if (freno) return falla(d.estado === 'reenviar' ? 'ENTRADA_INVALIDA' : 'FUERA_DE_ORDEN', freno, enCampo(freno, { via: /cómo se le envía/, codigo: /código/, costo: /costo/ }))
   const conEnvio = e.via !== 'local'
   const reenvio = { via: e.via, codigo: conEnvio ? String(e.codigo).trim().toUpperCase().slice(0, 60) : null, costo: conEnvio ? r2(e.costo) : null }
-  await q(db, `update devolucion_compra set recibido = $2::jsonb, estado = 'reenviada', actualizado_en = now() where id = $1`,
-    [d.id, JSON.stringify({ ...d.recibido, reenvio: { ...reenvio, en: new Date().toISOString(), por: x.usuario } })])
+  // Otro producto de la misma devolución llegó bien (sql/133): falta devolver lo de ése.
+  const estado = Number(d.recibido?.bien) > 0 ? 'pendiente' : 'reenviada'
+  await q(db, `update devolucion_compra set recibido = $2::jsonb, estado = $3, actualizado_en = now() where id = $1`,
+    [d.id, JSON.stringify({ ...d.recibido, reenvio: { ...reenvio, en: new Date().toISOString(), por: x.usuario } }), estado])
   await evento(db, d, { que: 'reenviada', detalle: reenvio, ...x })
-  return { ok: true, pasa: 'reenviada' }
+  return { ok: true, pasa: estado }
 })
 
 /** Administración ya devolvió la plata: `{ id, marca, usuario, ref, tipo: 'completa' | 'parcial', monto, forma, nota? }`. ⛔ Mueve plata. */
