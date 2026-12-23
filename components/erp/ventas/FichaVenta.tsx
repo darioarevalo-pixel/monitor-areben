@@ -28,7 +28,7 @@ import { DesarmeVenta } from './DesarmeVenta'
 import { CancelarVenta } from './CancelarVenta'
 import { CorregirCuenta } from './CorregirCuenta'
 import { VentanaCobros } from './VentanaCobros'
-import { BotonesDiferencia, PagosDiferencia, TarjetaCambio, VentanaDiferencia, noEsEste, usePagosPosibles, type QueVentana } from './DiferenciaVenta'
+import { BotonesDiferencia, Encargada, PagosDiferencia, TarjetaCambio, VentanaDiferencia, noEsEste, usePagosPosibles, type QueVentana } from './DiferenciaVenta'
 import { descuentosDeDiferencias } from '@/lib/erp/diferencia.core.js'
 import { CambiarProductoTN, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import { DondeCambia, TarjetaEnvio, VentanaEnvio, type FallaParaEnviar } from './CambioEnvio'
@@ -50,6 +50,9 @@ const nombreMedio = (m: string) => m.split(', ').map((x) => (NOMBRE_MEDIO as Rec
 
 /** Los medios en que entra plata (`MEDIOS_COBRO` del motor, `correccion-medio.mjs`), con el nombre de la pantalla. */
 const MEDIOS_CORREGIR = [['efectivo', 'Efectivo'], ['debito', 'Débito'], ['credito', 'Crédito'], ['transferencia', 'Transferencia'], ['mp', 'Mercado Pago'], ['pagonube', 'Pago Nube']] as const
+
+/** Las de un cambio: las cuatro con las que cobra la Caja. */
+const MEDIOS_CAMBIO = ['efectivo', 'debito', 'credito', 'transferencia']
 
 const COBRO_EN_ENTREGA = { efectivo: 'Efectivo', transferencia: 'Transferencia', ya_pagado: 'Ya estaba pagado', partido: 'Efectivo + transferencia' } as const
 const ENTREGA: Record<string, string> = { retira: 'Retira', envio: 'Envío', cadete: 'Cadete' }
@@ -145,6 +148,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const [medioAbierto, setMedioAbierto] = useState(false)
   const [cuentaAbierta, setCuentaAbierta] = useState(false)
   const [medioNuevo, setMedioNuevo] = useState('')
+  const [personaMedio, setPersonaMedio] = useState('')
+  const [pinMedio, setPinMedio] = useState('')
   const [motivoMedio, setMotivoMedio] = useState('')
   // Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): la #32623 cobró $45.000 y entraron $42.500.
   const [montoAbierto, setMontoAbierto] = useState(false)
@@ -346,10 +351,20 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const deLaRuta = medioNuevo ? (rutaVigente(extra?.rutas ?? [], { marca: fila.linea, canal: fila.canal ?? '', medio: medioNuevo, en: fila.ocurridaEn }) as { cuenta_real_id: string | null } | null) : null
   const faltaCuenta = deLaRuta?.cuenta_real_id == null && !cuentaReal && cuentasReales.length > 0 && !!medioNuevo
 
+  // Un cambio de la Caja (Bruno 23-dic, la 33395): la diferencia se cobró en el cambio ⇒ se corrige ahí. El Local, con el PIN de la encargada.
+  const esCambioCaja = fila.tipo === 'cambio' && fila.origen === 'caja'
+  const cc = extra?.cobroCambio ?? null
+  const cobroDelCambio = esCambioCaja && cc && cc.pagos.filter((p) => p.monto > 0).length === 1 ? cc.pagos.find((p) => p.monto > 0)! : null
+  const pinDelMedio = esCambioCaja && !puedeErp('corregir-monto')
+  const faltaPin = pinDelMedio && (!personaMedio || !/^\d{4}$/.test(pinMedio))
+  const efectivoAntes = cobroDelCambio?.medio === 'efectivo' ? cobroDelCambio.monto : 0
+  const efectivoDespues = medioNuevo === 'efectivo' ? cobroDelCambio?.monto ?? 0 : 0
+  const abrirMedio = () => { setCobrosAbierto(false); setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setPersonaMedio(''); setPinMedio(''); setMedioAbierto(true) }
+
   const confirmarMedio = () => correr(async () => {
-    const r = await corregirMedioDeVenta(marca, fila.id, { medio: medioNuevo, motivo: motivoMedio, ...(cuentaReal ? { cuentaReal } : {}) })
+    const r = await corregirMedioDeVenta(marca, fila.id, { medio: medioNuevo, motivo: motivoMedio, ...(cuentaReal ? { cuentaReal } : {}), ...(pinDelMedio ? { encargada: { persona: personaMedio, pin: pinMedio } } : {}) })
     setMedioAbierto(false)
-    onCambio(`Venta ${fila.ref}: el cobro de ${plata(r.correccion.monto)} pasó de ${r.correccion.cuenta_antes} a ${r.correccion.cuenta_despues}.`)
+    onCambio(`${esCambioCaja ? 'Cambio' : 'Venta'} ${fila.ref}: el cobro de ${plata(r.correccion.monto)} pasó de ${r.correccion.cuenta_antes} a ${r.correccion.cuenta_despues}.`)
   }, 'No se pudo corregir la forma de pago.')
 
   const cobrosEnPlata = (ficha?.pagos ?? []).filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo' && p.medio !== 'entrega')
@@ -374,14 +389,12 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   }
 
   const debe = fila.saldo > 0 && !esPedido && !faltaDif
-  const esCambioCaja = fila.tipo === 'cambio' && fila.origen === 'caja'
-  const cc = extra?.cobroCambio ?? null
   // Lo que se corrige desde «Cobros», con los MISMOS permisos que tenían en el «⋯».
   const accionesCobros = {
     ...(debe && puedeErp('cobrar') ? { registrar: () => { setCobrosAbierto(false); abrirVentana('cobro') } } : {}),
     ...(esCambioCaja
-      ? {}
-      : puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && extra ? { forma: () => { setCobrosAbierto(false); setMedioNuevo(''); setCuentaReal(''); setMotivoMedio(''); setMedioAbierto(true) } } : {}),
+      ? (puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && cobroDelCambio ? { forma: abrirMedio } : {})
+      : puedeErp('corregir-medio') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && extra ? { forma: abrirMedio } : {}),
     ...(puedeErp('corregir-monto') && !fila.anulada && !fila.facturada && fila.tipo === 'venta' && ficha ? { monto: () => { setCobrosAbierto(false); setMontoNuevo(''); setMotivoMonto(''); setMontoAbierto(true) } } : {}),
     // Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150).
     ...(puedeErp('corregir-medio') && !fila.anulada && fila.facturada && fila.tipo === 'venta' && extra?.cobros?.length && cuentasReales.length ? { cuenta: () => { setCobrosAbierto(false); setCuentaAbierta(true) } } : {}),
@@ -729,21 +742,22 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           onCerrar={() => setCuentaAbierta(false)} onListo={(aviso) => { setCuentaAbierta(false); onCambio(aviso) }} />
       ) : null}
       <Modal
-        abierto={medioAbierto} onCerrar={() => setMedioAbierto(false)} titulo={`Corregir la forma de pago de la venta ${fila.ref}`}
+        abierto={medioAbierto} onCerrar={() => setMedioAbierto(false)} titulo={`Corregir la forma de pago ${esCambioCaja ? 'del cambio' : 'de la venta'} ${fila.ref}`}
         pie={<>
           <Button variant="outline" onClick={() => setMedioAbierto(false)}>Cancelar</Button>
-          <Button disabled={trabajando || !medioNuevo || faltaCuenta || motivoMedio.trim().length < MOTIVO_MINIMO} onClick={() => void confirmarMedio()}>Corregir forma de pago</Button>
+          <Button disabled={trabajando || !medioNuevo || faltaCuenta || faltaPin || motivoMedio.trim().length < MOTIVO_MINIMO} onClick={() => void confirmarMedio()}>Corregir forma de pago</Button>
         </>}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
           <Notice tone="neutral">
             Figura: {(ficha?.pagos ?? []).filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo').map((p) => `${p.cuenta ?? p.medio ?? 'pago'} ${plata(p.monto)}`).join(' · ') || '—'}.
-            {(ficha?.pagos ?? []).some((p) => p.medio === 'efectivo') && ' Deja de sumar al efectivo de la caja.'}
+            {!esCambioCaja && (ficha?.pagos ?? []).some((p) => p.medio === 'efectivo') && ' Deja de sumar al efectivo de la caja.'}
+            {cc?.caja && medioNuevo && efectivoAntes !== efectivoDespues && ` Caja ${cc.caja.codigo} · ${cc.caja.abierta ? 'Abierta' : 'Cerrada'}: Efectivo ${plata(efectivoAntes)} → ${plata(efectivoDespues)}.`}
           </Notice>
           <Field label="Forma de pago" required>
             <Select value={medioNuevo} onChange={(e) => { setMedioNuevo(e.target.value); setCuentaReal('') }}>
               <option value="">Elegí la forma de pago…</option>
-              {MEDIOS_CORREGIR.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+              {MEDIOS_CORREGIR.filter(([k]) => !esCambioCaja || (MEDIOS_CAMBIO.includes(k) && k !== cobroDelCambio?.medio)).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </Select>
           </Field>
           {medioNuevo && cuentasReales.length > 0 && (
@@ -758,6 +772,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         <Field label="Motivo" required>
           <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivoMedio} onChange={(e) => setMotivoMedio(e.target.value)} />
         </Field>
+        {pinDelMedio && <div className="ctn" style={{ marginTop: space[3] }}><Encargada marca={marca} persona={personaMedio} setPersona={setPersonaMedio} pin={pinMedio} setPin={setPinMedio} /></div>}
       </Modal>
       <Modal
         abierto={montoAbierto} onCerrar={() => setMontoAbierto(false)} titulo={`Corregir el monto del cobro de la venta ${fila.ref}`}

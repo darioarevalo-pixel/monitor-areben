@@ -1369,7 +1369,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       if (!t.llego) return { ok: true, esperando: true, espera: cobrado.espera, total: cobrado.total, ...t.para }
       mp = t.mp
       // «Cambiar cuenta»: adónde fue la plata lo dice la CUENTA REAL del cobro de transferencia (el motor la toma como
-      // excepción a la ruta: `fuera_de_ruta`, areben-motor #34). El cambio ⛔ se corrige después (ES_CAMBIO).
+      // excepción a la ruta: `fuera_de_ruta`, areben-motor #34).
       if (t.cuentaReal) {
         cobrado = { ...cobrado, pagos: cobrado.pagos.map((p) => (typeof p.cuenta === 'number' && medioDeCuenta(p.cuenta, reglas) === 'transferencia' ? { ...p, cuenta_real: t.cuentaReal, fuera_de_ruta: true } : p)) }
       }
@@ -3195,7 +3195,7 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio') {
-      const r = await corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      const r = await corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, String(body.marca || ''), 'corregir-monto', aprobaciones, guardados) })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-monto') {

@@ -755,7 +755,7 @@ export const corregirProductosDeVenta = (marca: MarcaErp, ventaId: string, c: Pr
   pedir<{ ok: true; correccion: CorreccionHecha; avisos: Array<{ codigo: string; sku: string | null; nivel: number }>; yaExistia: boolean }>(
     post({ accion: 'corregir-productos', marca, ventaId, ...c }), '', 'No se pudieron corregir los productos.')
 export type MedioCorregido = { medio_antes: string; medio_despues: string; cuenta_antes: string; cuenta_despues: string; monto: number; comision_despues: number | null }
-export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string }) =>
+export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string; encargada?: { persona: string; pin: string } }) =>
   pedir<{ ok: true; correccion: MedioCorregido; avisos: string[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
 export type MontoCorregido = { monto_antes: number; monto_despues: number; cuenta: string | null }
 /** Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): el precio se corrige aparte. */
