@@ -11,7 +11,9 @@
  * Con factura (`venta_factura`) ⇒ `FACTURADA`: cambiar de medio puede cambiar si se factura, y eso se resuelve con una nota
  * de crédito. 🔑 Salvo que cambie SÓLO la cuenta real (Bruno 17-dic, Stunned #150: «por un lado es la venta y por otro lado es
  * cobro»): mismo medio y misma cuenta de cobro ⇒ la factura queda y el cobro dice dónde entró la plata.
- * En un cambio ⇒ `ES_CAMBIO` (se corrige en la venta original). Quién puede lo decide el monitor, ⛔ el motor.
+ * 🔑 Un CAMBIO DE LA CAJA se corrige acá igual que una venta (Bruno 23-dic, la 33395 de Zattia: la diferencia se cobró EN EL CAMBIO, la venta
+ * original ⛔ tiene ese cobro). El MONTO de un cambio va por `corregirCobroCambio`. Un cambio que ⛔ es de la Caja ⇒ `ES_CAMBIO`.
+ * Quién puede lo decide el monitor, ⛔ el motor.
  *
  * `db` conectado y sin transacción. Devuelven `{ ok: true, … }` o `{ ok: false, error: { codigo, mensaje, campo? } }`.
  */
@@ -84,10 +86,10 @@ function cuentaDelMedio(conf, marca, medio, cuenta) {
 }
 
 async function dentro(db, e, motivo, usuario) {
-  const [v] = await q(db, 'select id, empresa_id, marca, canal, numero, tipo, estado, ocurrida_en, prueba from venta where id = $1 for update', [e.venta_id])
+  const [v] = await q(db, 'select id, empresa_id, marca, canal, numero, tipo, origen, estado, ocurrida_en, prueba from venta where id = $1 for update', [e.venta_id])
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   if (v.estado === 'anulada') return falla('ANULADA', `La venta ${v.numero} está anulada`)
-  if (v.tipo !== 'venta') return falla('ES_CAMBIO', `La ${v.numero} es un cambio: el cobro se corrige en la venta original`)
+  if (v.tipo !== 'venta' && !(v.tipo === 'cambio' && v.origen === 'caja')) return falla('ES_CAMBIO', `La ${v.numero} es un cambio que no se cobró en la Caja: su forma de pago no se corrige acá`)
   const [f] = await q(db, 'select 1 from venta_factura where venta_id = $1 limit 1', [v.id])
   const facturada = () => falla('FACTURADA', `La venta ${v.numero} ya tiene factura: sólo se puede corregir la cuenta donde entró la plata`)
   const pagos = await pagosVigentes(db, v.id)
