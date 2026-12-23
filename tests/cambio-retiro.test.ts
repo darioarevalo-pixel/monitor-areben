@@ -18,8 +18,8 @@ beforeEach(() => { h.marcar.mockReset().mockResolvedValue({ ok: true, marcados: 
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('las reglas', () => {
-  it('🔒 lo pide sólo Bruno, y en BDI ⛔', () => {
-    expect([veRetiro({ name: 'Bruno Arevalo', admin: true }), veRetiro({ name: 'Bruno Arevalo' }), veRetiro({ name: 'Otra', admin: true }), veRetiro(null)]).toEqual([true, false, false, false])
+  it('🔓 abierto al equipo, y en BDI ⛔', () => {
+    expect([veRetiro({ name: 'Bruno Arevalo', admin: true }), veRetiro({ name: 'Bruno Arevalo' }), veRetiro({ name: 'Otra', admin: true }), veRetiro(null)]).toEqual([true, true, true, true])
     expect(['bdi', 'zattia', 'stunned'].map(ofreceRetiro)).toEqual([false, true, true])
   })
   it('cada estado tiene su nombre en la lista; a los 7 días avisa y sigue en curso', () => {
