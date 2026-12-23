@@ -1,6 +1,6 @@
 /**
  * POSVENTA en Areben Gestión (Bruno 21-dic-2026; maqueta https://claude.ai/artifact/RhE5QPUjgGuvmYgu7tTMyc). ⛔ Archivo `_`: NO es una ruta;
- * lo monta `api/_erp.js`, que ya pidió el permiso (`ver` para leer, `posventa` para cargar y cerrar).
+ * lo monta `api/_erp.js`, que ya pidió el permiso (`posventa-ver` para leer, `posventa` para cargar y cerrar).
  *
  *   GET  ?recurso=erp&vista=posventa&marca=…[&leer=1]   las incidencias abiertas; con `leer`, antes le pregunta al Correo por las que lo piden
  *   GET  ?recurso=erp&vista=posventa&marca=…&cerradas=1  lo que terminó en los últimos DIAS_CERRADAS días (pestaña «Cerradas», Bruno 21-dic)
@@ -8,9 +8,10 @@
  *          motivo?, nota?, responsable }
  *   POST { accion: 'posventa-codigo', marca, id, ref, codigo }
  *   POST { accion: 'posventa-cerrar', marca, id, ref, cierre, nota? }
+ *   POST { accion: 'posventa-productos', marca, id, ref, venta_id, productos: [{ linea_id }] }   los productos de una que se cargó sin ellos
  *
  * Guarda el MOTOR (`motor/posventa/incidencia.mjs`, sql/123). El Correo se lee acá (consulta pública, la misma de Seguimiento de envíos) y la
- * lectura se le pasa al motor. ⛔ Mueve stock ni plata: «Recibir» sólo cierra la incidencia.
+ * lectura se le pasa al motor. ⛔ Mueve stock ni plata: la que tiene productos se recibe escaneando (`api/_erp-posventa-recibir.js`).
  */
 import { createClient } from '@supabase/supabase-js'
 import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeDevolucionCerrada, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
@@ -18,9 +19,10 @@ import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
 import { filaDeDevolucion } from '../lib/erp/devolucion.core.js'
+import { pendientesDe } from '../lib/erp/recibir.core.js'
 import { cfgFor } from './_reclamos.js'
 
-export const ACCIONES_POSVENTA = ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar']
+export const ACCIONES_POSVENTA = ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar', 'posventa-productos']
 export const MARCAS_POSVENTA = ['bdi', 'zattia']
 const CORREO = 'https://www.correoargentino.com.ar/sites/all/modules/custom/ca_forms/api/wsFacade.php'
 /** Por pedido, a lo sumo estas lecturas del Correo, de a tantas a la vez: la pantalla ⛔ espera más de ~10 s. */
@@ -31,7 +33,10 @@ const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { co
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : r.error.codigo === 'ENTRADA_INVALIDA' ? 400 : 409, r.error.codigo)
 
 /** Lo que va a la pantalla: la incidencia y, si es de Andreani, su página. */
-const paraPantalla = (i) => ({ ...i, andreani: i.transporte === 'andreani' ? enlaceAndreani(i.codigo) : null })
+const paraPantalla = (i) => ({ ...i,
+  // Recibida en parte (sql/133): se muestra lo que falta.
+  ...(i.recepciones?.length && i.lineas?.length ? { producto: pendientesDe(i.lineas, i.recepciones).map((l) => l.nombre).join(' · ') || i.producto } : {}),
+  andreani: i.transporte === 'andreani' ? enlaceAndreani(i.codigo) : null })
 
 /** La historia de un código en el Correo, o null (no lo encuentra, no contestó o cambió la página). */
 export async function preguntarAlCorreo(codigo, { fetch: f = fetch, ahora = Date.now() } = {}) {
@@ -66,7 +71,7 @@ const SQL_DE_VENTAS = `select v.id::text, v.numero::int as numero, v.ocurrida_en
   where v.id = any($1::uuid[])`
 /** Los cambios con envío en curso. Las columnas nuevas, por `to_jsonb` (como el motor): una base sin la 121 ⛔ se cae. */
 const SQL_CAMBIOS_EN_CURSO = `select c.id::text, c.venta_id::text, c.marca, c.motivo, c.camino, c.transporte, c.creado_en, to_jsonb(c) as j,
-    (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'nombre', l.nombre) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
+    (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'n', l.n, 'cantidad', l.cantidad, 'nombre', l.nombre) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
   from cambio_envio c where c.estado = 'en_curso' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)`
 
 /** Las devoluciones de compras ya recibidas (sql/127), sólo a quien las ve (`veDevolucion`, lo dice `api/_erp.js`). */
@@ -84,6 +89,8 @@ async function deLaBaseErp(pg, marca, conDevolucion = false) {
   const terceros = (await Promise.all(LINEAS_DE[marca].map(async (l) => (await import('../motor/venta/reclamo-tercero.mjs')).reclamosAbiertos(pg, l)))).flat()
   const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
   const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_EN_CURSO, [LINEAS_DE[marca]])).rows : []
+  // Lo ya recibido de cada cambio (sql/133): el panel muestra sólo lo que falta.
+  const recibido = await (await import('../motor/posventa/recepcion.mjs')).recepcionesDe(pg, 'cambio', cambios.map((c) => c.id))
   const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id), ...terceros.map((r) => r.venta_id)])]
   const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
   const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
@@ -94,7 +101,7 @@ async function deLaBaseErp(pg, marca, conDevolucion = false) {
     ...terceros.map((r) => filaDeReclamoTercero({ ...r, ...deVenta(r.venta_id), pedido: r.pedido ?? deVenta(r.venta_id).pedido })),
     ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, en_local_en: j.en_local_en ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
       redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
-      sale: lineas.filter((l) => l.lado === 'sale'), entra: lineas.filter((l) => l.lado === 'entra') })),
+      sale: lineas.filter((l) => l.lado === 'sale'), entra: lineas.filter((l) => l.lado === 'entra'), recepciones: recibido.get(c.id) ?? [] })),
     // ⛔ Stock › Pedidos cancelados › A recibir (Bruno 21-dic, tarde: «habria que ver todos esos pedidos cancelados, pero no que esten
     // ahi, pq sino ensucian la vista»): se revisan en Stock, ⛔ en el panel. `filaDeARecibir` y la ventana quedan por si vuelven.
   ]
@@ -229,6 +236,7 @@ export async function accionPosventa({ accion, body, usuario }, deps) {
     // Una incidencia de OTRA base ⛔ se toca desde ésta: el motor la busca por id en la base de la marca.
     const ya = await m.unaIncidencia(pg, String(body.id || '')).catch(() => null)
     if (ya && !(marca === 'zattia' ? ['zattia', 'stunned'] : [marca]).includes(ya.marca)) return { ok: false, error: { codigo: 'NO_ENCONTRADA', mensaje: 'Esa incidencia no existe' } }
+    if (accion === 'posventa-productos') return m.ponerProductos(pg, { id: body.id, ref: body.ref, usuario, venta_id: body.venta_id, productos: body.productos })
     if (accion === 'posventa-codigo') return m.codigoDeIncidencia(pg, { id: body.id, ref: body.ref, usuario, codigo: body.codigo })
     return m.cerrarIncidencia(pg, { id: body.id, ref: body.ref, usuario, cierre: body.cierre, nota: body.nota })
   })
@@ -236,7 +244,7 @@ export async function accionPosventa({ accion, body, usuario }, deps) {
   if (!r.ok) return delMotor(r)
   let inc = r.incidencia
   // Recién cargada o con código nuevo: se lee al Correo ya, así la pantalla dice «El Correo no encuentra ese código» en el momento.
-  if (accion !== 'posventa-cerrar' && pideLectura(inc, deps.ahora ?? Date.now())) {
+  if (!['posventa-cerrar', 'posventa-productos'].includes(accion) && pideLectura(inc, deps.ahora ?? Date.now())) {
     const lectura = await preguntarAlCorreo(inc.codigo, { fetch: deps.fetch })
     if (lectura) {
       const g = await deps.conMotor(marca, 'Posventa · Correo', async (pg) => {

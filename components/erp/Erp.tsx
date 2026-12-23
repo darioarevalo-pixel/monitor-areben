@@ -118,7 +118,7 @@ export const SECCIONES_ERP: Seccion[] = [
   },
   // POSVENTA (Bruno 21-dic): las incidencias abiertas y los envíos que esperamos, con el Correo. Cerrada (`posventa` vacío) hasta que Darío
   // verifique las palabras: la ve sólo Admin.
-  { key: 'posventa', titulo: 'Posventa', icono: 'M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3', pestanias: [{ key: 'posventa', label: 'Posventa', permiso: 'posventa' }] },
+  { key: 'posventa', titulo: 'Posventa', icono: 'M9 14 4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3', pestanias: [{ key: 'posventa', label: 'Posventa', permiso: 'posventa-ver' }] },
   { key: 'productos', titulo: 'Productos', icono: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z M7.5 7.5h.01', pestanias: [{ key: 'productos', label: 'Productos' }, { key: 'precios', label: 'Precios' }, { key: 'vincular', label: 'Vincular', permiso: 'configurar' }] },
   {
     key: 'clientes', titulo: 'Clientes', icono: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',

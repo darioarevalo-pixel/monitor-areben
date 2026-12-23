@@ -176,16 +176,19 @@ describe('el servidor junta las otras pantallas (con bases falsas)', () => {
   })
 })
 
-describe('quién usa el panel (Bruno 21-dic: «es para admin y para administracion»)', () => {
+describe('quién usa el panel (cargar, Administración; verlo, también Local y Depósito desde el 23-dic)', () => {
   const quien = (funcion: string[]) => ({ name: 'X', admin: false, cuenta: null, funcion, acceso: { bdi: { erp: true }, zattia: { erp: true } } })
-  it('Administración ve y carga; Local, Depósito y Consulta ⛔', async () => {
+  it('Administración ve y carga; Local y Depósito ven, ⛔ cargan; Consulta y Mayorista, nada', async () => {
     const { puedeErp, permisoErpDe } = await import('@/lib/permisos.core.js')
     for (const m of ['bdi', 'zattia']) {
       expect(puedeErp(quien(['administracion']), m, 'posventa')).toBe(true)
       for (const f of ['local', 'deposito', 'consulta', 'mayorista']) expect(puedeErp(quien([f]), m, 'posventa')).toBe(false)
+      for (const f of ['local', 'deposito', 'administracion']) expect(puedeErp(quien([f]), m, 'posventa-ver')).toBe(true)
+      for (const f of ['consulta', 'mayorista']) expect(puedeErp(quien([f]), m, 'posventa-ver')).toBe(false)
+      // Ver el panel ⛔ abre los costos ni el margen.
+      for (const f of ['local', 'deposito']) for (const p of ['costos', 'margen']) expect(puedeErp(quien([f]), m, p)).toBe(false)
     }
-    // La lista y las tres acciones piden ese permiso (⛔ `ver`).
-    expect(permisoErpDe({ method: 'GET', vista: 'posventa' })).toBe('posventa')
+    expect(permisoErpDe({ method: 'GET', vista: 'posventa' })).toBe('posventa-ver')
     for (const a of ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar']) expect(permisoErpDe({ method: 'POST', accion: a })).toBe('posventa')
     // Recibir / No volvió de A recibir siguen siendo de quien desarma: Administración ⛔ (en el panel salen apagados).
     expect(puedeErp(quien(['administracion']), 'bdi', 'desarmar')).toBe(false)

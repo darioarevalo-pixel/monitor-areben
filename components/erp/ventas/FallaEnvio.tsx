@@ -11,7 +11,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { accionFallaEnvio, leerFallaEnvio, type DatosFallaEnvio, type FallaEnvio, type MarcaErp } from '@/lib/erp/cliente'
-import { DEVOLUCIONES, FORMAS_DEVOLUCION, fechaVenceCupon, RESPUESTAS, USOS, cancelaFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, mensajeGuardado, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
+import { DEVOLUCIONES, FORMAS_DEVOLUCION, fechaVenceCupon, RESPUESTAS, USOS, cancelaFalla, cuantasFalla, montoADevolver, tipoDevolucionDe, cosaDe, entregaDeFalla, entregaTexto, mensajeDeOferta, mensajeFalla, mensajeGuardado, motivosDe, motivoTexto, pasosFalla, respuestasDe, unidadesDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
@@ -127,7 +127,7 @@ export function RegistrarFalla({ marca, ventaId, ventaRef, onCerrar, onHecho }: 
         </div>
         <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={1000} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
         {/* Con foto, el de recibido; sin foto, el que la pide (Bruno 20-dic: «sino si se tiene la foto, se carga, y el mensaje cambia»). */}
-        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(fotos.length ? 'recibido' : 'foto', { nombre, marca: d.venta.marca })} />
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(fotos.length ? 'recibido' : 'foto', { nombre, marca: d.venta.marca, unidades: lineas.reduce((t, l) => t + l.cantidad, 0) })} />
       </>}
     </Dialogo>
   )
@@ -207,7 +207,7 @@ export function RevisarFalla({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio
         {vuelve === false && <div className="mut">Lo que no vuelve queda con falla.</div>}</div>}
       {decision === 'rechazar' && <>
         <div><span className="lbl">Motivo</span><div className="campo"><input autoFocus autoComplete="off" maxLength={500} aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div></div>
-        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('rechazo', { nombre, marca: f.marca })} />
+        <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('rechazo', { nombre, marca: f.marca, unidades: cuantasFalla(f) })} />
       </>}
     </Dialogo>
   )
@@ -278,7 +278,7 @@ export function EnviarPropuesta({ f, ventaRef, admin = false, onCerrar, onHecho 
   }
   return (
     <Dialogo titulo={`Enviar propuesta · venta ${ventaRef}`} icono="plata" ok="Marcar como enviada" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { nombre, marca: f.marca })} />}
+      {o?.local && <Mensaje titulo="Primero, si puede venir al local" texto={mensajeFalla('local', { nombre, marca: f.marca, unidades: cuantasFalla(f) })} />}
       {admin && o && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
         <div><span className="lbl">Monto del cupón</span>
           <div className="campo monto"><span>$</span><input inputMode="numeric" autoComplete="off" aria-label="Monto del cupón" value={cupon} onChange={(e) => setCupon(e.target.value)} /></div></div>
@@ -339,7 +339,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
     <Dialogo titulo={`Cupón creado · venta ${ventaRef}`} icono="plata" ok="Cerrar" sinCancelar traba={false} trabajando={false} error={null} onCerrar={() => onHecho('Cupón creado.', creado.falla)} onOk={() => onHecho('Cupón creado.', creado.falla)}>
       <div><span className="lbl">Código</span><div className="campo"><input readOnly aria-label="Código del cupón" value={creado.codigo} /></div>
         <div className="mut">{plata(creado.monto)} · un uso · vence el {fecha(creado.vence)} · sin envío</div></div>
-      <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('cupon', { nombre, marca: f.marca, oferta: o, monto: creado.monto, codigo: creado.codigo, vence: fecha(creado.vence) })} />
+      <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('cupon', { nombre, marca: f.marca, unidades: cuantasFalla(f), oferta: o, monto: creado.monto, codigo: creado.codigo, vence: fecha(creado.vence) })} />
     </Dialogo>
   )
   return (
@@ -355,7 +355,7 @@ export function ResponderFalla({ f, ventaRef, admin, onCerrar, onHecho, onEnviar
       {respuesta === 'enviar' && <div className="mut">Sigue en «Cambiar producto»: elegís el producto y el envío, que va a gasto. {vuelveTexto(f)}</div>}
       {respuesta === 'local' && <div className="mut">Sigue en la Caja: lo que devuelve queda con falla.</div>}
       {respuesta && !redirige && <div><span className="lbl">Nota</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Nota" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
-      {respuesta && respuesta !== 'cupon' && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { nombre, marca: f.marca, oferta: o, monto: pideMonto ? m : null, vence })} />}
+      {respuesta && respuesta !== 'cupon' && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla(respuesta, { nombre, marca: f.marca, unidades: cuantasFalla(f), oferta: o, monto: pideMonto ? m : null, vence })} />}
       {(respuesta === 'todo' || respuesta === 'dinero') && <div className="mut">Esto queda anotado: la devolución de la plata todavía se hace por afuera.</div>}
     </Dialogo>
   )
@@ -377,7 +377,7 @@ export function CargarFoto({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; 
     <Dialogo titulo={`Cargar foto · venta ${ventaRef}`} icono="cambio" ok="Cargar foto" traba={!sf.fotos.length || sf.subiendo > 0} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       <div className="adx">{f.lineas.map((l) => <span key={l.n} className="pill t-wa">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}</div>
       <div><span className="lbl">Foto de la falla</span><SubirFotos {...sf} /></div>
-      {sf.fotos.length > 0 && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { nombre, marca: f.marca })} />}
+      {sf.fotos.length > 0 && <Mensaje titulo="Mensaje para la clienta" texto={mensajeFalla('recibido', { nombre, marca: f.marca, unidades: cuantasFalla(f) })} />}
     </Dialogo>
   )
 }

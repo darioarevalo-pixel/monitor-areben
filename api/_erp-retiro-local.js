@@ -97,7 +97,7 @@ export async function frenoDelRetiro(db, { id, ventaId, cambioRef }) {
 /** Los Exclusivo online, de la config de Reposición. Hoy sólo publica los de Zattia: los de Stunned ⛔ salen por acá (los propone igual Devolución). */
 let guardado = { en: 0, online: /** @type {Set<string> | null} */ (null) }
 /** @returns {Promise<Set<string>>} */
-async function leerOnline() {
+export async function leerOnline() {
   if (guardado.online && Date.now() - guardado.en < 5 * 60_000) return guardado.online
   const r = await fetch(REPO_ONLINE, { signal: AbortSignal.timeout(2500) })
   const d = r.ok ? await r.json() : null

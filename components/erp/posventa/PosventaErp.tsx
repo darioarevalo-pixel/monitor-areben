@@ -4,7 +4,8 @@
  * POSVENTA (Bruno 21-dic-2026; maqueta https://claude.ai/artifact/RhE5QPUjgGuvmYgu7tTMyc): las incidencias abiertas y los envíos que
  * esperamos (de clientes y de proveedores), juntas por pedido, con lo que dice el Correo de cada una. Lo que se carga a mano: «Nueva
  * incidencia». Las palabras son las A de la maqueta: falta verificarlas con Darío (⛔ están en AREBEN-COMUN todavía).
- * ⛔ Mueve stock ni plata: «Recibir» cierra la incidencia.
+ * 🏁 Bruno 23-dic (maqueta v6): lo ven también Local y Depósito («asi tambien ven todas y no buscan una por una»), y «Recibir» es escaneando
+ * (`RecibirEscaneando`), para lo de otras pantallas y para la incidencia que tiene «Productos a recibir». Cargar, editar y cerrar, Administración.
  */
 import { precargarFichaDeVenta } from '@/lib/erp/ficha-precarga'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -13,7 +14,9 @@ import { FichaEnPanel, ARecibirEnPanel, ReclamoPanel, precargarVenta, puedeAbrir
 import { useSesion } from '@/components/SesionProvider'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import type { AccionVuelta } from '@/components/erp/stock/ARecibir'
-import { accionPosventa, leerCodigoCorreo, leerPosventa, leerPosventaCerradas, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
+import { RecibirEscaneando } from './RecibirEscaneando'
+import { ProductosARecibir } from './ProductosARecibir'
+import { accionPosventa, leerCodigoCorreo, leerPosventa, leerPosventaCerradas, type OrigenRecibir, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
 import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, filaDeIncidenciaCerrada, porPedido } from '@/lib/erp/posventa.core.js'
 import { PENDIENTE_DEVOLUCION } from '@/motor/venta/falla-envio.core.mjs'
 import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorreo, enlaceAndreani, frenoCodigo } from '@/motor/posventa/incidencia.core.mjs'
@@ -116,6 +119,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
   const desarma = usePuedeErp(marca)('desarmar')
   const cambioEnFicha = useRef(false)
   const [resolver, setResolver] = useState<{ i: Incidencia; que: 'venta' | 'reclamo' | AccionVuelta } | null>(null)
+  const [recibiendo, setRecibiendo] = useState<{ origen: OrigenRecibir; id: string } | null>(null)
   const [vuelta, setVuelta] = useState(0)
   const [hecho, setHecho] = useState<string | null>(null)
   const [todas, setTodas] = useState<Incidencia[] | null>(null)
@@ -208,7 +212,9 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
           ))}
       {actual && <Detalle i={actual} grupo={(lista ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
         marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
-        desarma={desarma} onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
+        desarma={desarma} onRecibir={(r) => { setRecibiendo(r); setAbierta(null) }} onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
+      {recibiendo && <RecibirEscaneando marca={marca} origen={recibiendo.origen} id={recibiendo.id} onCerrar={() => setRecibiendo(null)}
+        onHecho={(m) => { setRecibiendo(null); setHecho(m); setVuelta((n) => n + 1) }} />}
       {resolver?.que === 'venta' && resolver.i.abrir?.a === 'venta' && <FichaEnPanel marca={marca} abrir={resolver.i.abrir} irACaja={irACaja} onIr={onIr}
         // La lista se relee al cerrar SÓLO si en la ficha se guardó algo (21-dic: releerla siempre —dos lecturas, una al Correo— competía
         // en el servidor con la ficha siguiente, que llegó a tardar 7-18 s medido desde el usuario de Bruno).
@@ -249,13 +255,18 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
   )
 }
 
-function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver, desarma }: {
+function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver, onRecibir, desarma }: {
   i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
-  onResolver: (que: 'venta' | 'reclamo' | AccionVuelta) => void; desarma: boolean
+  onResolver: (que: 'venta' | 'reclamo' | AccionVuelta) => void; onRecibir: (r: { origen: OrigenRecibir; id: string }) => void; desarma: boolean
 }) {
   const { perfil } = useSesion()
   // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
   const puedeCargar = puedeCargarla && !i.origen && i.estado !== 'cerrada'
+  // Lo que se recibe escaneando: lo de otra pantalla que ya se espera, o la cargada a mano con sus productos. Local, Depósito y Administración.
+  const recibir = i.estado === 'cerrada' ? null : i.recibir ?? (!i.origen && i.envio === 'recibir' && i.lineas?.length ? { origen: 'incidencia' as const, id: i.id } : null)
+  const botonRecibir = recibir && (desarma || puedeCargarla) ? <Button variant="solid" tone="brand" onClick={() => onRecibir(recibir)}>Recibir</Button> : null
+  const sinProductos = puedeCargar && i.envio === 'recibir' && !!i.lineas && !i.lineas.length && !!i.pedido
+  const [prods, setProds] = useState<{ venta: string; lineas: string[] } | null>(null)
   const [cierre, setCierre] = useState<string | null>(null)
   const [nota, setNota] = useState('')
   const [codigo, setCodigo] = useState<string | null>(null)
@@ -264,13 +275,13 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
   const ref = useRef(`posventa-${crypto.randomUUID()}`)
   const e = estadoDe(i, ahora)
   const pideNota = cierre === 'no_volvio' || cierre === 'cerrada'
-  const guardar = async (accion: 'posventa-cerrar' | 'posventa-codigo', body: Record<string, unknown>) => {
+  const guardar = async (accion: 'posventa-cerrar' | 'posventa-codigo' | 'posventa-productos', body: Record<string, unknown>) => {
     setGuardando(true); setError(null)
     try {
       const r = await accionPosventa(accion, marca, { id: i.id, ref: ref.current, ...body })
       ref.current = `posventa-${crypto.randomUUID()}`
       onGuardada(r.incidencia)
-      if (accion === 'posventa-cerrar') onCerrar(); else setCodigo(null)
+      if (accion === 'posventa-cerrar') onCerrar(); else { setCodigo(null); setProds(null) }
     } catch (x) { setError((x as Error).message) } finally { setGuardando(false) }
   }
   const cierres = (i.origen ? [] : CIERRES_DE[i.envio as Envio]) as string[]
@@ -282,16 +293,17 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
       {i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) && <Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button>}</>
     : i.origen === 'a_recibir' && i.vuelta ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>
       <Button variant="soft" tone="danger" disabled={!desarma} title={desarma ? undefined : 'Sin permiso'} onClick={() => onResolver('no_volvio')}>No volvió</Button><Button variant="solid" tone="brand" disabled={!desarma} title={desarma ? undefined : 'Sin permiso'} onClick={() => onResolver('recibir')}>Recibir</Button></>
-    : i.abrir?.a === 'venta' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button></>
+    : i.abrir?.a === 'venta' ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant={botonRecibir ? 'outline' : 'solid'} tone={botonRecibir ? 'neutral' : 'brand'} onClick={() => onResolver('venta')}>{botonAbrir(i)}</Button>{botonRecibir}</>
     : i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button></>
-    : i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
-    : !puedeCargar ? <Button variant="outline" onClick={onCerrar}>Cerrar</Button> : cierre ? (
+    // El reclamo lo abre quien tiene Post-venta: a los demás ⛔ se les ofrece una pantalla que no ven.
+    : i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && i.abrir.a !== 'reclamos' && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
+    : !puedeCargar ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{botonRecibir}</> : cierre ? (
     <><Button variant="outline" onClick={() => setCierre(null)}>Cancelar</Button>
       <Button variant="solid" tone={cierre === 'no_volvio' ? 'danger' : 'brand'} loading={guardando} disabled={pideNota && !nota.trim()} onClick={() => void guardar('posventa-cerrar', { cierre, nota: nota.trim() || null })}>{CIERRE_TEXTO[cierre as keyof typeof CIERRE_TEXTO]}</Button></>
   ) : (
     <>{editable && i.codigo && <Button variant="outline" style={{ marginRight: 'auto' }} onClick={() => setCodigo(i.codigo ?? '')}>Editar</Button>}
       <Button variant="outline" onClick={() => setCierre('cerrada')}>Cerrar incidencia</Button>
-      {[...cierres].reverse().filter((c) => c !== 'cerrada').map((c) => <Button key={c} variant={c === 'no_volvio' ? 'outline' : 'solid'} tone={c === 'no_volvio' ? 'danger' : 'brand'} onClick={() => setCierre(c)}>{CIERRE_TEXTO[c as keyof typeof CIERRE_TEXTO]}</Button>)}</>
+      {[...cierres].reverse().filter((c) => c !== 'cerrada' && !(c === 'recibido' && recibir)).map((c) => <Button key={c} variant={c === 'no_volvio' ? 'outline' : 'solid'} tone={c === 'no_volvio' ? 'danger' : 'brand'} onClick={() => setCierre(c)}>{CIERRE_TEXTO[c as keyof typeof CIERRE_TEXTO]}</Button>)}{botonRecibir}</>
   )
   const envios = [i, ...grupo].sort((x, y) => y.creado_en.localeCompare(x.creado_en))
   const dt: React.CSSProperties = { color: color.mut, fontSize: 13 }
@@ -309,6 +321,10 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
             {i.responsable && <><dt style={dt}>Responsable</dt><dd style={dd}>{RESPONSABLE_TEXTO[i.responsable as keyof typeof RESPONSABLE_TEXTO]}</dd></>}
             {i.nota && <><dt style={dt}>Nota</dt><dd style={{ ...dd, whiteSpace: 'pre-wrap' }}>{i.nota}</dd></>}
           </dl>
+          {sinProductos && <div style={{ display: 'grid', gap: 10 }}>
+            <ProductosARecibir marca={marca} linea={i.marca} pedido={i.pedido!} onCambio={setProds} />
+            {!!prods?.lineas.length && <div><Button size="sm" variant="solid" tone="brand" loading={guardando} onClick={() => void guardar('posventa-productos', { venta_id: prods.venta, productos: prods.lineas.map((linea_id) => ({ linea_id })) })}>Guardar</Button></div>}
+          </div>}
           {envios.length > 1 && (
             <div style={{ border: '1px solid var(--mo-line)', borderRadius: 14, padding: 14 }}>
               <h3 style={{ fontSize: 13, margin: 0, color: color.ink2 }}>Envíos del pedido</h3>
@@ -400,6 +416,7 @@ function NuevaIncidencia({ marca, linea, onCerrar, onGuardada }: { marca: MarcaE
   const [motivo, setMotivo] = useState('')
   const [responsable, setResponsable] = useState('administracion')
   const [nota, setNota] = useState('')
+  const [prods, setProds] = useState<{ venta: string; lineas: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
@@ -414,6 +431,7 @@ function NuevaIncidencia({ marca, linea, onCerrar, onGuardada }: { marca: MarcaE
       const r = await accionPosventa('posventa-cargar', marca, {
         linea: linea || null, ref: ref.current, envio, tipo, transporte, codigo: conCodigo ? codigo : null, sin_codigo: transporte === 'correo' && sinCodigo && !codigo.trim(),
         pedido, cliente, proveedor, producto, motivo, nota, responsable,
+        ...(envio === 'recibir' && prods?.lineas.length ? { venta_id: prods.venta, productos: prods.lineas.map((linea_id) => ({ linea_id })) } : {}),
       })
       if (r.correo === 'no-encontrado') { setAviso('Guardada. El Correo no encuentra ese código todavía.'); onGuardada(r.incidencia); return }
       onGuardada(r.incidencia)
@@ -462,6 +480,7 @@ function NuevaIncidencia({ marca, linea, onCerrar, onGuardada }: { marca: MarcaE
             <Field label="Producto"><Input value={producto} onChange={(e) => setProducto(e.target.value)} /></Field>
             <Field label="Motivo"><Input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Field>
           </div>
+          {envio === 'recibir' && <ProductosARecibir marca={marca} linea={linea} pedido={pedido} onCambio={setProds} />}
           <Field label="Nota"><textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} className="mo-input" style={{ width: '100%', height: 'auto' }} /></Field>
           {error && <Notice tone="danger">{error}</Notice>}
         </div>

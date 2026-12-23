@@ -2,18 +2,18 @@
 /**
  * LO QUE VUELVE Y LO QUE SE AGREGA en el cambio con envío (Bruno 18-dic-2026, Tablero 2557, parte 5). Las ventanas de la ficha:
  *   · `Etiqueta`     la que sale (y la de vuelta, en «Vuelve primero»), con su PDF
- *   · `Recibir`      dónde llegó el producto y cómo está · `NoVolvio`, sólo Administración
+ *   · `NoVolvio`, sólo Administración (Recibir es la ventana única de Posventa: `posventa/RecibirEscaneando`)
  *   · `Agregar` / `Sacar`  productos de más en el mismo envío, hasta «Enviar a preparar»
  * Qué se puede y cuándo lo dice el motor (`motor/venta/cambio-envio.core.mjs`), que lo vuelve a mirar al guardar.
  */
 import { useEffect, useState } from 'react'
 import { leerCambioEnvio, type DatosCambioEnvio, type ItemCambioEnvio } from '@/lib/erp/cliente'
 import { nombreCamino, TRANSPORTES } from '@/lib/erp/cambio-envio.core.js'
-import { leerSeguimiento, RECIBE_EN } from '@/motor/venta/cambio-envio.core.mjs'
+import { leerSeguimiento } from '@/motor/venta/cambio-envio.core.mjs'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { BuscadorEnvio, conVariante } from './BuscadorEnvio'
 import { Cu, I, useFotoTN } from './CambiarProductoTN'
-import { conCantidad, nombreDeposito, useAccion, type PropsPlata } from './cambioEnvioAccion'
+import { conCantidad, useAccion, type PropsPlata } from './cambioEnvioAccion'
 import { Dialogo } from './DiferenciaVenta'
 import { PdfEtiqueta } from './PdfEtiqueta'
 
@@ -51,25 +51,6 @@ export function Etiqueta(p: PropsPlata) {
           <button key={t} type="button" className={`tile bajo ${transporte === t ? 'on' : ''}`} aria-pressed={transporte === t} disabled={no} title={no ? 'La logística inversa es sólo por Andreani.' : undefined} onClick={() => setTransporte(t)}><Cu k="camion" tono="in" tam="s" />{t}</button>) })}</div></div>
       {conVuelta && campo('Código de seguimiento · vuelta', vuelta, setVuelta, true, 'Etiqueta de vuelta', pdfVuelta, setPdfVuelta)}
       {campo(dos ? 'Código de seguimiento · ida' : 'Código de seguimiento', ida, setIda, !conVuelta, dos ? 'Etiqueta de ida' : 'Etiqueta', pdf, setPdf)}
-    </Dialogo>
-  )
-}
-
-const ESTADOS = [['vender', 'Para vender', 'check', 'ok'], ['falla', 'Con falla', 'x', 'wa']] as const
-export function Recibir(p: PropsPlata) {
-  const { c, marca, ventaRef } = p
-  const g = useAccion(p)
-  const [deposito, setDeposito] = useState('')
-  const [estado, setEstado] = useState<'vender' | 'falla' | ''>('')
-  return (
-    <Dialogo titulo={`¿Recibir el producto de la venta ${ventaRef}?`} icono="retorno" iconoOk="check" ok="Recibir" traba={!deposito || !estado} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
-      onOk={() => g.hacer({ accion: 'recibir', deposito, estado: estado as 'vender' }, () => `Recibido en ${nombreDeposito(deposito)}.`)}>
-      <Productos de={c.sale} tono="t-ne" />
-      <div><span className="lbl">Llegó a</span><div className="tiles dos">{(RECIBE_EN[marca] as string[]).map((d) => (
-        <button key={d} type="button" className={`tile bajo ${deposito === d ? 'on' : ''}`} aria-pressed={deposito === d} onClick={() => setDeposito(d)}><Cu k={d === 'local' ? 'tienda' : 'caja'} tono="vi" tam="s" />{nombreDeposito(d)}</button>))}</div></div>
-      <div><span className="lbl">Estado</span><div className="tiles dos">{ESTADOS.map(([k, t, ic, tono]) => (
-        <button key={k} type="button" className={`tile bajo ${estado === k ? 'on' : ''}`} aria-pressed={estado === k} onClick={() => setEstado(k)}><Cu k={ic} tono={tono} tam="s" />{t}</button>))}</div></div>
-      {estado === 'falla' && <div className="cuentas"><div className="r"><span>Ajuste de stock</span><span>Con falla</span></div></div>}
     </Dialogo>
   )
 }

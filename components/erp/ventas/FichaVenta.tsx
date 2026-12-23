@@ -36,7 +36,8 @@ import { CargarFoto, ClientaFalla, CompletarDevolucion, EnviarPropuesta, Registr
 import { botonFalla, hechosDeFalla } from '@/lib/erp/falla-envio.core.js'
 import { BotonesEnvio, CuentaEnvio, VentanaPlataEnvio, noEsEsteEnvio, usePagosPosiblesEnvio, type BotonEnvio, type QuePlata } from './CambioEnvioPlata'
 import { botonCambioEnvio, esperaPagoCambio, hechosDeCambioEnvio, ofreceRetiro, puedeNoVolver } from '@/lib/erp/cambio-envio.core.js'
-import { EtiquetaRedespacho, NoVolvioRedespacho, PrepararRedespacho, ReclamoRedespacho, RecibirRedespacho, TarjetaRedespacho, VentanaRedespacho, type VentanaRed } from './Redespacho'
+import { RecibirEscaneando } from '../posventa/RecibirEscaneando'
+import { EtiquetaRedespacho, NoVolvioRedespacho, PrepararRedespacho, ReclamoRedespacho, TarjetaRedespacho, VentanaRedespacho, type VentanaRed } from './Redespacho'
 import { aRedespacho, esRedespacho, hechosDeRedespacho } from '@/lib/erp/redespacho.core.js'
 import { NuevaDevolucion, TarjetaDevolucion, VentanasDevolucion, type VentanaDev } from './Devolucion'
 import { botonDevolucion, CERRADAS_DEVOLUCION, hechosDeDevolucion } from '@/lib/erp/devolucion.core.js'
@@ -703,7 +704,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       {ventanaRed?.que === 'nuevo' && <VentanaRedespacho marca={marca} ventaId={fila.id} ventaRef={fila.ref} onCerrar={() => setVentanaRed(null)} onHecho={conRed} />}
       {redAbierto && ventanaRed && ventanaRed.que !== 'nuevo' && (() => {
         const p = { r: redAbierto, marca, ventaRef: fila.ref, onCerrar: () => setVentanaRed(null), onHecho: conRed }
-        return { etiqueta: <EtiquetaRedespacho {...p} />, preparar: <PrepararRedespacho {...p} />, recibir: <RecibirRedespacho {...p} />, novolvio: <NoVolvioRedespacho {...p} />, reclamo: <ReclamoRedespacho {...p} /> }[ventanaRed.que]
+        return { etiqueta: <EtiquetaRedespacho {...p} />, preparar: <PrepararRedespacho {...p} />, recibir: <RecibirEscaneando marca={marca} origen="cambio" id={redAbierto.id} onCerrar={p.onCerrar} onHecho={(aviso, x) => conRed(aviso, aRedespacho(x.cambio!) as Redespacho, x.cambio)} />, novolvio: <NoVolvioRedespacho {...p} />, reclamo: <ReclamoRedespacho {...p} /> }[ventanaRed.que]
       })()}
       {(queDonde === 'envio' || queDonde === 'retira') && <VentanaEnvio retira={queDonde === 'retira'} marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} onCerrar={cerrarDonde} onHecho={(aviso, c) => { cerrarDonde(); conCambio(aviso, c) }} />}
       {enviarFalla && <VentanaEnvio marca={marca} linea={fila.linea} ventaId={fila.id} ventaRef={fila.ref} falla={enviarFalla} onCerrar={() => setEnviarFalla(null)} onHecho={(aviso, c) => {

@@ -165,6 +165,7 @@ import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_er
 import { veRedespacho } from '../lib/erp/redespacho.core.js'
 import { ACCIONES_DEVOLUCION, accionDevolucion, datosDevolucion, devolucionesDe } from './_erp-devolucion.js'
 import { veDevolucion } from '../lib/erp/devolucion.core.js'
+import { accionRecibir, datosRecibir, productosDelPedido } from './_erp-posventa-recibir.js'
 import { ACCIONES_POSVENTA, accionPosventa, datosPosventa, datosPosventaCerradas, preguntarAlCorreo } from './_erp-posventa.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
@@ -2714,6 +2715,15 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && req.query.vista === 'posventa-correo') {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(200).json({ lectura: await preguntarAlCorreo(String(req.query.codigo || '').slice(0, 60)) })
+    }
+    // Recibir escaneando (Bruno 23-dic): `api/_erp-posventa-recibir.js`, la misma puerta para la devolución, el cambio, el redespacho y la incidencia.
+    if (req.method === 'GET' ? ['posventa-recibir', 'posventa-productos'].includes(String(req.query.vista)) : body.accion === 'posventa-recibir') {
+      const marca = String((req.method === 'GET' ? req.query.marca : body.marca) || '')
+      const r = req.method !== 'GET' ? await accionRecibir({ body, usuario: perfil.name || perfil.user || 'sin nombre', numeros: esAdmin(perfil), puede: (verbo) => puedeErp(perfil, marca, verbo, aprobaciones, guardados) }, { conMotor })
+        : req.query.vista === 'posventa-productos' ? await productosDelPedido({ marca, linea: String(req.query.linea || ''), pedido: String(req.query.pedido || '') }, { conMotor })
+          : await datosRecibir({ marca, origen: String(req.query.origen || ''), id: String(req.query.id || '') }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
     const pidePosventa = req.method === 'GET' ? req.query.vista === 'posventa' : ACCIONES_POSVENTA.includes(body.accion)
     if (pidePosventa) {

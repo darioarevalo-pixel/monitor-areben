@@ -19,10 +19,11 @@ const cambio: CambioEnvio = { id: 'c1', venta_id: 'v1', estado: 'en_curso', moti
 const datos: DatosCambioEnvio = { venta: { id: 'v1', numero: 34390, pedido: '22790', marca: 'bdi' }, entregada: '2026-12-06T18:00:00Z', salio: null, vence: null, freno: null, pideDireccion: true,
   productos: [{ linea_id: 'l1', sku: 'F-13', precio: 10000, nombre: 'STAR CASE', valores: ['iPhone 13', 'Gris'], variant_id: 501 }],
   catalogo: [{ variant_id: 502, product_id: 50, nombre: 'STAR CASE', valores: ['iPhone 15', 'Gris'], sku: 'F-15', precio: 12000, erp: { product_id: 1, size_id: 15 }, disponible: 1 }, { variant_id: 503, product_id: 50, nombre: 'STAR CASE', valores: ['iPhone 16', 'Gris'], sku: 'F-16', precio: 12000, erp: { product_id: 1, size_id: 16 }, disponible: 0 }] }
-const m = vi.hoisted(() => ({ extra: null as unknown, datos: null as unknown, crear: vi.fn(), cancelar: vi.fn(), accion: vi.fn(), pagos: vi.fn(async () => ({ pagos: [] as unknown[], posibles: [] as unknown[] })) }))
+const m = vi.hoisted(() => ({ extra: null as unknown, datos: null as unknown, crear: vi.fn(), cancelar: vi.fn(), accion: vi.fn(), leerRecibir: vi.fn(), recibir: vi.fn(), pagos: vi.fn(async () => ({ pagos: [] as unknown[], posibles: [] as unknown[] })) }))
 vi.mock('@/lib/erp/cliente', () => ({
   leerFichaDeVenta: async () => ficha, leerExtraDeVenta: async () => m.extra, leerCambioEnvio: async () => m.datos,
   crearCambioEnvio: (...a: unknown[]) => m.crear(...a), cancelarCambioEnvio: (...a: unknown[]) => m.cancelar(...a), leerPagosDeDiferencia: async () => ({ posibles: [] }),
+  leerRecibir: (...a: unknown[]) => m.leerRecibir(...a), recibirEscaneado: (...a: unknown[]) => m.recibir(...a),
   accionCambioEnvio: (...a: unknown[]) => m.accion(...a), giftDeCambioEnvio: async () => ({ ok: true, saldo: 5000 }), leerPagosDeCambioEnvio: () => m.pagos(), leerEncargadas: async () => ({ encargadas: [{ usuario: 'jime', nombre: 'Jimena' }] }),
 }))
 vi.mock('@/components/SesionProvider', () => ({ useSesion: () => ({ marca: 'bdi', perfil: { name: 'Bruno Arevalo', admin: true } }) }))
@@ -173,16 +174,18 @@ it('«Vuelve primero»: las dos etiquetas, juntas o de a una', async () => {
   await escribir('Código de seguimiento · vuelta', 'cu 123456'); await clic('Guardar')
   expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'etiqueta', transporte: 'Andreani', seguimiento_vuelta: 'CU123456' })
 })
-it('Recibir pide a dónde llegó y cómo está; recibido, «Cancelar cambio» queda con candado', async () => {
+it('Recibir abre la ventana única, escaneando; recibido, «Cancelar cambio» queda con candado', async () => {
   const c = cobrado({ camino: 'primero', seguimiento_vuelta: 'CU123456' })
-  m.accion.mockResolvedValue({ ok: true, cambio: { ...c, recibido_en: '2026-12-18T12:00:00Z' } })
+  m.leerRecibir.mockResolvedValue({ origen: 'cambio', id: c.id, venta_id: 'v1', titulo: 'Pedido #22790', motivo: 'Variante', conFalla: false, yaConFalla: false, pagado: null, donde: null, productos: [{ n: 1, nombre: 'STAR CASE · 13', quedan: 1, codigos: ['F-13'], online: false }] })
+  m.recibir.mockResolvedValue({ ok: true, cambio: { ...c, recibido_en: '2026-12-18T12:00:00Z' } })
   await montar(true, { ...base, cambiosEnvio: [c] })
   await clic('Recibir')
-  expect(todo()).toContain('¿Recibir el producto de la venta #34390?'); expect(botones('Recibir').at(-1)!.disabled).toBe(true)
-  await clic('Local'); await clic('Con falla')
-  expect(todo()).toContain('Ajuste de stockCon falla')
-  await clic('Recibir', true)
-  expect(m.accion.mock.calls[0][3]).toEqual({ accion: 'recibir', deposito: 'local', estado: 'falla' }); expect(onCambio).toHaveBeenCalledWith('Recibido en Local.')
+  expect(todo()).toContain('Recibir · Pedido #22790'); expect(botones('Recibir').at(-1)!.disabled).toBe(true)
+  await clic('Local'); await escribir('Código de barras', 'F-13')
+  await act(async () => { document.querySelector<HTMLInputElement>('input[aria-label="Código de barras"]')!.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  await clic('Con falla'); await clic('Recibir', true)
+  expect(m.recibir.mock.calls[0][1]).toMatchObject({ origen: 'cambio', id: c.id, donde: 'local', renglones: [{ n: 1, cantidad: 1, estado: 'falla' }] })
+  expect(onCambio).toHaveBeenCalledWith('Pedido #22790: recibido en Local · 1 con falla.')
   expect(botones('Cancelar cambio')[0].disabled).toBe(true); expect(botones('Cancelar cambio')[0].title).toBe('El producto ya volvió.')
 })
 it('la inversa que ya salió: sigue en curso, con «Recibir» y «No volvió»', async () => {

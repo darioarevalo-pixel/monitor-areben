@@ -224,7 +224,7 @@ const PEDIDOS = {
     return escribir('enviarAPreparar', { seguimiento: String(body.seguimiento || '') }, motorCierre)
   },
   async 'cambio-envio-recibir'({ body, l, escribir }, deps) {
-    return conStock(await escribir('recibirCambio', { deposito: String(body.deposito || ''), estado: String(body.estado || '') }, motorCierre), l, deps)
+    return conStock(await escribir('recibirCambio', { deposito: String(body.deposito || ''), ...(Array.isArray(body.renglones) ? { renglones: body.renglones } : { estado: String(body.estado || '') }) }, motorCierre), l, deps)
   },
   async 'cambio-envio-no-volvio'({ escribir }) {
     return escribir('noVolvioCambio', {}, motorCierre)

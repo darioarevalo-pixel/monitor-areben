@@ -166,7 +166,7 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
       : accion === 'devolucion-responder' ? m.responderDevolucion(pg, { ...e, respuesta: body.respuesta, monto: body.monto, ...(typeof body.vuelve === 'boolean' ? { vuelve: body.vuelve } : {}), admin },
         { crearCupon: deps.cuponFalla ?? cuponResorty(process.env) })
       : accion === 'devolucion-etiqueta' ? m.etiquetaDevolucion(pg, { ...e, via: body.via, codigo: body.codigo, costo: body.costo })
-      : accion === 'devolucion-recibir' ? m.recibirDevolucion(pg, { ...e, donde: body.donde, como: body.como, decision: body.decision, monto: body.monto, nota: body.nota })
+      : accion === 'devolucion-recibir' ? m.recibirDevolucion(pg, { ...e, donde: body.donde, ...(Array.isArray(body.renglones) ? { renglones: body.renglones } : { como: body.como }), decision: body.decision, monto: body.monto, nota: body.nota })
       : accion === 'devolucion-revisar' ? m.revisarDevolucion(pg, { ...e, decision: body.decision, monto: body.monto })
       : accion === 'devolucion-reenviar' ? m.reenviarDevolucion(pg, { ...e, via: body.via, codigo: body.codigo, costo: body.costo })
       : accion === 'devolucion-devuelta' ? m.devueltaDevolucion(pg, { ...e, tipo: tipoPorMonto(await m.unaDevolucion(pg, id), body.monto), monto: body.monto, forma: body.forma, nota: body.nota })

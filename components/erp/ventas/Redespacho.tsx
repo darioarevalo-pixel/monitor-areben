@@ -4,7 +4,7 @@
  * Entrada PROPIA en la ficha de la venta (⛔ dentro de «Cambiar producto»). Las ventanas:
  *   · `VentanaRedespacho`  Productos · Motivo · Retorno · Envío · Reclamo, y la confirmación (aparta la unidad)
  *   · `TarjetaRedespacho`  en la ficha: sus pasos (Etiqueta → Enviar a preparar → … → Recibir) y el reclamo
- *   · `EtiquetaRedespacho` · `PrepararRedespacho` · `RecibirRedespacho` · `NoVolvioRedespacho` · `ReclamoRedespacho`
+ *   · `EtiquetaRedespacho` · `PrepararRedespacho` · `NoVolvioRedespacho` · `ReclamoRedespacho` (Recibir: `posventa/RecibirEscaneando`)
  * Las reglas: `lib/erp/redespacho.core.js`; el servidor: `api/_erp-redespacho.js`. La ficha lo muestra con `conRedespacho` (🔒 sólo Bruno, `veRedespacho`).
  */
 import { useEffect, useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import {
   DIAS_VUELTA_REDESPACHO, ESTADOS_RECLAMO, MOTIVOS_REDESPACHO, RECLAMO_A, RETORNOS_REDESPACHO, SALE_DE, TRANSPORTES_REDESPACHO,
   demorado, diasEsperando, frenoCancelarRedespacho, pasosRedespacho, retornoInicial, tituloRedespacho,
 } from '@/lib/erp/redespacho.core.js'
-import { leerSeguimiento, RECIBE_EN } from '@/motor/venta/cambio-envio.core.mjs'
+import { leerSeguimiento } from '@/motor/venta/cambio-envio.core.mjs'
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { Capa, ChipsVar, Cu, Funda, I, Miniatura, useFotoTN } from './CambiarProductoTN'
 import { nombreDeposito } from './cambioEnvioAccion'
@@ -238,23 +238,6 @@ export function PrepararRedespacho(p: PropsRed) {
       <div className="cuentas"><div className="r"><span style={{ color: 'var(--mo-mut)' }}>Sale de</span><span>{nombreDeposito(p.r.deposito)}</span></div>
         <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{p.r.transporte}</span><span className="num">{p.r.seguimiento}</span></div>
         <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Logística</span><span>Sin orden → A preparar</span></div></div>
-    </Dialogo>
-  )
-}
-
-const ESTADOS_VUELTA = [['vender', 'Para vender', 'check', 'ok'], ['falla', 'Con falla', 'x', 'wa']] as const
-export function RecibirRedespacho(p: PropsRed) {
-  const g = useGuardar(p)
-  const [deposito, setDeposito] = useState(''), [estado, setEstado] = useState<'vender' | 'falla' | ''>('')
-  return (
-    <Dialogo titulo={`¿Recibir lo que volvió de la venta ${p.ventaRef}?`} icono="retorno" iconoOk="check" ok="Recibir" traba={!deposito || !estado} trabajando={g.trabajando} error={g.error} onCerrar={p.onCerrar}
-      onOk={() => void g.hacer('redespacho-recibir', { deposito, estado }, `Recibido en ${nombreDeposito(deposito)}.`)}>
-      <div className="rq">{p.r.lineas.map((l) => <span key={l.n} className="pill t-ne">{l.nombre}</span>)}{p.r.seguimiento_vuelta && <span className="mini">{p.r.seguimiento_vuelta}</span>}</div>
-      <div><span className="lbl">Llegó a</span><div className="tiles dos">{(RECIBE_EN[p.marca as keyof typeof RECIBE_EN] as string[]).map((d) => (
-        <button key={d} type="button" className={`tile bajo ${deposito === d ? 'on' : ''}`} aria-pressed={deposito === d} onClick={() => setDeposito(d)}><Cu k={d === 'local' ? 'tienda' : 'caja'} tono="vi" tam="s" />{nombreDeposito(d)}</button>))}</div></div>
-      <div><span className="lbl">Estado</span><div className="tiles dos">{ESTADOS_VUELTA.map(([k, t, ic, tono]) => (
-        <button key={k} type="button" className={`tile bajo ${estado === k ? 'on' : ''}`} aria-pressed={estado === k} onClick={() => setEstado(k)}><Cu k={ic} tono={tono} tam="s" />{t}</button>))}</div></div>
-      {estado && deposito && <div className="cuentas"><div className="r"><span style={{ color: 'var(--mo-mut)' }}>{nombreDeposito(deposito)}</span><span>{estado === 'falla' ? 'Ajuste de stock · Con falla' : `Físico + ${p.r.lineas.reduce((a, l) => a + l.cantidad, 0)} · Disponible`}</span></div></div>}
     </Dialogo>
   )
 }

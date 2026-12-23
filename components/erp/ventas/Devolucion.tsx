@@ -8,7 +8,7 @@
  *   · `PropuestaDevolucion`   primero, que se quede el producto con un cupón: el mensaje se copia y se marca como enviada.
  *   · `RespuestaDevolucion`   se queda con el cupón (queda abierta «Cupón creado») o quiere la plata (vuelve o no).
  *   · `EtiquetaDevolucion`    el Local emite y paga la etiqueta (Correo Argentino de sucursal a sucursal), o la trae al local.
- *   · `RecibirDevolucion`     quien recibe (Local o Depósito) y cómo llegó: bien · usado o dañado · con falla.
+ *   · Recibir               la ventana única de Posventa, escaneando (`posventa/RecibirEscaneando`, Bruno 23-dic).
  *   · `RevisarDevolucion`     con falla, Administración: devolver todo, una parte, o reenviar sin devolver.
  *   · `ReenviarDevolucion`    lo que no se devuelve: salió (código y costo) o la retira en el local. Hasta ahí sigue abierta (Bruno 22-dic).
  *   · `CompletarDevolucionV`  Administración: la plata ya se devolvió (por afuera), como «Completar devolución» de la falla.
@@ -24,6 +24,8 @@ import {
 import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { esAdmin } from '@/lib/permisos.core.js'
 import { useSesion } from '@/components/SesionProvider'
+import { pendientesDe, sigueEnRecibir } from '@/lib/erp/recibir.core.js'
+import { RecibirEscaneando } from '../posventa/RecibirEscaneando'
 import { Cu, I } from './CambiarProductoTN'
 import { Dialogo } from './DiferenciaVenta'
 import { ClientaFalla, Dato, Mensaje } from './FallaEnvio'
@@ -292,47 +294,6 @@ export function EtiquetaDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devo
   )
 }
 
-/**
- * Recibe y revisa el Local o el Depósito, donde llegue, como el «Recibir» del redespacho: dónde llegó, cómo llegó y el movimiento de stock.
- * Usado o dañado: elige quien recibe. Con falla: Administración.
- */
-export function RecibirDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
-  const [donde, setDonde] = useState<'local' | 'deposito' | null>(d.via === 'local' ? 'local' : null)
-  const [como, setComo] = useState<'bien' | 'usado' | 'falla' | null>(null)
-  const [decision, setDecision] = useState<'reenviar' | 'parte' | 'todo' | null>(null)
-  const [monto, setMonto] = useState('')
-  const [nota, setNota] = useState('')
-  const [trabajando, setTrabajando] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [ref] = useState(nuevaRef)
-  const traba = !donde || !como || (como === 'usado' && (!decision || (decision === 'parte' && !(leer(monto) > 0 && leer(monto) < d.numeros.pagado)))) || (como !== 'bien' && !nota.trim())
-  const unidades = d.lineas.reduce((s, l) => s + l.cantidad, 0)
-  const guardar = async () => {
-    setTrabajando(true); setError(null)
-    try {
-      const x = (await accionDevolucion('devolucion-recibir', marcaDe(d), { id: d.id, ref, donde, como, decision, monto: decision === 'parte' ? leer(monto) : null, nota: nota.trim() || null })).devolucion
-      onHecho(como === 'falla' ? 'Recibido con falla: pasa a Administración.' : decision === 'reenviar' ? 'Recibido: falta reenviarlo.' : `Recibido en ${DONDE[donde!]}: ${ESTADOS_DEVOLUCION.pendiente}.`, x)
-    } catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
-  }
-  return (
-    <Dialogo titulo={`¿Recibir lo que volvió de la venta ${ventaRef}?`} icono="retorno" ok="Recibir" traba={traba} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
-      {pills(d, 't-ne')}
-      <div><span className="lbl">Llegó a</span><Tiles op={[['local', DONDE.local, 'tienda', 'vi'], ['deposito', DONDE.deposito, 'caja', 'vi']]} valor={donde} poner={setDonde} /></div>
-      <div><span className="lbl">¿Cómo llegó?</span>
-        <Tiles cols="tres" op={[['bien', COMO_LLEGO.bien, 'check', 'ok'], ['usado', COMO_LLEGO.usado, 'ajuste', 'wa'], ['falla', COMO_LLEGO.falla, 'x', 'ro']]} valor={como} poner={(k) => { setComo(k); setDecision(null) }} /></div>
-      {como === 'usado' && <div><span className="lbl">Qué se hace</span>
-        <Tiles cols="tres" op={[['reenviar', DECISION_USADO.reenviar, 'camion', 'in'], ['parte', DECISION_USADO.parte, 'billete', 'wa'], ['todo', DECISION_USADO.todo, 'billete', 'ok']]} valor={decision} poner={setDecision} />
-        {decision === 'parte' && <div className="campo monto" style={{ marginTop: 8 }}><span>$</span><input autoFocus inputMode="numeric" autoComplete="off" aria-label="Monto a devolver" placeholder={`menos de ${plata(d.numeros.pagado)}`} value={monto} onChange={(e) => setMonto(e.target.value)} /></div>}</div>}
-      {como === 'falla' && <div className="recalc wa">Pasa a Administración: en general no termina en devolución, pero a veces sí.</div>}
-      {como && como !== 'bien' && <div><span className="lbl">Qué tiene</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Qué tiene" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>}
-      {donde && como && <div className="cuentas">
-        <div className="r"><span style={{ color: 'var(--mo-mut)' }}>{DONDE[donde]}</span><span>{como === 'bien' ? `Físico + ${unidades} · Disponible` : decision === 'reenviar' ? 'Sin movimiento de stock' : 'Ajuste de stock · Con falla'}</span></div>
-        {como === 'bien' && <div className="r"><span style={{ color: 'var(--mo-mut)' }}>Después</span><span>{ESTADOS_DEVOLUCION.pendiente}: {plata(d.numeros.pagado)}</span></div>}
-      </div>}
-    </Dialogo>
-  )
-}
-
 /** Con falla: decide Administración. */
 export function RevisarDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const [decision, setDecision] = useState<'reenviar' | 'parte' | 'todo' | null>(null)
@@ -439,7 +400,7 @@ export function TarjetaDevolucion({ d, puede, abrir, onCancelar }: { d: Devoluci
           {p.abre && p.pide && puede(p.pide) ? <button type="button" className={`${clase} toca`} onClick={() => abrir(p.abre as VentanaDev)}>{dentro}</button> : <span className={clase}>{dentro}</span>}</span>
       })}</div>
       <div className="adx">{d.lineas.map((l) => <span key={l.linea_id} className="pill t-in">{l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre}</span>)}
-        {d.estado === 'vuelve' && <span className="pill t-in"><I k="reloj" />{dias ? `A recibir · ${dias === 1 ? '1 día' : `${dias} días`}` : 'A recibir'}</span>}
+        {d.estado === 'vuelve' && <span className="pill t-in"><I k="reloj" />{d.recepciones?.length ? sigueEnRecibir(pendientesDe(d.lineas.map((l, k) => ({ n: k + 1, ...l })), d.recepciones).reduce((t, l) => t + l.cantidad, 0)) : dias ? `A recibir · ${dias === 1 ? '1 día' : `${dias} días`}` : 'A recibir'}</span>}
         {d.recibido && <span className={`pill ${d.recibido.como === 'bien' ? 't-ok' : 't-wa'}`}><I k="check" />Recibido · {DONDE[d.recibido.donde]} · {COMO_LLEGO[d.recibido.como]}</span>}
         {d.recibido?.reenvio && <span className="pill t-ok"><I k="check" />{[VIAS_REENVIO[d.recibido.reenvio.via], d.recibido.reenvio.codigo].filter(Boolean).join(' · ')}</span>}
         {d.cupon && <span className="pill t-ok"><I k="plata" />Cupón {d.cupon.codigo} · {plata(d.cupon.monto)}</span>}
@@ -453,5 +414,5 @@ export function TarjetaDevolucion({ d, puede, abrir, onCancelar }: { d: Devoluci
 /** Las ventanas de una devolución abierta, en un lugar (la ficha las monta). */
 export function VentanasDevolucion({ que, d, ventaRef, onCerrar, onHecho }: { que: VentanaDev; d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const p = { d, ventaRef, onCerrar, onHecho }
-  return { propuesta: <PropuestaDevolucion {...p} />, respuesta: <RespuestaDevolucion {...p} />, etiqueta: <EtiquetaDevolucion {...p} />, recibir: <RecibirDevolucion {...p} />, revisar: <RevisarDevolucion {...p} />, reenviar: <ReenviarDevolucion {...p} />, devolver: <CompletarDevolucionV {...p} /> }[que]
+  return { propuesta: <PropuestaDevolucion {...p} />, respuesta: <RespuestaDevolucion {...p} />, etiqueta: <EtiquetaDevolucion {...p} />, recibir: <RecibirEscaneando marca={marcaDe(d)} origen="devolucion" id={d.id} onCerrar={onCerrar} onHecho={(aviso, r) => onHecho(aviso, r.devolucion!)} />, revisar: <RevisarDevolucion {...p} />, reenviar: <ReenviarDevolucion {...p} />, devolver: <CompletarDevolucionV {...p} /> }[que]
 }

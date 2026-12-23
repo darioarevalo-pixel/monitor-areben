@@ -41,12 +41,12 @@ async function montar(ruta: string[]) {
 const pantalla = () => div.querySelector('[data-pantalla]')?.getAttribute('data-pantalla') ?? null
 
 describe('Areben Gestión › el armazón propio', () => {
-  it('🔴 el local (Bruno 30-oct): ⛔ ve en el menú lo que ⛔ puede abrir — Gastos, Proveedores, Configuración —; Facturación sí, por «Facturar una venta»', async () => {
+  it('🔴 el local (Bruno 30-oct): ⛔ ve en el menú lo que ⛔ puede abrir — Gastos, Proveedores, Configuración —; Facturación sí, por «Facturar una venta», y Posventa desde el 23-dic', async () => {
     sesion = { marca: 'zattia', perfil: { name: 'josefina', admin: false } }; admin = false; negados = LOCAL_NO
     await montar(['ventas', 'cobros'])
     const textos = () => [...div.querySelectorAll('nav.erp-menu a')].map((a) => a.textContent)
     // «Cargar un gasto» (caja chica, Bruno 30-oct): el local SÍ; la lista de Gastos ⛔.
-    expect(textos()).toEqual(['Inicio', 'Ventas', 'Ventas', 'Cobros', 'Cajas', 'Facturación', 'Cargar un gasto', 'Caja↗', 'Stock', 'Productos', 'Clientes', 'Volver al monitor'])
+    expect(textos()).toEqual(['Inicio', 'Ventas', 'Ventas', 'Cobros', 'Cajas', 'Facturación', 'Cargar un gasto', 'Caja↗', 'Stock', 'Posventa', 'Productos', 'Clientes', 'Volver al monitor'])
     act(() => root?.unmount()); root = null
     await montar(['ventas', 'cargar-gasto'])
     expect(replace).not.toHaveBeenCalled()

@@ -16,7 +16,8 @@ import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { Cu, I } from './CambiarProductoTN'
 import { Dialogo, Encargada, ICONO_FORMA, NotaComprobante, PagosPosibles, PagosRecibidos, Renglon, TilesComprobante, nuevaRef, usePagosRecibidos } from './DiferenciaVenta'
 import { conCantidad, de, ubicacionDe, useAccion, type PropsPlata, type QuePlata } from './cambioEnvioAccion'
-import { Agregar, Etiqueta, NoVolvio, Recibir, Sacar } from './CambioEnvioVuelta'
+import { RecibirEscaneando } from '../posventa/RecibirEscaneando'
+import { Agregar, Etiqueta, NoVolvio, Sacar } from './CambioEnvioVuelta'
 
 export type { QuePlata } from './cambioEnvioAccion'
 /** El paso que sigue (`botonCambioEnvio`). Sin `abre`, lo hace Logística. */
@@ -96,7 +97,7 @@ export function VentanaPlataEnvio({ que, ...p }: PropsPlata & { que: QuePlata })
   if (que === 'devuelta') return <Devuelta {...p} />
   if (que === 'etiqueta') return <Etiqueta {...p} />
   if (que === 'enviar') return <Enviar {...p} />
-  if (que === 'recibir') return <Recibir {...p} />
+  if (que === 'recibir') return <RecibirEscaneando marca={p.marca} origen="cambio" id={p.c.id} onCerrar={p.onCerrar} onHecho={(aviso, r) => p.onHecho(aviso, r.cambio!)} />
   if (que === 'novolvio') return <NoVolvio {...p} />
   if (que === 'desestimar') return <Desestimar {...p} />
   if (que === 'agregar') return <Agregar {...p} />

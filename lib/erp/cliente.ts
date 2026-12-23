@@ -1689,6 +1689,8 @@ export type Devolucion = {
     /** «Reenviar sin devolver»: cómo salió (o que la retira en el local). */
     reenvio?: { via: 'correo' | 'andreani' | 'local'; codigo: string | null; costo: number | null; en?: string; por?: string } } | null
   cupon: { codigo: string; monto: number; vence: string | null } | null; devuelto: { tipo: 'completa' | 'parcial'; monto: number; forma: string; en: string } | null
+  /** Lo ya recibido, producto por producto (sql/133). */
+  recepciones?: Array<{ n: number; cantidad: number; estado: string }>
   usuario: string; creado_en: string; eventos: Array<{ que: string; detalle: Record<string, unknown> | null; usuario: string; en: string }>
 }
 export type DatosDevolucion = {
@@ -1724,6 +1726,10 @@ export type Incidencia = {
   origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero' | 'devolucion'; ref?: string; etapa?: string; abrir?: AbrirPosventa
   /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
   vuelta?: VentaARecibir; depositos?: string[]
+  /** Los productos que se esperan en una cargada a mano (sql/133), y lo ya recibido. */
+  lineas?: Array<{ n: number; linea_id: string; nombre: string; cantidad: number }>; recepciones?: Array<{ n: number; cantidad: number; estado: string }>
+  /** Lo de otra pantalla que se puede recibir desde el panel. */
+  recibir?: { origen: OrigenRecibir; id: string }
   /** Sólo en «Cerradas»: cuándo terminó. */
   cerrado_en?: string | null
 }
@@ -1735,7 +1741,24 @@ export const leerPosventaCerradas = (marca: MarcaErp) =>
 /** Lo que dice el Correo de un código, al tipearlo (sólo lectura; null = no lo encuentra). */
 export const leerCodigoCorreo = (marca: MarcaErp, codigo: string) =>
   pedir<{ lectura: LecturaCorreo | null }>(null, `&vista=posventa-correo&marca=${marca}&codigo=${encodeURIComponent(codigo)}&nc=${Date.now()}`, 'No se pudo consultar al Correo.')
-export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar', marca: MarcaErp, body: Record<string, unknown>) =>
+/** RECIBIR ESCANEANDO (Bruno 23-dic, `api/_erp-posventa-recibir.js`): la ventana única de lo que vuelve. El redespacho es un `cambio`. */
+export type OrigenRecibir = 'devolucion' | 'cambio' | 'incidencia'
+export type CasoRecibir = {
+  origen: OrigenRecibir; id: string; venta_id: string | null; titulo: string; motivo: string | null
+  /** Es por una falla: alguno tiene que quedar «Con falla». `yaConFalla`: ya apareció en una recepción anterior. */
+  conFalla: boolean; yaConFalla: boolean; pagado: number | null; donde: 'local' | null
+  productos: Array<{ n: number; nombre: string; quedan: number; codigos: string[]; online: boolean }>
+}
+export type Recibido = { ok: true; devolucion?: Devolucion; cambio?: CambioEnvio; incidencia?: Incidencia }
+export const leerRecibir = (marca: MarcaErp, origen: OrigenRecibir, id: string) =>
+  pedir<CasoRecibir>(null, `&vista=posventa-recibir&marca=${marca}&origen=${origen}&id=${id}&nc=${Date.now()}`, 'No se pudieron leer los productos.')
+export const recibirEscaneado = (marca: MarcaErp, body: Record<string, unknown>) =>
+  pedir<Recibido>(post({ accion: 'posventa-recibir', marca, ...body }), '', 'No se pudo guardar.')
+/** Los productos de un pedido, para «Productos a recibir». `venta: null` = ese pedido no está. */
+export type ProductosDelPedido = { venta: { id: string; numero: number; marca: string; cliente: string | null } | null; productos: Array<{ linea_id: string; nombre: string; quedan: number }> }
+export const leerProductosDelPedido = (marca: MarcaErp, linea: string, pedido: string) =>
+  pedir<ProductosDelPedido>(null, `&vista=posventa-productos&marca=${marca}${linea ? `&linea=${linea}` : ''}&pedido=${encodeURIComponent(pedido)}`, 'No se pudieron leer los productos.')
+export const accionPosventa = (accion: 'posventa-cargar' | 'posventa-codigo' | 'posventa-cerrar' | 'posventa-productos', marca: MarcaErp, body: Record<string, unknown>) =>
   pedir<{ ok: true; incidencia: Incidencia; correo?: 'leido' | 'no-encontrado' }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
 /** EL REDESPACHO (Bruno 21-dic, `lib/erp/redespacho.core.js`, `api/_erp-redespacho.js`): un cambio con envío motivo «Redespacho» traducido por `aRedespacho`. */
 export type Redespacho = {
