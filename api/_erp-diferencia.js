@@ -162,7 +162,8 @@ export async function mailComprobante({ marca, venta, monto, encargada, usuario,
 }
 
 /** El pago que eligió la persona, releído de Mercado Pago y libre. `{ pago }` o `{ status, error }`. */
-export async function pagoLibre({ marca, cambioEn, pagoId, monto }, deps) {
+/** `propia`: cómo nombra `pagosTomados` a la venta que lo pide; su mismo pago ⛔ está tomado por otra. */
+export async function pagoLibre({ marca, cambioEn, pagoId, monto, propia = [] }, deps) {
   let pagos, tomados
   try {
     ;[pagos, tomados] = await Promise.all([pagosDesde(marca, cambioEn, Date.now(), deps), tomadosDesde(marca, cambioEn, deps)])
@@ -173,8 +174,40 @@ export async function pagoLibre({ marca, cambioEn, pagoId, monto }, deps) {
   if (!pagos) return sinCuenta
   const p = pagosParaElegir({ pagos, tomados, monto, cambioEn, cuantos: Infinity }).find((x) => x.id === String(pagoId))
   if (!p) return { status: 409, error: 'Ese pago ya no está en Mercado Pago.' }
-  if (p.tomado) return { status: 409, error: `Ese pago ya está en ${p.tomadoPor ? `la venta ${p.tomadoPor}` : 'otra venta'}.`, codigo: 'PAGO_TOMADO' }
+  if (p.tomado && !propia.includes(p.tomadoPor)) return { status: 409, error: `Ese pago ya está en ${p.tomadoPor ? `la venta ${p.tomadoPor}` : 'otra venta'}.`, codigo: 'PAGO_TOMADO' }
   return { pago: { id: p.id, monto: p.monto, cuando: p.cuando, origen: p.origen } }
+}
+
+/** La venta o el cambio de una corrección (sql/134): cuándo fue y cómo la nombra `pagosTomados`. */
+async function ventaDeCorreccion(db, marca, id) {
+  const [v] = (await db.query('select numero::text as numero, marca, ocurrida_en from venta where id = $1', [id])).rows
+  return v ? { en: new Date(v.ocurrida_en).toISOString(), propia: [`#${v.numero}`, ...(v.marca === 'stunned' ? [`Stunned #${v.numero}`] : [])] } : null
+}
+
+/** Los pagos para «Corregir forma de pago» a Transferencia y «Conectar pago» (Bruno 23-dic, Tablero 2271): los de la diferencia, alrededor de la venta. */
+export async function pagosDeCorreccion({ marca, id, monto }, deps) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (!UUID.test(String(id || ''))) return { status: 400, error: 'Venta inválida' }
+  if (!(Number(monto) > 0)) return { status: 400, error: 'Monto inválido' }
+  const v = await deps.conMotor(marca, 'Pagos de la corrección', async (db) => (await ventaDeCorreccion(db, marca, id)) ?? { status: 404, error: 'No está esa venta.' })
+  if (v.status) return v
+  try {
+    const [pagos, tomados] = await Promise.all([pagosDesde(marca, v.en, Date.now(), deps), tomadosDesde(marca, v.en, deps)])
+    if (!pagos) return { pagos: [], sinCuenta: true }
+    const deOtras = new Map([...tomados].filter(([, por]) => !v.propia.includes(por)))
+    return { pagos: pagosParaElegir({ pagos, tomados: deOtras, monto: Number(monto), cambioEn: v.en }) }
+  } catch (e) {
+    console.error('[erp] corrección: pagos', e)
+    return noSeLee
+  }
+}
+
+/** El pago que eligió la persona para un cobro de esa venta, releído y libre: `{ pago }` o `{ status, error }`. */
+export async function pagoDeCorreccion(db, { marca, id, pagoId, monto }, deps) {
+  if (!/^\d{5,25}$/.test(String(pagoId ?? ''))) return { status: 400, error: 'Pago inválido' }
+  const v = await ventaDeCorreccion(db, marca, id)
+  if (!v) return { status: 404, error: 'No está esa venta.' }
+  return pagoLibre({ marca, cambioEn: v.en, pagoId, monto, propia: v.propia }, deps)
 }
 
 const PEDIDOS = {

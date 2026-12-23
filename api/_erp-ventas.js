@@ -7,7 +7,7 @@
 
 import { cambiosEnvioEnCurso } from './_erp-cambio-envio.js'
 import { devolucionesPendientes } from './_erp-cancelar.js'
-import { diferenciaParaLaFicha } from './_erp-diferencia.js'
+import { pagoDeCorreccion, diferenciaParaLaFicha } from './_erp-diferencia.js'
 import { pagosConPrecios } from './_erp-descuento.js'
 import { autorizarConPin } from './_erp-pin.js'
 import { createClient } from '@supabase/supabase-js'
@@ -505,7 +505,8 @@ export async function corregirProductosErp({ marca, body, usuario }, deps = {}) 
  *
  * 🔑 Un CAMBIO de la Caja también (Bruno 23-dic, la 33395 de Zattia): la diferencia se cobró en el cambio, ⛔ en la venta original. Sólo a
  * una forma de pago de la Caja, y con lo decidido para corregir un cambio (21-dic): el Local con el PIN de la encargada, Administración sin
- * PIN. Quién autorizó queda en el motivo (`venta_pago_correccion` ⛔ tiene dónde).
+ * PIN. A Transferencia va con `pagoMp` (el pago de Mercado Pago elegido, que se relee acá: ⛔ se cree lo que manda el navegador) o `sinPago`
+ * (Bruno 23-dic, sql/134). Quién autorizó queda en el motivo (`venta_pago_correccion` ⛔ tiene dónde).
  * @param {{ marca: string, body: any, usuario: string|null, sinPin?: boolean }} x `sinPin`: tiene `corregir-monto`. Sin decirlo, pide PIN.
  */
 export const MEDIOS_DEL_CAMBIO = ['efectivo', 'transferencia', 'debito', 'credito']
@@ -523,8 +524,16 @@ export async function corregirMedioErp({ marca, body, usuario, sinPin = false },
   if (body.pagoId) pedido.pago_id = body.pagoId
   if (body.cuenta != null && body.cuenta !== '') pedido.cuenta = body.cuenta
   if (body.cuentaReal) pedido.cuenta_real = String(body.cuentaReal)
+  if ((body.pagoMp || body.sinPago === true) && (medio !== 'transferencia' || (body.pagoMp && body.sinPago === true))) return { status: 400, error: 'Pago inválido' }
+  if (body.sinPago === true) pedido.sin_pago = true
   const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
   return correr(async (db) => {
+    // El pago, ANTES del PIN: un pago que ya es de otra venta ⛔ gasta un intento.
+    if (body.pagoMp) {
+      const p = await pagoDelCobro(db, m, { marca, body }, deps)
+      if (p.status) return p
+      pedido.mp_pago = p.pago
+    }
     const [v] = (await db.query('select tipo from venta where id = $1', [body.ventaId])).rows
     if (v?.tipo === 'cambio') {
       if (!MEDIOS_DEL_CAMBIO.includes(medio)) return { status: 400, error: 'Esa forma de pago no está en la Caja.' }
@@ -536,7 +545,35 @@ export async function corregirMedioErp({ marca, body, usuario, sinPin = false },
       }
     }
     const r = await m.corregirMedioCobro(db, pedido)
+    if (!r.ok && r.error?.codigo === 'SIN_MIGRACION') return { status: 409, error: ESPERA_AL_MOTOR }
     return r.ok ? { ok: true, correccion: r.correccion, avisos: r.avisos ?? [] } : errorDe(r.error)
+  })
+}
+
+/** El pago elegido, releído, para el cobro que se corrige (el único en plata, o `pagoId`). */
+async function pagoDelCobro(db, m, { marca, body }, deps) {
+  const cobros = (await cobrosEnPlata(db, body.ventaId, { correccionMedio: m })).filter((p) => !body.pagoId || p.id === String(body.pagoId).toLowerCase())
+  if (cobros.length !== 1) return { status: 409, error: cobros.length ? 'La venta tiene más de un cobro.' : 'La venta no tiene un cobro.' }
+  return (deps.pagoDeCorreccion ?? pagoDeCorreccion)(db, { marca, id: body.ventaId, pagoId: body.pagoMp, monto: cobros[0].monto }, deps)
+}
+
+/**
+ * «Conectar pago» (Bruno 23-dic): el cobro se corrigió a Transferencia «Sin pago» y el pago apareció después. Con el permiso de `corregir-medio`
+ * y ⛔ PIN («queda como esta»): ⛔ cambia la forma de pago ni el monto.
+ */
+export async function conectarPagoErp({ marca, body, usuario }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (!UUID.test(String(body?.ventaId || ''))) return { status: 400, error: 'Venta inválida' }
+  if (!body?.pagoMp) return { status: 400, error: 'Elegí el pago.' }
+  const m = deps.correccionMedio || await moduloDelMotor('correccion-medio')
+  if (typeof m?.conectarPagoCorreccion !== 'function') return { status: 409, error: ESPERA_AL_MOTOR }
+  const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
+  return correr(async (db) => {
+    const p = await pagoDelCobro(db, m, { marca, body }, deps)
+    if (p.status) return p
+    const r = await m.conectarPagoCorreccion(db, { venta_id: body.ventaId, mp_pago: p.pago, usuario })
+    if (!r.ok && r.error?.codigo === 'SIN_MIGRACION') return { status: 409, error: ESPERA_AL_MOTOR }
+    return r.ok ? { ok: true } : errorDe(r.error)
   })
 }
 
@@ -822,10 +859,14 @@ async function delMotorParaLaFicha(marca, id, deps) {
     const d = await (deps.diferenciaDe ?? diferenciaParaLaFicha)(db, id).catch((e) => { console.error('[erp] venta-extra: diferencia', e?.message ?? e); return null })
     // Los cobros en plata como valen hoy (sql/042): «Cambiar cuenta» los manda como están y cambia sólo la cuenta real.
     const cobros = await cobrosEnPlata(db, id, deps).catch((e) => { console.error('[erp] venta-extra: cobros', e?.message ?? e); return [] })
-    return { h, n, c, d, cobros }
+    // Las correcciones de la forma de pago, para el historial, y el pago de Mercado Pago de cada cobro corregido (sql/134).
+    const medio = deps.correccionMedio !== undefined ? deps.correccionMedio : await moduloDelMotor('correccion-medio')
+    const k = await medio?.correccionesDeMedio?.(db, { venta_id: id }).catch((e) => { console.error('[erp] venta-extra: correcciones del cobro', e?.message ?? e); return null })
+    const mp = await medio?.pagosMpDe?.(db, id).catch((e) => { console.error('[erp] venta-extra: pago conectado', e?.message ?? e); return [] })
+    return { h, n, c, d, cobros, k, mp }
   })
   if (r.status) return { ediciones: [], notas: [], nota: null, correcciones: [], motor: r.error }
-  const ediciones = (r.h.ok ? r.h.ediciones : []).map((e) => ({ campo: e.campo, antes: textoDeCampo(e.campo, e.antes), despues: textoDeCampo(e.campo, e.despues), usuario: e.usuario, cuando: e.en }))
+  const ediciones = (r.h.ok ? r.h.ediciones : []).map((e) => ({ campo: e.campo, antes: textoDeCampo(e.campo, e.antes), despues: textoDeCampo(e.campo, e.despues), usuario: e.usuario, cuando: e.en })).concat(edicionesDelCobro(r.k?.ok ? r.k.correcciones : []))
   const vigente = (r.n.ok ? r.n.notas : [])[0] || null
   const notas = []
   if (vigente) {
@@ -833,7 +874,16 @@ async function delMotorParaLaFicha(marca, id, deps) {
     versiones.forEach((x, i) => notas.push({ cuando: x.creada_en, texto: x.texto, de: deDondeNota(x), reemplaza: i ? versiones[i - 1].texto : null }))
   }
   const correcciones = r.c?.ok ? r.c : { correcciones: [], total: null, cobrado: null, diferencia: 0 }
-  return { ediciones, notas, nota: vigente ? { id: vigente.id, texto: vigente.texto, de: deDondeNota(vigente) } : null, correcciones, diferencia: r.d ?? null, cobros: r.cobros, motor: null }
+  return { ediciones, notas, nota: vigente ? { id: vigente.id, texto: vigente.texto, de: deDondeNota(vigente) } : null, correcciones, diferencia: r.d ?? null, cobros: r.cobros, pagosMp: (r.mp ?? []).map((x) => ({ pagoId: x.pago_id, mp: x.mp_pago_id ? { id: x.mp_pago_id, cuando: x.mp_pago?.cuando ?? null, origen: x.mp_pago?.origen ?? null } : null })), motor: null }
+}
+
+/** Cada corrección de la forma de pago como un renglón del historial. Las de sólo monto o sólo cuenta ⛔ van acá. */
+export function edicionesDelCobro(correcciones) {
+  const op = (k) => (k.mp_pago_id ? ` · N° de operación ${k.mp_pago_id}` : k.sin_pago ? ' · Sin pago' : '')
+  return (correcciones ?? []).flatMap((k) => {
+    if (k.medio_antes !== k.medio_despues) return [{ campo: `forma de pago (${k.motivo})`, antes: k.cuenta_antes, despues: `${k.cuenta_despues}${op(k)}`, usuario: k.usuario, cuando: k.creada_en }]
+    return k.mp_pago_id ? [{ campo: 'pago', antes: 'Sin pago', despues: `N° de operación ${k.mp_pago_id}`, usuario: k.usuario, cuando: k.creada_en }] : []
+  })
 }
 
 /** Los pagos vigentes que son plata que entró (`MEDIOS_COBRO` del motor, la misma lista que acepta la corrección). */

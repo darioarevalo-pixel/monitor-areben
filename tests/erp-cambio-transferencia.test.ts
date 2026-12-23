@@ -24,6 +24,8 @@ vi.mock('@supabase/supabase-js', () => ({
         not: () => q,
         gte: () => q,
         limit: () => q,
+        order: () => q,
+        range: () => q,
         maybeSingle: async () => ({ data: (tablas[tabla] || []).filter((f) => filtros.every((x) => x(f)))[0] ?? null, error: null }),
         then: (ok: (r: { data: Fila[]; error: null }) => unknown) => Promise.resolve({ data: (tablas[tabla] || []).filter((f) => filtros.every((x) => x(f))), error: null }).then(ok),
       }

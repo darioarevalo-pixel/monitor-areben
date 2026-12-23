@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { armarFila } from '@/lib/erp/ventas-lista.core.js'
 import type { FichaDeVenta, FilaVentaLista } from '@/lib/erp/cliente'
-import { corregirMedioErp } from '../api/_erp-ventas.js'
+import { conectarPagoErp, corregirMedioErp, edicionesDelCobro } from '../api/_erp-ventas.js'
 
 /**
  * Corregir la FORMA DE PAGO de un cambio de la Caja (Bruno 23-dic, la #33395 de Zattia: $1.800 en Débito que fueron transferencia). La
@@ -43,6 +43,61 @@ describe('el servidor', () => {
   })
 })
 
+describe('el servidor: el pago de Mercado Pago (sql/134)', () => {
+  const PAGO = { id: '195549090919', monto: 1800, cuando: '2026-12-21T19:58:00.000Z', origen: 'Mercado Pago' }
+  const armar = (libre: Record<string, unknown> = { pago: PAGO }) => {
+    const pagoDeCorreccion = vi.fn(async (..._a: unknown[]) => libre)
+    const autorizar = vi.fn(async () => ({ autoriza: { usuario: 'josefinabatter' } }))
+    const corregirMedioCobro = vi.fn(async (..._a: unknown[]): Promise<Record<string, unknown>> => ({ ok: true, correccion: {}, avisos: [] }))
+    const conectarPagoCorreccion = vi.fn(async (..._a: unknown[]): Promise<Record<string, unknown>> => ({ ok: true, correccion: {} }))
+    const correccionMedio = { MEDIOS_COBRO: ['debito', 'transferencia'], pagosVigentes: async () => [{ id: 'p1', monto: 1800, medio: 'debito', cuenta: 'Débito', cuenta_medio: 'debito' }], corregirMedioCobro, conectarPagoCorreccion }
+    return { pagoDeCorreccion, autorizar, corregirMedioCobro, conectarPagoCorreccion, deps: { pagoDeCorreccion, autorizar, db: { query: async () => ({ rows: [{ tipo: 'cambio' }] }) }, correccionMedio } }
+  }
+  const pedir = (d: object, body: object, sinPin = true) => corregirMedioErp({ marca: 'zattia', body: { ventaId: V, medio: 'transferencia', motivo: 'Fue transferencia', ...body }, usuario: 'x', sinPin }, d)
+  it('con pago: se relee por el monto del cobro y va el releído, ⛔ lo que mandó el navegador', async () => {
+    const a = armar()
+    expect(await pedir(a.deps, { pagoMp: PAGO.id })).toMatchObject({ ok: true })
+    expect(a.pagoDeCorreccion.mock.calls[0][1]).toEqual({ marca: 'zattia', id: V, pagoId: PAGO.id, monto: 1800 })
+    expect(a.corregirMedioCobro.mock.calls[0][1]).toMatchObject({ mp_pago: PAGO })
+  })
+  it('el pago de otra venta ⛔ escribe ni gasta el PIN', async () => {
+    const a = armar({ status: 409, error: 'Ese pago ya está en la venta #33400.' })
+    expect(await pedir(a.deps, { pagoMp: PAGO.id, encargada: { persona: 'josefinabatter', pin: '1234' } }, false)).toMatchObject({ status: 409 })
+    expect(a.autorizar).not.toHaveBeenCalled()
+    expect(a.corregirMedioCobro).not.toHaveBeenCalled()
+  })
+  it('«Sin pago» corrige igual y queda dicho; con otra forma de pago o con los dos ⛔', async () => {
+    const a = armar()
+    await pedir(a.deps, { sinPago: true })
+    expect(a.corregirMedioCobro.mock.calls[0][1]).toMatchObject({ sin_pago: true })
+    expect(a.pagoDeCorreccion).not.toHaveBeenCalled()
+    expect(await pedir(a.deps, { medio: 'debito', pagoMp: PAGO.id })).toEqual({ status: 400, error: 'Pago inválido' })
+    expect(await pedir(a.deps, { pagoMp: PAGO.id, sinPago: true })).toEqual({ status: 400, error: 'Pago inválido' })
+  })
+  it('sin la migración: «Todavía no disponible.»', async () => {
+    const a = armar()
+    a.corregirMedioCobro.mockResolvedValue({ ok: false, error: { codigo: 'SIN_MIGRACION', mensaje: 'x' } })
+    expect(await pedir(a.deps, { sinPago: true })).toEqual({ status: 409, error: 'Todavía no disponible.' })
+  })
+  it('conectar después: sin PIN, con el pago releído', async () => {
+    const a = armar()
+    expect(await conectarPagoErp({ marca: 'zattia', body: { ventaId: V, pagoMp: PAGO.id }, usuario: 'x' }, a.deps)).toEqual({ ok: true })
+    expect(a.conectarPagoCorreccion.mock.calls[0][1]).toEqual({ venta_id: V, mp_pago: PAGO, usuario: 'x' })
+    expect(a.autorizar).not.toHaveBeenCalled()
+    expect(await conectarPagoErp({ marca: 'zattia', body: { ventaId: V }, usuario: 'x' }, a.deps)).toMatchObject({ status: 400 })
+  })
+  it('el historial: la forma de pago con su pago; la de sólo monto ⛔', () => {
+    const k = { motivo: 'm', usuario: 'u', creada_en: 't', cuenta_antes: 'Débito', cuenta_despues: 'Transferencia', medio_antes: 'debito', medio_despues: 'transferencia', mp_pago_id: null, sin_pago: true }
+    const igual = { ...k, medio_antes: 'transferencia', cuenta_antes: 'Transferencia', sin_pago: false }
+    expect(edicionesDelCobro([k, { ...igual, mp_pago_id: '9' }, igual]).map((e: { antes: string; despues: string }) => [e.antes, e.despues])).toEqual([['Débito', 'Transferencia · Sin pago'], ['Sin pago', 'N° de operación 9']])
+  })
+})
+
+const conectarPagoDeCorreccion = vi.fn(async (..._a: unknown[]) => ({ ok: true }))
+const leerPagosDeCorreccion = vi.fn(async (..._a: unknown[]) => ({ pagos: [
+  { id: '195549090919', monto: 1800, cuando: '2026-12-21T19:58:00.000Z', origen: 'Mercado Pago', antes: false, mismo: true, tomado: false, tomadoPor: null, descartado: false },
+] }))
+let pagosMp: unknown[] = []
 const corregirMedioDeVenta = vi.fn(async (..._a: unknown[]) => ({ ok: true, correccion: { monto: 1800, cuenta_antes: 'Débito', cuenta_despues: 'Transferencia' }, avisos: [] }))
 let admin = true
 let pagos = [{ id: 'p1', medio: 'debito', cuenta: 'Débito', monto: 1800, cuentaGn: 20196 }]
@@ -59,9 +114,12 @@ vi.mock('@/lib/erp/cliente', () => ({
     clienteGn: null, gnNumero: null, gnEstado: null, clienteId: null, vendedor: null, entrega: null, facturar: null, tn: null, facturas: [], cuentas: [], ediciones: [], notas: [], nota: null, motor: null,
     rutas: [{ marca: 'zattia', canal: 'local', medio: 'transferencia', cuenta_real_id: 'r-dario', desde: '2026-11-08T00:00:00Z' }, { marca: 'zattia', canal: 'local', medio: 'efectivo', cuenta_real_id: 'r-dario', desde: '2026-11-08T00:00:00Z' }],
     cuentasReales: [{ id: 'r-dario', titular: 'dario', nombre: 'Caja de Ahorro', banco: 'Mercado Pago' }],
+    pagosMp,
     cobroCambio: { diferencia: 2000, bonificacion: 0, cobrado: 1800, pagos, nuevas: [], reglas: {}, caja: { codigo: 'Z-0129', abierta: false } },
   }),
   corregirMedioDeVenta: (...a: unknown[]) => corregirMedioDeVenta(...a),
+  leerPagosDeCorreccion: (...a: unknown[]) => leerPagosDeCorreccion(...a),
+  conectarPagoDeCorreccion: (...a: unknown[]) => conectarPagoDeCorreccion(...a),
 }))
 vi.mock('@/components/SesionProvider', () => ({ useSesion: () => ({ marca: 'zattia', perfil: admin ? { name: 'bruno', admin: true } : { name: 'josefinabatter', roles: ['local'], stores: ['zattia'] } }) }))
 vi.mock('@/lib/erp/usePuedeErp', () => ({ usePuedeErp: () => (que: string) => admin || que === 'corregir-medio' || que === 'corregir-cambio' }))
@@ -70,7 +128,7 @@ let root: Root | null = null
 let host: HTMLDivElement
 const onCambio = vi.fn()
 beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true })
-afterEach(() => { act(() => root?.unmount()); root = null; host?.remove(); document.body.innerHTML = ''; vi.clearAllMocks(); admin = true; pagos = [{ id: 'p1', medio: 'debito', cuenta: 'Débito', monto: 1800, cuentaGn: 20196 }] })
+afterEach(() => { act(() => root?.unmount()); root = null; host?.remove(); document.body.innerHTML = ''; vi.clearAllMocks(); admin = true; pagosMp = []; pagos = [{ id: 'p1', medio: 'debito', cuenta: 'Débito', monto: 1800, cuentaGn: 20196 }] })
 const todo = () => document.body.textContent ?? ''
 const boton = (t: RegExp) => [...document.querySelectorAll('button')].filter((b) => t.test(b.textContent?.trim() ?? '') || t.test(b.getAttribute('aria-label') ?? '')).at(-1) as HTMLButtonElement | undefined
 const clic = async (el: Element | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click() }); await act(async () => {}) }
@@ -104,9 +162,30 @@ describe('la pantalla: Cobros del cambio', () => {
     await poner(sel, 'transferencia')
     expect(todo()).not.toContain('Caja Z-0129')
     await poner([...document.querySelectorAll('textarea')].at(-1)!, 'Fue transferencia')
+    expect(leerPagosDeCorreccion.mock.calls[0]).toEqual(['zattia', V, 1800])
     await clic(boton(/^Corregir forma de pago$/))
-    expect(corregirMedioDeVenta.mock.calls).toEqual([['zattia', V, { medio: 'transferencia', motivo: 'Fue transferencia' }]])
+    expect(corregirMedioDeVenta.mock.calls).toEqual([['zattia', V, { medio: 'transferencia', motivo: 'Fue transferencia', pagoMp: '195549090919' }]])
     expect(onCambio.mock.calls[0][0]).toMatch(/^Cambio .*33395: el cobro de \$\s?1\.800 pasó de Débito a Transferencia\.$/)
+  })
+  it('«Sin pago» corrige igual', async () => {
+    leerPagosDeCorreccion.mockResolvedValueOnce({ pagos: [] })
+    await abrir()
+    await clic(boton(/^Corregir forma de pago$/))
+    await poner([...document.querySelectorAll('select')].find((s) => s.options[0].textContent === 'Elegí la forma de pago…')!, 'transferencia')
+    await poner([...document.querySelectorAll('textarea')].at(-1)!, 'Fue transferencia')
+    expect(boton(/^Corregir forma de pago$/)!.disabled).toBe(true)
+    await clic(boton(/^Sin pago$/))
+    await clic(boton(/^Corregir forma de pago$/))
+    expect(corregirMedioDeVenta.mock.calls[0][2]).toEqual({ medio: 'transferencia', motivo: 'Fue transferencia', sinPago: true })
+  })
+  it('corregido «Sin pago»: Cobros lo dice y deja conectarlo', async () => {
+    pagos = [{ ...pagos[0], medio: 'transferencia', cuenta: 'Transferencia' }]
+    pagosMp = [{ pagoId: 'p1', mp: null }]
+    await abrir()
+    expect(todo()).toContain('Sin pago')
+    await clic(boton(/^Conectar pago$/))
+    await clic(boton(/^Conectar · /))
+    expect(conectarPagoDeCorreccion.mock.calls).toEqual([['zattia', V, '195549090919']])
   })
   it('el Local: hasta que ⛔ está la encargada con su PIN, el botón ⛔ se prende', async () => {
     admin = false
@@ -118,7 +197,7 @@ describe('la pantalla: Cobros del cambio', () => {
     await clic(boton(/^Josefina Batter$/))
     await poner(document.querySelector('input[type=password]')!, '1234')
     await clic(boton(/^Corregir forma de pago$/))
-    expect(corregirMedioDeVenta.mock.calls[0][2]).toEqual({ medio: 'transferencia', motivo: 'Fue transferencia', encargada: { persona: 'josefinabatter', pin: '1234' } })
+    expect(corregirMedioDeVenta.mock.calls[0][2]).toEqual({ medio: 'transferencia', motivo: 'Fue transferencia', pagoMp: '195549090919', encargada: { persona: 'josefinabatter', pin: '1234' } })
   })
   it('anulado, facturado, bonificado entero o con más de un cobro ⇒ ⛔ se ofrece', async () => {
     for (const x of [{ estado: 'anulada' }, { facturada: true }]) { await abrir(x); expect(todo()).not.toContain('Corregir forma de pago'); act(() => root?.unmount()); document.body.innerHTML = '' }
