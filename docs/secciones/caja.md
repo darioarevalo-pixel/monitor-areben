@@ -368,7 +368,7 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   cada salida viaja como `salida` del pedido (`leerSalidaCambio`); el servidor (`salidaDelCambio` en `api/_erp.js`) aplica las MISMAS
   reglas (10 s desde `desde`, PIN con `verificarPin`, pago del monto en MP ⇒ ⛔ «Cambiar cuenta») y el mail (`mailAlerta` con
   `tipo: 'cambio'`). «Cambiar cuenta» en el cambio va AL REGISTRAR: el pago de transferencia lleva `cuenta_real` + `fuera_de_ruta`
-  (motor `cobroReal`, areben-motor #34), porque un cambio ⛔ se corrige después (`ES_CAMBIO`). «Varios pagos» guarda
+  (motor `cobroReal`, areben-motor #34), porque así queda bien desde el principio; después se corrige con «Corregir forma de pago» de la ficha del cambio (23-dic). «Varios pagos» guarda
   `detalle.mp.pagos` y los reclamados los leen. ⛔ El cron de la hora ⛔ mira cambios: el comprobante sin pago lo avisa el mail del
   momento. Sin «Cancelar venta» en el cambio (⛔ hay nada guardado).
 - 🔑 **Corregir el MONTO de un cobro** (Bruno 13-dic, la #32623: cobró $45.000, entraron $42.500): ERP › Ventas › ficha › «Corregir

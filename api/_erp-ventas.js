@@ -9,6 +9,7 @@ import { cambiosEnvioEnCurso } from './_erp-cambio-envio.js'
 import { devolucionesPendientes } from './_erp-cancelar.js'
 import { diferenciaParaLaFicha } from './_erp-diferencia.js'
 import { pagosConPrecios } from './_erp-descuento.js'
+import { autorizarConPin } from './_erp-pin.js'
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
@@ -500,9 +501,15 @@ export async function corregirProductosErp({ marca, body, usuario }, deps = {}) 
 /**
  * Corregir el MEDIO de un cobro ya hecho (motor sql/042): la red para cuando alguien marca «pagado» en Tienda Nube antes de
  * cargar el cobro en Logística. Una corrección inmutable con el medio anterior y el nuevo; cambia la cuenta, la cuenta real, la
- * comisión y con eso el IVA. Con factura, anulada o con cambio, el motor la rechaza. `pagoId` sólo si la venta cobró más de una vez.
+ * comisión y con eso el IVA. Con factura o anulada, el motor la rechaza. `pagoId` sólo si la venta cobró más de una vez.
+ *
+ * 🔑 Un CAMBIO de la Caja también (Bruno 23-dic, la 33395 de Zattia): la diferencia se cobró en el cambio, ⛔ en la venta original. Sólo a
+ * una forma de pago de la Caja, y con lo decidido para corregir un cambio (21-dic): el Local con el PIN de la encargada, Administración sin
+ * PIN. Quién autorizó queda en el motivo (`venta_pago_correccion` ⛔ tiene dónde).
+ * @param {{ marca: string, body: any, usuario: string|null, sinPin?: boolean }} x `sinPin`: tiene `corregir-monto`. Sin decirlo, pide PIN.
  */
-export async function corregirMedioErp({ marca, body, usuario }, deps = {}) {
+export const MEDIOS_DEL_CAMBIO = ['efectivo', 'transferencia', 'debito', 'credito']
+export async function corregirMedioErp({ marca, body, usuario, sinPin = false }, deps = {}) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   if (!UUID.test(String(body?.ventaId || ''))) return { status: 400, error: 'Venta inválida' }
   const motivo = String(body?.motivo ?? '').trim()
@@ -518,6 +525,16 @@ export async function corregirMedioErp({ marca, body, usuario }, deps = {}) {
   if (body.cuentaReal) pedido.cuenta_real = String(body.cuentaReal)
   const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
   return correr(async (db) => {
+    const [v] = (await db.query('select tipo from venta where id = $1', [body.ventaId])).rows
+    if (v?.tipo === 'cambio') {
+      if (!MEDIOS_DEL_CAMBIO.includes(medio)) return { status: 400, error: 'Esa forma de pago no está en la Caja.' }
+      if (!sinPin) {
+        if (!body?.encargada?.persona || !body?.encargada?.pin) return { status: 400, error: 'Falta el PIN de la encargada.' }
+        const a = await (deps.autorizar ?? autorizarConPin)({ marca, persona: body.encargada.persona, pin: body.encargada.pin }, { conMotor: (_m, _que, fn) => fn(db) })
+        if (a.status) return a
+        pedido.motivo = `${motivo} · Encargada: ${a.autoriza.usuario}`
+      }
+    }
     const r = await m.corregirMedioCobro(db, pedido)
     return r.ok ? { ok: true, correccion: r.correccion, avisos: r.avisos ?? [] } : errorDe(r.error)
   })
