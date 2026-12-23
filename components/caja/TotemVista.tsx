@@ -103,7 +103,7 @@ export const TOTEM_CSS = `
 .totem-pagos { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: calc(var(--u) * .6); }
 .totem-pagos > div { border: 1px solid var(--line); border-radius: calc(var(--u) * 1); padding: calc(var(--u) * .9) calc(var(--u) * 1); display: grid; gap: calc(var(--u) * .4); align-content: start; background: var(--soft); }
 .totem-pagos .m { white-space: nowrap; font-size: calc(var(--u) * 1.05); color: var(--mut); font-weight: 600; }
-.totem-pagos .f { display: flex; align-items: center; min-height: calc(var(--u) * 2.6); font-size: calc(var(--u) * .95); line-height: 1.15; color: var(--mut); font-weight: 600; }
+.totem-pagos .f { display: flex; flex-wrap: wrap; gap: calc(var(--u) * .4); align-items: center; min-height: calc(var(--u) * 2.6); font-size: calc(var(--u) * .95); line-height: 1.15; color: var(--mut); font-weight: 600; }
 .totem-pagos b { font-weight: 700; font-size: calc(var(--u) * 2.1); font-variant-numeric: tabular-nums; line-height: 1; }
 .totem-pagos .totem-pct { font-size: calc(var(--u) * .95); padding: calc(var(--u) * .2) calc(var(--u) * .6); }
 
@@ -287,7 +287,7 @@ function Pagos({ p }: { p: Extract<PrecioTotem, { feria: false }> }) {
         <div>
           <span className="m">Tarjeta</span>
           <b>{plata(p.tarjeta)}</b>
-          <span className="f">{p.cuota != null ? `3 cuotas sin interés de ${plata(p.cuota)}` : ''}</span>
+          <span className="f">{p.pctTarjeta ? <em className="totem-pct l">−{p.pctTarjeta}%</em> : null}{p.cuota != null ? `3 cuotas sin interés de ${plata(p.cuota)}` : ''}</span>
         </div>
       )}
       {p.transferencia != null && (

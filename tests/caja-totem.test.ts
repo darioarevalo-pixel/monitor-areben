@@ -16,51 +16,63 @@ describe('precioTotem', () => {
   it('🔑 robustez: con la promo del local, el MISMO precio que cobra la caja (y su nombre)', () => {
     const conPromo = { ...R, promos: [{ id: 'p', nombre: '20% en todo', tipo: 'pct', pct: 20, alcance: { tipo: 'todo' }, desde: '2026-01-01', hasta: null, activa: true }] } as Reglas
     // 18.900 − 20 % = 15.120 ⇒ −15 % efectivo = 12.852 ⇒ redondeo 12.900.
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: conPromo, hoy: HOY, categorias: [] })).toMatchObject({ efectivo: 12900, promo: '20% en todo' })
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: conPromo, hoy: HOY, categorias: [], promoCreditoHoy: false })).toMatchObject({ efectivo: 12900, promo: '20% en todo' })
   })
 
   it('🔑 la prenda de feria va al precio de SU campaña, ⛔ al de Tienda Nube (13-oct)', () => {
     // TN tiene la «Feria Online» ($5.590 = feria ÷ 0,9); la campaña de feria dice $4.990 ⇒ final $5.000 (redondeo).
     const feria = { ...R, feriaIdsCampania: [5], feriaPrecios: { 5: 4990 } } as Reglas
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 5590, reglas: feria, hoy: HOY, categorias: [] })).toEqual({ feria: true, lista: 4990, final: 5000 })
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 5590, reglas: feria, hoy: HOY, categorias: [], promoCreditoHoy: false })).toEqual({ feria: true, lista: 4990, final: 5000 })
     // Sin precio de campaña (agregada a mano), el de la etiqueta.
-    expect(precioTotem({ product_id: 6, size_id: 1, precio: 5590, reglas: { ...feria, feriaIdsCampania: [5, 6] } as Reglas, hoy: HOY, categorias: [] })).toMatchObject({ feria: true, lista: 5590 })
+    expect(precioTotem({ product_id: 6, size_id: 1, precio: 5590, reglas: { ...feria, feriaIdsCampania: [5, 6] } as Reglas, hoy: HOY, categorias: [], promoCreditoHoy: false })).toMatchObject({ feria: true, lista: 5590 })
   })
 
   it('las TRES formas de pago del cobro: tarjeta en 3 cuotas, transferencia 10 %, efectivo 15 % y redondeo a $100 (26-nov)', () => {
     // 18.900 × 0,85 = 16.065 ⇒ 16.100 · × 0,9 = 17.010 ⇒ 17.000 · tarjeta (crédito sin %) 18.900 ⇒ cuota 6.300.
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: R, hoy: HOY, categorias: [] })).toEqual({
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: R, hoy: HOY, categorias: [], promoCreditoHoy: false })).toEqual({
       feria: false, lista: 18900, precio: 18900, antes: null, pctOferta: null, promo: null,
-      tarjeta: 18900, cuota: 6300, transferencia: 17000, pctTransferencia: 10, efectivo: 16100, pctEfectivo: 15,
+      tarjeta: 18900, pctTarjeta: null, cuota: 6300, transferencia: 17000, pctTransferencia: 10, efectivo: 16100, pctEfectivo: 15,
     })
+  })
+
+  it('💳 con la promo de crédito de hoy, la tarjeta al −10 % como la Caja; efectivo y transferencia, igual (#0f8dbf2e)', () => {
+    // 18.900 × 0,9 = 17.010 ⇒ 17.000 · cuota 5.666,67 ⇒ 5.667.
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: R, hoy: HOY, categorias: [], promoCreditoHoy: true })).toMatchObject({
+      precio: 18900, antes: null, tarjeta: 17000, pctTarjeta: 10, cuota: 5667, transferencia: 17000, efectivo: 16100,
+    })
+  })
+
+  it('💳 la prenda de feria ⛔ toma la promo de crédito: su precio es final', () => {
+    const conFeria = { ...R, feriaProductos: [{ id: 5, nombre: 'Blazer' }] } as Reglas
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: conFeria, hoy: HOY, categorias: [], promoCreditoHoy: true })).toEqual({ feria: true, lista: 18900, final: 18900 })
   })
 
   it('el % de cada forma de pago sale del cobro, ⛔ escrito: si transferencia vale lo mismo que efectivo, los dos −15 %', () => {
     const t = 13015 // `transferenciaA` de las reglas iniciales
     const igual = { ...R, cuentas: { ...R.cuentas, [t]: { ...R.cuentas[t], descuento: 15 } } } as Reglas
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: igual, hoy: HOY, categorias: [] })).toMatchObject({ transferencia: 16100, pctTransferencia: 15, efectivo: 16100, pctEfectivo: 15 })
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: igual, hoy: HOY, categorias: [], promoCreditoHoy: false })).toMatchObject({ transferencia: 16100, pctTransferencia: 15, efectivo: 16100, pctEfectivo: 15 })
   })
 
   it('🖤 en oferta de Tienda Nube: el precio de la oferta, la lista TACHADA y el chip del % (BF: TOP HAVEN 17.990 → 15.290)', () => {
-    const p = precioTotem({ product_id: 5, size_id: 1, precio: 15290, antes: 17990, reglas: R, hoy: HOY, categorias: [] })
+    const p = precioTotem({ product_id: 5, size_id: 1, precio: 15290, antes: 17990, reglas: R, hoy: HOY, categorias: [], promoCreditoHoy: false })
     // Tarjeta 15.290 ⇒ redondeo $100 = 15.300; efectivo 15.290 × 0,85 = 12.996,5 ⇒ 13.000.
     expect(p).toMatchObject({ precio: 15290, antes: 17990, pctOferta: 15, tarjeta: 15300, efectivo: 13000 })
   })
 
   it('una promo de la Caja tacha el precio de antes (la promo se SUMA a la forma de pago)', () => {
     const conPromo = { ...R, promos: [{ id: 'p', nombre: 'Black Friday bikinis', tipo: 'pct', pct: 15, alcance: { tipo: 'todo' }, desde: '2026-01-01', hasta: null, activa: true }] } as Reglas
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 20000, reglas: conPromo, hoy: HOY, categorias: [] })).toMatchObject({ precio: 17000, antes: 20000, pctOferta: 15, efectivo: 14500, promo: 'Black Friday bikinis' })
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 20000, reglas: conPromo, hoy: HOY, categorias: [], promoCreditoHoy: false })).toMatchObject({ precio: 17000, antes: 20000, pctOferta: 15, efectivo: 14500, promo: 'Black Friday bikinis' })
   })
 
   it('una prenda de feria: precio final, sin el % de la forma de pago', () => {
     const conFeria = { ...R, feriaProductos: [{ id: 5, nombre: 'Blazer' }] } as Reglas
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: conFeria, hoy: HOY, categorias: [] })).toEqual({ feria: true, lista: 18900, final: 18900 })
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: conFeria, hoy: HOY, categorias: [], promoCreditoHoy: false })).toEqual({ feria: true, lista: 18900, final: 18900 })
   })
 
   it('sin precio o sin formas de pago ⛔ inventa un número', () => {
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: null, reglas: R, hoy: HOY, categorias: [] })).toBeNull()
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: { ...R, medios: undefined } as Reglas, hoy: HOY, categorias: [] })).toBeNull()
-    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: null, hoy: HOY, categorias: [] })).toBeNull()
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: null, reglas: R, hoy: HOY, categorias: [], promoCreditoHoy: false })).toBeNull()
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: { ...R, medios: undefined } as Reglas, hoy: HOY, categorias: [], promoCreditoHoy: false })).toBeNull()
+    expect(precioTotem({ product_id: 5, size_id: 1, precio: 18900, reglas: null, hoy: HOY, categorias: [], promoCreditoHoy: false })).toBeNull()
   })
 })
 
@@ -183,14 +195,14 @@ describe('🩱 la bikini en el tótem', () => {
   })
 
   it('el precio es el de UNA bikini ($49.990), ⛔ el de la parte; la escalera ⛔ baja el precio de una', () => {
-    const p = precioTotem({ product_id: 1000000074, size_id: 1000000075, precio: 26990, reglas: BIKINIS, hoy: '2026-11-26', categorias: [], bikini: SKY as never })
+    const p = precioTotem({ product_id: 1000000074, size_id: 1000000075, precio: 26990, reglas: BIKINIS, hoy: '2026-11-26', categorias: [], promoCreditoHoy: false, bikini: SKY as never })
     // El grande, el de la etiqueta; con tarjeta la Caja redondea a $100 = 50.000 · efectivo 49.990 × 0,85 = 42.491,5 ⇒ 42.500.
     expect(p).toMatchObject({ precio: 49990, antes: null, tarjeta: 50000, efectivo: 42500, transferencia: 45000 })
     expect(escaleraDeHoy(BIKINIS, '2026-11-26', [1000000074, 1000000070], [])).toEqual([{ desde: 2, pct: 10 }, { desde: 3, pct: 15 }])
   })
 
   it('🖤 del 27 al 30: −15 % de la Caja tachando el de lista, y SIN escalera', () => {
-    const p = precioTotem({ product_id: 1000000074, size_id: 1000000075, precio: 26990, reglas: BIKINIS, hoy: '2026-11-27', categorias: [], bikini: SKY as never })
+    const p = precioTotem({ product_id: 1000000074, size_id: 1000000075, precio: 26990, reglas: BIKINIS, hoy: '2026-11-27', categorias: [], promoCreditoHoy: false, bikini: SKY as never })
     expect(p).toMatchObject({ antes: 49990, pctOferta: 15, promo: 'Black Friday bikinis' })
     expect(escaleraDeHoy(BIKINIS, '2026-11-27', [1000000074, 1000000070], [])).toBeNull()
   })

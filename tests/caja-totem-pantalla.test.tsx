@@ -16,7 +16,9 @@ let cargadas: object[] = []
 let stockCaido = false
 let stockPendiente = false
 let pedidosDeStock = 0
+let promosAgenda: object[] = []
 
+vi.mock('@/lib/agenda/cliente', () => ({ leerAgenda: () => Promise.resolve({ promos: promosAgenda, promosProducto: [], items: [], hechos: [], puede: { cargar: false } }) }))
 vi.mock('@/components/SesionProvider', () => ({ useSesion: () => ({ marca: 'zattia', setMarca: () => {} }) }))
 // El tótem baja SÓLO productos e inventario (26-nov): `traerCatalogo` + el mismo `computarDatos`.
 vi.mock('@/lib/datos', () => ({ traerCatalogo: () => Promise.resolve({}) }))
@@ -60,6 +62,7 @@ beforeEach(() => {
   stockCaido = false
   stockPendiente = false
   pedidosDeStock = 0
+  promosAgenda = []
   caja = document.createElement('div')
   document.body.appendChild(caja)
   raiz = createRoot(caja)
@@ -155,6 +158,20 @@ describe('CajaTotem', () => {
     expect(foto()).toBe('negro.jpg')
     const s = [...caja.querySelectorAll('span')].find((x) => x.textContent === 'S')!
     expect(s.style.textDecoration).toBe('line-through')
+  })
+
+  const PROMO = { id: 'p', banco: 'Payway', medio: 'credito', beneficio: { tipo: 'descuento', pct: 10 }, regla: { tipo: 'rango', desde: '2020-01-01', hasta: '2099-12-31' }, desde: '2020-01-01', hasta: null, canales: ['mostrador'], marcas: ['bdi', 'zattia'], activa: true }
+
+  it('💳 con la promo de crédito en la Agenda, la tarjeta muestra el −10 % que cobra la Caja (#0f8dbf2e)', async () => {
+    promosAgenda = [PROMO]
+    const t = await escanear('7790001')
+    expect(t).toContain('Tarjeta$17.000−10%3 cuotas sin interés de $5.667')
+    expect(t).toContain('Efectivo$16.100−15%')
+  })
+
+  it('💳 una promo de otra marca, o ya vencida, ⛔ cambia la tarjeta', async () => {
+    promosAgenda = [{ ...PROMO, marcas: ['bdi'] }, { ...PROMO, hasta: '2020-12-31' }]
+    expect(await escanear('7790001')).toContain('Tarjeta$18.9003 cuotas sin interés de $6.300')
   })
 
   it('muestra los DOS precios y la galería avanza con las flechas, empezando por la foto del color', async () => {

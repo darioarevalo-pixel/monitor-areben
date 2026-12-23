@@ -26,6 +26,8 @@ import type { Candidato, Reglas, Variante } from '@/lib/caja/cliente'
  */
 export type PagosTotem = {
   tarjeta: number | null
+  /** El % de la promo bancaria de crédito de HOY (la Agenda); null si ⛔ hay. */
+  pctTarjeta: number | null
   /** Una de las 3 cuotas sin interés (Bruno, 26-nov). */
   cuota: number | null
   transferencia: number | null
@@ -51,8 +53,10 @@ const CUOTAS = 3
  * 🔑 Robustez (auditoría, 11-oct): con las PROMOS del local, como el POS (`aplicarPromos`, el MISMO núcleo).
  * 🩱 `bikini` (26-nov): se vende SÓLO la bikini completa ⇒ el precio es el de la bikini (el de Tienda Nube, con su oferta), con
  * sus partes marcadas como en la Caja: la promo la cuenta como UNA unidad. `antes` = la lista de TN de la prenda o de la bikini.
+ * 💳 `promoCreditoHoy` (Darío 23-dic, #0f8dbf2e): hay promo bancaria de crédito HOY en el mostrador. OBLIGATORIO: iba `false` fijo y
+ * el tótem mostraba la lista mientras la Caja cobraba el −10 %. Como en la Caja, vale para cualquier tarjeta (`esDelBanco`).
  */
-export function precioTotem(a: { product_id: number; size_id: number; precio: number | null; antes?: number | null; reglas: Reglas | null; hoy: string; categorias: string[]; bikini?: ConjuntoCaja | null }): PrecioTotem | null {
+export function precioTotem(a: { product_id: number; size_id: number; precio: number | null; antes?: number | null; reglas: Reglas | null; hoy: string; categorias: string[]; promoCreditoHoy: boolean; bikini?: ConjuntoCaja | null }): PrecioTotem | null {
   if (!a.reglas?.medios) return null
   const reglas = a.reglas
   const kit = a.bikini && a.bikini.piezas.length && a.bikini.precio > 0 ? a.bikini : null
@@ -67,7 +71,7 @@ export function precioTotem(a: { product_id: number; size_id: number; precio: nu
   const descuentoVenta = conPromo.venta ? { tipo: 'pesos' as const, valor: conPromo.venta.pesos, sinFeria: true } : null
   const nombres = [...new Set([...conPromo.items.flatMap((it: { promos?: string[] }) => it.promos ?? []), ...(conPromo.venta ? [conPromo.venta.nombre] : [])])]
   const totalCon = (medio: 'efectivo' | 'transferencia' | 'credito') => {
-    const pagos = pagosDeMedio(medio, { filas, reglas, total: precio, promoCreditoHoy: false, esDelBanco: false, seisCuotas: false })
+    const pagos = pagosDeMedio(medio, { filas, reglas, total: precio, promoCreditoHoy: a.promoCreditoHoy, esDelBanco: true, seisCuotas: false })
     return cobro({ filas, pagos, reglas, descuentoVenta }).total
   }
   const efectivo = totalCon('efectivo')
@@ -88,7 +92,7 @@ export function precioTotem(a: { product_id: number; size_id: number; precio: nu
   const antes = antesDe > grande ? antesDe : null
   return {
     feria: false, lista: precio, precio: grande, antes, pctOferta: antes ? pctDe(grande, antes) : null, promo: nombres.length ? nombres.join(' + ') : null,
-    tarjeta, cuota: tarjeta != null ? Math.round(tarjeta / CUOTAS) : null,
+    tarjeta, pctTarjeta: tarjeta != null ? pctDe(tarjeta, grande) : null, cuota: tarjeta != null ? Math.round(tarjeta / CUOTAS) : null,
     transferencia, pctTransferencia: transferencia != null ? pctDe(transferencia, grande) : null,
     efectivo, pctEfectivo: pctDe(efectivo, grande),
   }
