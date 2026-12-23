@@ -33,7 +33,8 @@ import type { DatosETL } from '@/lib/etl/tipos'
 import { useTnPromo } from '@/components/productos/useTnImages'
 import { imagenesDe } from '@/lib/tn'
 import { precioDeCaja, precioSinEspejo } from '@/lib/caja/precio'
-import { hoyIso } from '@/lib/agenda'
+import { hoyIso, promosDeCreditoEnMostrador } from '@/lib/agenda'
+import { useAgenda } from '@/store/useAgenda'
 import { buscarNombre, buscarProducto, elegirVariante, leerConfig, stockEnVivo, type Candidato, type Config, type ProductoLista, type Variante } from '@/lib/caja/cliente'
 import { bikiniDeLaParte, coloresDelProducto, combosDeHoy, fotosDeLaBikini, enBlackFriday, escaleraDeHoy, esTarjetaEncargada, fotosDeLaPrenda, indiceDelTotem, opcionesDelLocal, partesDeLaBikini, precioTotem, primeroLosDelLocal, recargaDelTotem, TOTEM_MS, varianteDelCodigo } from '@/lib/caja/totem'
 import { TTL_MS } from '@/lib/cache'
@@ -96,6 +97,9 @@ function useAhora() {
   return ahora
 }
 
+/** Cada cuánto se vuelve a leer la Agenda (la promo de crédito). */
+const AGENDA_MS = 10 * 60_000
+
 function Totem() {
   const datos = useCatalogo()
   const tnIdx = useTnPromo(storeCaja())
@@ -107,6 +111,14 @@ function Totem() {
       .then(setConfig)
       .catch(() => {})
   }, [])
+  // 💳 La promo bancaria de crédito, de la Agenda (la misma de la Caja). El tótem queda prendido días ⇒ se vuelve a leer cada 10
+  // minutos; si falla, queda lo que había. Sin la Agenda, la tarjeta va a lista: ⛔ se promete un descuento sin leerlo.
+  const cargarAgenda = useAgenda((st) => st.cargar)
+  useEffect(() => {
+    void cargarAgenda()
+    const t = setInterval(() => void cargarAgenda(), AGENDA_MS)
+    return () => clearInterval(t)
+  }, [cargarAgenda])
   // Los colores del producto y la foto del COLOR (como el POS): del audit de Tienda Nube, por SKU.
   const [audit, setAudit] = useState<ProductoFchk[]>([])
   useEffect(() => {
@@ -193,6 +205,7 @@ function Totem() {
   async function mostrar(variante: Variante, n: number) {
     if (vuelta.current !== n) return
     const hoy = hoyIso()
+    const promoCreditoHoy = promosDeCreditoEnMostrador(useAgenda.getState().promos, hoy, storeCaja() as Marca).length > 0
     const { precio, antes, foto, fotos, categorias } = precioYFoto(variante.product_id, variante.sku)
     const cols = coloresDelProducto(audit, variante.sku)
     const kit = bikiniDeLaParte(config?.conjuntos, variante.product_id, variante.size_id)
@@ -213,7 +226,7 @@ function Totem() {
           colorActual: null,
           talles: [],
           partes: partes.map((pt) => ({ ...pt, talles: opcionesDelLocal(indice?.porProducto.get(pt.product_id) ?? [], []).talles })),
-          precio: precioTotem({ product_id: variante.product_id, size_id: variante.size_id, precio: kit.precio, antes: (kit as { lista?: number | null }).lista ?? null, reglas: config?.reglas ?? null, hoy, categorias, bikini: kit }),
+          precio: precioTotem({ product_id: variante.product_id, size_id: variante.size_id, precio: kit.precio, antes: (kit as { lista?: number | null }).lista ?? null, reglas: config?.reglas ?? null, hoy, categorias, promoCreditoHoy, bikini: kit }),
           escalera: escaleraDeHoy(config?.reglas ?? null, hoy, kit.piezas.map((p) => p.product_id), categorias),
           combos: combosDeHoy(config?.reglas ?? null, hoy, kit.piezas.map((p) => p.product_id), categorias, config?.conjuntos),
           bikini: true,
@@ -237,7 +250,7 @@ function Totem() {
         fotos: fotosDeLaPrenda(cols.foto, cols.fotos, foto, fotos, fotoDelColor),
         colores: opciones.colores,
         colorActual: cols.actual ?? (opciones.talles.length ? null : variante.size_name),
-        precio: precioTotem({ product_id: variante.product_id, size_id: variante.size_id, precio, antes, reglas: config?.reglas ?? null, hoy, categorias }),
+        precio: precioTotem({ product_id: variante.product_id, size_id: variante.size_id, precio, antes, reglas: config?.reglas ?? null, hoy, categorias, promoCreditoHoy }),
         escalera: escaleraDeHoy(config?.reglas ?? null, hoy, [variante.product_id], categorias),
         combos: combosDeHoy(config?.reglas ?? null, hoy, [variante.product_id], categorias, config?.conjuntos),
         bikini: false,
