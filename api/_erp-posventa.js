@@ -92,7 +92,7 @@ async function deLaBaseErp(pg, marca, conDevolucion = false) {
     // La DEVOLUCIÓN trae su pedido y su clienta (Bruno 21-dic: abre la MISMA ficha de la venta).
     ...(conDevolucion ? (await devolucionesDe(pg, LINEAS_DE[marca], false)).map((d) => filaDeDevolucion({ ...d, creado_en: fecha(d.creado_en), venta_cuando: fecha(d.venta_cuando) })) : []),
     ...terceros.map((r) => filaDeReclamoTercero({ ...r, ...deVenta(r.venta_id), pedido: r.pedido ?? deVenta(r.venta_id).pedido })),
-    ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
+    ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, en_local_en: j.en_local_en ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
       redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
       sale: lineas.filter((l) => l.lado === 'sale'), entra: lineas.filter((l) => l.lado === 'entra') })),
     // ⛔ Stock › Pedidos cancelados › A recibir (Bruno 21-dic, tarde: «habria que ver todos esos pedidos cancelados, pero no que esten

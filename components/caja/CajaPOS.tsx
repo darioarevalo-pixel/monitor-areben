@@ -545,6 +545,7 @@ function POS() {
       setPasoCambio(1)
       setCobrandoCambio(false)
       setUltima({ venta, ticket, cambio: { aFavor: c.aFavor, desestimado: cambioHecho.desestimado } })
+      if (cambioHecho.alDeposito?.length) setAviso({ tono: 'warning', texto: `Exclusivo online, no exhibir: ${cambioHecho.alDeposito.join(', ')}. Va a Devolución.` })
       cambio.setHecho(null)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- una vez por cambio registrado
@@ -565,7 +566,7 @@ function POS() {
   useAnotarCartel(aviso?.tono === 'danger' ? aviso.texto : null)
   useAnotarCartel(errorFalla)
   useAnotarCartel(cambio.error)
-  const cambioListoParaCobrar = !soloMirar && enCambio && pasoCambio === 2 && cambio.unidadesNuevas > 0 && !cambio.sinPrecio && cambio.devueltas.length > 0 && !cambio.problemaBikini
+  const cambioListoParaCobrar = !soloMirar && enCambio && pasoCambio === 2 && !cambio.faltaEscanear.length && !cambio.faltaLlevar.length && cambio.unidadesNuevas > 0 && !cambio.sinPrecio && cambio.devueltas.length > 0 && !cambio.problemaBikini
   /** «Siguiente →»: sin venta pide el PIN de la encargada; con venta pasa directo a lo que se lleva. */
   const siguienteDelCambio = () => {
     if (!cambio.devueltas.length) return
@@ -695,7 +696,7 @@ function POS() {
    * Una prenda escaneada (o elegida de la lista). Si ya está en el pedido ⛔ se suma: se PREGUNTA (Bruno,
    * 14-oct, `lib/caja/repetida.core.js`). El «+» del renglón ⛔ pasa por acá: ése es a propósito.
    */
-  function llego(variante: Variante, stock: Stock) {
+  function llego(variante: Variante, stock: Stock, conLector = false) {
     // En el modo «Cambios» la prenda va a la devolución (paso 1) o a lo que se lleva (paso 2), ⛔ al pedido de venta.
     if (enCambio) {
       try {
@@ -704,8 +705,8 @@ function POS() {
           const c = cambioVivo.current
           const parte = c.llegoOtraParte(variante, stock)
           if (parte) return parte
-          if (pasoCambio === 2) return c.sumarNueva(variante, stock)
-          c.devolverPrenda(variante)
+          if (pasoCambio === 2) return c.sumarNueva(variante, stock, conLector)
+          c.devolverPrenda(variante, conLector)
           return 'ok'
         })
         cambio.setError(null)
@@ -859,7 +860,7 @@ function POS() {
         if (parteEsperando.current || cambioVivo.current.preguntaBikini) throw new Error('Ese código es de varios productos.')
         setCandidatos({ lista: r.candidatos, mas: r.mas ?? 0 })
         avisar('mira')
-      } else llego(r.variante, r.stock)
+      } else llego(r.variante, r.stock, escaneado && !elegida)
     } catch (e) {
       avisar('no')
       setAviso({ tono: 'danger', texto: (e as Error).message })
@@ -2162,7 +2163,7 @@ pendientes
   )
   const modalesCambioJSX = (
     <>
-      {verVentaOriginal && <ModalVentaOriginal store={storeCaja() as MarcaErp} c={cambio} onCerrar={() => { setVerVentaOriginal(false); enfocar() }} />}
+      {verVentaOriginal && <ModalVentaOriginal store={storeCaja() as MarcaErp} c={cambio} onCerrar={() => { setVerVentaOriginal(false); enfocar() }} onRetiro={() => { setVerVentaOriginal(false); setPasoCambio(1); enfocar() }} />}
       {pidePin && (
         <ModalEncargada
           c={cambio}

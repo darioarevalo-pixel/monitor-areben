@@ -16,8 +16,9 @@ import { DEPOSITOS_TN } from '../tn/stock.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
 import { anotar, sobre, soltarPlata } from './cambio-envio-plata.mjs'
 import { fallaParaSalir, reabrirFalla, resolverFalla } from './falla-salida.mjs'
-import { esFalla, frenoRetorno, leerDestino, leerPrecarga, leerSeguimiento, MOTIVO_FALLA, MOTIVO_REDESPACHO, MOTIVOS_DE_REDESPACHO, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
+import { esFalla, frenoRetorno, leerDestino, leerPrecarga, leerSeguimiento, MARCAS_RETIRO, MOTIVO_FALLA, MOTIVO_REDESPACHO, MOTIVOS_DE_REDESPACHO, plataDelCambio, pctDeLaCompra } from './cambio-envio.core.mjs'
 import { abrirReclamo } from './reclamo-tercero.mjs'
+import { RETIRA } from './cambio-retiro.mjs'
 
 /** Por marca, los retornos, el más común primero. BDI abre los tres (Bruno 18-dic: si la funda vuelve, se recibe igual). Cuándo va cada uno: `frenoRetorno`. */
 export const CAMINOS_DE = { bdi: ['novuelve', 'inversa', 'primero'], zattia: ['inversa', 'primero', 'novuelve'], stunned: ['inversa', 'primero', 'novuelve'] }
@@ -83,11 +84,14 @@ export async function crearCambioEnvio(db, e) {
   const red = deRed ? leerRedespacho(e) : null
   if (red?.ok === false) return red
   if (deFalla && !UUID.test(texto(e.falla_id))) return falla('ENTRADA_INVALIDA', 'Falta la falla', 'falla_id')
-  if (!CAMINOS_DE[marca].includes(e.camino)) return falla('ENTRADA_INVALIDA', 'Ese retorno no corresponde', 'camino')
-  if (!TRANSPORTES.includes(e.transporte)) return falla('ENTRADA_INVALIDA', 'Falta el transporte', 'transporte')
-  const envio = e.envio == null || e.envio === '' ? null : pesos(e.envio)
+  // Lo que se retira en el local es una solicitud: ⛔ transporte, envío, dirección ni productos de más (la plata la cobra la Caja).
+  const retira = e.camino === RETIRA
+  if (retira && (!MARCAS_RETIRO.includes(marca) || deFalla || deRed)) return falla('ENTRADA_INVALIDA', 'Todavía no se puede retirar en el local', 'camino')
+  if (!retira && !CAMINOS_DE[marca].includes(e.camino)) return falla('ENTRADA_INVALIDA', 'Ese retorno no corresponde', 'camino')
+  if (!retira && !TRANSPORTES.includes(e.transporte)) return falla('ENTRADA_INVALIDA', 'Falta el transporte', 'transporte')
+  const envio = retira || e.envio == null || e.envio === '' ? null : pesos(e.envio)
   if (envio != null && !(envio > 0 && envio < 10_000_000)) return falla('ENTRADA_INVALIDA', 'El envío no es un monto válido', 'envio')
-  const d = e.destino == null ? null : leerDestino(e.destino)
+  const d = retira || e.destino == null ? null : leerDestino(e.destino)
   if (d?.ok === false) return falla('ENTRADA_INVALIDA', `Falta ${d.falta}`, `destino.${d.campo}`)
   const sale = Array.isArray(e.sale) ? e.sale : []
   // El redespacho manda lo mismo: `entra` sale de `sale` (con el producto y el precio de la venta, más abajo).
@@ -97,12 +101,15 @@ export async function crearCambioEnvio(db, e) {
   if (!deRed && !entra.every(lineaNuevaValida)) return falla('ENTRADA_INVALIDA', ENTRA_MAL, 'entra')
   const unidades = (l) => l.reduce((s, x) => s + Number(x.cantidad), 0)
   if (!deRed && unidades(sale) !== unidades(entra.filter((x) => !x.agregado))) return falla('ENTRADA_INVALIDA', 'Tienen que entrar tantas unidades como las que cambian', 'entra')
-  const precarga = leerPrecarga(e.precarga), precarga_vuelta = e.camino === 'primero' ? leerPrecarga(e.precarga_vuelta) : null
-  if (texto(e.precarga) && !precarga || texto(e.precarga_vuelta) && e.camino === 'primero' && !precarga_vuelta) return falla('ENTRADA_INVALIDA', 'El código de precarga no es válido', 'precarga')
+  if (retira && entra.some((x) => x.agregado)) return falla('ENTRADA_INVALIDA', 'Lo de más se suma en la Caja', 'entra')
+  const precarga = retira ? null : leerPrecarga(e.precarga), precarga_vuelta = e.camino === 'primero' ? leerPrecarga(e.precarga_vuelta) : null
+  if (!retira && texto(e.precarga) && !precarga || texto(e.precarga_vuelta) && e.camino === 'primero' && !precarga_vuelta) return falla('ENTRADA_INVALIDA', 'El código de precarga no es válido', 'precarga')
   if (!(await hayCambioEnvio(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
   // Todo lo que ⛔ es «No vuelve» en BDI necesita la 121.
   const con121 = await hayVuelta(db)
   if (!con121 && (deRed || marca !== 'bdi' || e.camino !== 'novuelve' || entra.some((x) => x.agregado) || precarga)) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
+
+  if (retira && !(await hayRetiro(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
 
   return enTransaccion(db, async () => {
     const [v] = await q(db, 'select id::text, empresa_id, marca, numero::int, tipo, estado, origen, prueba from venta where id = $1 for update', [e.venta_id])
@@ -143,21 +150,24 @@ export async function crearCambioEnvio(db, e) {
     }
     if (deRed) entra = filas.map((f) => ({ product_id: f.product_id, size_id: f.size_id, cantidad: f.cantidad, precio: f.precio, nombre: f.nombre }))
     const detalle = deFalla ? { ...(e.detalle ?? {}), falla: { id: deLaFalla.id, bonifica: !!e.bonifica } } : deRed ? { ...(e.detalle ?? {}), redespacho: { motivo: red.motivo } } : e.detalle
-    const freno = frenoRetorno({ marca, camino: e.camino, transporte: e.transporte, envio, sale: filas, motivo: e.motivo, detalle })
+    const freno = retira ? null : frenoRetorno({ marca, camino: e.camino, transporte: e.transporte, envio, sale: filas, motivo: e.motivo, detalle })
     if (freno) return falla('RETORNO', freno, 'camino')
     const nuevas = await separar(db, v, entra)
     if (!nuevas.ok) return nuevas
     filas.push(...nuevas.filas)
 
     const id = randomUUID()
-    await q(db, `insert into cambio_envio (id, empresa_id, marca, venta_id, motivo, camino, transporte, envio, direccion, deposito, detalle, ref, prueba, usuario)
-      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
-    [id, v.empresa_id, marca, v.id, e.motivo, e.camino, e.transporte, envio, d?.texto ?? (texto(e.direccion) || null), DEPOSITO_ONLINE[marca], detalle ? JSON.stringify(detalle) : null, ref, v.prueba, usuario])
+    // El que se retira lleva su número desde ya: con ése lo pide Reposición y lo abre la Caja.
+    await q(db, `insert into cambio_envio (id, empresa_id, marca, venta_id, motivo, camino, transporte, envio, direccion, deposito, detalle, ref, prueba, usuario${retira ? ', numero' : ''})
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14${retira ? `, nextval('cambio_envio_numero_seq')` : ''})`,
+    [id, v.empresa_id, marca, v.id, e.motivo, e.camino, retira ? null : e.transporte, envio, d?.texto ?? (retira ? null : texto(e.direccion) || null), DEPOSITO_ONLINE[marca], detalle ? JSON.stringify(detalle) : null, ref, v.prueba, usuario])
     if (deLaFalla) await resolverFalla(db, deLaFalla, { respuesta: 'enviar', detalle: { cambio_id: id, bonifica: !!e.bonifica }, ref: `cambio:${ref}`, usuario })
     // `destino` es de la 108: sin ella queda la dirección escrita en `direccion`.
     if (d && await tieneDestino(db)) await q(db, 'update cambio_envio set destino = $2::jsonb where id = $1', [id, JSON.stringify(d.destino)])
     if (precarga || precarga_vuelta) await q(db, 'update cambio_envio set precarga = $2, precarga_vuelta = $3 where id = $1', [id, precarga, precarga_vuelta])
     await guardarLineas(db, id, filas)
+    // Si ya hay libre en el local ⛔ lo trae nadie: está desde ahora.
+    if (retira) await marcarEnLocal(db, { marca, usuario })
     if (deRed) {
       if (red.seguimiento_vuelta) await q(db, 'update cambio_envio set seguimiento_vuelta = $2 where id = $1', [id, red.seguimiento_vuelta])
       // El reclamo se abre SIEMPRE (Bruno 21-dic) y lo sigue Administración.
@@ -206,6 +216,41 @@ async function guardarLineas(db, id, filas) {
     from jsonb_to_recordset($2::jsonb) as x(n int, lado text, venta_linea_id uuid, product_id bigint, size_id bigint, sku text, barcode text, nombre text, cantidad int, precio numeric)`, [id, JSON.stringify(filas)])
   const deMas = filas.filter((f) => f.agregado).map((f) => f.n)
   if (deMas.length) await q(db, `update cambio_envio_linea set agregado = true where cambio_id = $1 and lado = 'entra' and n = any($2::int[])`, [id, deMas])
+}
+
+/** ¿La base tiene la 132 («Retira en el local»)? */
+export const hayRetiro = async (db) => (await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'cambio_envio' and column_name = 'en_local_en') as hay`))[0].hay
+
+/**
+ * «RETIRA EN EL LOCAL»: marca las solicitudes que YA están en el local; desde ahí corren los 7 días. Se llama al pedirla y cada vez que entra stock al
+ * local (la transferencia de Reposición). Repetible: la que quedó sin marcar la toma la vuelta siguiente.
+ * Está cuando el local cubre TODO lo reservado de esa variante (pedidos de Tienda Nube y solicitudes); si falta alguna unidad, esperan las últimas en
+ * pedirse. `llegaron` ('pid:sid' → unidades de esta transferencia): si cubre todo lo reservado, llegó aunque el libro del local viniera en negativo.
+ * @returns {Promise<{ ok: true, marcados: Array<{ id: string, numero: number }> }>}
+ */
+export async function marcarEnLocal(db, { marca, usuario, llegaron = new Map() }) {
+  if (!MARCAS_RETIRO.includes(marca) || !(await hayCambioEnvio(db)) || !(await hayRetiro(db))) return { ok: true, marcados: [] }
+  const esperan = await q(db, `select c.id::text, c.numero::int, c.prueba, (select jsonb_agg(jsonb_build_object('k', l.product_id || ':' || l.size_id, 'n', l.cantidad)) from cambio_envio_linea l where l.cambio_id = c.id and l.lado = 'entra') as lineas
+    from cambio_envio c join venta v on v.id = c.venta_id
+    where c.marca = $1 and c.camino = 'retira' and c.estado = 'en_curso' and c.en_local_en is null and not c.prueba and v.estado = 'confirmada' order by c.numero desc`, [marca])
+  if (!esperan.length) return { ok: true, marcados: [] }
+  const LOCAL = 'local', fisico = new Map((await q(db, 'select product_id, size_id, sum(cantidad)::int as n from stock_movimiento where linea = $1 and deposito = $2 group by 1, 2', [marca, LOCAL])).map((r) => [`${Number(r.product_id)}:${Number(r.size_id)}`, r.n]))
+  const reservado = await reservadoOnlineDe(db, marca, LOCAL), falta = new Map(), marcados = []
+  const faltan = (k) => { if (!falta.has(k)) { const r = reservado.get(k) ?? 0; falta.set(k, (llegaron.get(k) ?? 0) >= r && r > 0 ? 0 : Math.max(0, r - (fisico.get(k) ?? 0))) } return falta.get(k) }
+  // De la última a la primera: la que falta se le descuenta a la más nueva.
+  for (const c of esperan) {
+    const sinCubrir = c.lineas.filter((l) => faltan(l.k) > 0)
+    for (const l of sinCubrir) falta.set(l.k, Math.max(0, falta.get(l.k) - Number(l.n)))
+    if (!sinCubrir.length) marcados.unshift(c)
+  }
+  const hechos = []
+  for (const c of marcados) {
+    const [u] = await q(db, `update cambio_envio set en_local_en = now(), actualizado_en = now() where id = $1 and en_local_en is null and estado = 'en_curso' returning id`, [c.id])
+    if (!u) continue
+    await q(db, `insert into cambio_envio_pago (cambio_id, que, ref, usuario, prueba) values ($1, 'en_local', 'en_local', $2, $3)`, [c.id, texto(usuario) || 'reposicion', c.prueba])
+    hechos.push({ id: c.id, numero: c.numero })
+  }
+  return { ok: true, marcados: hechos }
 }
 
 /** ¿La base tiene la 121 (Zattia, lo que vuelve, los productos agregados)? */
@@ -281,7 +326,7 @@ const SQL_CAMBIOS = `select c.id::text, c.venta_id::text, c.marca, c.estado, c.m
     (to_jsonb(c)->>'numero')::int as numero, to_jsonb(c)->>'seguimiento' as seguimiento, nullif(to_jsonb(c)->'destino', 'null') as destino, to_jsonb(c)->>'enviado_por' as enviado_por,
     (to_jsonb(c)->>'enviado_en')::timestamptz as enviado_en, (to_jsonb(c)->>'preparado_en')::timestamptz as preparado_en, (to_jsonb(c)->>'cerrado_en')::timestamptz as cerrado_en,
     to_jsonb(c)->>'venta_cambio_id' as venta_cambio_id, (to_jsonb(c)->>'salio_en')::timestamptz as salio_en,
-    to_jsonb(c)->>'precarga' as precarga, to_jsonb(c)->>'precarga_vuelta' as precarga_vuelta, to_jsonb(c)->>'etiqueta_url' as etiqueta_url,
+    (to_jsonb(c)->>'en_local_en')::timestamptz as en_local_en, to_jsonb(c)->>'precarga' as precarga, to_jsonb(c)->>'precarga_vuelta' as precarga_vuelta, to_jsonb(c)->>'etiqueta_url' as etiqueta_url,
     to_jsonb(c)->>'seguimiento_vuelta' as seguimiento_vuelta, to_jsonb(c)->>'etiqueta_vuelta_url' as etiqueta_vuelta_url, (to_jsonb(c)->>'vuelta_desde')::timestamptz as vuelta_desde,
     (to_jsonb(c)->>'recibido_en')::timestamptz as recibido_en, to_jsonb(c)->>'recibido_por' as recibido_por, to_jsonb(c)->>'recibido_deposito' as recibido_deposito, to_jsonb(c)->>'recibido_estado' as recibido_estado,
     (to_jsonb(c)->>'no_volvio_en')::timestamptz as no_volvio_en, to_jsonb(c)->>'no_volvio_por' as no_volvio_por,

@@ -494,3 +494,8 @@ preparar entra en `action=pedidos-web` como un pedido más, con `numero: 'CB-100
 - 🔑 Los números son `number | string` (`NroPedido`): el texto es siempre un cambio. Cartel «CB-1001: a la bolsa» y su etiqueta.
 - A diferencia de un pedido, va a su bolsa aunque el producto ⛔ sea Exclusivo online (`numerosDeFila`), y se lleva aunque sea la última del
   depósito o un «todo exhibido» (`conLoDeCambios`). 🔒 Con la salida a Logística apagada ⛔ hay ninguno.
+- 🆕 **RETIRA EN EL LOCAL (22-dic, Bruno).** La solicitud entra desde que se pide como «CB-1001 · Retira en el local», aunque Logística esté apagada
+  para la marca. 🔴 Reserva hasta que la retiran o se cancela, ⛔ hasta que llega: si no, Devolución la mandaría de vuelta.
+  - Al transferir al local (y cada vez que se abre Reposición) `marcarLlegados` (`api/_erp-retiro-local.js`) marca las que ya están: ahí empiezan los
+    7 días. Si dos piden lo mismo, es de la que pidió primero. Si falla ⛔ frena la transferencia: queda en el log y lo levanta la próxima.
+  - Devolución muestra lo Exclusivo online en su grupo, arriba. Test: `tests/cambio-retiro.test.ts`.

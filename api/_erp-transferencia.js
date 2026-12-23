@@ -13,6 +13,7 @@
  * pantalla de Recibir: si no, el ERP anotaría la salida y nadie la entrada.
  */
 import { LINEAS, baseDe, errorDe, leerAccion, textoDeAviso } from '../lib/erp/transferencia-doc.core.js'
+import { marcarLlegados } from './_erp-retiro-local.js'
 import { conFaltoArmar } from '../lib/erp/transferencias-doc.core.js'
 
 const SIN_TABLA = 'Todavía no disponible.'
@@ -54,6 +55,8 @@ export async function accionDeTransferencia({ body, usuario }, deps) {
       : body.accion === 'transferencia-recibir' ? await m.recibirTransferencia(pg, op)
       : await m.cancelarTransferencia(pg, op)
     if (!r.ok) return errorDe(r)
+    // Lo que entró al local puede ser lo que una clienta pasa a retirar (Bruno 22-dic).
+    if (body.accion === 'transferencia-recibir' && r.transferencia?.hacia === 'local') await marcarLlegados({ linea: e.linea, llegaron: r.renglones, usuario }, deps)
     return { ok: true, transferencia: r.transferencia, renglones: r.renglones, ya: r.ya ?? false, movimientos: r.movimientos ?? 0, unidades: r.unidades ?? 0, diferencias: r.diferencias ?? [], avisos: conAvisos(r) }
   })
 }

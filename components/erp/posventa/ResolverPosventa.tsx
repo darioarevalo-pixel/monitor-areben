@@ -11,7 +11,7 @@ import { FichaVenta } from '@/components/erp/ventas/FichaVenta'
 import { VentanaARecibir, type AccionVuelta } from '@/components/erp/stock/ARecibir'
 import { veDevolucion } from '@/lib/erp/devolucion.core.js'
 import { leerVentaDeLista, type AbrirPosventa, type FilaVentaLista, type Incidencia, type MarcaErp, type QueSabeElMotor } from '@/lib/erp/cliente'
-import { MARCAS_CAMBIO_ENVIO, veCambioEnvio } from '@/lib/erp/cambio-envio.core.js'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, veRetiro } from '@/lib/erp/cambio-envio.core.js'
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '@/lib/erp/falla-envio.core.js'
 import { ReclamoEnPanel } from '@/components/reclamos/Reclamos'
 import { puedeVer } from '@/lib/permisos'
@@ -67,7 +67,7 @@ export function FichaEnPanel({ marca, abrir, irACaja, onIr, onCerrar, onCambio }
   }
   if (!datos) return <Modal abierto onCerrar={onCerrar} variante="pos" titulo={`Venta ${abrir.numero ?? ''}`}><Esqueleto forma="tarjetas" filas={3} /></Modal>
   return (
-    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} conRedespacho={conRedespacho} conDevolucion={conDevolucion} version={version}
+    <FichaVenta marca={marca} fila={datos.fila!} puede={datos.puede} conEnvio={conEnvio} conFalla={conFalla} conRedespacho={conRedespacho} conDevolucion={conDevolucion} conRetiro={conEnvio && veRetiro(perfil)} version={version}
       onCerrar={onCerrar} hecho={hecho} cerrarHecho={() => setHecho(null)} onCambio={(aviso) => { onCambio(aviso); setHecho(aviso); setVersion((v) => v + 1) }}
       // Cobrar y editar viven en la lista de Ventas: se abren allá, con la venta.
       abrirVentana={enVentas} irACaja={(que, id, falla) => { onCerrar(); irACaja?.(que, id, falla) }} />

@@ -17,17 +17,22 @@ const pedidos = async (linea: string, store = 'zattia') => {
   await handler({ method: 'GET', query: { store, linea, action: 'pedidos-web' }, headers: {} } as never, res as never)
   return cuerpo!
 }
+/** La consulta de los productos (antes corre la que marca los que ya llegaron). */
+const deLasPrendas = () => h.query.mock.calls.find((c) => /l\.cantidad::int from cambio_envio c join venta v/.test(String(c[0])))!
 afterEach(() => { vi.unstubAllEnvs(); h.query.mockReset() })
 
 describe('los pedidos que lee Reposición', () => {
-  it('🔒 con la salida a Logística apagada ⛔ pregunta por los cambios', async () => {
-    expect((await pedidos('zattia')).prendas.map((x) => x.numero)).toEqual([7758]); expect(h.query).not.toHaveBeenCalled()
+  it('🔒 con la salida a Logística apagada pide sólo los que se retiran en el local; en BDI ⛔ pregunta', async () => {
+    h.query.mockResolvedValue({ rows: [{ numero: 1002, camino: 'retira', sku: 'C', nombre: 'C', cantidad: 1 }] })
+    expect((await pedidos('zattia')).prendas.map((x) => x.numero)).toEqual([7758, 'CB-1002 · Retira en el local'])
+    expect(deLasPrendas()[1]).toEqual(['zattia', false])
+    h.query.mockClear(); await pedidos('bdi', 'bdi'); expect(h.query).not.toHaveBeenCalled()
   })
   it('prendida, suma los de la marca con su número; en BDI ⛔', async () => {
     vi.stubEnv('CAMBIOS_A_LOGISTICA', 'si')
     h.query.mockResolvedValue({ rows: [{ numero: 1001, sku: 'B', nombre: 'B', cantidad: 2 }] })
     expect((await pedidos('stunned')).prendas[1]).toEqual({ numero: 'CB-1001', sku: 'B', nombre: 'B', cantidad: 2, reserva: true })
-    expect(h.query.mock.calls[0][1]).toEqual(['stunned'])
+    expect(deLasPrendas()[1]).toEqual(['stunned', true])
     expect((await pedidos('bdi', 'bdi')).prendas).toHaveLength(1)
   })
   it('si ⛔ se pudieron leer, lo dice', async () => {

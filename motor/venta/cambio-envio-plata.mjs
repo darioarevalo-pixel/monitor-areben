@@ -55,6 +55,8 @@ export async function sobre(db, e, { cancelado = false, enviado = false, cerrado
       const c = await unCambio(db, e.id)
       const [ya] = await q(db, 'select 1 from cambio_envio_pago where cambio_id = $1 and ref = $2', [c.id, ref])
       if (ya) return { ok: true, ya_existia: true, cambio: c }
+      // La que se retira en el local (sql/132) ⛔ tiene envío, etiqueta ni plata: todo eso es de la Caja.
+      if (c.camino === 'retira') return falla('SE_RETIRA', 'Se retira en el local: el cambio se hace en la Caja')
       if (c.estado === 'cancelado' && !cancelado) return falla('CANCELADO', 'El cambio está cancelado')
       if (c.estado === 'cerrado' && !cerrado) return falla('CERRADO', 'El cambio ya se cerró')
       if (c.estado === 'en_curso' && c.enviado_en && !enviado) return falla('ENVIADO', 'El pedido ya se envió a preparar')

@@ -681,10 +681,13 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     (f) => varDev(f, Math.max(0, f.it.local - (f.d.objetivo ?? 0)), false),
     (f) => ({ bolsa: bolsaDe(f.it) }),
   )
-  const gruposDevLista: GrupoLista[] =
-    gruposDev.length || prodsFueraDev.length
-      ? [{ clave: 'devolucion', titulo: 'Devolución', ayuda: 'Lo que supera el stock ideal en el local', prods: [...gruposDev.map(prodDev), ...prodsFueraDev] }]
-      : []
+  // Lo Exclusivo online que quedó en el local va primero y en su grupo (Bruno 22-dic: «que en devolución siempre aparezcan»).
+  const esOnline = (g: GrupoPropuesta) => g.variantes[0].f.d.modo.modo === 'online'
+  const devOnline = gruposDev.filter(esOnline).map(prodDev), devResto = [...gruposDev.filter((g) => !esOnline(g)).map(prodDev), ...prodsFueraDev]
+  const gruposDevLista: GrupoLista[] = [
+    ...(devOnline.length ? [{ clave: 'online' as const, titulo: 'Exclusivo online', ayuda: 'No se exhibe en el local: vuelve al depósito', prods: devOnline }] : []),
+    ...(devResto.length ? [{ clave: 'devolucion' as const, titulo: 'Devolución', ayuda: 'Lo que supera el stock ideal en el local', prods: devResto }] : []),
+  ]
 
   const manuales = sentido === 'llevar' ? manualLlevar : manualDev
   const prodsManual = prodsDe(

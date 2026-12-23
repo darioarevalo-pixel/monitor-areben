@@ -718,6 +718,10 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 - Al terminar, **`AvisoTarjeta`** por cada tarjeta: sin saldo ⇒ «Tarjeta sin saldo · Recibile la tarjeta ····XXXX»; con saldo ⇒ «Saldo
   restante $X · Devolvele la tarjeta ····XXXX». Con transferencia, cuando llega.
 - 🔑 **DNI obligatorio para DEJAR saldo a favor** (motor `faltaDniParaSaldo`, `FALTA_DNI`): cambio, anulación, diferencia y cambio con envío.
+- 🆕 **CAMBIOS › EL CB QUE SE RETIRA EN EL LOCAL (Bruno 22-dic).** Se busca por «CB-1001», la venta o la clienta (`vista=ventas` lo trae en `retira`, sólo si ya está en el local). Lo que devuelve se ESCANEA y
+  tiene que ser ése; lo que se lleva viene cargado, también se escanea, y puede eliminarse o cambiarse por otra cosa. Al registrar, cierra el CB. ⛔ Hay salida sin lector (`¿?`).
+- 📦 **«Exclusivo online, no exhibir: …»** al terminar CUALQUIER cambio de Zattia (`alDepositoDe`, `api/_erp-retiro-local.js`; reporte de Darío, Tablero 1100). Sale de los marcados en Reposición. ⛔ Cubre Stunned: su
+  marca de Exclusivo online ⛔ la publica `bdi-catalogo` (`solo=online` es sólo Zattia). Sin poder leerla, ⛔ dice nada.
 
 ## Regalo y textos (13-oct-2026, Bruno)
 
