@@ -56,7 +56,8 @@ prenda con stock está colgada, y de paso controlar el cartelito de papel contra
 > defecto; se destilda una prueba. Dos listas por SKU (`lib/exhib/reporte.ts`):
 > - **Pendiente de exhibición** = variante **regular** con stock en el Local que ⛔ pasó por el lector
 >   en ninguno. Regular = precio de TN conocido y ⛔ en oferta (`esRegular`): saca solas la feria, el
->   outlet/accesorios (⛔ están en TN) y Stunned; además, los tipos que el mapa marca `cuelga: false`.
+>   outlet/accesorios (⛔ están en TN) y Stunned; además, los tipos que el mapa marca `cuelga: false`, y los shorts de bikini
+>   (`shortsDeBikini`: el SHORT que se llama igual que una bombacha o un corpiño; Darío, 23-dic-2026).
 >   Respeta «una sola variante» igual que el relevamiento.
 > - **Variantes duplicadas** = `colgadasDeMas` sobre los recorridos juntos, sólo regulares. ⛔ La app
 >   no sabe cuáles son frontales: lo marca la empleada en el ticket. ⛔ **Sin aviso de «leídas

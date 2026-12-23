@@ -15,6 +15,8 @@
  * - **Regular** = precio de Tienda Nube conocido y ⛔ en oferta (`precioDeGondola`). Lo oculto en TN
  *   cuenta según su precio. Sin precio de TN = sólo local (outlet, accesorios): afuera.
  * - ⛔ Stunned (`seChequea`) y ⛔ lo que el Mapa del local marca que no va en percha (`cuelga`).
+ * - ⛔ Los shorts de bikini (Darío, 23-dic-2026): el SHORT que se llama igual que una BOMBACHA o un CORPIÑO
+ *   («SHORT MADDIE VICHY»). El mapa va por tipo de prenda y ahí es un SHORT más; el chequeo ⛔ recorre bikinis.
  * - Los modelos «una sola variante» (`mapa.unaVariante`): con una exhibida, el resto ⛔ queda
  *   pendiente; sin ninguna, queda pendiente UNA, en un renglón.
  * - **Duplicada** = la misma variante leída más de una vez (en el mismo lugar o en dos), sin contar
@@ -29,6 +31,7 @@
 import { colgadasDeMas } from './balance'
 import { esFrontal } from './paradas'
 import { exhibId, precioDeGondola, seChequea, tipoDePrenda } from './core'
+import { conjuntoDe } from '@/lib/reposicion/orden'
 import { pasoPorElLector, unidadesVistas, type EscaneoLibre } from './libre'
 import type { ExhibItem } from './tipos'
 import type { MapaLocal } from '@/lib/mapa-local/tipos'
@@ -39,6 +42,17 @@ export function esRegular(it: Pick<ExhibItem, 'sku' | 'precio' | 'promo'>): bool
   const g = precioDeGondola(it)
   if (g.lista == null && g.aCobrar == null) return false
   return !g.enOferta
+}
+
+/** Los `productId` de los shorts de bikini: el SHORT con el mismo nombre que una BOMBACHA o un CORPIÑO (con o sin stock). */
+export function shortsDeBikini(items: Pick<ExhibItem, 'productId' | 'name'>[]): Set<string> {
+  const conjuntos = new Set(items.map((it) => conjuntoDe(it.name)?.clave).filter(Boolean))
+  const esDeBikini = (nombre: string) => {
+    const resto = /^\s*SHORT\s+(.+)$/i.exec(nombre || '')?.[1]
+    const clave = resto && conjuntoDe(`BOMBACHA ${resto}`)?.clave
+    return !!clave && conjuntos.has(clave)
+  }
+  return new Set(items.filter((it) => esDeBikini(it.name)).map((it) => it.productId))
 }
 
 /** Un renglón de «Pendiente de exhibición». */
@@ -184,6 +198,8 @@ export function reporteDelChequeo(
   const unaSola = new Set(mapa?.unaVariante ?? [])
   const noCuelga = new Set((mapa?.tipos ?? []).filter((t) => t.cuelga === false).map((t) => t.tipo))
 
+  const deBikini = shortsDeBikini(items)
+
   const pendientes = new Map<string, Pendiente>()
   /** Por tipo de prenda: cuántas variantes hay y cuántas pasaron por el lector. */
   const porTipo = new Map<string, { n: number; vistas: number }>()
@@ -197,7 +213,7 @@ export function reporteDelChequeo(
       alDeposito.push({ clave: exhibId(it), sku: it.sku, productId: it.productId, nombre: it.name, variante: it.size, enLocal: it.qty })
       continue
     }
-    if (!(it.qty > 0) || !esRegular(it) || noCuelga.has(tipoDePrenda(it.name))) continue
+    if (!(it.qty > 0) || !esRegular(it) || noCuelga.has(tipoDePrenda(it.name)) || deBikini.has(it.productId)) continue
     total++
     const tipo = porTipo.get(tipoDePrenda(it.name)) ?? { n: 0, vistas: 0 }
     tipo.n++

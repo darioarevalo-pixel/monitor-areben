@@ -60,6 +60,15 @@ describe('reporteDelChequeo', () => {
     expect(r.vistas).toBe(2)
   })
 
+  it('el short de una bikini ⛔ se pide (se llama como su corpiño, aunque esté en cero); el short común sí', () => {
+    const corpino = variante({ sku: 'BKC-0010-S', productId: 'c', name: 'CORPIÑO MADDIE VICHY', size: 'S', qty: 0 })
+    const deBikini = variante({ sku: 'RSH-0128-L', productId: 's1', name: 'SHORT MADDIE VICHY', size: 'L' })
+    const comun = variante({ sku: 'RSH-0143-38', productId: 's2', name: 'SHORT MOOD', size: '38' })
+    const r = reporteDelChequeo([], [corpino, deBikini, comun], { tipos: [...mapa.tipos, { ...mapa.tipos[0], tipo: 'CORPIÑO' }] })
+    expect(r.pendientes.map((p) => p.sku)).toEqual(['RSH-0143-38'])
+    expect(r.total).toBe(1)
+  })
+
   it('una variante escaneada ⛔ tapa a su hermana (es por variante)', () => {
     const r = reporteDelChequeo([escanear(blanco, 'Tops', 0)], items, mapa)
     expect(r.pendientes.map((p) => p.sku)).toEqual(['RMI-0002-38', 'RTO-0010-NG'])
