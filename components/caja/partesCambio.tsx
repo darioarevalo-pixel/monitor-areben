@@ -94,7 +94,15 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
     }
   }
 
+  /** La de más de 30 días que se quiere abrir: primero el PIN (Bruno 24-dic). */
+  const [vencida, setVencida] = useState<FilaVenta | null>(null)
+
+  /** El PIN es de ESA venta: al dejarla o abrir otra se borra, salvo que el cambio ya en curso lo necesite. */
+  const olvidarPin = () => { if (!c.fueraDePlazo && c.tipo !== 'suelto') c.setEncargada({ persona: '', pin: '' }) }
+  const cerrar = () => { olvidarPin(); onCerrar() }
+
   async function abrir(f: FilaVenta) {
+    if (!f.fueraDePlazo) olvidarPin()
     setBuscando(true)
     try {
       const v = await f.abrir()
@@ -132,7 +140,7 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
   }
 
   return (
-    <Modal abierto onCerrar={onCerrar} titulo={porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Venta original del cambio'} ancho="xl" cerrarConFondo={false}
+    <Modal abierto onCerrar={cerrar} titulo={porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Venta original del cambio'} ancho="xl" cerrarConFondo={false}
       pie={mirando ? (
         <>
           <Button variant="outline" onClick={() => { setMirando(null); setAviso(null) }}>← Elegir otra venta</Button>
@@ -140,7 +148,8 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
             ? <Button variant="solid" tone="brand" onClick={agregar} disabled={!Object.values(cant).some((n) => n > 0)}>Agregar a la devolución</Button>
             : <Button variant="ghost" onClick={() => setAMano(true)}>Elegir a mano</Button>}
         </>
-      ) : <Button variant="outline" onClick={onCerrar}>Cerrar</Button>}>
+      ) : <Button variant="outline" onClick={cerrar}>Cerrar</Button>}>
+      {vencida && <ModalEncargada c={c} porque={`La venta #${vencida.numero} pasó los 30 días para el cambio.`} onCerrar={() => { setVencida(null); olvidarPin(); c.setError(null) }} onListo={() => { const f = vencida; setVencida(null); c.setError(null); void abrir(f) }} />}
       <div style={{ display: 'grid', gap: space[3] }}>
         {!mirando && (
           <>
@@ -154,12 +163,13 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
             {lista && lista.length > 0 && (
               <div style={{ display: 'grid', gap: space[2] }}>
                 {lista.map((f) => (
-                  <button key={f.clave} type="button" onClick={() => void abrir(f)} style={{ height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: `${space[2]}px ${space[3]}px`, border: `1px solid ${color.line}`, borderRadius: radius.lg, background: color.surface, cursor: 'pointer', color: color.ink }}>
+                  <button key={f.clave} type="button" onClick={() => { if (f.fueraDePlazo) { c.setError(null); setVencida(f) } else void abrir(f) }} style={{ height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: `${space[2]}px ${space[3]}px`, border: `1px solid ${color.line}`, borderRadius: radius.lg, background: color.surface, cursor: 'pointer', color: color.ink }}>
                     <b style={{ minWidth: 64 }}>#{f.numero}</b>
                     {f.orden && <Badge tone="neutral">{f.orden}</Badge>}
                     <span style={{ flex: 1, minWidth: 0 }}>{f.cliente ?? 'Consumidor final'}</span>
                     {f.retira ? <Badge tone="success">CB-{f.retira.numero} · Retira en el local</Badge> : <Badge tone={f.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{f.rotulo}</Badge>}
                     {f.prueba && <Badge tone="warning">Prueba</Badge>}
+                    {f.fueraDePlazo && <Badge tone="danger">Más de 30 días · PIN</Badge>}
                     <span style={{ color: color.mut, fontSize: font.sm }}>{f.fecha ? cuandoCorto(f.fecha) : ''}</span>
                     <b style={tabular}>{plata(f.total)}</b>
                   </button>
@@ -208,7 +218,7 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
  * «Autoriza la encargada»: un cambio sin venta pide el PIN (4 dígitos). La encargada se elige de la lista de quienes cobran en
  * la caja de la marca y tienen PIN (`vista=encargadas`, sin Admin ni las de la otra marca); si no se puede leer, se escribe su usuario.
  */
-export function ModalEncargada({ c, onCerrar, onListo }: { c: Cambio; onCerrar: () => void; onListo: () => void }) {
+export function ModalEncargada({ c, porque = 'Un cambio sin venta lo autoriza la encargada con su PIN.', onCerrar, onListo }: { c: Cambio; porque?: string; onCerrar: () => void; onListo: () => void }) {
   const [personas, setPersonas] = useState<{ usuario: string; nombre: string }[] | null>(null)
   useEffect(() => {
     let vivo = true
@@ -221,11 +231,11 @@ export function ModalEncargada({ c, onCerrar, onListo }: { c: Cambio; onCerrar: 
       pie={
         <>
           <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-          <Button variant="solid" tone="brand" disabled={c.faltaPin} loading={c.trabajando} onClick={() => { void c.probarPin().then((ok) => { if (ok) onListo() }) }}>Autorizar</Button>
+          <Button variant="solid" tone="brand" disabled={!c.pinCompleto} loading={c.trabajando} onClick={() => { void c.probarPin().then((ok) => { if (ok) onListo() }) }}>Autorizar</Button>
         </>
       }>
-      <form onSubmit={(ev) => { ev.preventDefault(); if (!c.faltaPin) void c.probarPin().then((ok) => { if (ok) onListo() }) }} style={{ display: 'grid', gap: space[3] }}>
-        <span style={{ color: color.mut }}>Un cambio sin venta lo autoriza la encargada con su PIN.</span>
+      <form onSubmit={(ev) => { ev.preventDefault(); if (c.pinCompleto) void c.probarPin().then((ok) => { if (ok) onListo() }) }} style={{ display: 'grid', gap: space[3] }}>
+        <span style={{ color: color.mut }}>{porque}</span>
         <Field label="Encargada">
           {personas && personas.length > 0
             ? <Select value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })}><option value="">Elegir…</option>{personas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nombre}</option>)}</Select>

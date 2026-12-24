@@ -22,6 +22,7 @@ import { hoyIso } from '@/lib/fechas/dia'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { bikiniDePartes, conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, tallesDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import type { Config, Stock, Variante } from '@/lib/caja/cliente'
+import { ventaFueraDePlazo } from '@/lib/erp/cambio-envio.core.js'
 import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type SalidaCambio, type VentaGnCambio, type VentaPropia } from '@/lib/erp/cliente'
 import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, MOTIVO_MIN, nuevasDelCambio } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
@@ -78,9 +79,10 @@ export function unirVentas(actual: VentaOriginal, nueva: VentaOriginal): VentaOr
     origen: { tipo: 'varias', ventas: [...ventas, n] },
     vendidas: [...(actual.origen.tipo === 'erp' ? conNumero(actual, actual.origen.numero, 0) : actual.vendidas), ...conNumero(nueva, n.numero, previas.length)],
     conjuntos: [...previas, ...(nueva.conjuntos ?? [])],
+    fueraDePlazo: !!(actual.fueraDePlazo || nueva.fueraDePlazo),
   }
 }
-export type VentaOriginal = { origen: Origen; vendidas: Vendida[]; /** 🩱 Las bikinis de la venta (sólo la del ERP). */ conjuntos?: ConjuntoDeVenta[] }
+export type VentaOriginal = { origen: Origen; vendidas: Vendida[]; /** 🩱 Las bikinis de la venta (sólo la del ERP). */ conjuntos?: ConjuntoDeVenta[]; /** Pasaron más de 30 días: se cambia con el PIN de la encargada (Bruno 24-dic). */ fueraDePlazo?: boolean }
 /**
  * Lo que devuelve. 🔑 De una bikini puede volver OTRO talle que el del ticket (Bruno 19-dic: «libertades en tema de talles» · «entra lo que
  * dice el escaneado»): `sizeId`/`talle` son los que VOLVIERON (entran al stock) y `vendida`/`sizeVendido`, la línea y el talle del ticket (la
@@ -115,6 +117,7 @@ export function ventaDeGn(g: VentaGnCambio): VentaOriginal & { total: number } {
     origen: { tipo: 'gn', id: g.venta.id, numero: g.venta.numero, fecha: g.venta.fecha, cliente: g.venta.cliente, prueba: g.venta.prueba },
     vendidas: g.lineas.map((l) => ({ clave: claveDePrenda(l.product_id, l.size_id), productId: l.product_id, sizeId: l.size_id, sku: l.sku, nombre: l.nombre ?? `Producto ${l.product_id}`, talle: l.talle ?? String(l.size_id), cantidad: l.cantidad, precio: l.precio, cambiado: l.cambiado, linea: l.linea })),
     total: g.lineas.reduce((s, l) => s + l.precio * l.cantidad, 0),
+    fueraDePlazo: ventaFueraDePlazo(g.venta.fecha),
   }
 }
 
@@ -130,11 +133,12 @@ export function ventaDeFicha(f: FichaDeVenta): VentaOriginal & { total: number }
     vendidas: f.lineas.filter((l) => l.cantidad > 0 && !l.devuelta).map((l) => { const importe = l.importeCambio ?? l.importe; return { clave: l.id, productId: Number(l.producto), sizeId: Number(l.talle), sku: l.sku, nombre: l.nombre ?? `Producto ${l.producto}`, talle: l.talleNombre ?? l.talle, cantidad: l.cantidad, precio: Math.round((importe / l.cantidad) * 100) / 100, cambiado: l.cambiado, lineaId: l.id, importe, bikini: bikiniDe(Number(l.producto), Number(l.talle)) } }),
     conjuntos,
     total: f.venta.total,
+    fueraDePlazo: !f.venta.prueba && ventaFueraDePlazo(f.venta.ocurridaEn),
   }
 }
 
 /** Una venta que salió de la búsqueda: lo que se ve en la lista y cómo abrirla. */
-export type FilaVenta = { clave: string; numero: string | number; cliente: string | null; fecha: string | null; total: number; rotulo: 'Areben Gestión' | 'Gestión Nube'; prueba: boolean; abrir: () => Promise<VentaOriginal & { total: number }>; /** «Tienda Nube Stunned · 182»: la orden de la que salió. */ orden?: string | null; /** El cambio que se retira en el local: trae lo que devuelve y lo que se lleva. */ retira?: CambioARetirar | null }
+export type FilaVenta = { clave: string; numero: string | number; cliente: string | null; fecha: string | null; total: number; rotulo: 'Areben Gestión' | 'Gestión Nube'; prueba: boolean; /** Más de 30 días: aparece bloqueada y se abre con el PIN de la encargada. */ fueraDePlazo?: boolean; abrir: () => Promise<VentaOriginal & { total: number }>; /** «Tienda Nube Stunned · 182»: la orden de la que salió. */ orden?: string | null; /** El cambio que se retira en el local: trae lo que devuelve y lo que se lleva. */ retira?: CambioARetirar | null }
 /** Un cambio «Retira en el local» que ya está en el local (Bruno 22-dic). */
 export type CambioARetirar = { id: string; numero: number; hasta: string; devuelve: { lineaId: string; cantidad: number }[]; lleva: { variante: Variante; cantidad: number; stock: Stock }[] }
 
@@ -173,13 +177,13 @@ export async function buscarVentasDelCambio(store: MarcaErp, texto: string, { gn
     if (faltan.length) {
       const g = ventaDeGn({ ...vieja, lineas: faltan })
       const o = g.origen as Extract<Origen, { tipo: 'gn' }>
-      filas.push({ clave: `gn-${o.id}`, numero: o.numero, cliente: o.cliente, fecha: o.fecha, total: g.total, rotulo: 'Gestión Nube', prueba: o.prueba, abrir: async () => g })
+      filas.push({ clave: `gn-${o.id}`, numero: o.numero, cliente: o.cliente, fecha: o.fecha, total: g.total, rotulo: 'Gestión Nube', prueba: o.prueba, fueraDePlazo: g.fueraDePlazo, abrir: async () => g })
     }
   }
   // 🔴 Con la línea cortada (`gn`), una venta del ERP DE PRUEBA es la copia del paralelo de una de GN: cambiarla ⛔ movería el
   // stock (revisión 10-nov). Se ofrece sólo la de Gestión Nube; el servidor también la frena (`cambiarVentaPropia`).
   for (const v of r.ventas.filter((x) => x.tipo === 'venta' && x.estado === 'confirmada' && (!lineas || lineas.includes(x.marca)) && !(gn && x.prueba))) {
-    filas.push({ clave: `erp-${v.id}`, numero: v.numero, cliente: v.cliente, fecha: v.ocurridaEn, total: v.total, rotulo: 'Areben Gestión', prueba: v.prueba, orden: v.ordenTn ? `Tienda Nube ${ETIQUETA_LINEA[v.marca as Linea] ?? v.marca} · ${v.ordenTn}` : null, retira: v.retira ?? null, abrir: async () => ventaDeFicha(await leerFichaDeVenta(store, v.id)) })
+    filas.push({ clave: `erp-${v.id}`, numero: v.numero, cliente: v.cliente, fecha: v.ocurridaEn, total: v.total, rotulo: 'Areben Gestión', prueba: v.prueba, fueraDePlazo: !v.prueba && !v.retira && ventaFueraDePlazo(v.ocurridaEn), orden: v.ordenTn ? `Tienda Nube ${ETIQUETA_LINEA[v.marca as Linea] ?? v.marca} · ${v.ordenTn}` : null, retira: v.retira ?? null, abrir: async () => ventaDeFicha(await leerFichaDeVenta(store, v.id)) })
   }
   return { filas, aviso: filas.length ? null : aviso ?? 'No hay ventas con esa búsqueda.' }
 }
@@ -725,7 +729,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const desestimaSaldo = desestima && aFavor > 0
   const pideClienta = (aFavor > 0 && !desestimaSaldo) || saldoUsado > 0
   const faltaClienta = pideClienta && !(docLimpio.length >= 7 && clienta.nombre.trim().length >= 3)
-  const faltaPin = (tipo === 'suelto' || desestimaSaldo || bonificaDif) && !(encargada.persona.trim() && /^\d{4}$/.test(encargada.pin))
+  /** La venta pasó los 30 días. El que se retira en el local se pidió en término y la falla tiene su propio plazo. */
+  const fueraDePlazo = !!venta?.fueraDePlazo && !retiro && !fallaId
+  const pinCompleto = !!encargada.persona.trim() && /^\d{4}$/.test(encargada.pin)
+  const faltaPin = (tipo === 'suelto' || desestimaSaldo || bonificaDif || fueraDePlazo) && !(encargada.persona.trim() && /^\d{4}$/.test(encargada.pin))
   /**
    * 🩱 La regla del MOTOR (`conjuntoIncompleto`, la del 409 CONJUNTO_INCOMPLETO) corrida antes del cobro, con lo que hay en pantalla:
    * una parte sola vuelve sólo si sale la misma parte en otro talle. Sólo con la venta del ERP (sabe qué renglones van juntos).
@@ -796,6 +803,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       id, items, ...(retiro ? { cambioId: retiro.id } : {}),
       pagos: resto > 0 ? pedidos : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado, ...(verTodos.current ? { todos: true } : {}),
       cliente: pideClienta ? { doc: clienta.doc, nombre: clienta.nombre, whatsapp: clienta.whatsapp || null } : null,
+      ...(fueraDePlazo ? { fueraDePlazo: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...(desestimaSaldo ? { desestimar: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...(bonificaDif ? { bonificar: { motivo: motivoBonifica.trim() }, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
       ...extra,
@@ -834,7 +842,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
 
   return {
     venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, pctPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
-    saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, bonifica, setBonifica, bonificaDif, motivoBonifica, setMotivoBonifica, faltaMotivo, hecho, setHecho, error, setError, trabajando, correr,
+    saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, bonifica, setBonifica, bonificaDif, motivoBonifica, setMotivoBonifica, faltaMotivo, fueraDePlazo, pinCompleto, hecho, setHecho, error, setError, trabajando, correr,
     retiro, reservada, llevaEscaneada, eliminarReservada, faltaLlevar, faltaEscanear, abrirRetiro, empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, tomarVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,
