@@ -124,7 +124,7 @@ import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, color, font, radius, shadow, space, weight } from '@/components/ui'
 import { useConfirmar } from '@/components/ui/Confirm'
 import { ModalVarianteContext } from '@/components/ui/Modal'
-import { ESTILO_MEDIO,
+import {
   CampoMail,
   CampoRebaja,
   EsperaTransferencia,
@@ -136,6 +136,7 @@ import { ESTILO_MEDIO,
   MEDIOS,
   PedidosWebSinArmar,
   ResumenCobro,
+  TarjetaMedio,
   SiNo,
   AvisoCierre,
   DeteccionTransferencias,
@@ -1878,35 +1879,16 @@ pendientes
                         const pctsDeCampania = items.map((x) => pctDePrenda(reglas, medio, x.product_id))
                         const todasConPct = pctsDeCampania.length > 0 && pctsDeCampania.every((p) => p != null)
                         const regla = cuenta && reglas?.cuentas[cuenta] ? { ...reglas.cuentas[cuenta], descuento: todasConPct ? (pctsDeCampania[0] as number) : (pctDeMedio(medio, reglas, cuenta) ?? 0) } : undefined
-                        const estilo = ESTILO_MEDIO[medio]
                         return (
-                          <button
+                          <TarjetaMedio
                             key={medio}
-                            type="button"
-                            onClick={() => setPagos([{ medio, base: '' }])}
-                            aria-pressed={activa}
-                            disabled={apagada}
+                            medio={medio}
+                            activa={activa}
+                            apagada={apagada}
+                            monto={!trabada && totalPorMedio[medio] != null ? plata(totalPorMedio[medio]) : '—'}
                             title={trabada ? msjOferta(reglas) : varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined}
-                            className="caja-tarjeta"
-                            style={{
-                              height: 'auto',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: space[3],
-                              textAlign: 'left',
-                              padding: space[3],
-                              borderRadius: radius.lg,
-                              border: `2px solid ${activa ? color.success : color.line}`,
-                              background: activa ? color.successBg : apagada ? color.bg : color.surface,
-                              cursor: apagada ? 'not-allowed' : 'pointer',
-                              opacity: apagada ? 0.5 : 1,
-                            }}
+                            onElegir={() => setPagos([{ medio, base: '' }])}
                           >
-                            <span style={{ display: 'grid', placeItems: 'center', width: 40, height: 40, borderRadius: radius.md, background: estilo.fondo, color: estilo.tinta, flexShrink: 0 }}>
-                              <Icono nombre={estilo.icono} size={22} />
-                            </span>
-                            <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: space[0.5] }}>
-                              <span style={{ fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{NOMBRE_MEDIO[medio]}</span>
                               <span style={{ fontSize: font.xs, color: color.mut }}>{regla?.nombre ?? '—'}</span>
                               {trabada ? (
                                 <span style={{ fontSize: font.xs, color: color.warningInk, fontWeight: weight.bold }}>No aplica a productos en oferta</span>
@@ -1926,11 +1908,7 @@ pendientes
                                   {modoOferta === 'recargo' && <span style={{ fontSize: font.xs, color: color.warningInk, fontWeight: weight.semibold }}>+{ofertaDe(reglas).recargo}% en productos en oferta</span>}
                                 </>
                               )}
-                            </span>
-                            <span style={{ fontSize: font.lg, fontWeight: weight.bold, color: color.ink, fontVariantNumeric: 'tabular-nums' }}>
-                              {!trabada && totalPorMedio[medio] != null ? plata(totalPorMedio[medio]) : '—'}
-                            </span>
-                          </button>
+                          </TarjetaMedio>
                         )
                       })}
                       {/* 🎁 Bruno 18-dic: usar la gift card o el saldo a favor es una forma de pago más, «Gift card o DNI». */}
@@ -2171,7 +2149,7 @@ pendientes
           onListo={() => { setPidePin(false); cambio.setError(null); setPasoCambio(2); enfocar() }}
         />
       )}
-      {cobrandoCambio && <ModalCobroCambio c={cambio} onCerrar={() => setCobrandoCambio(false)} />}
+      {cobrandoCambio && <ModalCobroCambio c={cambio} nombreCuenta={nombreCuenta} onCerrar={() => setCobrandoCambio(false)} />}
       <VentanaCambio c={cambio} e={{ ...escaner, error: escaner.error ?? cambio.error }} onListo={() => { setAviso(null); enfocar() }} />
     </>
   )
@@ -2460,7 +2438,16 @@ pendientes
 
         <div className="pos-der">
           {enCambio ? (
-            <PedidoCambio paso={pasoCambio} c={cambio} onCobro={() => setCobrandoCambio(true)} puedeCobrar={cambioListoParaCobrar} />
+            <PedidoCambio
+              paso={pasoCambio}
+              c={cambio}
+              onCobro={() => setCobrandoCambio(true)}
+              puedeCobrar={cambioListoParaCobrar}
+              fotoDe={(productId, sku) => fotoDe({ product_id: productId, sku } as Variante)}
+              precioDe={(v) => precioDeProducto(v.product_id, v.sku)?.precio ?? null}
+              avisoWeb={avisoWeb}
+              mirandoWeb={!pedidosWeb && !errPedidos}
+            />
           ) : enFalla ? (
             <PedidoFalla
               renglones={bor.renglones}

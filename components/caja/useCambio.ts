@@ -684,10 +684,14 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   }
   /** Lo que pagaría con cada forma de pago, pagando todo con ella: lo que dicen las tarjetas (como en la venta). */
   const totalPorMedio: Partial<Record<MedioCambio, number>> = {}
+  /** El % que baja cada forma de pago (el del cobro calculado, ⛔ el de la regla suelta): lo dice la tarjeta, como en la venta. */
+  const pctPorMedio: Partial<Record<MedioCambio, number>> = {}
   if (reglas?.medios && diferencia > 0) {
     for (const m of MEDIOS_CAMBIO) {
       try {
-        totalPorMedio[m] = cobroDelCambio({ diferencia, pagos: resto > 0 ? [{ cuenta: cuentaDe(m) }] : [], reglas, nuevas: filas, saldo: saldoUsado }).total
+        const r = cobroDelCambio({ diferencia, pagos: resto > 0 ? [{ cuenta: cuentaDe(m) }] : [], reglas, nuevas: filas, saldo: saldoUsado })
+        totalPorMedio[m] = r.total
+        pctPorMedio[m] = Number((r.pagos.find((p: { cuenta: number | string }) => p.cuenta !== 'saldo') as { porcentaje?: number } | undefined)?.porcentaje ?? 0)
       } catch {
         /* sin regla: la tarjeta dice — */
       }
@@ -806,7 +810,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   })
 
   return {
-    venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
+    venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, pctPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
     saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, bonifica, setBonifica, bonificaDif, motivoBonifica, setMotivoBonifica, faltaMotivo, hecho, setHecho, error, setError, trabajando, correr,
     retiro, reservada, llevaEscaneada, eliminarReservada, faltaLlevar, faltaEscanear, abrirRetiro, empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,

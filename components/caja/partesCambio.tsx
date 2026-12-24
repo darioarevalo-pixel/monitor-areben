@@ -6,16 +6,16 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, NumberField, PasoCantidad, Select, color, font, radius, space, weight } from '@/components/ui'
-import { NOMBRE_MEDIO } from '@/lib/caja/core.core.js'
+import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, PasoCantidad, Select, color, font, radius, space, weight } from '@/components/ui'
+import { CUENTA_SALDO } from '@/lib/caja/core.core.js'
 import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
-import { ESTILO_MEDIO, SiNo, StockDelLocal, VariosPagos } from '@/components/caja/partes'
+import { FilaRenglon, ResumenCobro, SiNo, TarjetaMedio, VariosPagos, type Renglon } from '@/components/caja/partes'
 import { TalleQueVuelve } from '@/components/caja/VentanaBikini'
 import { VentanaTransferencia, hora } from '@/components/caja/EsperaTransferencia'
 import { titularesDe } from '@/lib/caja/otra-cuenta.core.js'
-import type { Cruce, PagoReciente } from '@/lib/caja/cliente'
+import type { Cruce, PagoReciente, Stock, Variante } from '@/lib/caja/cliente'
 import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
 
 const tabular = { fontVariantNumeric: 'tabular-nums' as const }
@@ -293,7 +293,17 @@ export function BonificarDiferencia({ c }: { c: Cambio }) {
 }
 
 /** El pedido del cambio (la tarjeta fija de la derecha): lo que devuelve, lo que se lleva y el total siempre abajo. */
-export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c: Cambio; onCobro: () => void; puedeCobrar: boolean }) {
+const SIN_LEER: Stock = { local: 0, deposito: 0, fuente: 'erp', atras: [] } as unknown as Stock
+const nada = () => {}
+
+export function PedidoCambio({ paso, c, onCobro, puedeCobrar, fotoDe, precioDe, avisoWeb, mirandoWeb }: {
+  paso: 1 | 2; c: Cambio; onCobro: () => void; puedeCobrar: boolean
+  /** Las mismas ayudas del renglón de la venta (Bruno 24-dic: «todo igual que una venta comun, con la foto del producto, el stock»). */
+  fotoDe: (productId: number, sku: string | null) => string | null
+  precioDe: (v: Variante) => number | null
+  avisoWeb: (v: Variante, stock: Stock, cantidad: number) => { tipo: 'separada' | 'reponer' | 'sin_stock'; texto: string } | null
+  mirandoWeb: boolean
+}) {
   const fila = (izq: React.ReactNode, der: React.ReactNode, fuerte = false) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: space[2], fontSize: fuerte ? font.lg : font.md, fontWeight: fuerte ? weight.bold : undefined }}>
       <span>{izq}</span><span style={tabular}>{der}</span>
@@ -301,6 +311,7 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
   )
   const sinVenta = c.tipo === 'suelto'
   const seguro = c.diferencia
+  const cambiarDevuelta = (clave: string, n: number) => { try { c.cambiarCantidadDevuelta(clave, n); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se puede devolver ese producto.') } }
   /** La bikini de la que es parte lo que vuelve (venta del ERP). */
   const bikiniDe = (clave: string) => { const b = c.vendidas.find((l) => l.clave === clave)?.bikini; return b ? b.nombre ?? 'Bikini' : null }
   return (
@@ -322,23 +333,25 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
         {c.faltaEscanear.length > 0 && !c.devueltas.length ? null : !c.devueltas.length
           ? <div style={{ color: color.mut, fontSize: font.base, padding: `${space[2]}px 0` }}>Todavía no hay nada devuelto.</div>
           : [...c.devueltas].sort((a, b) => (a.ventaNumero ?? 0) - (b.ventaNumero ?? 0)).map((d, i, xs) => (
-            <div key={d.clave} style={{ display: 'grid', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
+            <div key={d.clave}>
               {/* Varias ventas en un cambio: cada producto bajo SU venta (maqueta 7-dic). */}
               {c.tipo === 'varias' && d.ventaNumero != null && d.ventaNumero !== xs[i - 1]?.ventaNumero && <div style={{ color: color.mut, fontSize: font.sm, fontWeight: weight.semibold }}>Venta #{d.ventaNumero}</div>}
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
-                <span style={{ fontWeight: weight.semibold, minWidth: 0 }}>{d.nombre} · {d.talle} {bikiniDe(d.vendida) && <Badge tone="brand">{bikiniDe(d.vendida)}</Badge>}</span>
-                <span style={{ color: color.danger, ...tabular }}>− {plata(Number(d.precio || 0) * d.cantidad)}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
-                <TalleQueVuelve c={c} d={d} fijo={paso !== 1 || !!c.retiro} />
-                {c.retiro && <Badge tone="success">✓ Escaneado</Badge>}
-                {paso === 1 && !c.retiro
-                  ? <PasoCantidad valor={d.cantidad} onCambio={(n) => { try { c.cambiarCantidadDevuelta(d.clave, n); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se puede devolver ese producto.') } }} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" />
-                  : <span style={{ color: color.mut }}>{d.cantidad} {d.cantidad === 1 ? 'unidad' : 'unidades'}</span>}
-                {sinVenta && paso === 1
-                  ? <NumberField value={d.precio} prefix="$" onChange={(p) => c.ponerPrecioDevuelta(d.clave, p)} invalid={!(Number(d.precio) > 0)} width={120} placeholder="Lo que pagó" />
-                  : <Badge tone={sinVenta ? 'warning' : 'neutral'}>{sinVenta ? 'Sin venta' : `${plata(Number(d.precio || 0))} c/u`}</Badge>}
-              </div>
+              <FilaRenglon
+                modo="devuelve"
+                r={{ variante: { product_id: d.productId, size_id: d.sizeId, product_name: d.nombre, size_name: d.talle, sku: d.sku } as Variante, stock: SIN_LEER, cantidad: d.cantidad, precio: d.precio === '' ? null : Number(d.precio), fueraDeTn: false, foto: fotoDe(d.productId, d.sku) }}
+                importe={Math.round(Number(d.precio || 0) * d.cantidad * 100) / 100}
+                cargandoPrecios={false} mirandoWeb={false} avisoWeb={null}
+                cantidadFija={paso !== 1 || !!c.retiro} precioFijo={!(sinVenta && paso === 1)}
+                onCantidad={(n) => cambiarDevuelta(d.clave, n)}
+                onPrecio={(p) => c.ponerPrecioDevuelta(d.clave, p ?? '')}
+                onRebaja={nada}
+                onSacar={paso === 1 && !c.retiro ? () => cambiarDevuelta(d.clave, 0) : undefined}
+                extra={<>
+                  {bikiniDe(d.vendida) && <Badge tone="brand">{bikiniDe(d.vendida)}</Badge>}
+                  <TalleQueVuelve c={c} d={d} fijo={paso !== 1 || !!c.retiro} />
+                  {c.retiro && <Badge tone="success">✓ Escaneado</Badge>}
+                </>}
+              />
             </div>
           ))}
         {paso === 2 && (
@@ -347,20 +360,26 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
             {!c.nuevas.length
               ? <div style={{ color: color.mut, fontSize: font.base, padding: `${space[2]}px 0` }}>Tocá o escaneá lo que se lleva.</div>
               : c.nuevas.map((n, i) => (
-                <div key={`${n.variante.product_id}/${n.variante.size_id}/${n.conjunto?.variant_id ?? (n.parte ? 'p' : '')}`} style={{ display: 'grid', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
-                  <span style={{ fontWeight: weight.semibold }}>{n.variante.product_name}{n.variante.size_name ? ` · ${n.variante.size_name}` : ''} {n.conjunto && <Badge tone="brand">{n.conjunto.nombre}</Badge>}{n.parte && <Badge tone="brand">Otro talle</Badge>}</span>
-                  {/* Como en la venta: cuántas quedan en el local o «ÚLTIMA» (Bruno 30-nov). Sin stock leído (la pantalla del ERP) ⛔ dice nada. */}
-                  {n.stock && <span style={{ fontSize: font.xs, color: color.mut }}><StockDelLocal stock={n.stock} cantidad={n.cantidad} /></span>}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
-                    {c.reservada(n.variante)
-                      ? <>{c.llevaEscaneada(n.variante) ? <Badge tone="success">✓ Escaneado</Badge> : <Badge tone="warning">Sin escanear</Badge>}<span style={{ color: color.mut }}>{n.cantidad} {n.cantidad === 1 ? 'unidad' : 'unidades'}</span></>
-                      : <PasoCantidad valor={n.cantidad} onCambio={(x) => c.cambiarCantidadNueva(i, x)} etiqueta="producto" etiquetaPlural="productos" />}
-                    {n.conjunto || n.parte
-                      ? <span style={tabular}>{plata(Number(n.precio))} c/u</span>
-                      : <NumberField value={n.precio} prefix="$" onChange={(p) => c.cambiarNueva(i, { precio: p })} invalid={!(Number(n.precio) > 0)} width={120} />}
-                    {c.reservada(n.variante) && <Button size="sm" variant="ghost" tone="danger" aria-label={`Eliminar «${n.variante.product_name} · ${n.variante.size_name}» del cambio`} onClick={() => c.eliminarReservada(n.variante)}>Eliminar</Button>}
-                  </div>
-                </div>
+                <FilaRenglon
+                  key={`${n.variante.product_id}/${n.variante.size_id}/${n.conjunto?.variant_id ?? (n.parte ? 'p' : '')}`}
+                  modo="lleva"
+                  r={{ variante: n.variante, stock: n.stock ?? SIN_LEER, cantidad: n.cantidad, precio: n.precio === '' ? null : Number(n.precio), precioLista: n.conjunto || n.parte ? null : precioDe(n.variante), fueraDeTn: false, foto: fotoDe(n.variante.product_id, n.variante.sku ?? null), conjunto: n.conjunto ?? null } as Renglon}
+                  importe={c.filas[i]?.importe ?? null}
+                  promos={c.filas[i]?.promos ?? null}
+                  cargandoPrecios={false}
+                  mirandoWeb={mirandoWeb}
+                  avisoWeb={n.stock ? avisoWeb(n.variante, n.stock, n.cantidad) : null}
+                  cantidadFija={!!c.reservada(n.variante)}
+                  precioFijo={!!n.parte}
+                  onCantidad={(x) => c.cambiarCantidadNueva(i, x)}
+                  onPrecio={(p) => c.cambiarNueva(i, { precio: p ?? '' })}
+                  onRebaja={nada}
+                  onSacar={() => (c.reservada(n.variante) ? c.eliminarReservada(n.variante) : c.cambiarCantidadNueva(i, 0))}
+                  extra={<>
+                    {n.parte && <Badge tone="brand">Otro talle</Badge>}
+                    {c.reservada(n.variante) && (c.llevaEscaneada(n.variante) ? <Badge tone="success">✓ Escaneado</Badge> : <Badge tone="warning">Sin escanear</Badge>)}
+                  </>}
+                />
               ))}
           </>
         )}
@@ -378,7 +397,7 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
               {fila('Se lleva', plata(c.seLleva))}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space[2], borderTop: `1px dashed ${color.line2}` }}>
                 <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>{seguro > 0 ? 'DIFERENCIA A COBRAR' : seguro < 0 ? 'QUEDA A FAVOR (SALDO)' : 'SIN DIFERENCIA'}</span>
-                <span style={{ fontSize: 32, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.brand, ...tabular }}>{plata(Math.abs(seguro))}</span>
+                <span style={{ fontSize: 36, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.brand, ...tabular }}>{plata(Math.abs(seguro))}</span>
               </div>
               <Button size="lg" tone="success" variant="solid" fullWidth disabled={!puedeCobrar} onClick={onCobro} style={{ height: 52 }}>
                 Continuar al cobro <span className="pos-alt">Alt+C</span>
@@ -399,63 +418,88 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar }: { paso: 1 | 2; c
 /** Los nombres de las promos del día que tomó lo que se lleva (una vez cada una). */
 const promosDe = (filas: Array<{ promos?: string[] }>) => [...new Set(filas.flatMap((f) => f.promos ?? []))]
 
-export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => void }) {
+export function ModalCobroCambio({ c, nombreCuenta, onCerrar }: { c: Cambio; nombreCuenta: (id: number) => string; onCerrar: () => void }) {
   const { diferencia, aFavor, saldoUsado, resto, cobrado, reglas } = c
   const espera = c.espera
+  const caja = { display: 'grid', gap: space[3], alignContent: 'start', border: `1px solid ${color.line}`, borderRadius: radius.lg, padding: space[4], background: color.surface } as const
+  const cobra = diferencia > 0 && !c.bonificaDif
+  /** El cobro como lo dibuja la venta: el mismo resumen (subtotal, descuento de la forma de pago, redondeo y total). */
+  const resumen = cobra ? {
+    subtotal: diferencia, aVenta: 0, total: cobrado.pagos.length ? cobrado.total : resto,
+    pagos: cobrado.pagos.map((p) => { const x = p as { cuenta: number | string; monto: number; porcentaje?: number; descuento?: number; redondeo?: number }; return { cuenta: x.cuenta === 'saldo' ? CUENTA_SALDO : Number(x.cuenta), porcentaje: x.porcentaje ?? 0, descuento: x.descuento ?? 0, redondeo: x.redondeo ?? 0, monto: x.monto } }),
+  } : null
+  const aCobrar = cobra ? Math.round((cobrado.total - saldoUsado) * 100) / 100 : 0
+  const producto = (clave: string, nombre: string, detalle: string, importe: number, vuelve = false) => (
+    <div key={clave} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: weight.semibold, color: color.ink, textTransform: 'uppercase' }}>{nombre}</div>
+        <div style={{ color: color.mut }}>{detalle}</div>
+      </div>
+      <b style={{ color: vuelve ? color.danger : color.ink, ...tabular }}>{vuelve ? '−' : ''}{plata(importe)}</b>
+    </div>
+  )
+  const rotulo = (texto: string, tinta: string) => <div style={{ fontWeight: weight.heavy, fontSize: font.xs, letterSpacing: '.05em', color: tinta }}>{texto}</div>
   return (
     <Modal abierto onCerrar={onCerrar} titulo="Cobro del cambio" ancho="xl" cerrarConFondo={false}
       pie={
         <>
           <Button variant="outline" onClick={onCerrar} disabled={c.trabajando}>Volver</Button>
-          {!espera && <Button variant="solid" tone="success" disabled={!c.listo || c.trabajando || (resto > 0 && !c.cuenta)} loading={c.trabajando} onClick={() => void c.confirmar()}>{cobrado.espera > 0 ? 'Esperar la transferencia' : 'Confirmar cambio'}</Button>}
+          {!espera && (
+            <Button size="lg" variant="solid" tone="success" disabled={!c.listo || c.trabajando || (resto > 0 && !c.cuenta)} loading={c.trabajando} onClick={() => void c.confirmar()} iconLeft={<Icono nombre="check" />}>
+              {cobrado.espera > 0 ? `Validar transferencia ${plata(cobrado.espera)}` : aCobrar > 0 ? `Confirmar cambio ${plata(aCobrar)}` : 'Confirmar cambio'}
+            </Button>
+          )}
         </>
       }>
-      {espera ? <EsperaCambio c={c} /> : <div style={{ display: 'grid', gap: space[3] }}>
-        <div style={{ fontSize: font.lg }}>
-          {diferencia > 0 && c.bonificaDif
-            ? <>A pagar: <b>{plata(0)}</b> <span style={{ fontSize: font.base }}>(diferencia de {plata(diferencia)} bonificada)</span></>
-            : diferencia > 0
-            ? <>
-              {saldoUsado > 0 && <>Con saldo a favor: <b>{plata(saldoUsado)}</b> · </>}
-              {resto > 0 && (cobrado.total > 0 && cobrado.total - saldoUsado !== resto
-                ? <>A pagar: <b>{plata(cobrado.total - saldoUsado)}</b> <span style={{ fontSize: font.base }}>({plata(resto)} con el descuento de la forma de pago)</span></>
-                : <>A pagar: <b>{plata(resto)}</b></>)}
-            </>
-            : diferencia < 0 ? <>Queda a favor de la clienta: <b>{plata(aFavor)}</b></> : 'Sin diferencia'}
-        </div>
-        {/* 🔑 Lo que se lleva se vende como una venta (con las promos del día) y lo devuelto lo paga (Bruno 7-dic). */}
-        {diferencia > 0 && (
-          <div style={{ display: 'grid', gap: space[1], fontSize: font.sm, background: color.bg, borderRadius: radius.md, padding: space[3] }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}><span>Se lleva</span><b style={tabular}>{plata(c.seLleva)}</b></div>
-            {promosDe(c.filas).length > 0 && <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>{promosDe(c.filas).map((n) => <Badge key={n} tone="success">{n}</Badge>)}</div>}
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}><span>Devuelve</span><b style={tabular}>−{plata(c.vuelve)}</b></div>
+      {espera ? <EsperaCambio c={c} /> : <div className="cobro-grid">
+        {/* Izquierda: el resumen, como el de la venta (Bruno 24-dic). */}
+        <div style={caja}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <b style={{ fontSize: font.lg, color: color.ink }}>Resumen del cambio</b>
+            {c.origen && c.origen.tipo !== 'suelto' ? <span style={{ color: color.mut, fontSize: font.sm }}>{numeroDeOrigen(c.origen)}</span> : <Badge tone="warning">Sin venta</Badge>}
           </div>
-        )}
+          <div style={{ display: 'grid', gap: space[2], fontSize: font.sm }}>
+            {rotulo('DEVUELVE', color.danger)}
+            {c.devueltas.map((d) => producto(`d${d.clave}`, d.nombre, `${d.talle} · ×${d.cantidad}`, Number(d.precio || 0) * d.cantidad, true))}
+            {rotulo('SE LLEVA', color.successInk)}
+            {c.nuevas.map((n, i) => producto(`n${i}`, n.variante.product_name, `${n.variante.size_name} · ×${n.cantidad}`, c.filas[i]?.importe ?? Number(n.precio) * n.cantidad))}
+            {promosDe(c.filas).length > 0 && <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>{promosDe(c.filas).map((n) => <Badge key={n} tone="success">{n}</Badge>)}</div>}
+          </div>
+          <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: space[2] }}>
+            {resumen ? <ResumenCobro c={resumen} nombreCuenta={nombreCuenta} /> : (
+              <div style={{ display: 'grid', gap: space[1.5] }}>
+                {c.bonificaDif && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: font.md, color: color.successInk }}><span>Bonificar la diferencia</span><span style={tabular}>−{plata(diferencia)}</span></div>}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <span style={{ fontWeight: weight.heavy, fontSize: font.md, letterSpacing: '.05em', color: color.ink }}>{aFavor > 0 ? 'QUEDA A FAVOR (SALDO)' : 'Total'}</span>
+                  <strong style={{ fontSize: 32, fontWeight: weight.heavy, letterSpacing: '-.02em', lineHeight: 1, color: color.ink, ...tabular }}>{plata(aFavor)}</strong>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Derecha: las formas de pago, las mismas tarjetas de la venta. */}
+        <div style={caja}>
         {diferencia > 0 && resto > 0 && (
-          <div style={{ display: 'grid', gap: space[2] }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2] }}>
-              <b style={{ fontSize: font.md, color: color.ink }}>{saldoUsado > 0 ? 'Forma de pago del resto' : 'Forma de pago'}</b>
-              <Button variant={c.varios ? 'soft' : 'outline'} tone={c.varios ? 'brand' : 'neutral'} size="sm" aria-pressed={c.varios} disabled={!!espera}
+          <div style={{ display: 'grid', gap: space[3] }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
+              <div>
+                <b style={{ fontSize: font.lg, color: color.ink }}>{saldoUsado > 0 ? 'Forma de pago del resto' : 'Formas de pago'}</b>
+                <div style={{ color: color.mut, fontSize: font.sm }}>{c.varios ? 'Repartir lo que paga entre formas de pago' : 'Elegir con qué paga el total'}</div>
+              </div>
+              <Button variant={c.varios ? 'soft' : 'outline'} tone={c.varios ? 'brand' : 'neutral'} size="sm" aria-pressed={c.varios}
                 onClick={() => { c.setVarios(!c.varios); c.setPagos(c.varios ? [{ medio: null, base: '' }] : [{ medio: c.pagos[0]?.medio ?? null, base: '' }, { medio: null, base: '' }]) }}>
                 Varios pagos
               </Button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: space[2] }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: space[2] }}>
               {MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m]).map((m) => {
-                const activa = !c.varios && c.medio === m
-                const apagada = c.varios || !!espera
-                const estilo = ESTILO_MEDIO[m]
+                const total = c.totalPorMedio[m]
+                const pct = c.pctPorMedio[m]
                 return (
-                  <button key={m} type="button" aria-pressed={activa} disabled={apagada} onClick={() => c.setMedio(m)} className="caja-tarjeta"
-                    style={{ height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: space[3], borderRadius: radius.lg,
-                      border: `2px solid ${activa ? color.success : color.line}`, background: activa ? color.successBg : apagada ? color.bg : color.surface,
-                      cursor: apagada ? 'not-allowed' : 'pointer', opacity: apagada ? 0.5 : 1 }}>
-                    <span style={{ display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: radius.md, background: estilo.fondo, color: estilo.tinta, flexShrink: 0 }}>
-                      <Icono nombre={estilo.icono} size={20} />
-                    </span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{NOMBRE_MEDIO[m]}</span>
-                    <span style={{ fontSize: font.lg, fontWeight: weight.bold, color: color.ink, ...tabular }}>{c.totalPorMedio[m] != null ? plata(c.totalPorMedio[m] as number) : '—'}</span>
-                  </button>
+                  <TarjetaMedio key={m} medio={m} activa={!c.varios && c.medio === m} apagada={c.varios} monto={total != null ? plata(total) : '—'} title={c.varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined} onElegir={() => c.setMedio(m)}>
+                    {!!pct && <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{pct}% de descuento</span>}
+                  </TarjetaMedio>
                 )
               })}
             </div>
@@ -466,6 +510,7 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
             {c.preguntaCuotas && <SiNo pregunta="¿En 6 cuotas?" valor={c.seisCuotas} onCambio={c.setSeisCuotas} />}
           </div>
         )}
+        {diferencia === 0 && <b style={{ fontSize: font.lg, color: color.ink }}>Sin diferencia</b>}
         <BonificarDiferencia c={c} />
         <DesestimarSaldo c={c} />
         {((aFavor > 0 && !c.desestimaSaldo) || (diferencia > 0 && !c.bonificaDif)) && (
@@ -491,6 +536,7 @@ export function ModalCobroCambio({ c, onCerrar }: { c: Cambio; onCerrar: () => v
         {c.faltaClienta && <Notice tone="action">El saldo a favor va a nombre de la clienta: cargá su DNI y su nombre.</Notice>}
         {c.errorCobro && <Notice tone="warning">{c.errorCobro}</Notice>}
         {c.error && <Notice tone="danger" onClose={() => c.setError(null)}>{c.error}</Notice>}
+        </div>
       </div>}
     </Modal>
   )
