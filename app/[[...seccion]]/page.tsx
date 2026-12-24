@@ -24,7 +24,6 @@ import { esDeMarca, esKeyValida, keyDeRuta, KEYS_CROSS_MARCA, KEYS_OCULTAS, titu
 import { esAdmin, marcasConAcceso, puedeVer, puedeVerAlguna } from '@/lib/permisos'
 import { Cargando } from '@/components/secciones/Cargando'
 import { personaDelEquipo } from '@/lib/agenda/equipo'
-import { useVentana } from '@/lib/ventana'
 
 /**
  * El panel de WhatsApp: la ruta que la extensión de Chrome mete en un iframe al costado del chat.
@@ -175,9 +174,6 @@ export default function Seccion() {
         || (KEYS_CROSS_MARCA.has(keyPermiso)
           ? marcasConAcceso(perfil, keyPermiso, ['bdi', 'zattia']).length > 0
           : puedeVer(perfil, marca, keyPermiso)))
-
-  // El nombre de la ventana (#fafddd11). La Caja y Areben Gestión ponen el suyo; los portales y el panel, el de siempre.
-  useVentana(permitida && !esPortalCliente && !esPanel && !esPOS && !esERP ? `${tituloDesde(keyPermiso, grupo)} · Monitor` : null)
 
   // 🔑 El panel no espera a la sesión para empezar a leer: el cuaderno, los pedidos y Logística (y su
   // propio código) salen junto con la consulta de quién sos. Ver `lib/crm/precarga.ts`.
