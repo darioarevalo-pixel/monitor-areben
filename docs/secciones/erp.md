@@ -73,6 +73,9 @@ preparado (después del corte). Los lee `pedidosParaStock` (`api/_erp-stock.js`)
 la prenda a «Nuevo ajuste» de Conteos y ajustes (`AjustesStock` › `pedida`); transferir y etiquetas, al monitor (↗).
 La ficha sigue leyendo `vista=stock&producto=…` (núcleo `lib/erp/stock.core.js`, `tests/erp-stock.test.ts`). La cuenta
 de las columnas elegidas es una sola para todas las listas: `lib/erp/lista-columnas.core.js`.
+**Exhibición (BDI, motor sql/135)**: la pared de fundas. Suma al Físico y ⛔ al Disponible (`SIN_VENTA`/`vendeDesde` en
+`stock.core.js`); ⛔ va al espejo `inventario`, ⛔ recibe lo que vuelve de una venta y ⛔ sale por la API de afuera. Se mueve con
+Mover y recibir cuando está activa (`ACTIVABLE_DE`).
 
 **Chequeo de movimientos** (Stock › Diferencias, sólo Admin; Bruno 10-nov: «ver contenciones nocturnas para chequeo correcto de los
 movimientos»): las MISMAS reglas que el motor corre cada noche («Reglas del libro», `motor/invariantes.mjs`, traído con `npm run

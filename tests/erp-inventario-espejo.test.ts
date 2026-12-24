@@ -19,6 +19,8 @@ describe('ERP: stock de las líneas cortadas en el espejo de inventario', () => 
   it('el SQL pide las líneas por parámetro y trae la línea de cada fila', () => {
     expect(SQL_INVENTARIO_LINEAS).toContain('m.linea = any($1::text[])')
     expect(SQL_INVENTARIO_LINEAS).toContain('m.linea as linea')
+    // La pared de fundas de BDI ⛔ va al espejo: ahí la ofrecerían Reposición, el parte, Canjes y Precios (motor sql/135).
+    expect(SQL_INVENTARIO_LINEAS).toContain("m.deposito not in ('exhibicion')")
     expect(SQL_INVENTARIO_LINEAS).toContain("when 'deposito_minorista' then 'Deposito Minorista'")
   })
 

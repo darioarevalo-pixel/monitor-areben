@@ -14,7 +14,7 @@ import { Button, color, font, space, weight } from '@/components/ui'
 import { ChipMarca, FotoProducto, IconoMarca, type Marca } from './partes'
 
 /** Los colores de cada grupo: el borde izquierdo de su tarjeta. */
-const COLOR_GRUPO = { pedidos: '#067647', reposicion: '#4f46e5', devolucion: '#c11574', online: '#b54708', manual: '#0e7490' } as const
+const COLOR_GRUPO = { pedidos: '#067647', reposicion: '#4f46e5', devolucion: '#c11574', online: '#b54708', exhibicion: '#b54708', manual: '#0e7490' } as const
 export type ClaveGrupoLista = keyof typeof COLOR_GRUPO
 
 export type VarLista = {
@@ -28,6 +28,8 @@ export type VarLista = {
   min: number
   /** Pedidos: la cantidad ⛔ se cambia (Bruno 12-dic-2026). */
   fija?: boolean
+  /** Exhibición (BDI): el lugar en la pared. `cambiar` falta con la preparación abierta: ahí lo pone el Depósito. */
+  lugar?: { valor: string; mal: boolean; cambiar?: (texto: string) => void }
   marcas: { m: Marca; title: string; texto?: string }[]
   motivo?: string
   celdas: { k: string; v: ReactNode; tono?: 'da' | 'ok' | 'dev' }[]
@@ -54,8 +56,8 @@ export function ListaRepo({ grupos, onCant, onBolsa, onSacar }: {
   grupos: GrupoLista[]
   onCant: (vid: string, n: number) => void
   onBolsa?: (pid: string, v: boolean) => void
-  /** Sólo el grupo Manual: saca el producto de la lista. */
-  onSacar?: (pid: string) => void
+  /** Los grupos Manual y Exhibición: saca el producto de la lista. */
+  onSacar?: (pid: string, vid: string) => void
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
@@ -71,7 +73,7 @@ export function ListaRepo({ grupos, onCant, onBolsa, onSacar }: {
               {g.ayuda && <span style={{ fontSize: font.sm, color: color.mut2, marginLeft: 'auto' }}>{g.ayuda}</span>}
             </header>
             {g.prods.map((p, i) => (
-              <RenglonProducto key={`${p.pid}-${i}`} p={p} manual={g.clave === 'manual'} onCant={onCant} onBolsa={onBolsa} onSacar={onSacar} />
+              <RenglonProducto key={`${p.pid}-${i}`} p={p} manual={g.clave === 'manual' || p.vars.some((v) => v.lugar?.cambiar)} onCant={onCant} onBolsa={onBolsa} onSacar={onSacar} />
             ))}
             {g.pie}
           </section>
@@ -81,7 +83,7 @@ export function ListaRepo({ grupos, onCant, onBolsa, onSacar }: {
   )
 }
 
-function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista; manual: boolean; onCant: (vid: string, n: number) => void; onBolsa?: (pid: string, v: boolean) => void; onSacar?: (pid: string) => void }) {
+function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista; manual: boolean; onCant: (vid: string, n: number) => void; onBolsa?: (pid: string, v: boolean) => void; onSacar?: (pid: string, vid: string) => void }) {
   const [abierto, setAbierto] = useState(false)
   const total = p.vars.reduce((s, v) => s + v.cant, 0)
   return (
@@ -104,7 +106,7 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
         {/* Los talles pegados al nombre y en su propia columna (prototipo): con muchos, bajan adentro de ella y el total ⛔ se suelta. */}
         <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', alignItems: 'center', flex: '1 1 300px', minWidth: 0 }}>
           {p.vars.map((v) => (
-            <PastillaVariante key={v.vid} v={v} onCant={onCant} />
+            v.lugar ? <PastillaLugar key={v.vid} v={v} lugar={v.lugar} nombre={p.name} /> : <PastillaVariante key={v.vid} v={v} onCant={onCant} />
           ))}
         </div>
         {p.bolsa !== undefined && onBolsa && (
@@ -123,7 +125,7 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
           </div>
         )}
         {manual && onSacar && (
-          <Button size="sm" variant="ghost" onClick={() => onSacar(p.pid)}>
+          <Button size="sm" variant="ghost" onClick={() => onSacar(p.pid, p.vars[0].vid)}>
             Sacar
           </Button>
         )}
@@ -131,6 +133,28 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
       </div>
       {abierto && <DetalleProducto p={p} />}
     </div>
+  )
+}
+
+/** Exhibición: el celular y su lugar en la pared. Siempre es 1: una funda por lugar. */
+function PastillaLugar({ v, lugar, nombre }: { v: VarLista; lugar: NonNullable<VarLista['lugar']>; nombre: string }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${lugar.mal ? color.dangerBorder : color.line}`, background: color.surface, borderRadius: 999, padding: '0 4px 0 10px', height: 32 }}>
+      <span style={{ fontSize: font.sm, fontWeight: weight.semibold, color: color.ink2 }}>{v.talle}</span>
+      {lugar.cambiar ? (
+        <input
+          className="mo-input"
+          value={lugar.valor}
+          maxLength={3}
+          placeholder="Lugar"
+          aria-label={`Lugar de ${nombre} ${v.talle}`}
+          onChange={(e) => lugar.cambiar!(e.target.value)}
+          style={{ width: 66, height: 24, textAlign: 'center', padding: 0, fontWeight: 700 }}
+        />
+      ) : (
+        <b style={{ padding: '0 6px' }}>{lugar.valor || 'Sin lugar'}</b>
+      )}
+    </span>
   )
 }
 

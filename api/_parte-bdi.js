@@ -142,7 +142,7 @@ export async function leerDatos(pg, hoy) {
              coalesce(-sum(s.cantidad) filter (where s.ocurrido_en >= i.t0 and s.tipo in ('venta','anulacion','cambio_sale','cambio_entra')), 0)::int as vendido,
              coalesce(-sum(s.cantidad) filter (where s.ocurrido_en >= greatest(i.t0, now() - interval '7 days') and s.tipo in ('venta','anulacion','cambio_sale','cambio_entra')), 0)::int as ult7,
              coalesce(-sum(s.cantidad) filter (where s.ocurrido_en >= $2 and s.ocurrido_en < $3 and s.tipo in ('venta','anulacion','cambio_sale','cambio_entra')), 0)::int as en_periodo,
-             coalesce(sum(s.cantidad), 0)::int as queda
+             coalesce(sum(s.cantidad) filter (where s.deposito <> 'exhibicion'), 0)::int as queda
         from ing i
         join stock_movimiento s on s.product_id = i.product_id
         join producto p on p.id = i.product_id
@@ -186,7 +186,7 @@ export async function leerDatos(pg, hoy) {
          group by 1, 2)
       select to_char(i.dia, 'YYYY-MM-DD') as dia, i.t0, i.product_id, i.u, p.nombre, cv.costo::float as costo,
              coalesce(v.vendido, 0) as vendido, coalesce(v.ult7, 0) as ult7, coalesce(v.en_periodo, 0) as en_periodo,
-             coalesce((select sum(s.cantidad) from stock_movimiento s where s.product_id = i.product_id), 0)::int as queda
+             coalesce((select sum(s.cantidad) from stock_movimiento s where s.product_id = i.product_id and s.deposito <> 'exhibicion'), 0)::int as queda
         from ing i join producto p on p.id = i.product_id
         left join v on v.dia = i.dia and v.product_id = i.product_id
         left join costo_vigente cv on cv.product_id = i.product_id and cv.marca = 'bdi'`,

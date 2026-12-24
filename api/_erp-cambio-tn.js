@@ -23,7 +23,7 @@ import { deTN, indiceDe, listaPublicada } from './_erp-catalogo-tn.js'
 import { listaDeStock } from './_erp-stock.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
-import { NOMBRE_DEPOSITO } from '../lib/erp/stock.core.js'
+import { NOMBRE_DEPOSITO, vendeDesde } from '../lib/erp/stock.core.js'
 
 const MOTOR = 'https://erp.arebensrl.com/api/tn-pedido-editar'
 const TIENDAS_DE = { bdi: ['bdi'], zattia: ['zattia', 'stunned'] }
@@ -81,7 +81,7 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
   if (leido.status !== 200) return errorDelMotor(leido)
   if (catalogo?.status) return catalogo
   const porVariante = new Map((stock?.filas || []).map((f) => [`${f.producto}/${f.talle}`, f]))
-  const deps2 = (stock?.depositos || []).filter((d) => d !== 'deposito_mayorista')
+  const deps2 = (stock?.depositos || []).filter((d) => d !== 'deposito_mayorista' && vendeDesde(d))
   const stockDe = (erp) => {
     const f = erp ? porVariante.get(`${erp.product_id}/${erp.size_id}`) : null
     return f ? { porUbicacion: Object.fromEntries(deps2.map((d) => [d, num(f.deps?.[d])])), disponible: num(f.disponible) } : { porUbicacion: {}, disponible: 0 }

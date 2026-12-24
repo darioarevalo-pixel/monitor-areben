@@ -30,13 +30,16 @@ async function abiertasDe(db, linea, deposito) {
     and estado in ('borrador', 'armada', 'en_transito') order by numero`, [linea, deposito]))
 }
 
-/** Los depósitos de la línea: `{ id, nombre, activo, deGN, unidades }`. Sin la 058 ⇒ todos activos y ⛔ hay activables. */
+/**
+ * Los depósitos de la línea: `{ id, nombre, activo, vende, deGN, unidades }`. Sin la 058 ⇒ todos activos y ⛔ hay activables.
+ * 🔑 `vende` false (la Exhibición de BDI, sql/135) = es stock, pero ⛔ se ofrece: ⛔ suma al Disponible ni recibe lo que vuelve de una venta.
+ */
 export async function depositosDe(db, { linea }) {
   const col = await hayColumna(db)
-  const filas = await q(db, `select d.id, d.nombre, d.gn_store_id, ${col ? 'd.activo' : 'true as activo'},
+  const filas = await q(db, `select d.id, d.nombre, d.gn_store_id, d.vende, ${col ? 'd.activo' : 'true as activo'},
     coalesce((select sum(m.cantidad) from stock_movimiento m where m.linea = d.marca and m.deposito = d.id), 0)::int as unidades
     from deposito d where d.marca = $1 order by d.gn_store_id nulls last, d.id`, [linea])
-  return filas.map((d) => ({ id: d.id, nombre: d.nombre, activo: d.activo === true, deGN: d.gn_store_id != null, unidades: d.unidades }))
+  return filas.map((d) => ({ id: d.id, nombre: d.nombre, activo: d.activo === true, vende: d.vende === true, deGN: d.gn_store_id != null, unidades: d.unidades }))
 }
 
 async function elDeposito(db, linea, deposito) {

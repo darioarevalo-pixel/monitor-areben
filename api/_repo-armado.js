@@ -3,8 +3,10 @@
 //   GET  ?recurso=repo-armado&store=zattia&action=hoy&linea=zattia&sentido=llevar → el armado de hoy (o null)
 //   GET  ?recurso=repo-armado&store=zattia&action=historial&linea=zattia&limit=60   → los últimos armados, del más nuevo
 //   GET  ?recurso=repo-armado&store=zattia&action=para-preparar                      → los pedidos de las líneas de la base (12-dic-2026)
+//   GET  ?recurso=repo-armado&store=bdi&action=exhibicion                             → las fundas que Exhibición mandó a preparar
 //   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cantidades'|'de-mas'|'cancelar'|'transferir'|'resolver', store, … }
 //        'enviar' { id, linea, sentido, pedido }: Administración manda la lista a preparar (reemplaza al que no se empezó)
+//        'exhibicion-sacar' { cambio }: BDI, la funda pedida para la pared vuelve a Pendientes de Exhibición
 //        'preparar' { id }: quien prepara toma el pedido y empieza la preparación (la misma fila pasa a `en_curso`)
 //        'de-mas' { id, prenda, persona, pin }: suma una prenda que sobra o no estaba pedida con el PIN de la encargada (Bruno 30-nov)
 //
@@ -33,6 +35,7 @@ import { GN_BASE, GN_TOKENS, dormir } from './_gn.js'
 import { autorizarConPin } from './_erp-pin.js'
 import { conMotor } from './_motor-pg.js'
 import { marcarLlegados } from './_erp-retiro-local.js'
+import { enReposicion, sacarDeReposicion, soltarPreparadas, tomarPreparadas } from './_exhibicion-preparar.js'
 import { cambiosEnLogistica, MARCAS_RETIRO } from '../motor/venta/cambio-envio.core.mjs'
 
 import {
@@ -48,7 +51,10 @@ import {
   sanearPedido,
   cambiarCantidades,
   sumarDeMas,
+  conExhib,
   conTransferido,
+  faltaExhib,
+  porDestino,
   depositosDelArmado,
   depositosEnMotor,
   pendienteDeTransferir,
@@ -196,7 +202,14 @@ export default async function handler(req, res) {
         const pedidos = [...(pend.data || []), ...(hoy.data || []).filter((a) => a.enviado)]
         return res.status(200).json({ ok: true, pedidos })
       }
-      if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, para-preparar o pedidos-web)' })
+      if (accion === 'exhibicion') {
+        // El grupo Exhibición de BDI: lo que la pantalla Exhibición mandó y el Depósito todavía ⛔ preparó.
+        if (store !== 'bdi') return res.status(400).json({ error: 'Exhibición es sólo de BDI.' })
+        const r = await conMotor('bdi', 'Reposición › Exhibición', enReposicion)
+        if (r.status) return res.status(r.status).json({ error: r.error })
+        return res.status(200).json({ ok: true, ...r })
+      }
+      if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, para-preparar, pedidos-web o exhibicion)' })
       const linea = LINEAS.includes(req.query.linea) ? req.query.linea : LINEAS[0]
       const sentido = SENTIDOS.includes(req.query.sentido) ? req.query.sentido : 'llevar'
       // Primero uno abierto (de cualquier día: uno que quedó de ayer sin cerrar tiene que verse), y
@@ -219,6 +232,13 @@ export default async function handler(req, res) {
 
     if (accion === 'enviar') return await enviarAPreparar(sb, res, store, LINEAS, b, perfil)
     if (accion === 'preparar') return await tomarPedido(sb, res, store, b, perfil)
+
+    if (accion === 'exhibicion-sacar') {
+      if (store !== 'bdi') return res.status(400).json({ error: 'Exhibición es sólo de BDI.' })
+      if (soloParaPreparar(perfil, store)) return res.status(403).json({ error: 'Los pedidos los manda Administración.' })
+      const r = await conMotor('bdi', 'Reposición › Exhibición', (pg) => sacarDeReposicion(pg, b.cambio))
+      return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json({ ok: true })
+    }
 
     if (accion === 'abrir') {
       // Depósito y Local preparan lo que les mandan («Para preparar»): ⛔ arman una lista propia.
@@ -249,10 +269,14 @@ export default async function handler(req, res) {
 
     if (accion === 'guardar') {
       if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado })
+      const pedido = conExhib(armado.pedido, b.exhib)
+      const conLugares = JSON.stringify(pedido) === JSON.stringify(armado.pedido) ? null : pedido
       const cambios = {
         // Lo ya transferido en una tanda anterior no puede volver atrás (ya está en el otro depósito).
         escaneos: conTransferido(sanearEscaneos(b.escaneos, armado.pedido), transferidoDe(armado.transfer)),
         faltantes: sanearFaltantes(b.faltantes, armado.pedido),
+        // Sólo si algo cambió: el pedido también lo toca Administración, y ⛔ se le pisa con cada escaneo.
+        ...(conLugares ? { pedido: conLugares } : {}),
         actualizado_en: new Date().toISOString(),
         // Una solicitud enviada nace sin persona: es quien la arma en el local.
         ...(armado.persona ? {} : { persona: perfil.name || null }),
@@ -441,6 +465,16 @@ async function transferir(sb, res, armado, b, perfil) {
   }
   const unidades = Object.values(pendiente).reduce((x, n) => x + n, 0)
 
+  // Las fundas para la pared (BDI) van a Exhibición, en su propia transferencia: con lugar y con su etiqueta, o ⛔ sale nada.
+  const pedido = conExhib(armado.pedido, b.exhib)
+  const destinos = porDestino(pedido, pendiente)
+  const fundas = pedido.filter((l) => destinos.exhibicion[l.vid]).map((l) => ({ ref: l.exhib.ref, lugar: l.exhib.lugar, p: Number(l.pid), t: Number(l.sid) }))
+  if (fundas.length) {
+    if (!enErp) return res.status(409).json({ error: 'Exhibición se transfiere sólo en Areben Gestión.' })
+    const falta = faltaExhib(pedido, escaneos)
+    if (falta) return res.status(400).json({ error: falta })
+  }
+
   const devolucion = armado.sentido === 'devolver'
   const [desde, hacia] = depositosDelArmado(armado.sentido, dep)
   // Lo que va al documento EN SOMBRA, mientras sirve GN (`documentarTanda`). 🔴 En BDI el motor ⛔ conoce `deposito` y ese documento
@@ -457,7 +491,7 @@ async function transferir(sb, res, armado, b, perfil) {
   // (`enCurso`) por si GN no contesta y hay que resolverlo a mano.
   const tomado = await sb
     .from('repo_armado')
-    .update({ estado: 'transfiriendo', escaneos, faltantes, transfer: { ...previo, enCurso: pendiente, seguir, descripcion: description, unidadesEnCurso: unidades }, actualizado_en: ahora })
+    .update({ estado: 'transfiriendo', escaneos, faltantes, ...(fundas.length ? { pedido } : {}), transfer: { ...previo, enCurso: pendiente, seguir, descripcion: description, unidadesEnCurso: unidades }, actualizado_en: ahora })
     .eq('id', armado.id)
     .eq('estado', 'en_curso')
     .select('id')
@@ -485,19 +519,42 @@ async function transferir(sb, res, armado, b, perfil) {
   if (enErp) {
     // 🔑 Línea cortada (`erp_corte`), sin GN: el documento del motor ES la transferencia. Si falla, ⛔ quedó nada
     // movido que GN no sepa: el armado vuelve a `en_curso` y la pantalla lo dice; con `origen_ref` el reintento retoma el documento.
-    const tandaN = (previo.tandas || []).length + 1
     const enMotor = depositosEnMotor(armado.store, armado.sentido)
-    const doc = await transferirEnErp({ store: armado.store, linea: armado.linea, armadoId: armado.id, tanda: tandaN, prendas: pendiente, desde: enMotor[0], hacia: enMotor[1], recibir: recibirDe(armado.linea), usuario: perfil.name || armado.persona || 'reposicion' })
-    if (!doc.ok) {
-      await marcar({ estado: 'en_curso', error: null, transfer: sinTanda })
-      console.error(`[repo-erp] ${armado.id} t${tandaN}: ${doc.error}`)
-      return res.status(502).json({ error: `No se pudo registrar la transferencia en Areben Gestión (no se movió nada): ${doc.error}` })
+    const quien = perfil.name || armado.persona || 'reposicion'
+    // 🔴 Los cambios de Exhibición se marcan ANTES de mover: un lugar ocupado frena acá, sin nada movido.
+    let tomadas = null
+    if (fundas.length) {
+      const r = await conMotor('bdi', 'Reposición › Exhibición', (pg) => tomarPreparadas(pg, fundas, quien)).catch((e) => {
+        console.error(`[repo-exhibicion] ${armado.id}: ${e?.message ?? e}`)
+        return { status: 502, error: 'No se pudo leer Exhibición (no se movió nada): volvé a intentar.' }
+      })
+      if (r.status) {
+        await marcar({ estado: 'en_curso', error: null, transfer: sinTanda })
+        return res.status(r.status).json({ error: r.error })
+      }
+      tomadas = r
     }
-    const tanda = { transfer_id: null, movement_id: null, erp: doc.numero, unidades, hora: new Date().toISOString(), prendas: pendiente, desde: enMotor[0], hacia: enMotor[1] }
-    const nuevoTransferido = sumar(transferido, pendiente)
-    const transfer = { tandas: [...(previo.tandas || []), tanda], transferido: nuevoTransferido, transfer_id: null, erp: doc.numero, unidades: Object.values(nuevoTransferido).reduce((x, n) => x + n, 0), enCurso: null, seguir: null, descripcion: null, unidadesEnCurso: null }
+    // Una transferencia por destino. 🔑 Cada una es una tanda, y su `origen_ref` el número de esa tanda: así el libro la reconoce.
+    const envios = [{ prendas: destinos.local, hacia: enMotor[1] }, { prendas: destinos.exhibicion, hacia: 'exhibicion' }].filter((x) => Object.keys(x.prendas).length)
+    let transfer = { ...sinTanda }
+    let tanda = null
+    for (const envio of envios) {
+      const tandaN = (transfer.tandas || []).length + 1
+      const doc = await transferirEnErp({ store: armado.store, linea: armado.linea, armadoId: armado.id, tanda: tandaN, prendas: envio.prendas, desde: enMotor[0], hacia: envio.hacia, recibir: recibirDe(armado.linea), usuario: quien })
+      if (!doc.ok) {
+        // Exhibición va última: si algo falla, sus cambios vuelven a esperar al Depósito.
+        if (tomadas) await conMotor('bdi', 'Reposición › Exhibición', (pg) => soltarPreparadas(pg, tomadas)).catch((e) => console.error(`[repo-exhibicion] soltar ${armado.id}: ${e?.message ?? e}`))
+        await marcar({ estado: 'en_curso', error: null, transfer })
+        console.error(`[repo-erp] ${armado.id} t${tandaN}: ${doc.error}`)
+        return res.status(502).json({ error: tanda ? `Lo del Local ya se transfirió (T-${tanda.erp}). Falta Exhibición: volvé a transferir. ${doc.error}` : `No se pudo registrar la transferencia en Areben Gestión (no se movió nada): ${doc.error}` })
+      }
+      const n = Object.values(envio.prendas).reduce((x, y) => x + y, 0)
+      tanda = { transfer_id: null, movement_id: null, erp: doc.numero, unidades: n, hora: new Date().toISOString(), prendas: envio.prendas, desde: enMotor[0], hacia: envio.hacia }
+      const nuevoTransferido = sumar(transferidoDe(transfer), envio.prendas)
+      transfer = { tandas: [...(transfer.tandas || []), tanda], transferido: nuevoTransferido, transfer_id: null, erp: doc.numero, unidades: Object.values(nuevoTransferido).reduce((x, y) => x + y, 0), enCurso: null, seguir: null, descripcion: null, unidadesEnCurso: null }
+    }
     await marcar(seguir ? { estado: 'en_curso', transfer, error: null } : { estado: 'transferido', transfer, error: null, cerrado_en: new Date().toISOString() })
-    if (enMotor[1] === 'local') await marcarLlegados({ linea: armado.linea, llegaron: pendiente, usuario: perfil.name || armado.persona }, { conMotor })
+    if (enMotor[1] === 'local' && Object.keys(destinos.local).length) await marcarLlegados({ linea: armado.linea, llegaron: destinos.local, usuario: perfil.name || armado.persona }, { conMotor })
     return res.status(200).json({ ok: true, transfer, tanda })
   }
 
