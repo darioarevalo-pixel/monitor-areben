@@ -72,6 +72,8 @@ import { mailOk } from '@/lib/caja/mail'
 import { CampoMail } from '@/components/caja/CampoMail'
 import { useEsMovil } from '@/lib/caja/movil'
 import { anotarError, escucharErrores } from '@/lib/errores/anotar'
+import { useVentana } from '@/lib/ventana'
+import { marcaDeCaja } from '@/lib/caja/marcas.core.js'
 import { MARCA_CAJA, marcaParaPOS, storeCaja, useMarcaDeLaUrl, usarMarcaCaja } from '@/lib/caja/marca'
 import {
   buscarNombre,
@@ -2558,6 +2560,7 @@ export function CajaPOS() {
   useEffect(() => {
     if (marca !== quiere) setMarca(quiere as Marca)
   }, [marca, quiere, setMarca])
+  useVentana(`Caja ${marcaDeCaja(quiere)?.nombre ?? ''}`.trim(), 'caja')
   if (marca !== quiere) return <div style={{ minHeight: '100vh', background: color.bg, padding: space[4], color: color.mut }}>Abriendo la caja…</div>
   usarMarcaCaja(quiere)
   return <POS key={quiere} />
