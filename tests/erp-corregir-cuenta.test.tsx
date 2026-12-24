@@ -20,6 +20,7 @@ const ficha = {
 vi.mock('@/lib/erp/cliente', () => ({
   leerPermisos: async () => ({ permisos: {} }),
   leerFichaDeVenta: async () => ficha,
+  leerTicketDeVenta: async () => ({ cajaVenta: null }),
   leerExtraDeVenta: async () => ({
     clienteGn: null, gnNumero: null, gnEstado: null, clienteId: null, vendedor: null, entrega: null, facturar: null, tn: null, facturas: [], cuentas: [], ediciones: [], notas: [], nota: null, motor: null, cobros,
     rutas: [], cuentasReales: [{ id: 'r-areben', titular: 'areben', nombre: 'Cuenta Corriente', banco: 'Mercado Pago' }, { id: 'r-bruno', titular: 'bruno', nombre: 'Caja de Ahorro', banco: 'Naranja X' }],
