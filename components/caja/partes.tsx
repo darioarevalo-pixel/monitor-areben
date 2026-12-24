@@ -12,7 +12,9 @@ import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { porFormaDePago } from '@/lib/caja/cierre.core.js'
 import { MARCA_CAJA, storeCaja } from '@/lib/caja/marca'
 import { codigoArqueo } from '@/lib/caja/arqueo.core.js'
-import { DOMINIOS_MAIL, completarMail, mailOk } from '@/lib/caja/mail'
+import { TicketPorMail } from './TicketPorMail'
+import { sePuedeEnviarTicket } from '@/lib/caja/ticket-mail.core.js'
+import { enviarTicketDeVenta, type TicketEnviado } from '@/lib/caja/cliente'
 import { imprimirCierre, numeroProvisorio, plata, plataConSigno, type DatosCierre, type LogoTicket } from '@/lib/caja/ticket'
 import { EsperaTransferencia, hora, textoDiferenciaPago } from '@/components/caja/EsperaTransferencia'
 import { parteDe } from '@/lib/caja/conjuntos.core.js'
@@ -1095,9 +1097,10 @@ function Anuladas({ donde, lista }: { donde: string; lista: NonNullable<ResumenT
 const numeroDeVenta = (v: Venta) => (numeroDeLaVenta(v) != null ? `#${numeroDeLaVenta(v)}` : `Provisoria ${numeroProvisorio(v.id)}`)
 
 /** El resumen de una venta (Bruno, 12-oct): qué se llevó, cómo pagó y quién la cobró, para identificarla rápido. */
-function ResumenVenta({ venta: v, nombreCuenta, onVolver, onImprimir, onTicketCambio, onFacturar }: { venta: Venta; nombreCuenta: (id: number) => string; onVolver: () => void; onImprimir?: () => void; onTicketCambio?: () => void; onFacturar?: () => void }) {
+function ResumenVenta({ venta: v, nombreCuenta, onVolver, onEnviado, onImprimir, onTicketCambio, onFacturar }: { venta: Venta; nombreCuenta: (id: number) => string; onVolver: () => void; onEnviado: (r: TicketEnviado) => void; onImprimir?: () => void; onTicketCambio?: () => void; onFacturar?: () => void }) {
   const e = estadoDeVenta(v)
   const marcas = marcasDe(v)
+  const conMail = sePuedeEnviarTicket(v)
   const fila: React.CSSProperties = { display: 'flex', gap: space[3], justifyContent: 'space-between', fontSize: font.base }
   const der: React.CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }
   return (
@@ -1166,9 +1169,10 @@ function ResumenVenta({ venta: v, nombreCuenta, onVolver, onImprimir, onTicketCa
       </div>
       <div style={{ display: 'grid', gap: 2, fontSize: font.sm, color: color.ink2 }}>
         <span>Cobró: {v.usuario ?? '—'}</span>
-        {v.email && <span>Mail de la clienta: {v.email}</span>}
+        {v.email && !conMail && <span>Mail de la clienta: {v.email}</span>}
         {marcas.length > 0 && <span style={{ color: color.warningInk }}>{marcas.join(' · ')}</span>}
       </div>
+      {conMail && <TicketPorMail venta={v} enviar={(email, reenvio) => enviarTicketDeVenta(v.id, email, reenvio)} onEnviado={onEnviado} />}
     </div>
   )
 }
@@ -1285,6 +1289,7 @@ export function VentasDelTurno({ nombreCuenta, onImprimir, onTicketCambio, onFac
           venta={viendo}
           nombreCuenta={nombreCuenta}
           onVolver={() => setViendo(null)}
+          onEnviado={(r) => { setViendo({ ...viendo, ...r }); setVentas((l) => l && l.map((x) => (x.id === viendo.id ? { ...x, ...r } : x))) }}
           onImprimir={onImprimir && conTicket(viendo) ? () => onImprimir(viendo) : undefined}
           onTicketCambio={onTicketCambio && conTicket(viendo) ? () => onTicketCambio(viendo) : undefined}
           onFacturar={onFacturar && viendo.estado === 'en_erp' ? () => onFacturar(viendo) : undefined}
@@ -1503,32 +1508,6 @@ export function TransferenciasEnEspera({ ventas, onCambio }: { ventas: Venta[]; 
  * Un descuento a mano: % o $ (Bruno, 4-oct). Vacío = sin descuento. El tope (⛔ más que el importe)
  * lo pone el núcleo, y la pantalla muestra su error.
  */
-/**
- * El mail del ticket con los botones de dominio (Bruno, 13-oct: «para simplificar la carga»). Lo usan el
- * pie del pedido y el cobro: un mail a medio escribir apaga «Finalizar venta» / «Validar transferencia», y
- * en el cobro se corrige ahí mismo o se cobra «Sin mail» (⛔ hay que volver al pedido).
- */
-export function CampoMail({ valor, onCambio, sinMail = false }: { valor: string; onCambio: (m: string) => void; /** El botón «Sin mail» (el cobro). */ sinMail?: boolean }) {
-  const ok = mailOk(valor)
-  return (
-    <div style={{ display: 'grid', gap: space[1] }}>
-      <Input type="email" autoComplete="off" spellCheck={false} value={valor} invalid={!ok} onChange={(e) => onCambio(e.target.value)} placeholder="nombre@mail.com" />
-      <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>
-        {DOMINIOS_MAIL.map((d) => (
-          <Button key={d} variant="outline" size="sm" onClick={() => onCambio(completarMail(valor, d))}>
-            @{d}
-          </Button>
-        ))}
-        {sinMail && valor.trim() && (
-          <Button variant="ghost" size="sm" onClick={() => onCambio('')}>
-            Sin mail
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
 export function CampoRebaja({ valor, onCambio, chico = false }: { valor: Rebaja | null; onCambio: (rb: Rebaja | null) => void; /** El del renglón del pedido: más angosto. */ chico?: boolean }) {
   const [texto, setTexto] = useState<string | null>(null)
   // Robustez (11-oct): el %/$ se elige ANTES de escribir. Arrancaba apagado y 5000 se tomaba como 5000 %.

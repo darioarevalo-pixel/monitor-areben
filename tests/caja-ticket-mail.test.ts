@@ -3,7 +3,7 @@
 // 🔑 El oráculo es el ticket de papel de la venta real #30049 (4-oct-2026): accesorio de $4.990 en
 // Efectivo, paga con $5.000 ⇒ descuento $748,50, redondeo −$41,50, total $4.200, vuelto $800.
 import { describe, it, expect } from 'vitest'
-import { ticketParaMail, estadoDeRespuesta, mandarTicket, talleVisible } from '../lib/caja/ticket-mail.core.js'
+import { enviarTicketA, sePuedeEnviarTicket, ticketEnviadoA, ticketParaMail, estadoDeRespuesta, mandarTicket, talleVisible } from '../lib/caja/ticket-mail.core.js'
 import { REGLAS_INICIALES } from '../lib/caja/core.core.js'
 
 const V30049 = {
@@ -172,5 +172,53 @@ describe('mandarTicket', () => {
     expect(await mandarTicket(V30049, { sb, fetch, url: undefined, key: 'k' })).toBeNull()
     expect(llamadas).toBe(0)
     expect(updates).toHaveLength(0)
+  })
+})
+
+describe('enviarTicketA: «Enviar» y «Reenviar» de una venta ya cobrada (#ded54b58)', () => {
+  const TOQUE = '11111111-2222-4333-8444-555555555555'
+  const V = { ...V30049, email: null, ticket_mail: null }
+  const con = (status: number, body: unknown) => {
+    const { sb, updates } = sbFalso()
+    const cuerpos: Array<Record<string, unknown>> = []
+    const fetch = (async (_: string, init: RequestInit) => { cuerpos.push(JSON.parse(String(init.body))); return new Response(JSON.stringify(body), { status }) }) as unknown as typeof globalThis.fetch
+    return { updates, cuerpos, dep: { sb, fetch, url: 'https://m.test', key: 'k' } }
+  }
+  const bien = { encolado: true, runId: 'r1', reenvio: TOQUE }
+
+  it('una venta sin mail: sale con el mail escrito y la venta se queda con él', async () => {
+    const { updates, cuerpos, dep } = con(200, bien)
+    expect(await enviarTicketA(V, { email: ' Clienta@Gmail.com ', reenvio: TOQUE }, dep)).toEqual({ ok: true, email: 'clienta@gmail.com', ticket_mail: 'encolado' })
+    expect(cuerpos[0]).toMatchObject({ email: 'clienta@gmail.com', reenvio: TOQUE, ticket: { ventaId: V.id, total: 4200 } })
+    expect(updates).toEqual([{ cambios: { email: 'clienta@gmail.com', ticket_mail: 'encolado' }, id: V.id }])
+  })
+  it('el doble clic (el mailer ya tenía ESE toque) es el mismo envío, ⛔ un error', async () => {
+    const { dep } = con(200, { encolado: false, motivo: 'ya estaba encolado', runId: 'r1', reenvio: TOQUE })
+    expect(await enviarTicketA(V, { email: 'a@b.com', reenvio: TOQUE }, dep)).toMatchObject({ ok: true })
+  })
+  it.each([
+    ['un mailer sin publicar, que ⛔ entiende el reenvío', 200, { encolado: false, motivo: 'ya estaba encolado', runId: 'r1' }, 'Todavía no disponible.'],
+    ['la marca sin el mail prendido', 200, { encolado: false, motivo: 'la marca no tiene la automation del ticket activa', reenvio: TOQUE }, 'Todavía no disponible.'],
+    ['la casilla rebotó', 200, { encolado: false, motivo: 'rebotado', reenvio: TOQUE }, 'Ese mail no recibe.'],
+    ['el mailer caído', 500, null, 'No se pudo enviar: volvé a intentar.'],
+  ])('%s ⇒ lo dice y la venta ⛔ cambia', async (_, status, body, error) => {
+    const { updates, dep } = con(status, body)
+    expect(await enviarTicketA({ ...V, email: 'vieja@b.com', ticket_mail: 'encolado' }, { email: 'a@b.com', reenvio: TOQUE }, dep)).toMatchObject({ ok: false, error })
+    expect(updates).toHaveLength(0)
+  })
+  it('mail mal escrito, sin toque, sin cobrar o de Stunned ⇒ ⛔ le pide nada al mailer', async () => {
+    const { cuerpos, dep } = con(200, bien)
+    const stunned = { ...V, destino: 'erp', estado: 'en_erp', renglones: V.renglones.map((r) => ({ ...r, linea: 'stunned' })) }
+    for (const [v, p] of [[V, { email: 'ana@', reenvio: TOQUE }], [V, { email: 'a@b.com', reenvio: 'x' }], [{ ...V, estado: 'esperando_pago' }, { email: 'a@b.com', reenvio: TOQUE }], [stunned, { email: 'a@b.com', reenvio: TOQUE }]] as const) {
+      expect(await enviarTicketA(v, p, dep)).toMatchObject({ ok: false })
+    }
+    expect(cuerpos).toHaveLength(0)
+    expect(sePuedeEnviarTicket(stunned)).toBe(false)
+    expect(sePuedeEnviarTicket(V)).toBe(true)
+  })
+  it('«a qué mail salió»: sólo si salió', () => {
+    expect(ticketEnviadoA({ email: 'a@b.com', ticket_mail: 'encolado' })).toBe('a@b.com')
+    expect(ticketEnviadoA({ email: 'a@b.com', ticket_mail: 'error: 500' })).toBeNull()
+    expect(ticketEnviadoA({ email: 'a@b.com', ticket_mail: null })).toBeNull()
   })
 })
