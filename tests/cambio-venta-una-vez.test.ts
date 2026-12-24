@@ -54,3 +54,21 @@ describe('Cambio · lo ya cambiado desde la copia cuenta', () => {
     expect(repartirCopia([l('a', 1)], new Map()).size).toBe(0)
   })
 })
+
+describe('Ficha · lo cambiado desde la copia', () => {
+  const sb = (enlace: object, cambios: object[]) => { const vistos: string[] = []; const c: Record<string, unknown> = {}
+    Object.assign(c, { select: () => c, limit: async () => ({ data: cambios, error: null }), maybeSingle: async () => ({ data: enlace, error: null }), eq: (k: string, v: string) => { vistos.push(`${k}=${v}`); return c } })
+    return { vistos, from: () => c } }
+  const f = { id: 'v', tipo: 'venta', prueba: false, marca: 'zattia', lineas: [] }
+  it('busca por `gn_sale_id` en la historia y ⛔ abre el motor si nadie cambió desde la copia', async () => {
+    const { cambiadoPorCopia } = await import('@/api/_erp.js')
+    const b = sb({ gn_sale_id: 6, id_espejo: 1000030408 }, [])
+    expect((await cambiadoPorCopia(b as never, f, new Map())).size).toBe(0)
+    expect(b.vistos).toContain('detalle->cambio_de->>gn_venta=6')
+  })
+  it('un cambio o una de prueba ⛔ se miran', async () => {
+    const { cambiadoPorCopia } = await import('@/api/_erp.js')
+    const b = sb({}, [])
+    expect((await cambiadoPorCopia(b as never, { ...f, prueba: true }, new Map())).size + b.vistos.length).toBe(0)
+  })
+})

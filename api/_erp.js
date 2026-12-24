@@ -924,7 +924,9 @@ export async function fichaDeVenta({ marca, id, deCaja = false }) {
   if (devueltas.data) devueltas.data = devueltas.data.filter((x) => deEsta.has(x.linea_origen_id))
   // Lo cambiado desde su copia del sistema anterior (`cambio_de.gn_venta`) también cuenta: esos cambios ⛔ apuntan a la línea.
   const cambiadas = cambiadasDe(devueltas.data)
-  for (const [id, n] of await cambiadoPorCopia(sb, f, cambiadas)) cambiadas.set(id, (cambiadas.get(id) || 0) + n)
+  // Es para mostrar: si ⛔ se puede leer, la ficha abre igual y el freno está al registrar (`frenoDeLaCopia`).
+  const deLaCopia = await cambiadoPorCopia(sb, f, cambiadas).catch((e) => { console.error('[cambiado desde la copia]', e?.message); return new Map() })
+  for (const [id, n] of deLaCopia) cambiadas.set(id, (cambiadas.get(id) || 0) + n)
   // Los TOTALES de sus comprobantes (base de facturación): si las NC ya acreditan la factura entera, ⛔ se ofrece otra.
   const ids = (f.facturas || []).map((x) => x.factura_id).filter(Boolean)
   const montos = new Map()
@@ -957,7 +959,7 @@ async function renglonesDeLaCaja(sb, v) {
 }
 
 /** Lo ya cambiado desde la copia de una venta en el sistema anterior, por línea. Sin cambios así (casi siempre) ⛔ abre el motor. */
-async function cambiadoPorCopia(sb, v, cambiadas) {
+export async function cambiadoPorCopia(sb, v, cambiadas) {
   if (v.prueba || v.tipo !== 'venta') return new Map()
   // `venta_ficha` ⛔ trae `id_espejo`.
   const enlace = await sb.from('venta').select('id_espejo, gn_sale_id').eq('id', v.id).maybeSingle()
