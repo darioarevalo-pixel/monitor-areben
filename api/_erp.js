@@ -132,6 +132,8 @@ import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 import { medioDeCuenta } from '../lib/caja/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
 import { cortesDeCaja } from './_caja-corte.js'
+import { enviarTicketA } from '../lib/caja/ticket-mail.core.js'
+import { COLUMNAS_VENTA } from '../lib/caja/enviar.core.js'
 import { conjuntosDeCaja } from './_caja-motor.js'
 import { detalleDeConjuntos, exigirConjuntos, piezasSueltas, tallesDeParte } from '../lib/caja/conjuntos.core.js'
 import { cuentasDe, pagosDelDia, usosDe } from './_pagos-recibidos.js'
@@ -972,11 +974,31 @@ export async function ticketDeVentaErp({ marca, id }) {
   if (!v) return { status: 404, error: 'La venta no existe.' }
   let cajaVenta = null
   if (v.origen === 'caja' && v.tipo === 'venta' && /^[0-9a-f-]{36}$/i.test(String(v.origen_ref || ''))) {
-    const r = await sb.from('caja_venta').select('id, estado, renglones, pagos, subtotal, total, paga_con, email, gn_number, erp_numero, destino, creada_en').eq('id', v.origen_ref).maybeSingle()
+    const r = await sb.from('caja_venta').select('id, store, estado, renglones, pagos, subtotal, total, paga_con, email, ticket_mail, gn_number, erp_numero, destino, creada_en').eq('id', v.origen_ref).maybeSingle()
     if (r.error) throw new Error(`caja_venta: ${r.error.message}`)
     cajaVenta = r.data
   }
   return { cajaVenta, cambioDe: v.tipo === 'cambio' ? (v.detalle && v.detalle.cambio_de) || null : null }
+}
+
+/**
+ * ✉️ Enviar o reenviar por mail el ticket desde la ficha de la venta (Bruno 24-dic, #ded54b58): el MISMO envío que Ventas de la Caja.
+ * Sólo la venta de la Caja lo tiene: la de Tienda Nube recibe los mails de la tienda. `id`: el de la venta de Areben Gestión.
+ */
+export async function enviarTicketErp({ marca, id, email, reenvio }, deps = {}) {
+  if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
+  if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) return { status: 400, error: 'Venta inválida' }
+  const { url, key } = deps.sb ? {} : cfgDeMarca(marca)
+  const sb = deps.sb || createClient(url, key)
+  const { data: v, error } = await sb.from('venta').select('id, tipo, origen, origen_ref, estado').eq('id', id).maybeSingle()
+  if (error) throw new Error(`venta: ${error.message}`)
+  if (!v) return { status: 404, error: 'La venta no existe.' }
+  if (v.origen !== 'caja' || v.tipo !== 'venta' || v.estado === 'anulada') return { status: 409, error: 'Esta venta no tiene ticket por mail.' }
+  const c = await sb.from('caja_venta').select(COLUMNAS_VENTA).eq('id', v.origen_ref).maybeSingle()
+  if (c.error) throw new Error(`caja_venta: ${c.error.message}`)
+  if (!c.data) return { status: 404, error: 'La venta no existe.' }
+  const r = await enviarTicketA(c.data, { email, reenvio }, { sb, ...(deps.mailer || { url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }) })
+  return r.ok ? { email: r.email, ticket_mail: r.ticket_mail } : { status: r.status, error: r.error }
 }
 
 /** El estado del pedido de Mercado Libre de una venta `ml:<pack u orden>`, con la regla del motor (`estadoDeLogisticaML`). */
@@ -3077,6 +3099,10 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 
+    if (req.method === 'POST' && body.accion === 'ticket-enviar') {
+      const r = await enviarTicketErp({ marca: String(body.marca || ''), id: body.id, email: body.email, reenvio: body.reenvio })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
     if (req.method === 'GET' && req.query.vista === 'ticket') {
       const r = await ticketDeVentaErp({ marca: String(req.query.marca || ''), id: req.query.id })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
