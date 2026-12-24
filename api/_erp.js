@@ -128,6 +128,7 @@ import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, ultimaFacturaAtada, claveDeRefactura, vivasYAcreditadas, puedeRefacturar } from '../lib/erp/factura.core.js'
 import { cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
 import { cuentaRealDe, mailAlerta, pasoLaEspera, titularDe } from '../lib/caja/otra-cuenta.core.js'
+import { pagosSinCajaGerencia } from '../lib/caja/motor.core.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 import { medioDeCuenta } from '../lib/caja/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
@@ -1385,6 +1386,8 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       }
       cobrado = { ...cobrado, pagos: cobrado.pagos.map((p) => (p.cuenta === 'saldo' ? { ...p, cuenta: cs.id } : p)) }
     }
+    // «ERP sin CG» (Bruno, 10-nov), como la venta: va al final, con la cuenta real de «Cambiar cuenta» ya puesta.
+    cobrado = { ...cobrado, pagos: pagosSinCajaGerencia(cobrado.pagos, reglas) }
     const r = await registrarCambio(db, {
       origen: 'caja', origen_ref: c.id, marca: marcaVenta, usuario: usuario || 'erp', prueba, deposito: 'local',
       ...(c.modo === 'erp' ? { venta_original_id: c.ventaId } : {}),
