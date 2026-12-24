@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { baseFacturacion } from './_facturacion.js'
-import { rangoDeDias } from '../lib/erp/venta.core.js'
+import { cuentasParaElegir, rangoDeDias } from '../lib/erp/venta.core.js'
 import { chequeDelCobro } from './_erp-cheques.js'
 import { armarFila, busquedaDelServidor, cruzaConGn, etapaDePedido, ventasDeTnSinNombre } from '../lib/erp/ventas-lista.core.js'
 import { cortesDeCaja } from './_caja-corte.js'
@@ -528,6 +528,11 @@ export async function corregirMedioErp({ marca, body, usuario, sinPin = false },
   if (body.sinPago === true) pedido.sin_pago = true
   const correr = deps.db ? (fn) => fn(deps.db) : (fn) => conPg(marca, fn)
   return correr(async (db) => {
+    // Una transferencia ⛔ termina en «Areben · Efectivo» (Bruno 24-dic: «no hay ningun caso, sacala»).
+    if (medio === 'transferencia' && pedido.cuenta_real) {
+      const { rows } = await db.query('select banco, nombre from cuenta_real where id = $1', [pedido.cuenta_real])
+      if (rows.length && !cuentasParaElegir(rows, medio).length) return { status: 400, error: 'Esa cuenta no recibe transferencias.' }
+    }
     // El pago, ANTES del PIN: un pago que ya es de otra venta ⛔ gasta un intento.
     if (body.pagoMp) {
       const p = await pagoDelCobro(db, m, { marca, body }, deps)

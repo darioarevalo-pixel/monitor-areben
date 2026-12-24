@@ -15,6 +15,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { AjusteDeCaja } from './AjusteDeCaja'
+import { avisoSinAjustar } from '@/lib/erp/ajuste-cierre.core.js'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import {
   buscarPrendas, corregirCobroDeCambio, corregirDescuentoDeVenta, corregirPrecioDeVenta, corregirProductosDeVenta, editarVentaErp, guardarNotaDeVenta, leerExtraDeVenta, leerFichaDeVenta, leerPrecioDeProducto,
@@ -275,8 +277,8 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
         ]
         if (cambiaDescuento) await corregirDescuentoDeVenta(marca, fila.id, { ref: `${fila.id}:descuento:${s0}`, motivo: m, forma: formaOn, venta: aMano(desc), lineas: lineasDesc.map((x) => ({ n: x.n, descuento: aMano(x.desc) })), promosApagadas: promosOff })
         if (sacar.length || agregar.length) await corregirProductosDeVenta(marca, fila.id, { motivo: m, ref: `${fila.id}:editar:${s0}`, ...(encargada ? { encargada } : {}), sacar, agregar })
-        if (recobra && cc) await corregirCobroDeCambio(marca, fila.id, { ref: `${fila.id}:cobro:${s0}`, medio, bonificacion, motivo: m, ...(encargada ? { encargada } : {}) })
-        aviso = recobra ? `Cambio ${fila.ref}: cobro de ${plata(cobroNuevo ?? 0)}.` : `Venta ${fila.ref} corregida.`
+        const cobro = recobra && cc ? await corregirCobroDeCambio(marca, fila.id, { ref: `${fila.id}:cobro:${s0}`, medio, bonificacion, motivo: m, ...(encargada ? { encargada } : {}) }) : null
+        aviso = recobra ? `Cambio ${fila.ref}: cobro de ${plata(cobroNuevo ?? 0)}.${avisoSinAjustar(cobro?.cajas)}` : `Venta ${fila.ref} corregida.`
       }
       onHecho(aviso || 'Cambios guardados.')
     } catch (e) {
@@ -464,9 +466,10 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
             {bonificacion > 0 && <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="regalo" c="ic14" />Bonificación</span><span className="num">− {plata(bonificacion)}</span></div>}
             <div className="dr" style={{ fontWeight: 700, fontSize: 15 }}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k={medio === 'efectivo' ? 'billete' : medio === 'transferencia' ? 'banco' : 'tarjeta'} c="ic14" />{NOMBRE_MEDIO[medio]}</span>
               <span className="num">{cobroNuevo != null && Math.abs(cobroNuevo - cobrado) > 0.01 ? <><s style={{ color: 'var(--mo-mut2)', fontWeight: 500 }}>{plata(cobrado)}</s> → </> : null}{cobroNuevo == null ? '—' : plata(cobroNuevo)}</span></div>
-            {cc0?.caja && medio === 'efectivo' && cobroNuevo != null && Math.abs(cobroNuevo - cobrado) > 0.01 && (
+            {cc0?.caja && (cc0.caja.abierta || !extra.cierre) && medio === 'efectivo' && cobroNuevo != null && Math.abs(cobroNuevo - cobrado) > 0.01 && (
               <div className="dr"><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><I k="caja" c="ic14" />Caja {cc0.caja.codigo}{!cc0.caja.abierta && <span className="pill t-ne">Cerrada · se recalcula</span>}</span><span className="num">{plata(cobrado)} → {plata(cobroNuevo)}</span></div>
             )}
+            <AjusteDeCaja cierre={extra.cierre} efectivo={cc0 && medio === 'efectivo' ? cobroNuevo : null} />
           </div>}
           {tocaPlata && (pidePin
             ? <Encargada marca={marca} persona={persona} setPersona={setPersona} pin={pin} setPin={setPin}><label style={{ flex: 1, minWidth: 180 }}><span className="lbl">Motivo</span><span className="campo chico"><input value={motivo} maxLength={200} autoComplete="off" onChange={(e) => setMotivo(e.target.value)} /></span></label></Encargada>

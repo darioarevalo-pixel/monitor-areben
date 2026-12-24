@@ -319,8 +319,13 @@ export type DevolucionDeVenta = {
 }
 
 /** Lo que devuelve «Cancelar venta» (`api/_erp-cancelar.js`). */
+/** La caja cerrada que movió una corrección (Bruno 24-dic): `ajustada: false` = quedó «Sin ajustar». */
+export type CajaAjustada = { codigo: string; ajustada: boolean }
 export type CancelacionHecha = {
   ok: true
+  cajas?: CajaAjustada[]
+  /** La plata salió de la caja de hoy: la salida cargada, o la que ⛔ se pudo cargar. */
+  salida?: number; salidaSinCargar?: number
   vuelta: Vuelta
   devolucion: { forma: string; monto: number; pagos: Array<{ medio: string | null; monto: number }> } | null
   saldo: number | null
@@ -334,7 +339,7 @@ export type CancelacionHecha = {
   tiendaNube: boolean
 }
 
-export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; devolucion: { forma: 'plata' | 'saldo' }; cliente?: { doc: string; nombre: string } }) =>
+export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; devolucion: { forma: 'plata' | 'saldo' }; /** Una venta en efectivo de una caja ya cerrada: ¿salió plata de la caja de hoy? (Bruno 24-dic) */ cajaDeHoy?: boolean; cliente?: { doc: string; nombre: string } }) =>
   pedir<CancelacionHecha>(post({ accion: 'cancelar', marca, ...x }), '', 'No se pudo cancelar.')
 
 export const registrarDevolucion = (marca: MarcaErp, ventaId: string) =>
@@ -716,6 +721,8 @@ export type ExtraDeVenta = {
   cobros?: CobroACorregir[]
   /** La plata de un cambio de la Caja (Bruno 21-dic); ⛔ viene = no es un cambio de la Caja o el servidor todavía ⛔ la manda. */
   cobroCambio?: CobroDeCambio | null
+  /** La caja donde entró la plata de la venta, para ajustar su cierre (Bruno 24-dic); ⛔ viene = no es de una caja. */
+  cierre?: CierreDeVenta | null
   /** Los cobros corregidos a Transferencia (sql/134): su pago de Mercado Pago, o `null` si se corrigió «Sin pago». */
   pagosMp?: PagoDeCobro[]
   /** ¿Es una venta de la Caja? (con `descuentos`). */
@@ -768,11 +775,11 @@ export const corregirProductosDeVenta = (marca: MarcaErp, ventaId: string, c: Pr
     post({ accion: 'corregir-productos', marca, ventaId, ...c }), '', 'No se pudieron corregir los productos.')
 export type MedioCorregido = { medio_antes: string; medio_despues: string; cuenta_antes: string; cuenta_despues: string; monto: number; comision_despues: number | null }
 export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string; pagoMp?: string; sinPago?: boolean; encargada?: { persona: string; pin: string } }) =>
-  pedir<{ ok: true; correccion: MedioCorregido; avisos: string[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
+  pedir<{ ok: true; correccion: MedioCorregido; avisos: string[]; cajas?: CajaAjustada[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
 export type MontoCorregido = { monto_antes: number; monto_despues: number; cuenta: string | null }
 /** Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): el precio se corrige aparte. */
 export const corregirMontoDeVenta = (marca: MarcaErp, ventaId: string, c: { monto: number; motivo: string; pagoId?: string }) =>
-  pedir<{ ok: true; correccion: MontoCorregido }>(post({ accion: 'corregir-monto', marca, ventaId, ...c }), '', 'No se pudo corregir el monto.')
+  pedir<{ ok: true; correccion: MontoCorregido; cajas?: CajaAjustada[] }>(post({ accion: 'corregir-monto', marca, ventaId, ...c }), '', 'No se pudo corregir el monto.')
 export const guardarNotaDeVenta = (marca: MarcaErp, ventaId: string, texto: string, reemplazaId: string | null) =>
   pedir<{ ok: true }>(post({ accion: 'nota-venta', marca, ventaId, texto, reemplazaId }), '', 'No se pudo guardar la nota.')
 export const cobrarVentaErp = (marca: MarcaErp, c: { ventaId: string; clienteId: string; linea: string; monto: number; saldo: number; cuenta: string; cuentaReal?: string; canal: string | null; fecha: string; ref: string; prueba: boolean; cheque?: ChequeACobrar }) =>
@@ -974,6 +981,7 @@ export type RutaDeCobroLeida = { marca: string; canal: string; medio: string; cu
  * cobros vigentes, lo que se lleva (el % de la forma de pago depende de la prenda) y las reglas de la Caja (el MISMO cálculo que cobró).
  * `caja`: la caja (turno) del cambio; si ya cerró, se recalcula.
  */
+export type CierreDeVenta = import('./ajuste-cierre.core.js').CierreDeVenta
 export type CobroDeCambio = {
   diferencia: number
   bonificacion: number
@@ -984,7 +992,7 @@ export type CobroDeCambio = {
   caja: { codigo: string | null; abierta: boolean } | null
 }
 export const corregirCobroDeCambio = (marca: MarcaErp, ventaId: string, c: { ref: string; medio: string | null; bonificacion: number; motivo: string; encargada?: { persona: string; pin: string } }) =>
-  pedir<{ ok: true; monto: number }>(post({ accion: 'corregir-cobro-cambio', marca, ventaId, ...c }), '', 'No se pudo corregir el cobro.')
+  pedir<{ ok: true; monto: number; cajas?: CajaAjustada[] }>(post({ accion: 'corregir-cobro-cambio', marca, ventaId, ...c }), '', 'No se pudo corregir el cobro.')
 /** Un descuento a mano, como el de la Caja (`CampoRebaja`): en % o en $. */
 export type DescuentoAMano = { tipo: 'pct' | 'pesos'; valor: number }
 /** Un producto con sus descuentos, como lo arma `estadoDeDescuentos`. */
