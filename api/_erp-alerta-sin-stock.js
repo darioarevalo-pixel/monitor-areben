@@ -2,13 +2,14 @@
  * LA «ALERTA DE STOCK» DE UN PRODUCTO QUE FALTÓ (Bruno 13-dic, «Cambiar producto»; 14-dic, «Cancelar» con «Sin stock»: «si igual que
  * cambiar producto»). ⛔ Archivo `_`: NO es una ruta. La usan `api/_erp-cambio-tn.js` y `api/_erp-cancelar.js`: UNA sola forma.
  *
- * Después del ajuste «Sin stock», si al producto le quedan unidades en CUALQUIER ubicación (menos el depósito mayorista) ⇒ una fila en
+ * Después del ajuste «Sin stock», si al producto le quedan unidades en CUALQUIER ubicación (menos el depósito mayorista y Exhibición) ⇒ una fila en
  * Alertas (`alertaDeCambio`) y la tarea de Lorena en la Agenda (`tareasDeAgenda`). Si falla, ⛔ deshace nada: lo hecho ya está; se
  * devuelve `{ error }` para decirlo.
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { alertaDeCambio, claveStock } from '../lib/alertas/stock-cambio.core.js'
+import { vendeDesde } from '../lib/erp/stock.core.js'
 
 /**
  * @param {{ marca: string, linea: string, deposito: string, items: Array<{ product_id: any, size_id: any, nombre?: string|null }>,
@@ -25,7 +26,7 @@ export async function alertasSinStock({ marca, linea, deposito, items, pedido, v
       for (const s of items) {
         const rows = (await pg.query(`select deposito, sum(cantidad)::int as n from stock_movimiento where linea = $1 and product_id = $2 and size_id = $3 group by deposito`, [linea, s.product_id, s.size_id])).rows
         const [v] = (await pg.query('select sku from variante where product_id = $1 and size_id = $2 limit 1', [s.product_id, s.size_id])).rows
-        out.push({ ...s, sku: v?.sku ?? null, quedan: Object.fromEntries(rows.filter((r) => r.deposito !== 'deposito_mayorista').map((r) => [r.deposito, Number(r.n)])) })
+        out.push({ ...s, sku: v?.sku ?? null, quedan: Object.fromEntries(rows.filter((r) => r.deposito !== 'deposito_mayorista' && vendeDesde(r.deposito)).map((r) => [r.deposito, Number(r.n)])) })
       }
       return out
     })

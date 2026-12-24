@@ -26,7 +26,7 @@ import { filtrar as filtrarProductos } from '@/lib/erp/productos-lista.core.js'
 import {
   VISTAS, VISTA_INICIAL, alternarColumna, columnasDe, contarVistas, filtrar, moverColumna, normalizarPrefs, ordenar, resumen,
 } from '@/lib/erp/stock-lista.core.js'
-import { NOMBRE_TIPO } from '@/lib/erp/stock.core.js'
+import { NOMBRE_TIPO, vendeDesde } from '@/lib/erp/stock.core.js'
 import { guardarPrefsDeLista, leerPrefsDeLista } from '@/lib/erp/lista-prefs'
 import { diaArgentino } from '@/lib/envios/portal.core.js'
 import { type PrendaAbierta } from './FichaPrenda'
@@ -265,7 +265,7 @@ export function StockErp({ pedida = null, ajustar, irA, abrirARecibir = false }:
       {ventana && datos && (
         <VentanaPedidoCancelado
           key={`${ventana.pedido.tienda}/${ventana.pedido.tn_id}/${ventana.accion}`} marca={marca} pedido={ventana.pedido} accion={ventana.accion}
-          filas={datos.filas} depositos={datos.depositos} usuario={usuario} onCerrar={() => setVentana(null)}
+          filas={datos.filas} depositos={datos.depositos.filter(vendeDesde)} usuario={usuario} onCerrar={() => setVentana(null)}
           onHecho={(m) => { setVentana(null); setHecho(m); setVuelta((n) => n + 1) }}
         />
       )}
@@ -273,7 +273,7 @@ export function StockErp({ pedida = null, ajustar, irA, abrirARecibir = false }:
       {ventanaVuelta && datos && (
         <VentanaARecibir
           key={`${ventanaVuelta.venta.id}/${ventanaVuelta.accion}`} marca={marca} venta={ventanaVuelta.venta} accion={ventanaVuelta.accion}
-          depositos={datos.depositos} usuario={usuario} onCerrar={() => setVentanaVuelta(null)}
+          depositos={datos.depositos.filter(vendeDesde)} usuario={usuario} onCerrar={() => setVentanaVuelta(null)}
           onHecho={(m) => { setVentanaVuelta(null); setHecho(m); setVuelta((n) => n + 1) }}
         />
       )}
