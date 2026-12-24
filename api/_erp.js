@@ -163,7 +163,7 @@ import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarC
 import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { alDepositoDe, conRetiros, frenoDelRetiro, ventaDelCB } from './_erp-retiro-local.js'
-import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, veRetiro } from '../lib/erp/cambio-envio.core.js'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, ventaFueraDePlazo, veRetiro } from '../lib/erp/cambio-envio.core.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
 import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_erp-redespacho.js'
 import { veRedespacho } from '../lib/erp/redespacho.core.js'
@@ -1263,7 +1263,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
   // Zattia desde su corte. Lo decide `marcaDelCambio` adentro, con la línea del PRODUCTO.
   // Sin ticket, el PIN de la encargada se verifica ACÁ (⛔ un `autoriza` armado en el navegador), antes de abrir el cambio.
   let autoriza = null
-  if (c.modo === 'sin_ticket' || c.desestimar || c.bonificar) {
+  if (c.modo === 'sin_ticket' || c.desestimar || c.bonificar || c.fueraDePlazo) {
     const a = await autorizarConPin({ marca, persona: c.pin.persona, pin: c.pin.pin }, { conMotor })
     if (!a.autoriza) return { status: a.status || 403, error: a.error || 'PIN incorrecto' }
     autoriza = a.autoriza
@@ -1284,7 +1284,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     // La venta que se cambia manda la MARCA y el `prueba` del cambio (el motor ⛔ cambia una de prueba con uno real ni
     // al revés, ni entre marcas). Stunned vive en la base de Zattia con marca `stunned`: mandar la de la Caja daba OTRA_MARCA.
     // El suelto es de la línea de sus productos, permitido si esa línea cortó, y REAL (`prueba: false`): ⛔ una llave.
-    let marcaVenta, prueba, devueltas, diferencia, original_gn = null
+    let marcaVenta, prueba, devueltas, diferencia, original_gn = null, fechaGn = null
     if (c.modo === 'erp') {
       const [orig] = (await db.query('select prueba, marca, origen, gn_sale_id from venta where id = $1', [c.ventaId])).rows
       marcaVenta = orig ? orig.marca : marca
@@ -1345,6 +1345,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
           devueltas.push({ product_id: d.product_id, size_id: d.size_id, sku: l.sku, cantidad: d.cantidad, precio: l.precio })
           lineasDevueltas.push(l.linea)
         }
+        fechaGn = g.venta.fecha
         original_gn = { sale_id: g.venta.id, numero: g.venta.numero, fecha: g.venta.fecha, lineas: g.lineas.map((l) => ({ product_id: l.product_id, size_id: l.size_id, cantidad: l.cantidad })) }
       } else {
         const skus = await skusDeVariantes(sb, c.devueltas)
@@ -1361,6 +1362,16 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     if (c.modo === 'erp' || c.modo === 'varias') {
       const yaCambiada = await frenoDeLaCopia(db, c.devueltas, c.id)
       if (yaCambiada) return { status: 409, error: yaCambiada }
+    }
+    // ⏳ Más de 30 días desde la venta: sólo con el PIN de la encargada (Bruno 24-dic). La falla tiene su propio plazo y el que se retira en
+    // el local se pidió en término.
+    let plazo = null
+    if (c.modo !== 'sin_ticket' && !c.fallaId && !c.cambioId && !prueba) {
+      const fechas = c.modo === 'gn' ? [fechaGn] : (await db.query('select distinct v.ocurrida_en as fecha from venta v join venta_linea l on l.venta_id = v.id where l.id = any($1::uuid[])', [c.devueltas.map((d) => d.linea_id)])).rows.map((x) => x.fecha)
+      if (fechas.some((f) => ventaFueraDePlazo(f))) {
+        if (!autoriza) return { status: 409, error: 'Pasaron más de 30 días: necesita el PIN de la encargada.' }
+        plazo = { autoriza: autoriza.usuario }
+      }
     }
     // 🩱 Lo que se lleva de una bikini (Bruno 21/22-nov): la bikini entera y a su precio, o la parte que vuelve sola en OTRO talle, a
     // lo que vale la parte. Lo que vuelve lo frena el motor (`CONJUNTO_INCOMPLETO`). Sin poder leer las bikinis, un cambio que se
@@ -1466,11 +1477,12 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       ...(c.fallaId ? { falla_id: c.fallaId } : {}),
       ...(c.cambioId ? { cambio_retiro_id: c.cambioId } : {}),
       ...(original_gn ? { original_gn } : {}),
-      ...(autoriza ? { autoriza } : {}),
+      // El PIN pedido sólo por el plazo ⛔ autoriza otra cosa en el motor (vender sin stock).
+      ...(autoriza && (c.modo === 'sin_ticket' || c.desestimar || c.bonificar) ? { autoriza } : {}),
       ...(c.desestimar ? { devolucion: { forma: 'desestima' } } : {}),
       devueltas, nuevas: c.nuevas, pagos: cobrado.pagos,
       ...(c.cliente ? { cliente: c.cliente } : {}),
-      ...(mp || conjuntosNuevos.length || bonificacion ? { detalle: { ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}), ...(bonificacion ? { bonificacion } : {}) } } : {}),
+      ...(mp || conjuntosNuevos.length || bonificacion || plazo ? { detalle: { ...(plazo ? { fuera_de_plazo: plazo } : {}), ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}), ...(bonificacion ? { bonificacion } : {}) } } : {}),
     })
     if (!r.ok) return errorDelMotor(r)
     const alerta = mp && (mp.cruce === 'comprobante' || mp.cruce === 'otra_cuenta') && !r.ya_existia

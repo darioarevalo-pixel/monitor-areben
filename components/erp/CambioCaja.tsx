@@ -178,6 +178,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
         {deEnsayo && <Notice tone="warning">Venta de prueba: el cambio también es de prueba.</Notice>}
         {/* 🔑 El motor mueve el stock sólo si la venta NO es de prueba y NO tiene venta de GN (`mueveStock`, motor/venta/armar.mjs). */}
         {ventaErp && !ventaErp.prueba && !!ventaErp.gnSaleId && <Notice tone="info">Este cambio no mueve el stock.</Notice>}
+        {c.fueraDePlazo && <Notice tone="warning">Pasaron más de 30 días: lo autoriza la encargada.</Notice>}
         {tipo === 'suelto' && !deEnsayo && <Notice tone="info">Cambio sin venta: lo autoriza la encargada.</Notice>}
         {falla && <Notice tone="warning">Cambio por falla: devuelve {falla.lineas.map((l) => (l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre)).join(', ')}. Lo que vuelve queda con falla.</Notice>}
         <form onSubmit={(e) => { e.preventDefault(); void buscar() }} style={{ display: 'flex', gap: space[2], marginTop: space[3], flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -209,7 +210,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
                 <TBody>
                   {ventas.map((v) => (
                     <Tr key={v.clave} onClick={() => void abrir(v)} style={{ cursor: 'pointer' }}>
-                      <Td>#{v.numero} <Badge tone={v.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{v.rotulo}</Badge>{v.prueba && <> <Badge tone="warning">Prueba</Badge></>}</Td>
+                      <Td>#{v.numero} <Badge tone={v.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{v.rotulo}</Badge>{v.prueba && <> <Badge tone="warning">Prueba</Badge></>}{v.fueraDePlazo && !falla && <> <Badge tone="danger">Más de 30 días · PIN</Badge></>}</Td>
                       <Td>{v.fecha ? cuandoCorto(v.fecha) : ''}</Td>
                       <Td>{v.cliente ?? 'Consumidor final'}</Td>
                       <Td style={{ textAlign: 'right' }}><MoneyText value={v.total} /></Td>
@@ -334,7 +335,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
               {falla && !vuelveLaFalla && devueltas.length > 0 && <span style={{ color: 'var(--mo-warning-ink)', fontSize: 13 }}>Lo que vuelve tiene que ser lo de la falla.</span>}
               {!espera && <Button disabled={!c.listo || c.trabajando || (resto > 0 && !c.cuenta) || !vuelveLaFalla} onClick={() => void c.confirmar()}>{cobrado.espera > 0 ? 'Esperar la transferencia' : 'Registrar cambio'}</Button>}
             </div>
-            {tipo === 'suelto' && (
+            {(tipo === 'suelto' || c.fueraDePlazo) && (
               <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap', marginTop: space[3], alignItems: 'flex-end' }}>
                 <Field label="Encargada"><Input value={c.encargada.persona} onChange={(e) => c.setEncargada({ ...c.encargada, persona: e.target.value })} autoComplete="off" /></Field>
                 <Field label="PIN de 4 dígitos"><Input type="password" inputMode="numeric" maxLength={4} value={c.encargada.pin} onChange={(e) => c.setEncargada({ ...c.encargada, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })} autoComplete="off" style={{ width: 100 }} /></Field>
