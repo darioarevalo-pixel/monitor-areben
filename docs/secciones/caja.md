@@ -423,15 +423,15 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 - ⚠️ `cancelada` = esperaba y ⛔ llegó. Cancelar una que ya cruzó ⇒ 409. Hay que volver a escanear.
 - 🔑 **Pedidos web sin armar (v2, W1)** (`lib/caja/pedidos-web.core.js`, `action=pedidos-web`): los de
   TN **POR EMPAQUETAR** (`envio_estado === 'unpacked'`), pagados o **sin pagar** («a convenir»: paga al
-  retirar), éstos marcados aparte —«(sin pagar)», y «Reservada» si todos lo son— (Bruno, 4-oct). ⛔ «pagada + abierta»: medido el 4-oct,
+  retirar), éstos marcados aparte —«(sin pagar)»— (Bruno, 4-oct). ⛔ «pagada + abierta»: medido el 4-oct,
   daba 34 y 28 ya estaban empaquetadas esperando retiro. Se leen del audit de bdi-catalogo en 3 tramos
   de 3 días (corta en 200 por pedido) y lo que ⛔ llegó se dice. Caché de 60 s por instancia.
 - 🔴 **Desde el corte, lo SIN PREPARAR ⛔ bajó del libro** (es reserva; Bruno 16-nov: la funda baja al PREPARAR, ⛔ al pagar): cada pedido lleva `reserva` (`esReservaTN` del motor con el corte de la tienda, `pedidosSinArmar`) y `stockSinReservasWeb` se lo resta antes del aviso, al Local en Zattia y Stunned y al Depósito en BDI; lo de abajo vale con GN.
 - 🔑 **Sin token de GN** se frena sólo lo que va a GN (`enviar`, `confirmar`): lo del ERP cobra igual. Formas de pago: con todas las líneas cortadas y GN sin contestar, valen las cuentas de las reglas.
 - 🔴 **El stock del Local YA descontó el pedido web**: cada orden de TN entra a GN como venta del Local
   (4 de 4 pagados y 7 de 7 sin pagar, medido), y el Depósito ⛔ lo toca. Tres avisos (Bruno, 4-oct):
-  alcanza el Local ⇒ «Pedido web #N sin armar»; ⛔ alcanza el Local pero sí el Depósito ⇒ ámbar
-  «traer N del depósito»; ⛔ alcanza ni con el Depósito ⇒ rojo «si la vendés, queda sin stock». Textos cortos
+  alcanza el Local ⇒ «Pedido #N sin preparar»; ⛔ alcanza el Local pero sí el Depósito ⇒ ámbar
+  «Reservada · Pedido #N»; ⛔ alcanza ni con el Depósito ⇒ el mismo texto en rojo (Bruno 24-dic). Textos cortos
   y el cartel corta línea (Bruno, 12-oct: el `Badge` es `nowrap` y estiraba el carrito a lo ancho).
   El cruce es por SKU de variante (TN y GN usan el mismo). La Caja ⛔ frena: gana el local.
 - 🔑 **«Con sonido / Sin sonido»** (botón en Escanear, Bruno 4-oct): apaga el pitido y la voz de la Caja en
@@ -665,6 +665,10 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   tienda pública (`logoDeTienda`, sólo la CDN de TN) y la pantalla lo achica como uno subido (la CDN tiene CORS
   abierto). Reemplazable con «Cargar otro (para la térmica)». Stunned (sin tienda) sigue a mano y su logo
   sólo en la Caja de Zattia.
+- ✉️ **Ticket por mail de una venta YA cobrada** (Bruno 24-dic, #ded54b58): «Enviar» / «Reenviar» en Ventas (`TicketPorMail`, el resumen) y en
+  la ficha de Areben Gestión (`DatoTicketMail`, permiso `facturar-venta`). Un solo envío: `enviarTicketA` (`lib/caja/ticket-mail.core.js`) por
+  `action=enviar-ticket` (Caja) y `accion=ticket-enviar` (ERP). 🔑 `reenvio` = el uuid del toque: el mailer deduplica por él. La venta se queda
+  con el mail nuevo SÓLO si salió. ⛔ en Stunned (apagado), ni en Tienda Nube, ni en un cambio.
 - El mail del ticket va con `marca: venta.store` (la automation `TICKET` de ESA marca en el mailer; sin
   ella el mailer contesta «sin automation» y la venta sigue). `COLUMNAS_VENTA` lleva `store`.
 - El respaldo de la cola (`scripts/caja-reintentar.mjs`) recorre las marcas; la que ⛔ tiene credenciales

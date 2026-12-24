@@ -295,6 +295,9 @@ export const leerFichaDeVenta = (marca: MarcaErp, id: string, { deCaja = false }
 export type TicketDeVentaErp = { cajaVenta: import('@/lib/caja/cliente').Venta | null; cambioDe: { sin_ticket?: boolean; numero?: string | number; gn_venta?: string | number; venta_id?: string; /** Varias ventas del ERP en un cambio. */ ventas?: Array<{ id: string; numero: number | null }> } | null }
 export const leerTicketDeVenta = (marca: MarcaErp, id: string) =>
   pedir<TicketDeVentaErp>(null, `&vista=ticket&marca=${marca}&id=${id}&nc=${Date.now()}`, 'No se pudo leer el ticket de la venta.')
+/** ✉️ Enviar o reenviar por mail el ticket de una venta de la Caja (`id`: el de Areben Gestión). */
+export const enviarTicketErp = (marca: MarcaErp, id: string, email: string, reenvio: string) =>
+  pedir<import('@/lib/caja/cliente').TicketEnviado>(post({ accion: 'ticket-enviar', marca, id, email, reenvio }), '', 'No se pudo enviar: volvé a intentar.')
 
 /** Adónde va la prenda de una anulación (37a): al instante, «a desarmar» (empaquetado) o «a recibir» (ya salió). */
 export type Vuelta = 'ya' | 'a_desarmar' | 'a_recibir'

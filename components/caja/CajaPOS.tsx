@@ -69,8 +69,11 @@ import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
 import { imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
 import { claveMail, claveVista, leerMail, vistaParaCliente } from '@/lib/caja/pantalla-cliente'
 import { mailOk } from '@/lib/caja/mail'
+import { CampoMail } from '@/components/caja/CampoMail'
 import { useEsMovil } from '@/lib/caja/movil'
 import { anotarError, escucharErrores } from '@/lib/errores/anotar'
+import { useVentana } from '@/lib/ventana'
+import { marcaDeCaja } from '@/lib/caja/marcas.core.js'
 import { MARCA_CAJA, marcaParaPOS, storeCaja, useMarcaDeLaUrl, usarMarcaCaja } from '@/lib/caja/marca'
 import {
   buscarNombre,
@@ -125,7 +128,6 @@ import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, c
 import { useConfirmar } from '@/components/ui/Confirm'
 import { ModalVarianteContext } from '@/components/ui/Modal'
 import { ESTILO_MEDIO,
-  CampoMail,
   CampoRebaja,
   EsperaTransferencia,
   FilaRenglon,
@@ -2558,6 +2560,7 @@ export function CajaPOS() {
   useEffect(() => {
     if (marca !== quiere) setMarca(quiere as Marca)
   }, [marca, quiere, setMarca])
+  useVentana(`Caja ${marcaDeCaja(quiere)?.nombre ?? ''}`.trim(), 'caja')
   if (marca !== quiere) return <div style={{ minHeight: '100vh', background: color.bg, padding: space[4], color: color.mut }}>Abriendo la caja…</div>
   usarMarcaCaja(quiere)
   return <POS key={quiere} />

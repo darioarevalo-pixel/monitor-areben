@@ -12,7 +12,9 @@ import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { porFormaDePago } from '@/lib/caja/cierre.core.js'
 import { MARCA_CAJA, storeCaja } from '@/lib/caja/marca'
 import { codigoArqueo } from '@/lib/caja/arqueo.core.js'
-import { DOMINIOS_MAIL, completarMail, mailOk } from '@/lib/caja/mail'
+import { TicketPorMail } from './TicketPorMail'
+import { sePuedeEnviarTicket } from '@/lib/caja/ticket-mail.core.js'
+import { enviarTicketDeVenta, type TicketEnviado } from '@/lib/caja/cliente'
 import { imprimirCierre, numeroProvisorio, plata, plataConSigno, type DatosCierre, type LogoTicket } from '@/lib/caja/ticket'
 import { EsperaTransferencia, hora, textoDiferenciaPago } from '@/components/caja/EsperaTransferencia'
 import { parteDe } from '@/lib/caja/conjuntos.core.js'
@@ -518,11 +520,9 @@ export function FilaRenglon({
       <div style={{ display: 'flex', gap: space[1.5], alignItems: 'center', flexWrap: 'wrap', fontSize: font.xs, color: color.mut, minWidth: 0 }}>
         <span style={{ fontSize: font.sm }}>{r.variante.size_name}</span>
         {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
-        <span>·</span>
-        <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
         {/* En el local «depósito» es el de atrás de la percha, que ya está en `local`. El Depósito de GN
             (18210) ⛔ vende desde la caja: sólo repone. Bruno 8-dic: «Depósito: N» (⛔ «Para reponer»). */}
-        <span>· Depósito: {r.stock.deposito}</span>
+        <StockDelLocal stock={r.stock} cantidad={r.cantidad} conDeposito />
         {/* 🔑 Ubicaciones depósito: dónde buscarla atrás. Va EN EL RENGLÓN porque la mayoría se escanea y
             ⛔ pasa por la búsqueda (Bruno, 5-oct). Sin estante ⛔ se dice nada: está todo en percha. */}
         {!!r.stock.atras?.length && (
@@ -643,9 +643,7 @@ export function FilaBikini({
             <div key={claveDeRenglon(r)} style={{ display: 'flex', gap: space[1.5], alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
               <span style={{ fontSize: font.sm }}>{[parteDe(r.variante.product_name), r.variante.size_name].filter(Boolean).join(' ')}</span>
               {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
-              <span>·</span>
-              <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
-              <span>· Depósito: {r.stock.deposito}</span>
+              <StockDelLocal stock={r.stock} cantidad={r.cantidad} conDeposito />
               {!!r.stock.atras?.length && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: weight.semibold, color: color.brand, background: color.brandBg, border: `1px solid ${color.brandBorder}`, padding: '0 6px', borderRadius: radius.pill }}>
                   <Icono nombre="ubicaciones" size={12} />
@@ -833,14 +831,18 @@ export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVent
  * pendiente. «Agregar otra venta» va en el mismo panel.
  */
 /**
- * Lo que queda en el local con lo que ya está en el pedido: «quedan N», «ÚLTIMA» o sin stock. Lo usan el renglón de la venta, las partes
- * de la bikini y lo que se lleva en un cambio (Bruno 30-nov: el cambio ⛔ decía «última unidad» como la venta).
+ * El stock del Local, en corto (Bruno 24-dic, #90c8226e: «textos lo más cortos posibles»): «Local: 3» es el stock REAL, ⛔ lo que queda
+ * después de cobrar; «Última» si con lo del pedido se termina y «Sin stock» si ⛔ alcanza. Lo usan el renglón de la venta, las partes de la
+ * bikini y lo que se lleva en un cambio, que va sin el Depósito.
  */
-export function StockDelLocal({ stock, cantidad }: { stock: Stock; cantidad: number }) {
+export function StockDelLocal({ stock, cantidad, conDeposito }: { stock: Stock; cantidad: number; conDeposito?: boolean }) {
   const quedan = stock.local - cantidad
-  if (quedan < 0) return <Badge tone="danger">Local: sin stock en {stock.fuente === 'erp' ? 'Areben Gestión' : 'Gestión Nube'}</Badge>
-  if (quedan === 0) return <Badge tone="warning">ÚLTIMA</Badge>
-  return <span>Local: quedan {quedan}</span>
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: space[1.5], whiteSpace: 'nowrap' }}>
+      {quedan < 0 ? <Badge tone="danger">Sin stock</Badge> : quedan === 0 ? <Badge tone="warning">Última</Badge> : <span>Local: {stock.local}</span>}
+      {conDeposito && <span>· Depósito: {stock.deposito}</span>}
+    </span>
+  )
 }
 
 export function UltimaVenta({
@@ -1042,9 +1044,10 @@ function Anuladas({ donde, lista }: { donde: string; lista: NonNullable<ResumenT
 const numeroDeVenta = (v: Venta) => (numeroDeLaVenta(v) != null ? `#${numeroDeLaVenta(v)}` : `Provisoria ${numeroProvisorio(v.id)}`)
 
 /** El resumen de una venta (Bruno, 12-oct): qué se llevó, cómo pagó y quién la cobró, para identificarla rápido. */
-function ResumenVenta({ venta: v, nombreCuenta, onVolver, onImprimir, onTicketCambio, onFacturar }: { venta: Venta; nombreCuenta: (id: number) => string; onVolver: () => void; onImprimir?: () => void; onTicketCambio?: () => void; onFacturar?: () => void }) {
+function ResumenVenta({ venta: v, nombreCuenta, onVolver, onEnviado, onImprimir, onTicketCambio, onFacturar }: { venta: Venta; nombreCuenta: (id: number) => string; onVolver: () => void; onEnviado: (r: TicketEnviado) => void; onImprimir?: () => void; onTicketCambio?: () => void; onFacturar?: () => void }) {
   const e = estadoDeVenta(v)
   const marcas = marcasDe(v)
+  const conMail = sePuedeEnviarTicket(v)
   const fila: React.CSSProperties = { display: 'flex', gap: space[3], justifyContent: 'space-between', fontSize: font.base }
   const der: React.CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }
   return (
@@ -1113,9 +1116,10 @@ function ResumenVenta({ venta: v, nombreCuenta, onVolver, onImprimir, onTicketCa
       </div>
       <div style={{ display: 'grid', gap: 2, fontSize: font.sm, color: color.ink2 }}>
         <span>Cobró: {v.usuario ?? '—'}</span>
-        {v.email && <span>Mail de la clienta: {v.email}</span>}
+        {v.email && !conMail && <span>Mail de la clienta: {v.email}</span>}
         {marcas.length > 0 && <span style={{ color: color.warningInk }}>{marcas.join(' · ')}</span>}
       </div>
+      {conMail && <TicketPorMail venta={v} enviar={(email, reenvio) => enviarTicketDeVenta(v.id, email, reenvio)} onEnviado={onEnviado} />}
     </div>
   )
 }
@@ -1232,6 +1236,7 @@ export function VentasDelTurno({ nombreCuenta, onImprimir, onTicketCambio, onFac
           venta={viendo}
           nombreCuenta={nombreCuenta}
           onVolver={() => setViendo(null)}
+          onEnviado={(r) => { setViendo({ ...viendo, ...r }); setVentas((l) => l && l.map((x) => (x.id === viendo.id ? { ...x, ...r } : x))) }}
           onImprimir={onImprimir && conTicket(viendo) ? () => onImprimir(viendo) : undefined}
           onTicketCambio={onTicketCambio && conTicket(viendo) ? () => onTicketCambio(viendo) : undefined}
           onFacturar={onFacturar && viendo.estado === 'en_erp' ? () => onFacturar(viendo) : undefined}
@@ -1450,32 +1455,6 @@ export function TransferenciasEnEspera({ ventas, onCambio }: { ventas: Venta[]; 
  * Un descuento a mano: % o $ (Bruno, 4-oct). Vacío = sin descuento. El tope (⛔ más que el importe)
  * lo pone el núcleo, y la pantalla muestra su error.
  */
-/**
- * El mail del ticket con los botones de dominio (Bruno, 13-oct: «para simplificar la carga»). Lo usan el
- * pie del pedido y el cobro: un mail a medio escribir apaga «Finalizar venta» / «Validar transferencia», y
- * en el cobro se corrige ahí mismo o se cobra «Sin mail» (⛔ hay que volver al pedido).
- */
-export function CampoMail({ valor, onCambio, sinMail = false }: { valor: string; onCambio: (m: string) => void; /** El botón «Sin mail» (el cobro). */ sinMail?: boolean }) {
-  const ok = mailOk(valor)
-  return (
-    <div style={{ display: 'grid', gap: space[1] }}>
-      <Input type="email" autoComplete="off" spellCheck={false} value={valor} invalid={!ok} onChange={(e) => onCambio(e.target.value)} placeholder="nombre@mail.com" />
-      <div style={{ display: 'flex', gap: space[1], flexWrap: 'wrap' }}>
-        {DOMINIOS_MAIL.map((d) => (
-          <Button key={d} variant="outline" size="sm" onClick={() => onCambio(completarMail(valor, d))}>
-            @{d}
-          </Button>
-        ))}
-        {sinMail && valor.trim() && (
-          <Button variant="ghost" size="sm" onClick={() => onCambio('')}>
-            Sin mail
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
 export function CampoRebaja({ valor, onCambio, chico = false }: { valor: Rebaja | null; onCambio: (rb: Rebaja | null) => void; /** El del renglón del pedido: más angosto. */ chico?: boolean }) {
   const [texto, setTexto] = useState<string | null>(null)
   // Robustez (11-oct): el %/$ se elige ANTES de escribir. Arrancaba apagado y 5000 se tomaba como 5000 %.
