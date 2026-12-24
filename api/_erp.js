@@ -123,6 +123,7 @@ import { configPg } from '../lib/pg.core.js'
 import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { cobroCambioParaLaFicha, corregirCobroCambioErp } from './_erp-cobro-cambio.js'
+import { cancelarConCaja, cierreDeLaVenta, conAjusteDeCaja } from './_erp-ajuste-cierre.js'
 import { corregirDescuentoErp, descuentosParaLaFicha } from './_erp-descuento.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, ultimaFacturaAtada, claveDeRefactura, vivasYAcreditadas, puedeRefacturar } from '../lib/erp/factura.core.js'
@@ -1102,7 +1103,7 @@ async function giftYaUsada(db, marca, ventaId) {
 }
 
 /** Anula una venta propia con motivo (sólo admin: lo chequea el handler). La plata vuelve a los mismos pagos. */
-export async function anularVentaPropia({ marca, body, usuario }) {
+export async function anularVentaPropia({ marca, body, usuario, enCaja = false }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   const a = leerAnular(body)
   if (a.error) return { status: 400, error: a.error }
@@ -1120,7 +1121,7 @@ export async function anularVentaPropia({ marca, body, usuario }) {
       const o = (await db.query('select origen, origen_ref from venta where id = $1', [a.ventaId])).rows[0]
       if (o && o.origen === 'caja' && o.origen_ref) {
         const { url, key } = cfgDeMarca(marca)
-        const n = await anotarAnuladaDelErp(createClient(url, key), String(o.origen_ref), { por: usuario, motivo: a.motivo })
+        const n = await anotarAnuladaDelErp(createClient(url, key), String(o.origen_ref), { por: usuario, motivo: a.motivo, enCaja })
         if (n.error) cajaSinAnotar = n.error
       }
     } catch (e) { cajaSinAnotar = String((e && e.message) || e).slice(0, 200) }
@@ -3064,8 +3065,9 @@ export default async function handler(req, res) {
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conDev = veDevolucion(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cambiosEnvio, fallasEnvio, devoluciones] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
+      const [r, cierre, cambiosEnvio, fallasEnvio, devoluciones] = await Promise.all([extraDeVenta({ marca, id }), cierreDeLaVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
         conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined, conDev ? devolucionesDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined])
+      if (cierre && !r.status) r.cierre = cierre
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       if (devoluciones && !r.status) r.devoluciones = devoluciones
@@ -3212,13 +3214,13 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error, ...(r.codigo ? { codigo: r.codigo } : {}) } : r)
     }
     if (body.accion === 'anular') {
-      const r = await anularVentaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      const r = await cancelarConCaja({ marca: String(body.marca || ''), body, perfil }, (enCaja) => anularVentaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, enCaja }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     // «Cancelar» con motivo (Bruno 14-dic): la anulación de arriba + el ajuste «Sin stock», la alerta y la devolución pendiente.
     if (body.accion === 'cancelar') {
       if (!MARCAS.includes(String(body.marca || ''))) return res.status(400).json({ error: 'Marca inválida' })
-      const r = await cancelarVentaPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor, anular: anularVentaPropia })
+      const r = await cancelarConCaja({ marca: String(body.marca), body, perfil }, (enCaja) => cancelarVentaPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor, anular: (x) => anularVentaPropia({ ...x, enCaja }) }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'registrar-devolucion') {
@@ -3227,7 +3229,7 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio') {
-      const r = await corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, String(body.marca || ''), 'corregir-monto', aprobaciones, guardados) })
+      const r = await conAjusteDeCaja({ marca: String(body.marca || ''), ventaId: body.ventaId, perfil }, () => corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, String(body.marca || ''), 'corregir-monto', aprobaciones, guardados) }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio-pago') {
@@ -3235,12 +3237,12 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-monto') {
-      const r = await corregirMontoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      const r = await conAjusteDeCaja({ marca: String(body.marca || ''), ventaId: body.ventaId, perfil }, () => corregirMontoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-cobro-cambio') {
       const marcaC = String(body.marca || '')
-      const r = await corregirCobroCambioErp({ marca: marcaC, body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, marcaC, 'corregir-monto', aprobaciones, guardados) }, { conMotor })
+      const r = await conAjusteDeCaja({ marca: marcaC, ventaId: body.ventaId, perfil }, () => corregirCobroCambioErp({ marca: marcaC, body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, marcaC, 'corregir-monto', aprobaciones, guardados) }, { conMotor }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-descuento') {

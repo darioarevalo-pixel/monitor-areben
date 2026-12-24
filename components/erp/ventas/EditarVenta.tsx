@@ -16,6 +16,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { AjusteDeCaja } from './AjusteDeCaja'
+import { avisoSinAjustar } from '@/lib/erp/ajuste-cierre.core.js'
 import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import {
   buscarPrendas, corregirCobroDeCambio, corregirDescuentoDeVenta, corregirPrecioDeVenta, corregirProductosDeVenta, editarVentaErp, guardarNotaDeVenta, leerExtraDeVenta, leerFichaDeVenta, leerPrecioDeProducto,
@@ -276,8 +277,8 @@ function Form({ marca, fila, puede, vendedores, onCerrar, onHecho, ficha, extra,
         ]
         if (cambiaDescuento) await corregirDescuentoDeVenta(marca, fila.id, { ref: `${fila.id}:descuento:${s0}`, motivo: m, forma: formaOn, venta: aMano(desc), lineas: lineasDesc.map((x) => ({ n: x.n, descuento: aMano(x.desc) })), promosApagadas: promosOff })
         if (sacar.length || agregar.length) await corregirProductosDeVenta(marca, fila.id, { motivo: m, ref: `${fila.id}:editar:${s0}`, ...(encargada ? { encargada } : {}), sacar, agregar })
-        if (recobra && cc) await corregirCobroDeCambio(marca, fila.id, { ref: `${fila.id}:cobro:${s0}`, medio, bonificacion, motivo: m, ...(encargada ? { encargada } : {}) })
-        aviso = recobra ? `Cambio ${fila.ref}: cobro de ${plata(cobroNuevo ?? 0)}.` : `Venta ${fila.ref} corregida.`
+        const cobro = recobra && cc ? await corregirCobroDeCambio(marca, fila.id, { ref: `${fila.id}:cobro:${s0}`, medio, bonificacion, motivo: m, ...(encargada ? { encargada } : {}) }) : null
+        aviso = recobra ? `Cambio ${fila.ref}: cobro de ${plata(cobroNuevo ?? 0)}.${avisoSinAjustar(cobro?.cajas)}` : `Venta ${fila.ref} corregida.`
       }
       onHecho(aviso || 'Cambios guardados.')
     } catch (e) {

@@ -26,6 +26,7 @@ import { cuentasParaElegir, MOTIVO_MINIMO, seOfreceLaForma } from '@/lib/erp/ven
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
 import { AjusteDeCaja } from './AjusteDeCaja'
+import { avisoSinAjustar } from '@/lib/erp/ajuste-cierre.core.js'
 import { DatoTicketMail } from './DatoTicketMail'
 import { CancelarVenta } from './CancelarVenta'
 import { CorregirCuenta } from './CorregirCuenta'
@@ -293,6 +294,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     const partes = [`Venta ${fila.ref} cancelada.`]
     if (r.pendiente) partes.push(`Pendiente de devolución: ${plata(r.pendiente.monto)}.`)
     else if (r.devolucion?.monto) partes.push(r.devolucion.forma === 'saldo' ? `Quedaron ${plata(r.devolucion.monto)} de saldo a favor.` : `Devolvé ${plata(r.devolucion.monto)} (${r.devolucion.pagos.map((p) => p.medio ?? 'pago').join(', ')}).`)
+    if (r.salidaSinCargar) partes.push(`Falta cargar en la Caja la salida de ${plata(r.salidaSinCargar)}.`)
+    if (avisoSinAjustar(r.cajas)) partes.push(avisoSinAjustar(r.cajas).trim())
     if (r.tiendaNube) partes.push('Falta cancelarlo en Tienda Nube.')
     if (r.pendiente) partes.push(r.pendiente.tarea ? `${r.pendiente.tarea.error} Avisale a Administración.` : 'Administración tiene la tarea.')
     if (r.ajuste && 'numero' in r.ajuste) partes.push(`Ajuste de stock ${r.ajuste.numero}.`)
@@ -374,7 +377,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const confirmarMedio = () => correr(async () => {
     const r = await corregirMedioDeVenta(marca, fila.id, { medio: medioNuevo, motivo: motivoMedio, ...(cuentaReal ? { cuentaReal } : {}), ...(pagoMp.pago ? { pagoMp: pagoMp.pago } : pagoMp.sinPago && pideMp ? { sinPago: true } : {}), ...(pinDelMedio ? { encargada: { persona: personaMedio, pin: pinMedio } } : {}) })
     setMedioAbierto(false)
-    onCambio(`${esCambioCaja ? 'Cambio' : 'Venta'} ${fila.ref}: el cobro de ${plata(r.correccion.monto)} pasó de ${r.correccion.cuenta_antes} a ${r.correccion.cuenta_despues}.`)
+    onCambio(`${esCambioCaja ? 'Cambio' : 'Venta'} ${fila.ref}: el cobro de ${plata(r.correccion.monto)} pasó de ${r.correccion.cuenta_antes} a ${r.correccion.cuenta_despues}.${avisoSinAjustar(r.cajas)}`)
   }, 'No se pudo corregir la forma de pago.')
 
   const cobrosEnPlata = (ficha?.pagos ?? []).filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo' && p.medio !== 'entrega')
@@ -382,7 +385,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   const confirmarMonto = () => correr(async () => {
     const r = await corregirMontoDeVenta(marca, fila.id, { monto: montoLeido, motivo: motivoMonto })
     setMontoAbierto(false)
-    onCambio(`Venta ${fila.ref}: el cobro pasó de ${plata(r.correccion.monto_antes)} a ${plata(r.correccion.monto_despues)}.`)
+    onCambio(`Venta ${fila.ref}: el cobro pasó de ${plata(r.correccion.monto_antes)} a ${plata(r.correccion.monto_despues)}.${avisoSinAjustar(r.cajas)}`)
   }, 'No se pudo corregir el monto.')
 
   async function hacerNC() {

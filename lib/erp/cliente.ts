@@ -319,8 +319,13 @@ export type DevolucionDeVenta = {
 }
 
 /** Lo que devuelve «Cancelar venta» (`api/_erp-cancelar.js`). */
+/** La caja cerrada que movió una corrección (Bruno 24-dic): `ajustada: false` = quedó «Sin ajustar». */
+export type CajaAjustada = { codigo: string; ajustada: boolean }
 export type CancelacionHecha = {
   ok: true
+  cajas?: CajaAjustada[]
+  /** La plata salió de la caja de hoy: la salida cargada, o la que ⛔ se pudo cargar. */
+  salida?: number; salidaSinCargar?: number
   vuelta: Vuelta
   devolucion: { forma: string; monto: number; pagos: Array<{ medio: string | null; monto: number }> } | null
   saldo: number | null
@@ -770,11 +775,11 @@ export const corregirProductosDeVenta = (marca: MarcaErp, ventaId: string, c: Pr
     post({ accion: 'corregir-productos', marca, ventaId, ...c }), '', 'No se pudieron corregir los productos.')
 export type MedioCorregido = { medio_antes: string; medio_despues: string; cuenta_antes: string; cuenta_despues: string; monto: number; comision_despues: number | null }
 export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string; pagoMp?: string; sinPago?: boolean; encargada?: { persona: string; pin: string } }) =>
-  pedir<{ ok: true; correccion: MedioCorregido; avisos: string[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
+  pedir<{ ok: true; correccion: MedioCorregido; avisos: string[]; cajas?: CajaAjustada[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
 export type MontoCorregido = { monto_antes: number; monto_despues: number; cuenta: string | null }
 /** Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): el precio se corrige aparte. */
 export const corregirMontoDeVenta = (marca: MarcaErp, ventaId: string, c: { monto: number; motivo: string; pagoId?: string }) =>
-  pedir<{ ok: true; correccion: MontoCorregido }>(post({ accion: 'corregir-monto', marca, ventaId, ...c }), '', 'No se pudo corregir el monto.')
+  pedir<{ ok: true; correccion: MontoCorregido; cajas?: CajaAjustada[] }>(post({ accion: 'corregir-monto', marca, ventaId, ...c }), '', 'No se pudo corregir el monto.')
 export const guardarNotaDeVenta = (marca: MarcaErp, ventaId: string, texto: string, reemplazaId: string | null) =>
   pedir<{ ok: true }>(post({ accion: 'nota-venta', marca, ventaId, texto, reemplazaId }), '', 'No se pudo guardar la nota.')
 export const cobrarVentaErp = (marca: MarcaErp, c: { ventaId: string; clienteId: string; linea: string; monto: number; saldo: number; cuenta: string; cuentaReal?: string; canal: string | null; fecha: string; ref: string; prueba: boolean; cheque?: ChequeACobrar }) =>
@@ -987,7 +992,7 @@ export type CobroDeCambio = {
   caja: { codigo: string | null; abierta: boolean } | null
 }
 export const corregirCobroDeCambio = (marca: MarcaErp, ventaId: string, c: { ref: string; medio: string | null; bonificacion: number; motivo: string; encargada?: { persona: string; pin: string } }) =>
-  pedir<{ ok: true; monto: number }>(post({ accion: 'corregir-cobro-cambio', marca, ventaId, ...c }), '', 'No se pudo corregir el cobro.')
+  pedir<{ ok: true; monto: number; cajas?: CajaAjustada[] }>(post({ accion: 'corregir-cobro-cambio', marca, ventaId, ...c }), '', 'No se pudo corregir el cobro.')
 /** Un descuento a mano, como el de la Caja (`CampoRebaja`): en % o en $. */
 export type DescuentoAMano = { tipo: 'pct' | 'pesos'; valor: number }
 /** Un producto con sus descuentos, como lo arma `estadoDeDescuentos`. */

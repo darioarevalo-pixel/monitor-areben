@@ -26,6 +26,7 @@ import { DatoFicha, DatosFicha, FichaCostado } from '@/components/ui/FichaCostad
 import { BotonActualizar, ChipEstado, VistasLista, cuandoCorto } from '@/components/ui/PiezasLista'
 import { arquearSobre, leerCajaAbierta, leerCajaDelSobre, leerTurnosCaja, recalcularCierre, type EfectivoCierre, type MarcaErp } from '@/lib/erp/cliente'
 import { esAdmin } from '@/lib/permisos'
+import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import {
   PERIODOS_CAJA, VISTAS_CAJA, alternarColumnaCaja, armarFilasCajas, billetesQueNoCoinciden, cajaDelCodigo, columnasCaja, contarVistasCaja, esAlerta, filtrarCaja, moverColumna,
@@ -93,6 +94,7 @@ export function CajasErp() {
   const usuario = perfil?.name ?? null
   const rolVisto = useRolVisto()
   const admin = esAdmin(perfil) && !rolVisto
+  const puedeErp = usePuedeErp(marca)
   const angosta = usePantallaAngosta()
   const lista = 'erp-cajas'
   const [periodo, setPeriodo] = useState('mes')
@@ -313,7 +315,7 @@ export function CajasErp() {
             {fichaFila.sinAjustar && !verRecalculo && (
               <Notice tone="warning">
                 Sin ajustar: se corrigió {fichaFila.sinAjustar.ventas.map((n) => `la venta #${n}`).join(' y ')} y el cierre quedó como estaba.{' '}
-                <Button variant="outline" onClick={() => void correrRecalculo(fichaFila, false)}>Ajustar</Button>
+                {puedeErp('corregir-medio') && <Button variant="outline" onClick={() => void correrRecalculo(fichaFila, false)}>Ajustar</Button>}
               </Notice>
             )}
             {verRecalculo && <Recalculado r={verRecalculo} onGuardar={() => void correrRecalculo(fichaFila, true)} onCancelar={() => setRecalculo(null)} />}
