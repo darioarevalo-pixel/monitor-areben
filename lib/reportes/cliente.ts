@@ -7,12 +7,14 @@ import { apiFetch } from '@/lib/api-fetch'
 const API = '/api/datos?recurso=reportes'
 
 export type TipoReporte = 'falta' | 'problema'
+export type Gravedad = 'urgente' | 'importante' | 'media'
 export type Reporte = {
   id: string
   creado_en: string
   autor: string
   tipo: TipoReporte
   texto: string
+  gravedad: Gravedad | null
   seccion: string | null
   url: string | null
   estado: 'abierto' | 'resuelto'
@@ -28,11 +30,14 @@ async function pedirPost<T>(body: Record<string, unknown>, siFalla: string): Pro
   return d as T
 }
 
-export const crearReporte = (r: { tipo: TipoReporte; texto: string; seccion: string | null; url: string | null }) =>
+export const crearReporte = (r: { tipo: TipoReporte; texto: string; seccion: string | null; url: string | null; gravedad?: Gravedad | null }) =>
   pedirPost<{ id: string }>({ action: 'crear', ...r }, 'No se pudo guardar el reporte.')
 
 export const marcarReporte = (id: string, estado: Reporte['estado']) =>
   pedirPost<{ reporte: Reporte }>({ action: 'estado', id, estado }, 'No se pudo cambiar el reporte.')
+
+export const cambiarGravedad = (id: string, gravedad: Gravedad | null) =>
+  pedirPost<{ reporte: Reporte }>({ action: 'gravedad', id, gravedad }, 'No se pudo cambiar la gravedad.')
 
 /** Sin `de`: sólo admin (la lista general, sin los del panel). `de: 'panel'`: los del panel de WhatsApp, para quien lo usa. */
 export async function leerReportes(de?: 'panel'): Promise<Reporte[]> {
