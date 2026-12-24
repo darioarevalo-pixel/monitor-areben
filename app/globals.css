@@ -81,6 +81,11 @@ a {
    final de cada pantalla queda un aire de su alto, así lo último se puede subir por encima del botón. Desde el
    24-dic también en la compu: el botón creció y tapaba «Reportar incidencia» al final de la Agenda. */
 .shell-content::after { content: ''; display: block; height: 72px; }
+/* El botón es redondo; con el mouse encima (o el foco del teclado) se abre y dice qué es. */
+.mo-boton-reportes-texto { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .18s ease, padding .18s ease; }
+.mo-boton-reportes:focus-visible .mo-boton-reportes-texto { max-width: 200px; padding: 0 8px; }
+@media (hover: hover) { .mo-boton-reportes:hover .mo-boton-reportes-texto { max-width: 200px; padding: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { .mo-boton-reportes-texto { transition: none; } }
 
 /* ══ Encabezado de sección ════════════════════════════════════
    Eyebrow de categoría + título + descripción, y a la derecha las ACCIONES: el rediseño

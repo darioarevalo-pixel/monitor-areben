@@ -4,7 +4,7 @@
  * «Ayuda / problemas» (Bruno, 12-oct): un botón fijo abajo a la derecha, en todo el monitor, para dejar
  * registrado algo que falta mejorar o un problema que pasó. La sección y la URL se guardan solas; el
  * autor, el servidor (de la sesión). Un admin ve la lista en el mismo botón y los marca resueltos.
- * Bruno, 24-dic-2026: ⛔ se veía (dos personas pidieron el botón en la Caja, y ya estaba) ⇒ oscuro, más grande y con signo;
+ * Bruno, 24-dic-2026: ⛔ se veía (dos personas pidieron el botón en la Caja, y ya estaba) ⇒ oscuro y con signo, redondo (Bruno, mismo día: «un boton unico en vez del texto»): el texto sale al pasar el mouse;
  * y quien reporta un problema elige la gravedad, que ordena la lista.
  * En el POS va abajo a la IZQUIERDA: a la derecha está «Continuar al cobro».
  */
@@ -24,7 +24,7 @@ function ElegirGravedad({ valor, onChange }: { valor: Gravedad | null; onChange:
   return (
     <div role="group" aria-label="Gravedad" style={{ display: 'grid', gap: space[1.5] }}>
       <b style={{ fontSize: font.sm, color: color.ink2 }}>Gravedad</b>
-      <div style={{ display: 'grid', gap: space[2], gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <div style={{ display: 'grid', gap: space[2], gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
         {GRAVEDADES.map((g) => {
           const puesta = valor === g.v
           const t = toneTokens[TONO(g)]
@@ -35,7 +35,7 @@ function ElegirGravedad({ valor, onChange }: { valor: Gravedad | null; onChange:
               aria-pressed={puesta}
               onClick={() => onChange(g.v as Gravedad)}
               style={{
-                height: 'auto', fontFamily: 'inherit', display: 'grid', gap: space[0.5], textAlign: 'left', padding: space[3], cursor: 'pointer', borderRadius: radius.md,
+                height: 'auto', fontFamily: 'inherit', display: 'grid', gap: space[0.5], alignContent: 'start', textAlign: 'left', padding: space[3], cursor: 'pointer', borderRadius: radius.md,
                 border: `1px solid ${puesta ? t.fg : color.line2}`, boxShadow: puesta ? `inset 0 0 0 1px ${t.fg}` : 'none', background: puesta ? t.bg : color.surface,
               }}
             >
@@ -136,6 +136,7 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
           setMsg(null)
         }}
         title="Reportar un problema o proponer una mejora"
+        aria-label="Reportar un problema"
         // `mo-boton-reportes`: en el ERP del celular sube arriba de la barra de abajo (globals.css § erp).
         className="mo-boton-reportes"
         style={{
@@ -145,12 +146,12 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
           // Debajo de las ventanas (`.mo-backdrop`, z 200): en el celular tapaba el botón de guardar de
           // «Nueva tarea» (Darío, 20-oct). Con una ventana abierta queda atrás del velo, como el resto.
           zIndex: 150,
-          height: 44,
+          height: 48,
+          minWidth: 48,
           fontFamily: 'inherit',
           display: 'inline-flex',
           alignItems: 'center',
-          gap: space[2],
-          padding: `0 ${space[4]}px 0 ${space[3]}px`,
+          padding: '0 9px',
           borderRadius: radius.pill,
           border: `1px solid ${color.surface}`,
           background: color.ink,
@@ -161,8 +162,8 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
           cursor: 'pointer',
         }}
       >
-        <span aria-hidden style={{ width: 22, height: 22, borderRadius: '50%', background: color.danger, display: 'grid', placeItems: 'center', fontWeight: weight.heavy, lineHeight: 1 }}>!</span>
-        Reportar un problema
+        <span aria-hidden style={{ width: 28, height: 28, flex: 'none', borderRadius: '50%', background: color.danger, fontSize: font.lg, display: 'grid', placeItems: 'center', fontWeight: weight.heavy, lineHeight: 1 }}>!</span>
+        <span className="mo-boton-reportes-texto">Reportar un problema</span>
       </button>
       {abierto && (
         <Modal abierto onCerrar={() => setAbierto(false)} titulo="Reportar un problema" ancho={admin ? 'xl' : undefined}>
