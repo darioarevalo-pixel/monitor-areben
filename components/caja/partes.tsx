@@ -966,7 +966,7 @@ export function PedidosWebSinArmar({ datos, error }: { datos: PedidosWeb | null;
           style={{ height: 'auto', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', fontSize: font.base }}
         >
           <b>
-            {abierto ? '▾' : '▸'} {n === 1 ? '1 pedido web sin armar' : `${n} pedidos web sin armar`}
+            {abierto ? '▾' : '▸'} {n === 1 ? '1 pedido web sin preparar' : `${n} pedidos web sin preparar`}
           </b>
           {sinPagar > 0 && <span> ({sinPagar === n ? (n === 1 ? 'sin pagar' : 'todos sin pagar') : `${sinPagar} sin pagar`})</span>}
           {n > 0 && <span> · el más viejo {hace(datos.pedidos[0].horas)}</span>}
