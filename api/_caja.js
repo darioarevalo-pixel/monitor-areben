@@ -112,6 +112,7 @@ import { fechaLocal, normCode, sinSecretos } from '../lib/caja/gn.core.js'
 import { filtrarPorNombre, ordenParaLaBase, palabrasDeBusqueda, productosPorStock } from '../lib/caja/buscar.core.js'
 import { COLUMNAS_VENTA as COLUMNAS, SIN_LLEGAR, enviarVenta, pendientesParaReintentar } from '../lib/caja/enviar.core.js'
 import { enviarVentaErp } from '../lib/caja/enviar-erp.core.js'
+import { enviarTicketA } from '../lib/caja/ticket-mail.core.js'
 import { destinoPorCorte, lineaDelRenglon, lineasErpDeStore, todoEnErp } from '../lib/caja/corte-caja.core.js'
 import { lineaEnErp } from '../lib/erp/corte.core.js'
 import { lineaDe } from '../lib/lineas.core.js'
@@ -1750,6 +1751,17 @@ export default async function handler(req, res) {
         const out = await enviar(ins.data)
         const avisoCanje = await entregarCanje(out && out.venta ? out.venta.erp_numero ?? out.venta.gn_number ?? null : null)
         return res.status(200).json(avisoCanje ? { ...out, avisoCanje } : out)
+      }
+
+      if (accion === 'enviar-ticket') {
+        // ✉️ «Enviar» / «Reenviar» el ticket de una venta ya cobrada (Bruno 24-dic, #ded54b58). ⛔ pide la caja abierta: ⛔ mueve plata.
+        const id = String(b.id || '')
+        if (!UUID.test(id)) return res.status(400).json({ error: 'id inválido.' })
+        const { data, error } = await sb.from('caja_venta').select(COLUMNAS).eq('id', id).eq('store', store).maybeSingle()
+        if (error) throw new Error(error.message)
+        if (!data) return res.status(404).json({ error: 'La venta no existe.' })
+        const r = await enviarTicketA(data, { email: b.email, reenvio: b.reenvio }, { sb, ...mailer })
+        return r.ok ? res.status(200).json({ email: r.email, ticket_mail: r.ticket_mail }) : res.status(r.status).json({ error: r.error })
       }
 
       if (accion === 'reintentar') {

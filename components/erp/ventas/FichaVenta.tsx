@@ -25,6 +25,7 @@ import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
+import { DatoTicketMail } from './DatoTicketMail'
 import { CancelarVenta } from './CancelarVenta'
 import { CorregirCuenta } from './CorregirCuenta'
 import { VentanaCobros } from './VentanaCobros'
@@ -690,6 +691,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
               </Dato>
               <Dato k="deposito" tono="vi" titulo="Ubicación">{NOMBRE_DEPOSITO[v!.deposito as keyof typeof NOMBRE_DEPOSITO] ?? v!.deposito}</Dato>
               <Dato k="factura" tono="wa" titulo="Factura">{fila.factura ? `${fila.factura.numero}${fila.factura.de === 'gn' ? ' (GN)' : ''}` : 'Sin factura'}</Dato>
+              {puedeErp('facturar-venta') && fila.origen === 'caja' && fila.tipo === 'venta' && !fila.anulada && <DatoTicketMail marca={marca} fila={fila} />}
               <Dato k="persona" tono="ne" titulo="Vendedor">{extra?.vendedor || fila.vendio}</Dato>
               {extra?.entrega && <Dato k={extra.entrega.tipo === 'retira' ? 'tienda' : 'camion'} tono="ne" titulo="Entrega">{[ENTREGA[extra.entrega.tipo], extra.entrega.direccion].filter(Boolean).join(' · ')}</Dato>}
               {extra?.cobroEnEntrega && <Dato k="billete" tono="ok" titulo="Contraentrega">{[extra.cobroEnEntrega.formaPago ? COBRO_EN_ENTREGA[extra.cobroEnEntrega.formaPago] : null, extra.cobroEnEntrega.entrego, extra.cobroEnEntrega.fecha ? cuandoCorto(extra.cobroEnEntrega.fecha) : null].filter(Boolean).join(' · ')}</Dato>}

@@ -326,6 +326,12 @@ export const leerSaldoCaja = (doc: string) =>
 export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; saldoPago?: { doc: string; monto: number }; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; /** `motivo` y `bonificados` (los índices de los renglones): lo que autoriza la encargada con su PIN (Bruno, 22-dic). */ publicidad?: (({ persona: string; aFavor: number } | { canjeId: number }) & { motivo?: string; bonificados?: number[] }) | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
 
+/** ✉️ Cómo queda la venta después de enviar el ticket por mail. */
+export type TicketEnviado = { email: string; ticket_mail: string }
+/** Enviar o reenviar el ticket de una venta ya cobrada. `reenvio`: el uuid del toque, que deduplica. */
+export const enviarTicketDeVenta = (id: string, email: string, reenvio: string) =>
+  post<TicketEnviado>({ action: 'enviar-ticket', id, email, reenvio }, 'No se pudo enviar: volvé a intentar.')
+
 /** Un pago de MP que puede ser el de la venta. ⛔ Trae datos de quien pagó. */
 export type PagoMP = { id: string; monto: number; cuando: string; origen: 'mp' | 'banco' | 'tarjeta' | 'otro' }
 export type Cruce =

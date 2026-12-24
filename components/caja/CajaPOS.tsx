@@ -69,6 +69,7 @@ import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
 import { imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
 import { claveMail, claveVista, leerMail, vistaParaCliente } from '@/lib/caja/pantalla-cliente'
 import { mailOk } from '@/lib/caja/mail'
+import { CampoMail } from '@/components/caja/CampoMail'
 import { useEsMovil } from '@/lib/caja/movil'
 import { anotarError, escucharErrores } from '@/lib/errores/anotar'
 import { MARCA_CAJA, marcaParaPOS, storeCaja, useMarcaDeLaUrl, usarMarcaCaja } from '@/lib/caja/marca'
@@ -125,7 +126,6 @@ import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, SectionCard, c
 import { useConfirmar } from '@/components/ui/Confirm'
 import { ModalVarianteContext } from '@/components/ui/Modal'
 import { ESTILO_MEDIO,
-  CampoMail,
   CampoRebaja,
   EsperaTransferencia,
   FilaRenglon,

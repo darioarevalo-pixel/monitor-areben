@@ -665,6 +665,10 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   tienda pública (`logoDeTienda`, sólo la CDN de TN) y la pantalla lo achica como uno subido (la CDN tiene CORS
   abierto). Reemplazable con «Cargar otro (para la térmica)». Stunned (sin tienda) sigue a mano y su logo
   sólo en la Caja de Zattia.
+- ✉️ **Ticket por mail de una venta YA cobrada** (Bruno 24-dic, #ded54b58): «Enviar» / «Reenviar» en Ventas (`TicketPorMail`, el resumen) y en
+  la ficha de Areben Gestión (`DatoTicketMail`, permiso `facturar-venta`). Un solo envío: `enviarTicketA` (`lib/caja/ticket-mail.core.js`) por
+  `action=enviar-ticket` (Caja) y `accion=ticket-enviar` (ERP). 🔑 `reenvio` = el uuid del toque: el mailer deduplica por él. La venta se queda
+  con el mail nuevo SÓLO si salió. ⛔ en Stunned (apagado), ni en Tienda Nube, ni en un cambio.
 - El mail del ticket va con `marca: venta.store` (la automation `TICKET` de ESA marca en el mailer; sin
   ella el mailer contesta «sin automation» y la venta sigue). `COLUMNAS_VENTA` lleva `store`.
 - El respaldo de la cola (`scripts/caja-reintentar.mjs`) recorre las marcas; la que ⛔ tiene credenciales
