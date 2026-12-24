@@ -7,9 +7,10 @@ import { TITULO_BASE, useVentana, type IconoVentana } from '@/lib/ventana'
 import { metadata } from '@/app/layout'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-const V = ({ t, i }: { t: string | null; i?: IconoVentana }) => { useVentana(t, i); return null }
+const V = ({ t, i }: { t: string; i: IconoVentana }) => { useVentana(t, i); return null }
 let raiz: ReturnType<typeof createRoot>
-const ver = (t: string | null, i?: IconoVentana) => act(async () => raiz.render(<V t={t} i={i} />))
+const ver = (t: string, i: IconoVentana) => act(async () => raiz.render(<V t={t} i={i} />))
+const salir = () => act(async () => raiz.render(null))
 const icono = () => document.head.querySelector('link[rel="icon"]')!.getAttribute('href')
 beforeEach(() => {
   document.head.innerHTML = `<title>${TITULO_BASE}</title><link rel="icon" href="/icon.png" type="image/png">`
@@ -19,17 +20,17 @@ afterEach(() => act(async () => raiz.unmount()))
 
 it('la base es el título de la página', () => expect(metadata.title).toBe(TITULO_BASE))
 
-it('la Caja y Areben Gestión llevan su ícono, y el monitor el de siempre', async () => {
+it('la Caja y Areben Gestión llevan su ícono, y al volver al monitor, el de siempre', async () => {
   await ver('Caja BDI', 'caja')
   expect(document.title).toBe('Caja BDI')
   const caja = icono()
   expect(caja).toMatch(/^data:image\/svg/)
-  await ver('Stock · Areben Gestión', 'gestion')
-  expect(document.title).toBe('Stock · Areben Gestión')
+  await ver('Areben Gestión', 'gestion')
+  expect(document.title).toBe('Areben Gestión')
   expect(icono()).toMatch(/^data:image\/svg/)
   expect(icono()).not.toBe(caja)
-  await ver('Reposición · Monitor')
-  expect(document.title).toBe('Reposición · Monitor')
+  await salir()
+  expect(document.title).toBe(TITULO_BASE)
   expect(icono()).toBe('/icon.png')
 })
 
@@ -39,11 +40,4 @@ it('🔴 si Next vuelve a escribir el título y el ícono, se reponen', async ()
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
   expect(document.title).toBe('Caja Zattia')
   expect(icono()).toMatch(/^data:image\/svg/)
-})
-
-it('sin título ⛔ toca nada, y al salir vuelve el de siempre', async () => {
-  await ver('Caja Zattia', 'caja')
-  await ver(null)
-  expect(document.title).toBe(TITULO_BASE)
-  expect(icono()).toBe('/icon.png')
 })
