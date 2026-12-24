@@ -239,6 +239,8 @@ export const eliminarAjuste = (linea: LineaErp, ajusteId: string) =>
 
 
 export type VentaPropia = {
+  /** El id de su copia en las tablas del sistema anterior. */
+  copia?: string
   id: string; numero: number; marca: 'bdi' | 'zattia' | 'stunned'; tipo: 'venta' | 'cambio'; estado: 'confirmada' | 'anulada'
   origen: string; canal: string; deposito: string; total: number; prueba: boolean; ocurridaEn: string; cliente: string | null
   /** El CB que se retira en el local y ya llegó (Bruno 22-dic); lo pone sólo el buscador (`vista=ventas`). */

@@ -2141,7 +2141,7 @@ pendientes
   )
   const modalesCambioJSX = (
     <>
-      {verVentaOriginal && <ModalVentaOriginal store={storeCaja() as MarcaErp} c={cambio} onCerrar={() => { setVerVentaOriginal(false); enfocar() }} onRetiro={() => { setVerVentaOriginal(false); setPasoCambio(1); enfocar() }} />}
+      {verVentaOriginal && <ModalVentaOriginal store={storeCaja() as MarcaErp} c={cambio} e={escaner} onCerrar={() => { setVerVentaOriginal(false); enfocar() }} onRetiro={() => { setVerVentaOriginal(false); setPasoCambio(1); enfocar() }} />}
       {pidePin && (
         <ModalEncargada
           c={cambio}

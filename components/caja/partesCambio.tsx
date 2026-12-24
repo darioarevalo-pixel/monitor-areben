@@ -5,14 +5,15 @@
  * cuentas viven en `useCambio`; acá sólo se dibuja. Estética del POS (tokens de `app/tokens.css`), ⛔ la del ERP.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Badge, Button, Card, Field, Icono, Input, Modal, Notice, PasoCantidad, Select, color, font, radius, space, weight } from '@/components/ui'
 import { CUENTA_SALDO } from '@/lib/caja/core.core.js'
 import { plata } from '@/lib/caja/ticket'
 import { leerEncargadas, type MarcaErp } from '@/lib/erp/cliente'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { FilaRenglon, ResumenCobro, SiNo, TarjetaMedio, VariosPagos, type Renglon } from '@/components/caja/partes'
-import { TalleQueVuelve } from '@/components/caja/VentanaBikini'
+import { TalleQueVuelve, type Escaner } from '@/components/caja/VentanaBikini'
 import { VentanaTransferencia, hora } from '@/components/caja/EsperaTransferencia'
 import { titularesDe } from '@/lib/caja/otra-cuenta.core.js'
 import type { Cruce, PagoReciente, Stock, Variante } from '@/lib/caja/cliente'
@@ -58,7 +59,16 @@ const rotuloDe = (o: Origen) => (o.tipo === 'gn' ? 'Gestión Nube' : 'Areben Ges
  * «Venta original del cambio»: se busca por número de venta (de Gestión Nube o del ERP) o por cliente (las del ERP). Al elegir una,
  * cada producto muestra lo que se pagó y cuántas unidades se devuelven. Se toma lo pagado, ⛔ el precio de hoy.
  */
-export function ModalVentaOriginal({ store, c, onCerrar, onRetiro }: { store: MarcaErp; c: Cambio; onCerrar: () => void; onRetiro?: () => void }) {
+/**
+ * La venta de la que devuelve. 🔑 Lo que vuelve se ESCANEA (Bruno 24-dic: «que se obligue a escanear cada parte, y sino tocando un boton,
+ * pueda ser seleccionar manual, pero que sea un paso mas»): con la venta abierta el lector escribe acá; las cantidades, con «Elegir a mano».
+ */
+export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store: MarcaErp; c: Cambio; e: Escaner; onCerrar: () => void; onRetiro?: () => void }) {
+  const [aMano, setAMano] = useState(false)
+  const lector = useRef<HTMLInputElement>(null)
+  // Entró lo escaneado: se cierra y lo que sigue se escanea en la pantalla del cambio.
+  const habia = useRef(c.devueltas)
+  useEffect(() => { if (habia.current !== c.devueltas) onCerrar() }, [c.devueltas, onCerrar])
   const [q, setQ] = useState('')
   const [lista, setLista] = useState<FilaVenta[] | null>(null)
   const [mirando, setMirando] = useState<Mirando | null>(null)
@@ -88,11 +98,22 @@ export function ModalVentaOriginal({ store, c, onCerrar, onRetiro }: { store: Ma
       if (f.retira) { c.abrirRetiro(v, f.retira); c.setError(null); onRetiro?.(); return }
       setMirando(v)
       setCant({})
+      setAMano(false)
       setAviso(null)
     } catch (e) {
       setAviso(e instanceof Error ? e.message : 'No se pudo leer la venta.')
     } finally {
       setBuscando(false)
+    }
+  }
+
+  function escanear() {
+    if (!mirando || !e.codigo.trim()) return
+    try {
+      flushSync(() => c.tomarVenta(mirando))
+      e.entrar()
+    } catch (x) {
+      setAviso(x instanceof Error ? x.message : 'No se pudo agregar.')
     }
   }
 
@@ -112,7 +133,9 @@ export function ModalVentaOriginal({ store, c, onCerrar, onRetiro }: { store: Ma
       pie={mirando ? (
         <>
           <Button variant="outline" onClick={() => { setMirando(null); setAviso(null) }}>← Elegir otra venta</Button>
-          <Button variant="solid" tone="brand" onClick={agregar} disabled={!Object.values(cant).some((n) => n > 0)}>Agregar a la devolución</Button>
+          {aMano
+            ? <Button variant="solid" tone="brand" onClick={agregar} disabled={!Object.values(cant).some((n) => n > 0)}>Agregar a la devolución</Button>
+            : <Button variant="ghost" onClick={() => setAMano(true)}>Elegir a mano</Button>}
         </>
       ) : <Button variant="outline" onClick={onCerrar}>Cerrar</Button>}>
       <div style={{ display: 'grid', gap: space[3] }}>
@@ -149,6 +172,11 @@ export function ModalVentaOriginal({ store, c, onCerrar, onRetiro }: { store: Ma
               <span style={{ color: color.mut }}>{(mirando.origen.tipo === 'erp' || mirando.origen.tipo === 'gn') && mirando.origen.cliente ? mirando.origen.cliente : 'Consumidor final'}</span>
               <span style={{ marginLeft: 'auto', ...tabular }}><b>{plata(mirando.total)}</b></span>
             </div>
+            {!aMano && (
+              <Input ref={lector} data-foco data-parte autoFocus value={e.codigo} onChange={(ev) => e.escribir(ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); escanear() } }}
+                aria-label="Lo que devuelve" placeholder="Escanear lo que devuelve" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} style={{ height: 52, fontSize: 17 }} />
+            )}
+            {!aMano && (e.error ?? c.error) && <Notice tone="danger">{e.error ?? c.error}</Notice>}
             <span style={{ color: color.mut, fontSize: font.sm }}>Se toma lo que pagó por cada producto. Al registrar el cambio sale su comprobante (no es factura).</span>
             {mirando.vendidas.map((l) => {
               const tope = Math.max(0, l.cantidad - l.cambiado)
@@ -159,7 +187,7 @@ export function ModalVentaOriginal({ store, c, onCerrar, onRetiro }: { store: Ma
                     <div style={{ color: color.mut, fontSize: font.sm, ...tabular }}>{plata(l.precio)} c/u · vendió {l.cantidad} · ya cambiadas {l.cambiado}</div>
                   </div>
                   {tope > 0
-                    ? <PasoCantidad valor={cant[l.clave] || 0} onCambio={(n) => setCant((x) => ({ ...x, [l.clave]: Math.min(tope, n) }))} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" />
+                    ? aMano && <PasoCantidad valor={cant[l.clave] || 0} onCambio={(n) => setCant((x) => ({ ...x, [l.clave]: Math.min(tope, n) }))} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" />
                     : <Badge tone="neutral">Ya cambiada</Badge>}
                 </div>
               )
@@ -341,7 +369,7 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar, fotoDe, precioDe, 
                 r={{ variante: { product_id: d.productId, size_id: d.sizeId, product_name: d.nombre, size_name: d.talle, sku: d.sku } as Variante, stock: SIN_LEER, cantidad: d.cantidad, precio: d.precio === '' ? null : Number(d.precio), fueraDeTn: false, foto: fotoDe(d.productId, d.sku) }}
                 importe={Math.round(Number(d.precio || 0) * d.cantidad * 100) / 100}
                 cargandoPrecios={false} mirandoWeb={false} avisoWeb={null}
-                cantidadFija={paso !== 1 || !!c.retiro} precioFijo={!(sinVenta && paso === 1)}
+                cantidadFija={paso !== 1 || !sinVenta} precioFijo={!(sinVenta && paso === 1)}
                 onCantidad={(n) => cambiarDevuelta(d.clave, n)}
                 onPrecio={(p) => c.ponerPrecioDevuelta(d.clave, p ?? '')}
                 onRebaja={nada}

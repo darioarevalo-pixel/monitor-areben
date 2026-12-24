@@ -120,7 +120,7 @@ import { aLaListaDeLaCaja } from '../motor/venta/armar.mjs'
 import { esEntregadoSinCobrarTN } from '../motor/venta/pago-tn.mjs'
 import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, sinCostos } from '../lib/erp/precio.core.js'
 import { configPg } from '../lib/pg.core.js'
-import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
+import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, repartirCopia, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { cobroCambioParaLaFicha, corregirCobroCambioErp } from './_erp-cobro-cambio.js'
 import { corregirDescuentoErp, descuentosParaLaFicha } from './_erp-descuento.js'
@@ -855,7 +855,7 @@ export async function buscarVentas({ marca, q, desde, hasta, propias = false }) 
   if (b.error) return { status: 400, error: b.error }
   const { url, key } = cfgDeMarca(marca)
   const sb = createClient(url, key)
-  let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, cliente:cliente_id (nombre, doc)')
+  let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, gn_sale_id, id_espejo, cliente:cliente_id (nombre, doc)')
   // El CB que se retira en el local, con «CB-1001» o el número solo (que también puede ser el de una venta).
   const delCB = marca === 'zattia' && (b.cb ?? b.numero) != null ? await ventaDelCB(sb, b.cb ?? b.numero) : null
   if (b.cb != null && !delCB) return { ventas: [], cortado: false }
@@ -922,6 +922,9 @@ export async function fichaDeVenta({ marca, id, deCaja = false }) {
   if (devueltas.error) throw new Error(`venta_linea: ${devueltas.error.message}`)
   const deEsta = new Set(idsLineas)
   if (devueltas.data) devueltas.data = devueltas.data.filter((x) => deEsta.has(x.linea_origen_id))
+  // Lo cambiado desde su copia del sistema anterior (`cambio_de.gn_venta`) también cuenta: esos cambios ⛔ apuntan a la línea.
+  const cambiadas = cambiadasDe(devueltas.data)
+  for (const [id, n] of await cambiadoPorCopia(sb, f, cambiadas)) cambiadas.set(id, (cambiadas.get(id) || 0) + n)
   // Los TOTALES de sus comprobantes (base de facturación): si las NC ya acreditan la factura entera, ⛔ se ofrece otra.
   const ids = (f.facturas || []).map((x) => x.factura_id).filter(Boolean)
   const montos = new Map()
@@ -935,7 +938,7 @@ export async function fichaDeVenta({ marca, id, deCaja = false }) {
   // 🩱 Las bikinis de la venta (de TN o de la Caja): el cambio las necesita para saber qué renglones van juntos (regla del motor).
   const { conjuntosDe } = await import('../motor/venta/conjuntos.mjs')
   const conjuntos = conjuntosDe(f).map((c) => ({ variant_id: c.variant_id ?? null, nombre: c.nombre ?? null, cantidad: Number(c.cantidad) || 1, piezas: (c.piezas || []).map((pz) => ({ product_id: Number(pz.product_id), size_id: Number(pz.size_id), cantidad: Number(pz.cantidad) || 1 })) }))
-  const ficha = armarFicha(f, { nombres, cambios: cambios.data || [], original: original.data, cambiadas: cambiadasDe(devueltas.data), montos, devolucion })
+  const ficha = armarFicha(f, { nombres, cambios: cambios.data || [], original: original.data, cambiadas, montos, devolucion })
   // 27-nov (#7588): el envío de TN, de GN y del mayorista vive en `detalle`; la ficha lo muestra aparte de los productos.
   const { envioDe } = await import('../lib/erp/ventas-producto.core.js')
   return { ...ficha, lineas: conImporteDelCambio(ficha.lineas, await renglonesDeLaCaja(sb, f)), sinCreditoGN, conjuntos, envio: envioDe(f.detalle) }
@@ -951,6 +954,46 @@ async function renglonesDeLaCaja(sb, v) {
   const { data, error } = await sb.from('caja_venta').select('renglones').eq('gn_sale_id', String(v.gn_sale_id)).limit(1)
   if (error) throw new Error(`caja_venta: ${error.message}`)
   return data?.[0]?.renglones ?? null
+}
+
+/** Lo ya cambiado desde la copia de una venta en el sistema anterior, por línea. Sin cambios así (casi siempre) ⛔ abre el motor. */
+async function cambiadoPorCopia(sb, v, cambiadas) {
+  if (v.prueba || v.tipo !== 'venta') return new Map()
+  // `venta_ficha` ⛔ trae `id_espejo`.
+  const enlace = await sb.from('venta').select('id_espejo, gn_sale_id').eq('id', v.id).maybeSingle()
+  if (enlace.error) throw new Error(`venta: ${enlace.error.message}`)
+  const copia = enlace.data?.id_espejo ?? enlace.data?.gn_sale_id
+  if (copia == null) return new Map()
+  const { data, error } = await sb.from('venta').select('id').eq('tipo', 'cambio').eq('estado', 'confirmada').eq('detalle->cambio_de->>gn_venta', String(copia)).limit(1)
+  if (error) throw new Error(`venta: ${error.message}`)
+  if (!data?.length) return new Map()
+  const { yaCambiadoDeGN } = await import('../motor/venta/cambio-gn.mjs')
+  const marca = v.marca === 'stunned' ? 'zattia' : v.marca
+  const ya = await conMotor(marca, 'La venta', (db) => yaCambiadoDeGN(db, [v.marca], String(copia)))
+  if (!(ya instanceof Map)) throw new Error('No se pudo leer lo ya cambiado de la venta.')
+  return repartirCopia((v.lineas || []).filter((l) => l.cantidad > 0).map((l) => ({ ...l, cambiado: cambiadas.get(l.id) || 0 })), ya)
+}
+
+/** El mismo control al REGISTRAR, antes de cobrar: el motor cuenta por línea y ⛔ ve los cambios hechos desde la copia. null si se puede. */
+export async function frenoDeLaCopia(db, devueltas, cambioRef) {
+  const ids = devueltas.map((d) => d.linea_id)
+  const ventas = (await db.query(`select distinct v.id, v.numero, v.marca, coalesce(v.id_espejo, v.gn_sale_id)::text as copia from venta v join venta_linea l on l.venta_id = v.id
+    where l.id = any($1::uuid[]) and not v.prueba and coalesce(v.id_espejo, v.gn_sale_id) is not null
+      and exists (select 1 from venta c where c.tipo = 'cambio' and c.estado = 'confirmada' and c.detalle->'cambio_de'->>'gn_venta' = coalesce(v.id_espejo, v.gn_sale_id)::text)`, [ids])).rows
+  if (!ventas.length) return null
+  const { yaCambiadoDeGN } = await import('../motor/venta/cambio-gn.mjs')
+  for (const v of ventas) {
+    const ya = await yaCambiadoDeGN(db, [v.marca], v.copia)
+    const lineas = (await db.query(`select l.id, l.product_id, l.size_id, l.cantidad, coalesce((select -sum(d.cantidad) from venta_linea d join venta x on x.id = d.venta_id
+        where d.linea_origen_id = l.id and d.cantidad < 0 and x.estado = 'confirmada' and x.tipo = 'cambio' and x.id::text <> $2 and coalesce(x.origen_ref, '') <> $2), 0)::int as cambiado
+      from venta_linea l where l.venta_id = $1 and l.cantidad > 0 order by l.n`, [v.id, String(cambioRef ?? '')])).rows
+    const copia = repartirCopia(lineas, ya)
+    for (const l of lineas) {
+      const pide = devueltas.filter((d) => d.linea_id === l.id).reduce((t, d) => t + Number(d.cantidad), 0)
+      if (pide > 0 && copia.has(l.id) && pide > Number(l.cantidad) - Number(l.cambiado) - copia.get(l.id)) return `La venta #${v.numero} ya tiene ese producto cambiado.`
+    }
+  }
+  return null
 }
 
 /** Cada línea de la ficha con `importeCambio`: lo que vale en un cambio (la ficha sigue mostrando lo que se cobró). */
@@ -1311,6 +1354,10 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       marcaVenta = m.marca
       prueba = false
       diferencia = diferenciaDeCambioSuelto({ devueltas, nuevas: c.nuevas })
+    }
+    if (c.modo === 'erp' || c.modo === 'varias') {
+      const yaCambiada = await frenoDeLaCopia(db, c.devueltas, c.id)
+      if (yaCambiada) return { status: 409, error: yaCambiada }
     }
     // 🩱 Lo que se lleva de una bikini (Bruno 21/22-nov): la bikini entera y a su precio, o la parte que vuelve sola en OTRO talle, a
     // lo que vale la parte. Lo que vuelve lo frena el motor (`CONJUNTO_INCOMPLETO`). Sin poder leer las bikinis, un cambio que se
