@@ -962,7 +962,7 @@ async function cambiadoPorCopia(sb, v, cambiadas) {
   // `venta_ficha` ⛔ trae `id_espejo`.
   const enlace = await sb.from('venta').select('id_espejo, gn_sale_id').eq('id', v.id).maybeSingle()
   if (enlace.error) throw new Error(`venta: ${enlace.error.message}`)
-  const copia = enlace.data?.id_espejo ?? enlace.data?.gn_sale_id
+  const copia = enlace.data?.gn_sale_id ?? enlace.data?.id_espejo
   if (copia == null) return new Map()
   const { data, error } = await sb.from('venta').select('id').eq('tipo', 'cambio').eq('estado', 'confirmada').eq('detalle->cambio_de->>gn_venta', String(copia)).limit(1)
   if (error) throw new Error(`venta: ${error.message}`)
@@ -977,9 +977,9 @@ async function cambiadoPorCopia(sb, v, cambiadas) {
 /** El mismo control al REGISTRAR, antes de cobrar: el motor cuenta por línea y ⛔ ve los cambios hechos desde la copia. null si se puede. */
 export async function frenoDeLaCopia(db, devueltas, cambioRef) {
   const ids = devueltas.map((d) => d.linea_id)
-  const ventas = (await db.query(`select distinct v.id, v.numero, v.marca, coalesce(v.id_espejo, v.gn_sale_id)::text as copia from venta v join venta_linea l on l.venta_id = v.id
-    where l.id = any($1::uuid[]) and not v.prueba and coalesce(v.id_espejo, v.gn_sale_id) is not null
-      and exists (select 1 from venta c where c.tipo = 'cambio' and c.estado = 'confirmada' and c.detalle->'cambio_de'->>'gn_venta' = coalesce(v.id_espejo, v.gn_sale_id)::text)`, [ids])).rows
+  const ventas = (await db.query(`select distinct v.id, v.numero, v.marca, coalesce(v.gn_sale_id, v.id_espejo)::text as copia from venta v join venta_linea l on l.venta_id = v.id
+    where l.id = any($1::uuid[]) and not v.prueba and coalesce(v.gn_sale_id, v.id_espejo) is not null
+      and exists (select 1 from venta c where c.tipo = 'cambio' and c.estado = 'confirmada' and c.detalle->'cambio_de'->>'gn_venta' = coalesce(v.gn_sale_id, v.id_espejo)::text)`, [ids])).rows
   if (!ventas.length) return null
   const { yaCambiadoDeGN } = await import('../motor/venta/cambio-gn.mjs')
   for (const v of ventas) {

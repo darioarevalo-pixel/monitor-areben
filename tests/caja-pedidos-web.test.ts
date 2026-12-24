@@ -263,14 +263,14 @@ describe('caja · el aviso del renglón', () => {
   it('🔴 con 0 libres en el Local la de la percha ES la del pedido: el pedido queda sin stock', () => {
     const a = avisoDeRenglon({ sku: 'RVE-0022-RO', local: 0, deposito: 0, enCarrito: 1, porSku })
     expect(a?.tipo).toBe('sin_stock')
-    expect(a?.texto).toMatch(/#7153.*queda sin stock/)
+    expect(a?.texto).toBe('Reservada · Pedido #7153')
   })
 
   it('el Local ⛔ alcanza pero el Depósito sí: se arma TRAYENDO del depósito (el AIXA Rojo del 4-oct: Local 0, 2 para reponer)', () => {
     const a = avisoDeRenglon({ sku: 'RVE-0022-RO', local: 0, deposito: 2, enCarrito: 1, porSku })
     expect(a?.tipo).toBe('reponer')
-    expect(a?.texto).toBe('Comprada online, pedido #7153: traer 1 del depósito.')
-    expect(avisoDeRenglon({ sku: 'RVE-0022-RO', local: 0, deposito: 2, enCarrito: 2, porSku })?.texto).toMatch(/traer 2 del depósito/)
+    expect(a?.texto).toBe('Reservada · Pedido #7153')
+    expect(avisoDeRenglon({ sku: 'RVE-0022-RO', local: 0, deposito: 2, enCarrito: 2, porSku })?.tipo).toBe('reponer')
     expect(avisoDeRenglon({ sku: 'RVE-0022-RO', local: 0, deposito: 2, enCarrito: 3, porSku })?.tipo).toBe('sin_stock')
   })
 
@@ -291,15 +291,15 @@ describe('caja · el aviso del renglón', () => {
     expect(avisoDeRenglon({ sku: ' rve-0022-ro', local: 3, deposito: 0, enCarrito: 1, porSku })?.tipo).toBe('separada')
   })
 
-  it('un pedido SIN PAGAR se nombra aparte, y si son todos sin pagar la prenda está «Reservada»', () => {
+  it('un pedido SIN PAGAR se nombra aparte, con «(sin pagar)»', () => {
     const por = indicePorSku([
       { numero: 7160, sinPagar: true, prendas: [{ sku: 'B-1', cantidad: 1 }] },
       { numero: 7153, sinPagar: false, prendas: [{ sku: 'C-1', cantidad: 1 }] },
       { numero: 7161, sinPagar: true, prendas: [{ sku: 'C-1', cantidad: 1 }] },
     ] as never)
-    expect(avisoDeRenglon({ sku: 'B-1', local: 0, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Reservada online, pedido #7160 (sin pagar): si la vendés, queda sin stock.')
-    expect(avisoDeRenglon({ sku: 'C-1', local: 0, deposito: 0, enCarrito: 1, porSku: por })?.texto).toMatch(/^Comprada online, pedido #7153, #7161 \(sin pagar\):/)
-    expect(avisoDeRenglon({ sku: 'B-1', local: 2, deposito: 0, enCarrito: 1, porSku: por })?.texto).toMatch(/Pedido web #7160 \(sin pagar\) sin armar/)
+    expect(avisoDeRenglon({ sku: 'B-1', local: 0, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Reservada · Pedido #7160 (sin pagar)')
+    expect(avisoDeRenglon({ sku: 'C-1', local: 0, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Reservada · Pedido #7153, #7161 (sin pagar)')
+    expect(avisoDeRenglon({ sku: 'B-1', local: 2, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Pedido #7160 (sin pagar) sin preparar')
   })
 
   it('una prenda en ningún pedido, o sin SKU ⇒ sin aviso', () => {
@@ -317,12 +317,12 @@ describe('stockSinReservasWeb: desde el corte, el pedido sin pagar ⛔ bajó del
   const pagado = { 'STU-1': [{ numero: 7, cantidad: 1, sinPagar: false }] }
   const base = { store: 'zattia', enEvento: false, sku: 'stu-1' }
 
-  it('🔴 el último par reservado online: la Caja avisa «si la vendés, queda sin stock», ⛔ «armá el pedido»', () => {
+  it('🔴 el último par reservado online: la Caja avisa «Reservada» en rojo, ⛔ «armá el pedido»', () => {
     const libre = stockSinReservasWeb({ ...base, stock: { local: 1, deposito: 0, fuente: 'erp' }, porSku: sinPagar })
     expect(libre).toEqual({ local: 0, deposito: 0 })
     const a = avisoDeRenglon({ sku: 'STU-1', ...libre, enCarrito: 1, porSku: sinPagar })
     expect(a?.tipo).toBe('sin_stock')
-    expect(a?.texto).toMatch(/Reservada online/)
+    expect(a?.texto).toBe('Reservada · Pedido #7 (sin pagar)')
   })
   it('con otra en el depósito: traerla del depósito', () => {
     const libre = stockSinReservasWeb({ ...base, stock: { local: 1, deposito: 2, fuente: 'erp' }, porSku: sinPagar })

@@ -40,6 +40,8 @@ describe('Cambio · cada venta sale UNA vez (Bruno 24-dic)', () => {
   it('la fila lleva su copia: la de la historia por `gn_sale_id`, la nueva por `id_espejo`', () => {
     expect(filaDeVenta({ id_espejo: 5, gn_sale_id: null }).copia).toBe('5')
     expect(filaDeVenta({ gn_sale_id: 6 }).copia).toBe('6')
+    // Medido el 24-dic: la historia trae los DOS y sólo `gn_sale_id` existe en la copia.
+    expect(filaDeVenta({ gn_sale_id: 6, id_espejo: 1000030408 }).copia).toBe('6')
     expect('copia' in filaDeVenta({})).toBe(false)
   })
 })
