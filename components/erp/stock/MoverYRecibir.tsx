@@ -34,7 +34,7 @@ import {
   VISTAS_DOC, contarVistasDoc, csvDeDocs, faltantesDe, origenDeDoc, filtrarDocs, nombreDeRenglon, nombresDePrendas, ordenarDocs, pasoDeDoc, remitoHtml, renglonesConDiferencia, unidadesEnviadas, vistaDeEntradaDoc,
 } from '@/lib/erp/transferencias-doc.core.js'
 import { BarraPasos } from './Barritas'
-import { DEPOSITOS_DE_LINEA, cuentaDeRecepcion, fijarCantidad, listaDeRecepcion, prendaExacta, renglonesParaMotor, sumarEscaneo, unidades } from '@/lib/erp/transferencia-escaneo.core.js'
+import { ACTIVABLE_DE, DEPOSITOS_DE_LINEA, cuentaDeRecepcion, fijarCantidad, listaDeRecepcion, prendaExacta, renglonesParaMotor, sumarEscaneo, unidades } from '@/lib/erp/transferencia-escaneo.core.js'
 
 type Fila = { producto: string; talle: string; sku: string | null; barcode: string | null; nombre: string | null; talleNombre: string | null; cantidad: number; enviada?: number }
 const dep = (d: string) => (NOMBRE_DEPOSITO as Record<string, string>)[d] ?? d
@@ -311,16 +311,17 @@ export function MoverYRecibir({ unificada = false, abrirMover = false }: { unifi
   // 10-nov: mover, preparar y cancelar son `ajustar` (Depósito); RECIBIR es `recibir` (Local y Depósito, Bruno 10-nov): el rol que ⛔ puede ⛔ ve el botón.
   const puede = usePuedeErp(baseDe(linea))
   const toca = puede('ajustar'), recibe = puede('recibir')
-  // Los fijos de la línea, y el Evento si está PRENDIDO en el ERP (motor sql/058). Si ⛔ se puede leer, sólo los fijos.
+  // Los fijos de la línea, y el Evento (Stunned) o la Exhibición (BDI) si está PRENDIDA en el ERP. Si ⛔ se puede leer, sólo los fijos.
   const fijos = DEPOSITOS_DE_LINEA[linea] as string[]
-  const [conEvento, setConEvento] = useState(false)
+  const extra = (ACTIVABLE_DE as Record<string, string | undefined>)[linea]
+  const [conExtra, setConExtra] = useState(false)
   useEffect(() => {
-    if (linea !== 'stunned') return
+    if (!extra) return
     let vivo = true
-    leerDepositos(linea).then((r) => { if (vivo) setConEvento(r.depositos.some((d) => d.id === 'evento' && d.activo)) }).catch(() => {})
+    leerDepositos(linea).then((r) => { if (vivo) setConExtra(r.depositos.some((d) => d.id === extra && d.activo)) }).catch(() => {})
     return () => { vivo = false }
-  }, [linea])
-  const deps = conEvento ? [...fijos, 'evento'] : fijos
+  }, [linea, extra])
+  const deps = conExtra && extra ? [...fijos, extra] : fijos
   const [desde, setDesde] = useState(() => deps[1] ?? deps[0])
   const [hacia, setHacia] = useState(() => deps[0])
   const [lista, setLista] = useState<Fila[]>([])

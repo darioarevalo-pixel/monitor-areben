@@ -785,7 +785,7 @@ export async function resolverVuelta(db, e) {
     if (noVolvieron.length && motivo.length < 3) return falla('ENTRADA_INVALIDA', 'Falta por qué no volvió', 'motivo')
     const deposito = String(e?.deposito || v.deposito)
     if (vuelven.length) {
-      const [d] = await q(db, `select coalesce((to_jsonb(d) ->> 'activo')::boolean, true) as activo from deposito d where id = $1 and marca = $2`, [deposito, v.marca])
+      const [d] = await q(db, `select d.vende and coalesce((to_jsonb(d) ->> 'activo')::boolean, true) as activo from deposito d where id = $1 and marca = $2`, [deposito, v.marca])
       if (!d?.activo) return falla('ENTRADA_INVALIDA', `Ubicación desconocida para ${v.marca}: ${deposito}`, 'deposito')
     }
     const en = new Date().toISOString()

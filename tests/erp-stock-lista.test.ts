@@ -130,7 +130,7 @@ describe('el depósito mayorista apagado (Darío 18-nov)', () => {
 
 describe('las columnas', () => {
   it('cada base con sus depósitos; las fijas no se ocultan', () => {
-    expect(Object.keys(columnasDe('bdi')).filter((k) => k.startsWith('dep:'))).toEqual(['dep:local', 'dep:deposito_minorista'])
+    expect(Object.keys(columnasDe('bdi')).filter((k) => k.startsWith('dep:'))).toEqual(['dep:local', 'dep:deposito_minorista', 'dep:exhibicion'])
     const p = normalizarPrefs('zattia', null)
     expect(p.visibles).toEqual(['p', 't', 'disp', 'est', 'dep:local', 'dep:deposito', 'ped', 'bol', 'ult'])
     expect(alternarColumna('zattia', p, 'disp')).toBe(p)
@@ -164,6 +164,29 @@ describe('Bruno 25-nov: «si se desactiva deja de aparecer» (la regla del motor
   it('las columnas y las de siempre salen de las activas', () => {
     expect(Object.keys(columnasDe('zattia', ['local', 'deposito']))).not.toContain('dep:evento')
     expect(normalizarPrefs('zattia', { orden: ['p', 'dep:evento'], visibles: ['p', 'dep:evento'] }, ['local', 'deposito']).visibles).not.toContain('dep:evento')
+  })
+})
+
+describe('Exhibición de BDI (Bruno 23-dic): es stock y ⛔ se ofrece', () => {
+  const base = { product_name: 'FUNDA COLLEGE', size_name: 'iPhone 18 Pro Max', sku: 'F-0331-18PM' }
+  const filas = armarFilasStock({
+    marca: 'bdi', depositos: ['local', 'deposito_minorista', 'exhibicion'], ultimos: [], inventario: [inv(1, 1, 'Deposito Minorista', 3, base), inv(2, 1, 'Local', 0, base)],
+    niveles: [niv(1, 1, 'deposito_minorista', 3, 'bdi'), niv(1, 1, 'exhibicion', 2, 'bdi'), niv(2, 1, 'exhibicion', 1, 'bdi')], reservado: new Map([['1/1', 1]]),
+  })
+  it('suma al Físico y ⛔ al Disponible', () => {
+    expect(filas[0]).toMatchObject({ estanteria: 5, disponible: 2, deps: { local: 0, deposito_minorista: 3, exhibicion: 2 } })
+    expect(resumen(filas)).toMatchObject({ estanteria: 6, disponible: 2 })
+  })
+  it('la que sólo está exhibida es «Sin stock» y ⛔ «Sin stock en el Local» (no hay de dónde reponer)', () => {
+    expect(filtrar(filas, { vista: 'sinstock' }).map((f) => f.id)).toEqual(['2/1'])
+    expect(filtrar(filas, { vista: 'local0' }).map((f) => f.id)).toEqual(['1/1'])
+  })
+  it('es columna sólo si está activa', () => {
+    const ub = (id: string, activo: boolean) => ({ id, activo })
+    expect(depositosALaVista('bdi', [ub('local', true), ub('deposito_minorista', true), ub('exhibicion', false)])).toEqual(['local', 'deposito_minorista'])
+    const activas = depositosALaVista('bdi', [ub('local', true), ub('deposito_minorista', true), ub('exhibicion', true)])
+    expect(columnasDe('bdi', activas)['dep:exhibicion'][0]).toBe('Exhibición')
+    expect(normalizarPrefs('bdi', null, activas).visibles).toContain('dep:exhibicion')
   })
 })
 

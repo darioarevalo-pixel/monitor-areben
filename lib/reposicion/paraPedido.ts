@@ -217,6 +217,16 @@ export type ClaveGrupo = (typeof GRUPOS_REPOSICION)[number]['clave']
  */
 export const GRUPO_MANUAL = { clave: 'manual', titulo: 'Manual' } as const
 
+/**
+ * BDI, **Exhibición** (Bruno 23-dic-2026: «en reposicion tednria que cargarse un grupo que se llame exhibicion en bdi, que es bastante
+ * ocasional»): las fundas que van a la pared del local, una por lugar. ⛔ Es Reposición: van a la ubicación Exhibición.
+ */
+export const GRUPO_EXHIBICION = { clave: 'exhibicion', titulo: 'Exhibición' } as const
+
+/** El título del grupo de un renglón de la preparación. */
+export const tituloDeLinea = (l: { paraPedido?: number; exhib?: unknown }): string =>
+  l.exhib ? GRUPO_EXHIBICION.titulo : GRUPOS_REPOSICION.find((g) => g.clave === grupoDe(l.paraPedido || 0))!.titulo
+
 /** Pedidos si alguna unidad es de un pedido (sólo Exclusivo online, ver `paraPedidoFila`): el lector avisa cuál es cuál. */
 export function grupoDe(paraPedido: number): ClaveGrupo {
   return paraPedido > 0 ? 'pedidos' : 'reposicion'

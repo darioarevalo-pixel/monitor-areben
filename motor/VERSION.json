@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "19cf8b66d116478ed24aa84ce5ed911de51a448c",
-  "traido_en": "2026-12-23T19:45:58.812Z",
+  "commit": "5635893819962fe44c314e9100b7ac87bc29ab8e",
+  "traido_en": "2026-12-24T19:18:55.298Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -52,7 +52,7 @@
     "posventa/recepcion.core.mjs": "aafc133e8b529abf5c3e04a84dd7d29e5cc73d5c47d7912eaddee2032761f869",
     "posventa/recepcion.mjs": "a21d546aaaf60c039085b1d42e1650fa8dd78f88605abc9bc96a7b44f72ccad3",
     "stock/ajuste.mjs": "2a711014e5ac8af3910de74ce04a65eaba1faedb6ef36416cb3d9b724ddc7dce",
-    "stock/deposito.mjs": "1e0d9b5cc483f673264d072d8a1c866709347b8cd604b1745a056a86efce8b25",
+    "stock/deposito.mjs": "c59183529f3933807a99d864185b06f3157504e7ba3bf3fe52b13a5bc49c4f33",
     "stock/interruptores.mjs": "aa08ed1ff19812949617eddd01af87c08d907434256ea84258368173e715bb58",
     "stock/permisos-rol.mjs": "3acdf41fa5b87a7c89f9752932547672c46d508c40a21940a48f4025ff1f13da",
     "stock/pin.mjs": "0e52c94713326f46d3be95ee398dded821d64b498d854e501796b4468cdf5243",
@@ -69,7 +69,7 @@
     "tn/guardar.mjs": "823e1cfbee4ae6866d1cf1dfc0e8932b4d5a8766d3b0cbc12eb363bd23535d73",
     "tn/kit.mjs": "f8251b6dc592139e6a9b0fd05fcb25283ecd473aa1fb37e7452ec939b03b7a40",
     "tn/orden.mjs": "63a1ba2109b4338ec399b54ad368f4670bfd9b407f975f426a336710e6d97ea8",
-    "tn/paquete.mjs": "f04038a1ea875f15042588827af7baf570662f65bf6c72948bec59767e911462",
+    "tn/paquete.mjs": "0ddaba2a33e4de52adae6a67618fba72a64d5c7e0e7e75215c91a41eba40cc30",
     "tn/pedido-stock.mjs": "c522d367bec1862818282835809b203bb378e6332352123478a7b70ac816aef4",
     "tn/precio.mjs": "06eb27e549f135fa69d3dbbc8749acccaea87a34cc7d3d65a1e52453c414ac9e",
     "tn/reserva.mjs": "9ed070f2986087c65e69a82e9363e4546ca44928fc534c831baa6f54875da59b",
@@ -90,7 +90,7 @@
     "venta/conjuntos.mjs": "ef5fce1f09f7581d231b1e3a828a13c68b32fbf54fcf9514a2b5b2b0724c4a00",
     "venta/contraentrega.mjs": "37619fe7366824ff16a65f7894cc24ff366aeb05bdd966b0f2eea5413ae1af1b",
     "venta/correccion-medio.mjs": "6fedf6fd2414756cc337b67d13dbb110c60be965a1fab72f8b32f23e6327f992",
-    "venta/correccion-vuelta.mjs": "e9d482335110d4f20f6aaebf270e1568e88148fc506f2856c18f5dfdfa28ac04",
+    "venta/correccion-vuelta.mjs": "602058110b36953e5efaf4a5f8c79918edc93c4a89e5c7e81a1dfff13dbaec24",
     "venta/correccion.mjs": "bddbaf4459bacbc605c297cd6d63165e376bace063fc4ad8aaef987fd92ac94c",
     "venta/costo.mjs": "a69abcd98a827783f88dc9c3a22705710f7b349e050a9a5c11045e5d452d6fbb",
     "venta/descuento.mjs": "77c838a1a7b6336a3c53e19610752308b432ea95af497c38638ee666da8aa7cd",
@@ -112,7 +112,7 @@
     "venta/reclamo-tercero.mjs": "fc04e5766626d644cd214d744f19fc87646ee56e275b9c74b8ff758ad49338ce",
     "venta/redondeo-db.mjs": "56ef4b54d3159b5f62db3c6743c77c5fabe722a30a7c215f1bbb9b3302582c9e",
     "venta/redondeo.mjs": "5e06ed407a5aa5e5dc32f7bfdaff3d61d48b14f78a79bb0e8a8a448f68a22a13",
-    "venta/registrar.mjs": "ff1e9afca8494f3682960861d611b1121ca70caed864461fdf7fe1428c457b51",
+    "venta/registrar.mjs": "0944458b343d7c0b984a0e15e8275e4f2f9a20dc47e378687b0264478a254078",
     "venta/reglas-db.mjs": "b8d0bf468b3bd5f8bcb966367139025f7c17f0383201a2fc8e4519af9aa6ef50",
     "venta/reglas.mjs": "c356d1743ce274a52b77c11628e4510510e3661360fcb5f18efcca66f5540ad4"
   }

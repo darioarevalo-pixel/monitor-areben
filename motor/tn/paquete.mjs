@@ -164,7 +164,7 @@ async function resolver(db, q, { tienda, id, lineas, usuario, ahora }) {
     if (l.cantidad == null) l.cantidad = queda
     pedidas.set(k, { queda, n: (pedidas.get(k)?.n ?? 0) + l.cantidad })
     if (l.deposito) {
-      const [d] = await q('select 1 from deposito where marca = $1 and id = $2 and activo', [tienda, l.deposito])
+      const [d] = await q('select 1 from deposito where marca = $1 and id = $2 and activo and vende', [tienda, l.deposito])
       if (!d) return fallo('ENTRADA_INVALIDA', 'Ese depósito no existe o está desactivado.')
     }
   }

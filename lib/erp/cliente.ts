@@ -1465,7 +1465,7 @@ export const cancelarTransferenciaDoc = (linea: TiendaErp, transferenciaId: stri
   pedir<ResultadoDoc>(post({ accion: 'transferencia-cancelar', linea, transferenciaId, motivo }), '', 'No se pudo cancelar la transferencia.')
 
 // ── ERP › Depósito Evento (`api/_erp-depositos.js`; motor sql/058): se activa para un evento y se apaga sólo en 0 ──
-export type DepositoErp = { id: string; nombre: string; activo: boolean; deGN: boolean; unidades: number }
+export type DepositoErp = { id: string; nombre: string; activo: boolean; vende?: boolean; deGN: boolean; unidades: number }
 export type QuedaEnDeposito = { product_id: number; size_id: number; sku: string | null; cantidad: number }
 /** ¿La línea ya pasó al ERP? (`erp_corte`, lo decide el servidor). */
 export const leerCorteDeLinea = (linea: TiendaErp) =>

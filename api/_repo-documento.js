@@ -17,13 +17,19 @@ const PG_DE_STORE = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
 /** La Reposición ya esperó a GN (hasta 20 s): el documento no puede sumar más que esto. */
 const TECHO_MS = 4000
 
-/** `{ '12_34': 2 }` → renglones del motor. Lo que no es una variante o no tiene unidades queda afuera. */
+/**
+ * `{ '12_34': 2 }` → renglones del motor. Lo que no es una variante o no tiene unidades queda afuera. Las de Exhibición vienen una por
+ * lugar (`12_34_<ref>`): la misma variante se suma, porque el motor ⛔ acepta una repetida.
+ */
 export function renglonesDeTanda(prendas) {
   const out = []
   for (const [vid, n] of Object.entries(prendas || {})) {
     const [product_id, size_id] = String(vid).split('_').map(Number)
     const cantidad = Number(n)
-    if (product_id > 0 && size_id > 0 && Number.isInteger(cantidad) && cantidad > 0) out.push({ product_id, size_id, cantidad })
+    if (!(product_id > 0 && size_id > 0 && Number.isInteger(cantidad) && cantidad > 0)) continue
+    const ya = out.find((r) => r.product_id === product_id && r.size_id === size_id)
+    if (ya) ya.cantidad += cantidad
+    else out.push({ product_id, size_id, cantidad })
   }
   return out
 }
@@ -122,6 +128,8 @@ export async function transferirEnErp(p) {
       const c = await m.crearTransferencia(db, { ...base, linea: p.linea, desde: p.desde, hacia: p.hacia, origen: 'reposicion', origen_ref: `${p.armadoId}:t${p.tanda}`, renglones })
       if (!c.ok) return { error: `${c.error.codigo}: ${c.error.mensaje}` }
       const id = c.transferencia.id
+      // Una que quedó a medias y ahora se reintenta con OTRO destino: ⛔ se retoma, movería lo que no es.
+      if (c.ya && c.transferencia.hacia !== p.hacia) return { error: `La transferencia T-${c.transferencia.numero} quedó a medias: transferí la misma lista de antes.` }
       if (c.transferencia.estado === 'cancelada') return { error: `La transferencia T-${c.transferencia.numero} está cancelada.` }
       const hecho = await avanzarDocumento(m, db, { id, estado: c.transferencia.estado, renglones, usuario: base.usuario, recibir: p.recibir })
       if ('error' in hecho) return { error: hecho.error }

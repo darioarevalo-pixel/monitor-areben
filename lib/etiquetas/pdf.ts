@@ -440,6 +440,26 @@ export async function buildPedidoPdf(p: { /** El del pedido, o «CB-1001» (un c
 }
 
 /**
+ * La etiqueta de ubicación de una funda para la pared de BDI (5 × 2,5 cm): el lugar enorme, la funda y el celular (Bruno, 23-dic-2026:
+ * «tienen que imprimir la etiqueta de ubicacion para saber»). Los mismos márgenes que la de pedido.
+ */
+export async function buildUbicacionPdf(p: { lugar: string; name: string; size: string }): Promise<Pdf> {
+  const { jsPDF } = await import('jspdf')
+  const W = 50, Hh = 25, M = 2.5, ancho = W - M * 2
+  const pdf = new jsPDF({ unit: 'mm', format: [W, Hh], orientation: 'landscape' })
+  pdf.setTextColor(0)
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(30)
+  pdf.text(p.lugar, M, 2.2, { baseline: 'top' })
+  pdf.setFontSize(9)
+  // Un renglón: el nombre corto dice qué es, y lo que identifica el lugar es el número.
+  pdf.text(pdf.splitTextToSize((p.name || '—').toUpperCase(), ancho).slice(0, 1), M, 14.6, { baseline: 'top' })
+  pdf.setFont('helvetica', 'normal')
+  pdf.text(pdf.splitTextToSize(p.size || '—', ancho).slice(0, 1), M, 19.2, { baseline: 'top' })
+  return pdf
+}
+
+/**
  * Manda el PDF a imprimir sin abrir pestaña: lo carga en un iframe oculto y dispara
  * el diálogo de impresión (autoPrint). Port de _etiPrint.
  */

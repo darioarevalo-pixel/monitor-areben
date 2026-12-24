@@ -13,7 +13,7 @@ import type { FilaManual } from './manual'
 import type { FilaVentas, LineaZ } from './porVentas'
 import type { RepoItem } from './tipos'
 
-export { codigoArmado, fechaAR, motivoRechazo, resumenArmado, trabado, transferidoDe } from './armado.core.js'
+export { codigoArmado, faltaExhib, fechaAR, motivoRechazo, resumenArmado, trabado, transferidoDe } from './armado.core.js'
 
 export type LineaPedido = {
   vid: string
@@ -44,7 +44,11 @@ export type LineaPedido = {
   manual?: boolean
   /** La posición en el depósito, congelada al mandar el pedido (el papel de «Para preparar» la imprime aunque se mire desde otra línea). */
   ubic?: string
+  /** BDI: es una funda para la pared del local, con su lugar. `ref` = su cambio en Exhibición; `etiqueta` = el lugar con el que se imprimió. */
+  exhib?: { ref: string; lugar: string; etiqueta: string }
 }
+/** El lugar y la etiqueta de cada funda para la pared, por renglón. */
+export type ExhibArmado = Record<string, { lugar: string; etiqueta: string }>
 export type MotivoFaltante = 'no-estaba' | 'despues' | 'rechazada'
 export type EstadoArmado = 'sin_enviar' | 'para_preparar' | 'en_curso' | 'transfiriendo' | 'transferido' | 'revisar' | 'cancelado'
 export type Sentido = 'llevar' | 'devolver'
@@ -252,6 +256,12 @@ export async function leerPedidosSinArmar(linea: LineaZ): Promise<{ prendas: Pre
   return pedir<{ prendas: PrendaPedido[]; noLeidas: number }>(`${API(linea)}&action=pedidos-web&linea=${linea}&nc=${Date.now()}`)
 }
 
+/** BDI: las fundas que la pantalla Exhibición mandó y el Depósito todavía ⛔ preparó. `activa` = la ubicación está prendida. */
+export type CambioEnReposicion = { id: string; lugar: string; pid: string; sid: string; name: string; size: string; sku: string | null; barcode: string | null }
+export const leerExhibicion = () => pedir<{ activa: boolean; cambios: CambioEnReposicion[] }>(`${API('bdi')}&action=exhibicion&nc=${Date.now()}`)
+/** Sacar del grupo Exhibición: vuelve a Pendientes de la pantalla Exhibición. */
+export const sacarDeExhibicion = (cambio: string) => escribir('bdi', 'exhibicion-sacar', { cambio })
+
 /** Los últimos armados de la línea (sin los descartados), del más nuevo al más viejo. */
 export async function leerHistorial(linea: LineaZ, limit = 60): Promise<Armado[]> {
   const d = await pedir<{ armados: Armado[] }>(`${API(linea)}&action=historial&linea=${linea}&limit=${limit}&nc=${Date.now()}`)
@@ -287,13 +297,14 @@ export function masNoEncontradas(armados: Armado[], tope = 10, vivas?: Record<st
     for (const l of a.pedido) {
       // 🔑 Sólo las que siguen sin encontrarse (Bruno 12-dic-2026): la que se encontró en una preparación posterior o se
       // corrigió con un ajuste de stock ya ⛔ está. `vivas` = las alertas «No encontrado» vivas (`noEncontradosVivos`).
-      if (vivas && !(l.vid in vivas)) continue
+      const vid = l.exhib ? `${l.pid}_${l.sid}` : l.vid
+      if (vivas && !(vid in vivas)) continue
       const f = a.faltantes?.[l.vid]
       if (f !== 'no-estaba' && f !== 'rechazada') continue
-      const x = m.get(l.vid) ?? { vid: l.vid, name: l.name, size: l.size, sku: l.sku, veces: 0, unidades: 0 }
+      const x = m.get(vid) ?? { vid, name: l.name, size: l.size, sku: l.sku, veces: 0, unidades: 0 }
       x.veces++
       x.unidades += l.cant - (a.escaneos?.[l.vid] || 0)
-      m.set(l.vid, x)
+      m.set(vid, x)
     }
   }
   return [...m.values()].sort((a, b) => b.veces - a.veces || b.unidades - a.unidades).slice(0, tope)
@@ -311,7 +322,8 @@ export type Prenda = Pick<LineaPedido, 'pid' | 'sid' | 'sku' | 'barcode' | 'name
 export const sumarDeMasArmado = (linea: LineaZ, id: string, prenda: Prenda, persona: string, pin: string) =>
   escribir<{ ok: true; armado: Armado; autorizo: string }>(linea, 'de-mas', { id, prenda, persona, pin })
 
-export const guardarArmado = (linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>) => escribir(linea, 'guardar', { id, escaneos, faltantes })
+export const guardarArmado = (linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, exhib?: ExhibArmado) =>
+  escribir(linea, 'guardar', { id, escaneos, faltantes, ...(exhib && Object.keys(exhib).length ? { exhib } : {}) })
 export const cancelarArmado = (linea: LineaZ, id: string) => escribir(linea, 'cancelar', { id })
 /**
  * Cambia cantidades con el armado empezado (Darío, 17-oct-2026): queda en el armado, así lo ve
@@ -324,8 +336,8 @@ export const resolverArmado = (linea: LineaZ, id: string, hecha: boolean, transf
 export type Rechazado = { vid: string; reason: string | null }
 
 /** Hace la transferencia en Gestión Nube con lo escaneado. 422 = GN rechazó renglones y no movió nada. */
-export async function transferirArmado(linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, seguir = false) {
-  return escribir<{ ok: true; transfer: NonNullable<Armado['transfer']>; tanda: { transfer_id: string | number | null; unidades: number } | null }>(linea, 'transferir', { id, escaneos, faltantes, seguir })
+export async function transferirArmado(linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, seguir = false, exhib?: ExhibArmado) {
+  return escribir<{ ok: true; transfer: NonNullable<Armado['transfer']>; tanda: { transfer_id: string | number | null; unidades: number } | null }>(linea, 'transferir', { id, escaneos, faltantes, seguir, ...(exhib && Object.keys(exhib).length ? { exhib } : {}) })
 }
 
 /** «depósito» o «local»: adónde va lo que se arma. */

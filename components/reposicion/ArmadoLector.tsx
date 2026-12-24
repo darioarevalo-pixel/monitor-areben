@@ -18,14 +18,15 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { avisoBolsa, GRUPOS_REPOSICION, grupoDe, guardarEtiquetaPedido, leerEtiquetaPedido, textoPedidos, tituloEtiquetaPedido, type NroPedido } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, GRUPOS_REPOSICION, GRUPO_EXHIBICION, guardarEtiquetaPedido, leerEtiquetaPedido, tituloDeLinea, textoPedidos, tituloEtiquetaPedido, type NroPedido } from '@/lib/reposicion/paraPedido'
 import { modeloDe, ordenarModelo } from '@/lib/reposicion/grupos'
-import { buildEtiquetasPdf, buildPedidoPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
+import { buildEtiquetasPdf, buildPedidoPdf, buildUbicacionPdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import {
   cancelarArmado,
   destino,
   transferidoDe,
   ErrorArmado,
+  faltaExhib,
   frase,
   guardarArmado,
   leerArmadoHoy,
@@ -37,13 +38,15 @@ import {
   talle,
   transferirArmado,
   type Armado,
+  type ExhibArmado,
   type Lectura,
   type LineaPedido,
   type MotivoFaltante,
   type Prenda,
   type Rechazado,
 } from '@/lib/reposicion/armado'
-import { ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
+import { esLugar } from '@/lib/reposicion/exhibicion'
+import { conTitulos, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
 import { leerEncargadas } from '@/lib/erp/cliente'
 import { avisar, prepararSonido } from '@/lib/sonido'
 import { bolsaDeLectura } from '@/lib/reposicion/solicitud'
@@ -78,7 +81,10 @@ async function imprimirEtiquetaFunda(v: VarianteEti) {
   imprimirPdf(pdf, `eti-funda-${nImpresion}`)
 }
 
-function leerLocal(id: string): { escaneos: Record<string, number>; faltantes: Record<string, MotivoFaltante> } | null {
+/** El lugar y la etiqueta de cada funda para la pared, como los espera el servidor. */
+const exhibDe = (pedido: LineaPedido[]): ExhibArmado => Object.fromEntries(pedido.flatMap((l) => (l.exhib ? [[l.vid, { lugar: l.exhib.lugar, etiqueta: l.exhib.etiqueta }]] : [])))
+
+function leerLocal(id: string): { escaneos: Record<string, number>; faltantes: Record<string, MotivoFaltante>; exhib?: ExhibArmado } | null {
   try {
     const raw = localStorage.getItem(claveLocal(id))
     return raw ? JSON.parse(raw) : null
@@ -110,7 +116,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   const toast = useToast()
   const { confirmar } = useConfirmar()
   // La lista puede cambiar desde otra compu (cantidades, Darío 17-oct-2026): se vuelve a mirar cada 15 s.
-  const [pedido, setPedido] = useState(armado.pedido)
+  const [pedidoLeido, setPedido] = useState(armado.pedido)
   const pedidoRef = useRef(JSON.stringify(armado.pedido))
   useEffect(() => {
     if (armado.sentido !== 'llevar') return
@@ -130,6 +136,9 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   const inicial = useMemo(() => leerLocal(armado.id), [armado.id])
   const [escaneos, setEscaneos] = useState<Record<string, number>>(() => inicial?.escaneos ?? armado.escaneos ?? {})
   const [faltantes, setFaltantes] = useState<Record<string, MotivoFaltante>>(() => inicial?.faltantes ?? armado.faltantes ?? {})
+  // BDI, las fundas para la pared: el lugar que pone el Depósito y con cuál salió la etiqueta. Manda lo de esta compu.
+  const [exhib, setExhib] = useState<ExhibArmado>(() => inicial?.exhib ?? {})
+  const pedido = useMemo(() => pedidoLeido.map((l) => (l.exhib && exhib[l.vid] ? { ...l, exhib: { ...l.exhib, ...exhib[l.vid] } } : l)), [pedidoLeido, exhib])
   const [guardado, setGuardado] = useState<Guardado>('ok')
   // La última que SUMÓ: un cartel rojo no la borra, así se sigue viendo dónde iba.
   const [ultima, setUltima] = useState<Extract<Lectura, { tipo: 'suma' }> | null>(null)
@@ -185,29 +194,44 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   }
   const [etiquetaPedido, setEtiquetaPedido] = useState(leerEtiquetaPedido)
   const conEtiquetaPedido = pedido.some((l) => l.nros?.length)
+  const conExhibicion = pedido.some((l) => l.exhib)
+  const ponerLugar = (l: LineaPedido, texto: string) => setExhib((x) => ({ ...x, [l.vid]: { lugar: texto.toUpperCase().trim(), etiqueta: l.exhib?.etiqueta ?? '' } }))
+  /** La etiqueta de ubicación (50 × 25). Queda anotado con qué lugar salió: si después cambia, se pide de nuevo. */
+  const imprimirUbicacion = (l: LineaPedido) => {
+    const lugar = l.exhib?.lugar ?? ''
+    if (!esLugar(lugar)) return toast.aviso(`Falta el lugar de ${l.name} · ${talle(l.size)}.`)
+    nImpresion = (nImpresion + 1) % 6
+    const marco = `eti-ubicacion-${nImpresion}`
+    buildUbicacionPdf({ lugar, name: l.name, size: talle(l.size) })
+      .then((pdf) => {
+        imprimirPdf(pdf, marco)
+        setExhib((x) => ({ ...x, [l.vid]: { lugar: x[l.vid]?.lugar ?? lugar, etiqueta: lugar } }))
+      })
+      .catch((e) => toast.error('No se pudo imprimir la etiqueta: ' + (e as Error).message))
+  }
   // Al cerrar la ventana de impresión, el lector vuelve a escuchar solo.
   useEffect(() => {
-    if (!fundas && !conEtiquetaPedido) return
+    if (!fundas && !conEtiquetaPedido && !conExhibicion) return
     const volver = () => setTimeout(() => inputRef.current?.focus(), 0)
     window.addEventListener('focus', volver)
     return () => window.removeEventListener('focus', volver)
-  }, [fundas, conEtiquetaPedido])
+  }, [fundas, conEtiquetaPedido, conExhibicion])
   const varsInv = useMemo(() => inv.map(aVarianteEti), [inv])
 
   // ── Guardar: en el aparato al instante, en la base cada 1,5 s ──────────────────────────────
   const pendiente = useRef(false)
   const t = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const estadoRef = useRef({ escaneos, faltantes })
+  const estadoRef = useRef({ escaneos, faltantes, exhib })
   useEffect(() => {
-    estadoRef.current = { escaneos, faltantes }
-  }, [escaneos, faltantes])
+    estadoRef.current = { escaneos, faltantes, exhib }
+  }, [escaneos, faltantes, exhib])
 
   const subir = useCallback(async () => {
     if (!pendiente.current) return
     pendiente.current = false
     setGuardado('guardando')
     try {
-      await guardarArmado(armado.linea, armado.id, estadoRef.current.escaneos, estadoRef.current.faltantes)
+      await guardarArmado(armado.linea, armado.id, estadoRef.current.escaneos, estadoRef.current.faltantes, estadoRef.current.exhib)
       setGuardado(pendiente.current ? 'guardando' : 'ok')
     } catch {
       pendiente.current = true
@@ -222,7 +246,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
       return
     }
     try {
-      localStorage.setItem(claveLocal(armado.id), JSON.stringify({ escaneos, faltantes }))
+      localStorage.setItem(claveLocal(armado.id), JSON.stringify({ escaneos, faltantes, exhib }))
     } catch {
       /* sin almacenamiento: queda la base */
     }
@@ -230,7 +254,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     setGuardado('guardando')
     if (t.current) clearTimeout(t.current)
     t.current = setTimeout(() => void subir(), 1500)
-  }, [escaneos, faltantes, armado.id, subir])
+  }, [escaneos, faltantes, exhib, armado.id, subir])
   // Al salir de la pantalla, lo que quedó sin subir se sube.
   useEffect(() => () => void subir(), [subir])
   // Si falló, reintenta solo cada 10 s.
@@ -293,6 +317,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     avisar(l.pedido || l.exhibir || l.soloAlarma ? 'mira' : l.faltan > 0 ? 'ok' : 'suma', frase(l))
     if (fundas) imprimirFunda(l.linea)
     if (l.nro && etiquetaPedido) imprimirPedido(l.linea, l.nro)
+    if (l.linea.exhib) imprimirUbicacion(l.linea)
   }
 
   // ── De más con el PIN de la encargada (Bruno 30-nov) ──────────────────────────────────────
@@ -379,16 +404,23 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     }
   }
 
+  const [verCompletas, setVerCompletas] = useState(false)
   const titulo = devolucion ? 'Devolución' : escaneo === 'destino' ? 'Recibir' : 'Preparación'
-  const camino = devolucion ? 'Local → Depósito' : 'Depósito → Local'
+  const camino = devolucion ? 'Local → Depósito' : conExhibicion ? 'Depósito → Local y Exhibición' : 'Depósito → Local'
+  const finalizar = () => {
+    // Sin su lugar o sin su etiqueta, la funda ⛔ sale del Depósito (Bruno 23-dic-2026).
+    const falta = faltaExhib(pedido, escaneos)
+    if (!falta) return setTerminar('cerrar')
+    setVerCompletas(true)
+    toast.aviso(falta)
+  }
   // Por grupo o por posición, lo que se elija; siempre con las dos piezas de cada bikini seguidas (`orden.ts`).
   const ordenar = (ls: LineaPedido[]) => (devolucion ? ls : ordenarLista(ls, orden, (l) => ubicDe[l.vid] || l.ubic || ''))
   const eligeOrden = !devolucion && tieneDosGrupos(pedido)
-  const grupos = devolucion ? [] : GRUPOS_REPOSICION.map((g) => ({ titulo: g.titulo, lineas: pedido.filter((l) => tituloGrupo(l) === g.titulo) })).filter((g) => g.lineas.length)
+  const grupos = devolucion ? [] : [...GRUPOS_REPOSICION, GRUPO_EXHIBICION].map((g) => ({ titulo: g.titulo, lineas: pedido.filter((l) => tituloDeLinea(l) === g.titulo) })).filter((g) => g.lineas.length)
   const cuenta = (ls: LineaPedido[]) => ({ e: ls.reduce((s, l) => s + Math.min(l.cant, escaneos[l.vid] || 0), 0), p: ls.reduce((s, l) => s + l.cant, 0) })
-  const [verCompletas, setVerCompletas] = useState(false)
   const [info, setInfo] = useState(false)
-  const props = { escaneos, faltantes, transferido, onSacar: sacarUna, onCaja: sumarCaja, et: devolucion ? null : et, ubicDe, fotoDe, titulos: !devolucion && orden === 'grupo' }
+  const props = { escaneos, faltantes, transferido, onSacar: sacarUna, onCaja: sumarCaja, et: devolucion ? null : et, ubicDe, fotoDe, titulos: !devolucion && conTitulos(pedido, orden), onLugar: ponerLugar, onUbicacion: imprimirUbicacion, alLector: () => inputRef.current?.focus() }
 
   return (
     <div>
@@ -556,7 +588,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                 />
               )}
 
-              <UltimaLectura l={ultima} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} sola={etiquetaPedido} />
+              <UltimaLectura l={ultima} pared={ultima?.linea.exhib ? pedido.find((x) => x.vid === ultima.linea.vid) ?? null : null} onUbicacion={imprimirUbicacion} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} sola={etiquetaPedido} />
 
               <section style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden' }}>
                 <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
@@ -654,7 +686,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
             </Button>
           )}
           {!terminar && (
-            <Button variant="solid" tone="brand" onClick={() => setTerminar('cerrar')} disabled={r.escaneadas === 0 && !Object.keys(faltantes).length} style={{ height: 52, fontSize: font.lg }}>
+            <Button variant="solid" tone="brand" onClick={finalizar} disabled={r.escaneadas === 0 && !Object.keys(faltantes).length} style={{ height: 52, fontSize: font.lg }}>
               Finalizar
             </Button>
           )}
@@ -700,6 +732,11 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
               </p>
             </>
           )}
+          {conExhibicion && (
+            <p style={{ margin: 0 }}>
+              <b style={{ color: color.warningInk }}>Exhibición</b>: cada funda va con la etiqueta de su lugar, que sale al escanearla. Si cambia el lugar, se imprime de nuevo.
+            </p>
+          )}
           <p style={{ margin: 0 }}>Lo que no va frena la pantalla con un aviso rojo: separalo.</p>
         </div>
       </Modal>
@@ -719,7 +756,7 @@ function numeroTransferencia(t: { tandas?: { erp?: number | string | null; trans
   return String(ultima?.transfer_id ?? t.transfer_id ?? '')
 }
 
-function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: NroPedido) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
+function UltimaLectura({ l, pared, onUbicacion, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; /** Una funda para la pared: su renglón de AHORA, con el lugar que tenga. */ pared: LineaPedido | null; onUbicacion: (l: LineaPedido) => void; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: NroPedido) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
   if (!l)
     return <div style={{ padding: space[4], border: `1px solid ${color.line}`, borderRadius: 'var(--mo-r-xl)', textAlign: 'center', color: color.mut, fontSize: font.md, background: color.surface }}>Escaneá el primer producto.</div>
   const ok = l.faltan === 0
@@ -750,10 +787,22 @@ function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extr
             </Button>
           </div>
         )}
+        {pared?.exhib && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap', margin: `${space[2]}px 0` }}>
+            <div role="img" aria-label={`Etiqueta de ubicación ${pared.exhib.lugar || 'sin lugar'}`} style={{ width: 200, height: 100, boxSizing: 'border-box', background: '#fff', color: '#000', border: `1px solid ${color.line2}`, borderRadius: 4, padding: '6px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden', flex: 'none' }}>
+              <div style={{ fontSize: 42, fontWeight: 800, lineHeight: 1 }}>{pared.exhib.lugar || '—'}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.15, marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden' }}>{pared.name}</div>
+              <div style={{ fontSize: 13, lineHeight: 1.15 }}>{talle(pared.size)}</div>
+            </div>
+            <Button variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => onUbicacion(pared)}>
+              {textoUbicacion(pared)}
+            </Button>
+          </div>
+        )}
         {l.soloAlarma && <div style={{ fontSize: font.lg, fontWeight: 800, color: color.brand }}>Con alarma · sin etiqueta de precio</div>}
         {l.exhibir && <div style={{ fontSize: font.lg, fontWeight: 800, color: color.warningInk }}>Para exhibir: alarma y etiquetas</div>}
         <div style={{ fontSize: 22, fontWeight: 700, color: color.ink }}>
-          {l.linea.name} {talle(l.linea.size) && <span style={{ fontWeight: 400 }}>· {talle(l.linea.size)}</span>}
+          {l.linea.name} {talle(l.linea.size) && <span style={{ fontWeight: 400 }}>· {talle(l.linea.size)}</span>}{pared?.exhib && ` → ${pared.exhib.lugar || 'falta el lugar'}`}
         </div>
         <div style={{ fontSize: font.lg, color: ok ? color.successInk : color.ink2, fontWeight: 600 }}>{ok ? `✓ Completa (${l.linea.cant})` : `${l.n} / ${l.linea.cant}`}</div>
         {l.exhibir && et && (
@@ -766,14 +815,10 @@ function UltimaLectura({ l, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extr
   )
 }
 
-/** El grupo del renglón, con el mismo orden y los mismos títulos que la lista. Sólo la reposición los tiene. */
-function tituloGrupo(l: LineaPedido): string {
-  const clave = grupoDe(l.paraPedido || 0)
-  return GRUPOS_REPOSICION.find((g) => g.clave === clave)!.titulo
-}
+const textoUbicacion = (l: LineaPedido) => (l.exhib?.etiqueta && l.exhib.etiqueta === l.exhib.lugar ? 'Imprimir de nuevo' : 'Imprimir etiqueta')
 
 /** Los renglones de la preparación: posición, foto, producto con sus marcas, lo escaneado y lo que se puede hacer a mano. */
-function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, onSumar, et, ubicDe, fotoDe, titulos }: {
+function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, onSumar, et, ubicDe, fotoDe, titulos, onLugar, onUbicacion, alLector }: {
   lineas: LineaPedido[]
   escaneos: Record<string, number>
   faltantes: Record<string, MotivoFaltante>
@@ -786,21 +831,24 @@ function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, 
   fotoDe: (it: { sku?: string; name: string }) => string | null
   /** Ordenado por grupo: cada uno con su título. Por posición ⛔: saldrían repetidos. */
   titulos: boolean
+  /** Exhibición (BDI): el lugar se escribe acá, en el Depósito, y la etiqueta sale con ese lugar. */
+  onLugar: (l: LineaPedido, texto: string) => void
+  onUbicacion: (l: LineaPedido) => void
+  alLector: () => void
 }) {
-  const hayGrupos = titulos && tieneDosGrupos(lineas)
   return (
     <div>
       {lineas.map((l, i) => {
         const n = escaneos[l.vid] || 0
-        const grupo = tituloGrupo(l)
+        const grupo = tituloDeLinea(l)
         const reponer = l.cant > (l.paraPedido || 0)
         return (
           <Fragment key={l.vid}>
-            {hayGrupos && (i === 0 || tituloGrupo(lineas[i - 1]) !== grupo) && (
-              <div style={{ padding: `${space[2]}px ${space[4]}px 0`, fontWeight: 800, fontSize: font.sm, color: grupo === 'Pedidos' ? color.successInk : color.brand }}>{grupo}</div>
+            {titulos && (i === 0 || tituloDeLinea(lineas[i - 1]) !== grupo) && (
+              <div style={{ padding: `${space[2]}px ${space[4]}px 0`, fontWeight: 800, fontSize: font.sm, color: grupo === 'Pedidos' ? color.successInk : l.exhib ? color.warningInk : color.brand }}>{grupo}</div>
             )}
             <div data-renglon={l.vid} style={{ display: 'flex', alignItems: 'center', gap: space[3], padding: `${space[2]}px ${space[4]}px`, borderBottom: `1px solid ${color.bg2}`, flexWrap: 'wrap' }}>
-              <span title="Posición" style={{ width: 44, textAlign: 'center', fontWeight: 800, fontSize: font.sm, color: color.ink2 }}>{ubicDe[l.vid] || '—'}</span>
+              <span title="Posición" style={{ width: 44, textAlign: 'center', fontWeight: 800, fontSize: font.sm, color: color.ink2 }}>{ubicDe[l.vid] || l.ubic || '—'}</span>
               <FotoProducto src={fotoDe(l)} nombre={l.name} />
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <b>{l.name}</b> <span style={{ color: color.mut }}>· {talle(l.size) || 'Única'}</span>
@@ -814,10 +862,28 @@ function Renglones({ lineas, escaneos, faltantes, transferido, onSacar, onCaja, 
                   {l.exhibir && reponer && et && <BotonEtiquetasExhibir v={varDeLinea(l)} et={et} size="sm" />}
                 </div>
               </div>
+              {l.exhib && (
+                <input
+                  className="mo-input"
+                  value={l.exhib.lugar}
+                  maxLength={3}
+                  placeholder="Lugar"
+                  aria-label={`Lugar de ${l.name} ${talle(l.size)}`}
+                  onChange={(e) => onLugar(l, e.target.value)}
+                  // Enter vuelve al lector: el próximo código ⛔ puede caer en el lugar.
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); alLector() } }}
+                  style={{ width: 66, height: 32, textAlign: 'center', padding: 0, fontWeight: 800, borderColor: esLugar(l.exhib.lugar) ? undefined : color.dangerBorder }}
+                />
+              )}
               <b style={{ fontSize: font.lg, minWidth: 54, textAlign: 'right', color: n >= l.cant ? color.successInk : n > 0 ? color.ink : color.mut2 }}>
                 {n}/{l.cant}
               </b>
               <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                {l.exhib && n > 0 && (
+                  <Button size="sm" variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => onUbicacion(l)} aria-label={`${textoUbicacion(l)} de ubicación de «${l.name}»`}>
+                    {textoUbicacion(l)}
+                  </Button>
+                )}
                 {l.caja && n < l.cant && (
                   <Button size="sm" variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => onCaja(l)} title="La caja cerrada no tiene etiqueta: suma la caja entera" aria-label={`Sumar una caja cerrada de «${l.name}»`}>
                     Caja cerrada (+{Math.min(l.caja, l.cant - n)})
@@ -1009,7 +1075,10 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
   /** Quedó sin confirmar: se vuelve a la lista, que deja transferir de nuevo. */
   onSinConfirmar: () => void
 }) {
-  const lugar = destino(armado.sentido)
+  // Lo escaneado puede ir a dos lados: al Local y, las fundas para la pared de BDI, a Exhibición.
+  const escaneadas = armado.pedido.filter((l) => (escaneos[l.vid] || 0) > 0)
+  const conPared = escaneadas.some((l) => l.exhib)
+  const adonde = !conPared ? `al ${destino(armado.sentido)}` : escaneadas.some((l) => !l.exhib) ? 'al Local y a Exhibición' : 'a Exhibición'
   const [enviando, setEnviando] = useState(false)
   const [rechazados, setRechazados] = useState<Rechazado[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -1027,7 +1096,7 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
     setError(null)
     setRechazados([])
     try {
-      const d = await transferirArmado(armado.linea, armado.id, esc, fal, seguir)
+      const d = await transferirArmado(armado.linea, armado.id, esc, fal, seguir, exhibDe(armado.pedido))
       if (seguir) onTanda(d.transfer, !!d.tanda)
       else setHecho(d.transfer ?? {})
     } catch (e) {
@@ -1092,11 +1161,11 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
 
   if (hecho) {
     const n = hecho.unidades ?? r.escaneadas
-    const num = numeroTransferencia(hecho)
+    const num = conPared ? (hecho.tandas ?? []).map((t) => numeroTransferencia({ tandas: [t] })).filter(Boolean).join(' y ') : numeroTransferencia(hecho)
     return (
       <Paso titulo="Transferencia realizada" pie={<Button variant="solid" tone="brand" onClick={() => onTransferido(hecho)} style={{ height: 44 }}>Volver</Button>}>
         <p style={{ fontSize: font.lg, margin: 0 }}>
-          ✓ {n} {n === 1 ? 'producto transferido' : 'productos transferidos'} al {lugar}
+          ✓ {n} {n === 1 ? 'producto transferido' : 'productos transferidos'} {adonde}
           {num ? ` · Transferencia ${num}` : ''}.
         </p>
       </Paso>
@@ -1126,11 +1195,11 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
       <p style={{ fontSize: font.md, marginTop: 0 }}>
         {seguir ? (
           <>
-            Se transfieren al {lugar} los <b>{porTransferir}</b> productos escaneados desde la última transferencia. La lista sigue abierta.
+            Se transfieren {adonde} los <b>{porTransferir}</b> productos escaneados desde la última transferencia. La lista sigue abierta.
           </>
         ) : (
           <>
-            <b>{r.escaneadas}</b> / {r.pedidas} productos escaneados. Se transfieren al {lugar} solo los escaneados
+            <b>{r.escaneadas}</b> / {r.pedidas} productos escaneados. Se transfieren {adonde} solo los escaneados
             {r.escaneadas > porTransferir ? ` (${r.escaneadas - porTransferir} ya transferidos)` : ''}.
           </>
         )}
@@ -1158,10 +1227,10 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
             const elegir = (v: MotivoFaltante) => setFaltantes((f) => ({ ...f, [l.vid]: v }))
             return (
               <div key={l.vid} style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap', padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.bg2}` }}>
-                <span title="Posición" style={{ width: 44, textAlign: 'center', fontWeight: 800, fontSize: font.sm, color: color.ink2 }}>{ubicDe[l.vid] || '—'}</span>
+                <span title="Posición" style={{ width: 44, textAlign: 'center', fontWeight: 800, fontSize: font.sm, color: color.ink2 }}>{ubicDe[l.vid] || l.ubic || '—'}</span>
                 <FotoProducto src={fotoDe(l)} nombre={l.name} />
                 <span style={{ flex: '1 1 220px', fontSize: font.md }}>
-                  {l.name} {talle(l.size) && <span style={{ color: color.mut }}>· {talle(l.size)}</span>}
+                  {l.name} {talle(l.size) && <span style={{ color: color.mut }}>· {talle(l.size)}</span>}{l.exhib && <b> · {l.exhib.lugar || 'sin lugar'}</b>}
                   <span style={{ color: color.danger, marginLeft: 8, fontWeight: 700 }}>faltan {l.cant - n}</span>
                 </span>
                 <Button size="sm" variant={m === 'no-estaba' ? 'solid' : 'outline'} tone={m === 'no-estaba' ? 'danger' : 'neutral'} onClick={() => elegir('no-estaba')}>

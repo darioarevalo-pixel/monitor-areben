@@ -17,7 +17,8 @@ import { HistorialPrenda } from './HistorialPrenda'
 import { usePantallaAngosta } from '@/lib/movil'
 import { ChipEstado } from '@/components/ui/PiezasLista'
 import { leerStockDePrenda, type FilaStock, type MarcaErp, type StockDePrenda } from '@/lib/erp/cliente'
-import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
+import { NOMBRE_DEPOSITO, vendeDesde } from '@/lib/erp/stock.core.js'
+import { seVende } from '@/lib/erp/stock-lista.core.js'
 
 const nombreDe = (mapa: Record<string, string>, k: string) => mapa[k] ?? k
 const LINEA: Record<string, string> = { bdi: 'BDI', zattia: 'Zattia', stunned: 'Stunned' }
@@ -53,7 +54,9 @@ export function FichaPrenda({ marca, prenda, onCerrar, ajustar }: {
   const enPedidos = f?.enPedidos ?? 0
   // Lo EN BOLSAS (cancelado y preparado, sin desarmar) ⛔ está en el Físico pero se puede vender (Bruno 16-nov).
   const enBolsas = f?.enBolsas ?? 0
-  const disponible = estanteria == null ? null : estanteria + enBolsas - enPedidos
+  // Lo exhibido (BDI) es Físico y ⛔ Disponible: la misma cuenta que la lista.
+  const vendible = s ? s.depositos.reduce((a, d) => a + (vendeDesde(d.deposito) ? d.libro : 0), 0) : f ? seVende(f.deps) : null
+  const disponible = vendible == null ? null : vendible + enBolsas - enPedidos
   // Sin fila (abierta desde la búsqueda global) la línea sale del SKU: en Zattia ⛔ alcanza con la marca (Zattia o Stunned) y «Ajustar» quedaba apagado.
   const linea = f?.linea ?? (s ? lineaDe(marca, sku) : null)
   const local = s?.depositos.find((d) => d.deposito === 'local')?.libro ?? f?.deps.local ?? 0

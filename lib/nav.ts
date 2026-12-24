@@ -219,6 +219,7 @@ const ICONO_POR_KEY: Record<string, string> = {
   'conteo-estandar-stunned': 'conteo',
   exhib: 'exhib',
   'mapa-local': 'ubicaciones',
+  exhibicion: 'exhib',
   'ubicaciones-local': 'ubicaciones',
   // Marketing
   // La cámara, la misma de la cola de fotos de Tienda Nube: es el mismo trabajo en dos momentos —
@@ -521,6 +522,7 @@ export const DESCRIPCIONES: Record<string, string> = {
   modelos: 'El padrón de las modelos: quién es cada una, cómo se la contacta, quién la representa, qué talle usa y cuánto mide. El talle y la altura de acá son los que salen a la descripción del producto cuando la modelo se elige en la sesión de fotos.',
   exhib: 'Recorrido con lector para verificar qué está colgado en el local.',
   'mapa-local': 'Qué va en cada perchero del salón y cuánto entra.',
+  exhibicion: 'La pared de fundas del local: qué hay en cada lugar y qué se cambia.',
   'ubicaciones-local': 'En qué estante del depósito de atrás del local está cada producto.',
   caja: 'La caja del local: abrirla con el fondo, contar los billetes y cerrarlo. Se cobra en el POS, con «Abrir POS».',
   erp: 'Ventas, stock, productos y clientes. Facturación: el tope del mes, lo ya facturado y las ventas sin factura, que se facturan con ARCA.',

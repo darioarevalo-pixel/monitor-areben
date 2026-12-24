@@ -504,3 +504,19 @@ preparar entra en `action=pedidos-web` como un pedido más, con `numero: 'CB-100
   - Al transferir al local (y cada vez que se abre Reposición) `marcarLlegados` (`api/_erp-retiro-local.js`) marca las que ya están: ahí empiezan los
     7 días. Si dos piden lo mismo, es de la que pidió primero. Si falla ⛔ frena la transferencia: queda en el log y lo levanta la próxima.
   - Devolución muestra lo Exclusivo online en su grupo, arriba. Test: `tests/cambio-retiro.test.ts`.
+
+## Exhibición (BDI, Bruno 23-dic-2026)
+
+«en reposicion tednria que cargarse un grupo que se llame exhibicion en bdi, que es bastante ocasional». Las fundas para la pared del local,
+un renglón por LUGAR y de a 1. Vive en `lib/reposicion/exhibicion.ts` (lo puro), `components/reposicion/GrupoExhibicion.tsx` y
+`api/_exhibicion-preparar.js` (los cambios). Maqueta: https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg
+- 🔑 El renglón lleva `exhib: { ref, lugar, etiqueta }` y su `vid` es `pid_sid_ref`: la misma funda va a varios lugares y además al Local.
+  ⇒ ⛔ dar por hecho que el `vid` es la variante: es `pid` + `sid`. `ref` = el id de su cambio en `exhibicion_cambio`.
+- 🔴 **Finalizar hace DOS transferencias**, Depósito → Local y Depósito → Exhibición, cada una como una tanda más: el libro reconoce el
+  documento por el número de tanda (`<preparación>:t<n>`), y con otro nombre contaría el stock dos veces. Si falla la segunda, la primera
+  queda anotada y al reintentar viaja sólo lo de Exhibición.
+- 🔴 Los cambios se marcan `preparada` ANTES de mover: un lugar ocupado frena sin haber movido nada. Si el motor dice que no, se sueltan.
+- El lugar se pone al cargar o en el Depósito, ⛔ en el Local. Sin lugar se puede enviar, ⛔ finalizar. Sin la etiqueta de ESE lugar tampoco.
+- El orden es el de la pared (H → A, izquierda a derecha), siempre al final, y en la preparación ⛔ se reordena mientras se escribe.
+- Con la ubicación Exhibición apagada ⛔ hay botón. Con todo vacío, el grupo ⛔ aparece.
+- Tests: `tests/reposicion-exhibicion.test.ts`, `tests/reposicion-exhibicion-pantalla.test.tsx` y `scripts/exhibicion-bdi-prueba-pg.mjs`.

@@ -167,7 +167,7 @@ function Detalle({ a, fotoDe }: { a: Armado; fotoDe: (it: { sku?: string; name: 
               const res = RESULTADO[estadoRenglon(a, l)]
               return (
                 <div key={l.vid} style={{ display: 'flex', gap: space[2], alignItems: 'center', fontSize: font.sm, color: color.ink2, flexWrap: 'wrap' }}>
-                  <span style={{ minWidth: 60 }}>{talle(l.size) || 'Única'}</span>
+                  <span style={{ minWidth: 60 }}>{talle(l.size) || 'Única'}{l.exhib ? ` · Exhibición ${l.exhib.lugar}` : ''}</span>
                   <span style={{ color: color.mut2, minWidth: 120 }}>{l.sku || 'sin SKU'}</span>
                   <b>
                     {a.escaneos?.[l.vid] || 0}/{l.cant}

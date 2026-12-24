@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { ProveedorLineaErp } from '@/lib/erp/linea-erp'
+import { ProveedorLineaErp, type LineaErp } from '@/lib/erp/linea-erp'
 
 /**
  * **ERP › Stock › Mover y recibir, del lado de la pantalla.** El oráculo es lo que se APRIETA y lo que viaja al motor:
@@ -29,10 +29,10 @@ beforeEach(() => {
 })
 
 const esperar = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-async function montar(props: { unificada?: boolean; abrirMover?: boolean } = {}) {
+async function montar(props: { unificada?: boolean; abrirMover?: boolean } = {}, linea: LineaErp = 'stunned') {
   const { MoverYRecibir } = await import('@/components/erp/stock/MoverYRecibir')
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host)
-  await act(async () => { root!.render(<ProveedorLineaErp value="stunned"><MoverYRecibir {...props} /></ProveedorLineaErp>) })
+  await act(async () => { root!.render(<ProveedorLineaErp value={linea}><MoverYRecibir {...props} /></ProveedorLineaErp>) })
   await esperar()
 }
 async function escribir(input: HTMLInputElement, valor: string) {
@@ -61,6 +61,22 @@ describe('Mover y recibir', () => {
     await montar()
     const [sale, va] = opciones()
     expect(sale).toContain('evento'); expect(va).toContain('evento')
+  })
+
+  it('la Exhibición de BDI (motor sql/135) aparece sólo si está ACTIVA; el Evento ⛔ aparece en BDI', async () => {
+    m.leerTransferenciasDoc.mockResolvedValue({ transferencias: [], enTransito: [] })
+    const opciones = () => [...document.querySelectorAll('select')].map((x) => [...x.options].map((o) => [o.value, o.textContent]))
+    const dep = (activo: boolean) => ({ depositos: [{ id: 'evento', nombre: 'Evento', activo: true, deGN: false, unidades: 0 }, { id: 'exhibicion', nombre: 'Exhibición', activo, vende: false, deGN: false, unidades: 0 }] })
+    m.leerDepositos.mockResolvedValue(dep(false))
+    await montar({}, '')
+    expect(opciones().flat().map(([v]) => v)).toEqual(expect.arrayContaining(['local', 'deposito_minorista']))
+    expect(opciones().flat().map(([v]) => v)).not.toContain('exhibicion')
+    act(() => root?.unmount()); root = null; host.remove()
+    m.leerDepositos.mockResolvedValue(dep(true))
+    await montar({}, '')
+    const [sale, va] = opciones()
+    expect(sale).toContainEqual(['exhibicion', 'Exhibición']); expect(va).toContainEqual(['exhibicion', 'Exhibición'])
+    expect(sale.map(([v]) => v)).not.toContain('evento')
   })
 
   it('dos escaneos suman 2 y «Transferir» crea, arma y envía con esos renglones', async () => {
