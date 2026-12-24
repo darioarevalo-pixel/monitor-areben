@@ -600,7 +600,7 @@ export function FilaRenglon({
           <span style={{ minWidth: 28, textAlign: 'center', fontWeight: weight.semibold, fontSize: font.base, fontVariantNumeric: 'tabular-nums' }}>{r.cantidad}</span>
           {paso(1, 'Una más', '+')}
         </div>}
-        {modo !== 'falla' && <Input
+        {modo !== 'falla' && !(modo === 'devuelve' && precioFijo) && <Input
           inputMode="decimal"
           autoComplete="off"
           value={texto ?? (r.precio != null ? String(r.precio) : '')}
