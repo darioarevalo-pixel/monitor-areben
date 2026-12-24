@@ -6,7 +6,7 @@ import '@/components/ui/kit.css'
 import './globals.css'
 
 export const metadata = {
-  title: 'Monitor AREBEN SRL',
+  title: 'Monitor AREBEN SRL', // el mismo que `TITULO_BASE` (lib/ventana.ts)
   // Nombre bajo el ícono al agregarlo a la pantalla de inicio del iPhone
   // (el ícono sale solo de app/apple-icon.png).
   // 🔔 `capable` + el manifest: agregado a inicio, abre como app a pantalla completa. Es lo que
