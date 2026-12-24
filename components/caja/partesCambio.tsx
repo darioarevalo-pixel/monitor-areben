@@ -32,17 +32,22 @@ export function BandaCambio({ paso, c, onBuscar, onSiguiente, onVolver, onSalir 
         <span style={pasoStyle(2)}>2 Lo que se lleva</span>
       </span>
       <span style={{ flex: '1 1 260px', fontSize: font.base }}>
-        {c.retiro ? <><b>CB-{c.retiro.numero} · Retira en el local</b>{paso === 1 && c.faltaEscanear.length > 0 && ' · Escanear lo que devuelve'}{paso === 2 && (c.faltaLlevar.length > 0 || !c.nuevas.length) && ' · Escanear lo que se lleva'}</> : paso === 1 ? 'Tocá o escaneá lo que la clienta devuelve, o buscá la venta original.' : 'Tocá o escaneá lo que se lleva.'}
+        {c.retiro ? <><b>CB-{c.retiro.numero} · Retira en el local</b>{paso === 1 && c.faltaEscanear.length > 0 && ' · Escanear lo que devuelve'}{paso === 2 && (c.faltaLlevar.length > 0 || !c.nuevas.length) && ' · Escanear lo que se lleva'}</> : c.cancela ? <><b>CB-{c.cancela.numero}</b> · Se cancela al registrar el cambio</> : paso === 1 ? 'Tocá o escaneá lo que la clienta devuelve, o buscá la venta original.' : 'Tocá o escaneá lo que se lleva.'}
       </span>
       <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
         {paso === 1 ? (
           <>
+            {/* Etiqueta rota (Bruno 24-dic): primero se escanea; a mano es un paso más, como en los demás cambios. */}
+            {c.retiro && c.faltaEscanear.length > 0 && c.aMano !== 1 && <Button variant="ghost" onClick={() => c.setAMano(1)}>Elegir a mano</Button>}
             {/* Con productos ya devueltos de una venta de Areben Gestión, la próxima se SUMA al cambio (Bruno 7-dic). */}
-            {!c.retiro && <Button variant="outline" onClick={onBuscar}>{porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Buscar la venta'}</Button>}
+            {!c.retiro && !c.cancela && <Button variant="outline" onClick={onBuscar}>{porLineas(c.origen) && c.devueltas.length ? 'Agregar otra venta' : 'Buscar la venta'}</Button>}
             <Button variant="solid" tone="brand" onClick={onSiguiente} disabled={!c.devueltas.length || c.faltaEscanear.length > 0 || c.trabajando}>Siguiente →</Button>
           </>
         ) : (
-          <Button variant="outline" onClick={onVolver}>← Lo que devuelve</Button>
+          <>
+            {c.retiro && (c.faltaLlevar.length > 0 || !c.nuevas.length) && c.aMano !== 2 && <Button variant="ghost" onClick={() => c.setAMano(2)}>Elegir a mano</Button>}
+            <Button variant="outline" onClick={onVolver}>← Lo que devuelve</Button>
+          </>
         )}
         <Button variant="outline" tone="danger" onClick={onSalir}>Salir del cambio</Button>
       </div>
@@ -158,7 +163,7 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
                     <b style={{ minWidth: 64 }}>#{f.numero}</b>
                     {f.orden && <Badge tone="neutral">{f.orden}</Badge>}
                     <span style={{ flex: 1, minWidth: 0 }}>{f.cliente ?? 'Consumidor final'}</span>
-                    {f.retira ? <Badge tone="success">CB-{f.retira.numero} · Retira en el local</Badge> : <Badge tone={f.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{f.rotulo}</Badge>}
+                    {f.retira ? <Badge tone="success">CB-{f.retira.numero} · Retira en el local</Badge> : f.enCamino ? <Badge tone="warning">CB-{f.enCamino.numero} · Todavía no está en el local</Badge> : <Badge tone={f.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{f.rotulo}</Badge>}
                     {f.prueba && <Badge tone="warning">Prueba</Badge>}
                     <span style={{ color: color.mut, fontSize: font.sm }}>{f.fecha ? cuandoCorto(f.fecha) : ''}</span>
                     <b style={tabular}>{plata(f.total)}</b>
@@ -183,16 +188,17 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
             {!aMano && (e.error ?? c.error) && <Notice tone="danger">{e.error ?? c.error}</Notice>}
             <span style={{ color: color.mut, fontSize: font.sm }}>Se toma lo que pagó por cada producto. Al registrar el cambio sale su comprobante (no es factura).</span>
             {mirando.vendidas.map((l) => {
-              const tope = Math.max(0, l.cantidad - l.cambiado)
+              const tope = Math.max(0, l.cantidad - l.cambiado - (l.enCamino?.cantidad ?? 0))
               return (
                 <div key={l.clave} style={{ display: 'flex', alignItems: 'center', gap: space[3], padding: `${space[2]}px ${space[3]}px`, border: `1px solid ${color.line}`, borderRadius: radius.lg }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: weight.semibold }}>{l.nombre} · {l.talle}</div>
                     <div style={{ color: color.mut, fontSize: font.sm, ...tabular }}>{plata(l.precio)} c/u · vendió {l.cantidad} · ya cambiadas {l.cambiado}</div>
                   </div>
+                  {l.enCamino && <Badge tone="warning">CB-{l.enCamino.numero} · Todavía no está en el local</Badge>}
                   {tope > 0
                     ? aMano && <PasoCantidad valor={cant[l.clave] || 0} onCambio={(n) => setCant((x) => ({ ...x, [l.clave]: Math.min(tope, n) }))} etiqueta="producto devuelto" etiquetaPlural="productos devueltos" />
-                    : <Badge tone="neutral">Ya cambiada</Badge>}
+                    : !l.enCamino && <Badge tone="neutral">Ya cambiada</Badge>}
                 </div>
               )
             })}
@@ -359,7 +365,10 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar, fotoDe, precioDe, 
         {c.faltaEscanear.map((d) => (
           <div key={`f${d.clave}`} style={{ display: 'grid', justifyItems: 'start', gap: space[1], padding: `${space[2]}px 0`, borderBottom: `1px solid ${color.line}` }}>
             <span style={{ fontWeight: weight.semibold, color: color.mut }}>{d.nombre} · {d.talle}{d.cantidad > 1 ? ` × ${d.cantidad}` : ''}</span>
-            <Badge tone="warning">Sin escanear</Badge>
+            <div style={{ display: 'flex', alignItems: 'center', gap: space[2] }}>
+              <Badge tone="warning">Sin escanear</Badge>
+              {c.aMano === 1 && paso === 1 && <Button size="sm" variant="outline" onClick={() => { try { c.elegirDevuelta(d); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se pudo agregar.') } }}>Elegir</Button>}
+            </div>
           </div>
         ))}
         {c.faltaEscanear.length > 0 && !c.devueltas.length ? null : !c.devueltas.length
@@ -381,7 +390,7 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar, fotoDe, precioDe, 
                 extra={<>
                   {bikiniDe(d.vendida) && <Badge tone="brand">{bikiniDe(d.vendida)}</Badge>}
                   <TalleQueVuelve c={c} d={d} fijo={paso !== 1 || !!c.retiro} />
-                  {c.retiro && <Badge tone="success">✓ Escaneado</Badge>}
+                  {c.retiro && <Badge tone={c.elegidaAMano(d.clave) ? 'neutral' : 'success'}>{c.elegidaAMano(d.clave) ? 'Elegido a mano' : '✓ Escaneado'}</Badge>}
                 </>}
               />
             </div>
@@ -409,7 +418,9 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar, fotoDe, precioDe, 
                   onSacar={() => (c.reservada(n.variante) ? c.eliminarReservada(n.variante) : c.cambiarCantidadNueva(i, 0))}
                   extra={<>
                     {n.parte && <Badge tone="brand">Otro talle</Badge>}
-                    {c.reservada(n.variante) && (c.llevaEscaneada(n.variante) ? <Badge tone="success">✓ Escaneado</Badge> : <Badge tone="warning">Sin escanear</Badge>)}
+                    {c.reservada(n.variante) && (c.llevaEscaneada(n.variante)
+                      ? <Badge tone={c.elegidaAMano(n.variante) ? 'neutral' : 'success'}>{c.elegidaAMano(n.variante) ? 'Elegido a mano' : '✓ Escaneado'}</Badge>
+                      : <><Badge tone="warning">Sin escanear</Badge>{c.aMano === 2 && <Button size="sm" variant="outline" onClick={() => { try { c.sumarNueva(n.variante, n.stock, false); c.setError(null) } catch (e) { c.setError(e instanceof Error ? e.message : 'No se pudo agregar.') } }}>Elegir</Button>}</>)}
                   </>}
                 />
               ))}

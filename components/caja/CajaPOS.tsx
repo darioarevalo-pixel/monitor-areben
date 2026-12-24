@@ -2029,7 +2029,16 @@ pendientes
               </div>
               {aviso && (
                 <div style={{ marginTop: space[3] }}>
-                  <Notice tone={aviso.tono}>{aviso.texto}</Notice>
+                  <Notice tone={aviso.tono}>
+                    {aviso.texto}
+                    {/* Devuelve otra cosa que la del CB (Bruno 24-dic): seguir como cambio común. El CB se cancela al registrar, ⛔ acá. */}
+                    {enCambio && cambio.retiro && cambio.otraCosa && (
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[3], marginTop: space[2] }}>
+                        <Button variant="solid" tone="brand" onClick={() => { try { cambio.seguirComun(); setAviso(null) } catch (e) { setAviso({ tono: 'danger', texto: (e as Error).message }) } enfocar() }}>Seguir como cambio común</Button>
+                        <span>El CB-{cambio.retiro.numero} se cancela al registrar el cambio.</span>
+                      </div>
+                    )}
+                  </Notice>
                 </div>
               )}
               {/* Sin lista a la vista: qué se puede hacer acá (prototipo del 5-oct). */}

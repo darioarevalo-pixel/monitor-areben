@@ -247,6 +247,8 @@ export type VentaPropia = {
   origen: string; canal: string; deposito: string; total: number; prueba: boolean; ocurridaEn: string; cliente: string | null
   /** El CB que se retira en el local y ya llegó (Bruno 22-dic); lo pone sólo el buscador (`vista=ventas`). */
   retira?: import('@/components/caja/useCambio').CambioARetirar | null
+  /** El CB que se retira en el local y todavía ⛔ llegó (Bruno 24-dic). */
+  enCamino?: import('@/components/caja/useCambio').CambioEnCamino | null
 }
 
 /** 🩱 Una bikini de la venta (motor `detalle.tn.conjuntos` / `detalle.conjuntos`): qué partes, en qué talle, van juntas. */
@@ -422,6 +424,8 @@ export const cambiarVenta = (marca: MarcaErp, c: {
   fallaId?: string
   /** El CB que se retira en el local: este cambio lo cierra. */
   cambioId?: string
+  /** El CB que este cambio común reemplaza: se cancela en la misma transacción (Bruno 24-dic). */
+  cancelaCambioId?: string
   /** El cambio SUELTO: una venta de Gestión Nube (el servidor pone el precio pagado) o, con `sinTicket`, ninguna (precio de la cajera + PIN). */
   gnVentaId?: string; sinTicket?: boolean; pin?: string; pinPersona?: string
   /** Varias ventas del ERP en un cambio (Bruno 7-dic): cada devuelta con la `lineaId` de SU venta, ⛔ `ventaId`. */
