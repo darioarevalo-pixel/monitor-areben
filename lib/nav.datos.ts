@@ -505,6 +505,22 @@ export const PERM_CAT: PermCat[] = [
     ]
   },
   {
+    "key": "exhibicion",
+    "area": "local",
+    "label": "Exhibición",
+    "info": "La pared de fundas del local: los 151 lugares con su funda, su celular y su stock, y qué conviene cambiar porque el diseño se está terminando. Los cambios se envían a Reposición y en el local se retira y se exhibe escaneando. Guarda en qué lugar está cada funda. El stock de Exhibición se mueve al transferir las retiradas y al cargar un ajuste.",
+    "brands": [
+      "bdi"
+    ],
+    "subs": [
+      {
+        "key": "editar",
+        "label": "Editar la exhibición",
+        "info": "Elegir la funda de cada lugar, enviar los cambios a Reposición, cargar un ajuste y configurar. Sin esto se mira la pared, se retira y se exhibe escaneando y se transfieren las retiradas."
+      }
+    ]
+  },
+  {
     "key": "ubicaciones-local",
     "area": "local",
     "label": "Posiciones depósito",
@@ -1169,6 +1185,7 @@ export const NAV_CATS: NavCat[] = [
           "conteo",
           "exhib",
           "mapa-local",
+          "exhibicion",
           "ubicaciones-local"
         ],
         // «Qué se cuelga» es una vista del Mapa del local (misma key, mismo permiso): las entradas van

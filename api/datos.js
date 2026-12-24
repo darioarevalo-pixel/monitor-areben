@@ -10,7 +10,7 @@
 // Los archivos con `_` no son rutas (Vercel los ignora), por eso el handler real vive en
 // `_tn-ignorados.js` y acá solo se despacha. La auth la valida cada handler.
 //
-//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|mp-aviso|repo-armado|reportes|errores|tn-erp|prospectos|sesion&...
+//   GET/POST /api/datos?recurso=ignorados|disenos|disenos-rondas|votacion|norte|fotos-verificadas|tn-desc|tn-desc-ia|meta-funnel|meta-rentabilidad|calendario|liquidacion|atencion|sistema|organizacion|agenda|crm|logistica|costos|proveedor-erp|espejo|buzon|pedidos-clientes|ventas-diarias|clavados|recepciones|oc-webhook|prm|acreedores|compromisos|cuentas|adelantos|adelantos-puente|gastos-puente|modelos|precios|destacados|exhib|mapa-local|exhibicion-bdi|ubicaciones-local|cobranzas|seguimiento-envios|pagos-recibidos|erp|caja|mp-aviso|repo-armado|reportes|errores|tn-erp|prospectos|sesion&...
 import { medirPedido } from '../lib/tiempos.core.js';
 import ignorados from './_tn-ignorados.js';
 import disenos from './_disenos.js';
@@ -65,6 +65,7 @@ import precios from './_precios.js';
 import destacados from './_destacados.js';
 import exhib from './_exhib.js';
 import mapaLocal from './_mapa-local.js';
+import exhibicionBdi from './_exhibicion-bdi.js';
 import ubicacionesLocal from './_ubicaciones-local.js';
 import cobranzas from './_cobranzas.js';
 import seguimientoEnvios from './_seguimiento-envios.js';
@@ -249,6 +250,8 @@ const RECURSOS = {
   // cupos). Entra por acá como todo el resto (12 funciones de Hobby). Una sola fila jsonb en la
   // base de Zattia; dónde cae cada prenda se deriva en la pantalla, ⛔ no se guarda.
   'mapa-local': mapaLocal,
+  // La pared de fundas del local de BDI: qué hay en cada lugar, los cambios y el escaneo. ⛔ Confundir con `exhib` (el chequeo de Zattia).
+  'exhibicion-bdi': exhibicionBdi,
   // En qué estante del depósito de atrás del local de Zattia está cada producto (lo lee también la Caja).
   'ubicaciones-local': ubicacionesLocal,
   // Cobranzas: las órdenes de TN con medio de pago MANUAL y su cobro (`tn_cobros`, base de BDI).

@@ -72,6 +72,7 @@ const VerifVentas = dynamic(() => import('@/components/verif-ventas/VerifVentas'
 const Disenos = dynamic(() => import('@/components/disenos/Disenos').then((m) => m.Disenos), { loading: Cargando })
 const Exhib = dynamic(() => import('@/components/exhib/Exhib').then((m) => m.Exhib), { loading: Cargando })
 const MapaLocal = dynamic(() => import('@/components/mapa-local/MapaLocal').then((m) => m.MapaLocal), { loading: Cargando })
+const ExhibicionBdi = dynamic(() => import('@/components/exhibicion-bdi/ExhibicionBdi').then((m) => m.ExhibicionBdi), { loading: Cargando })
 const UbicacionesLocal = dynamic(() => import('@/components/ubicaciones-local/UbicacionesLocal').then((m) => m.UbicacionesLocal), { loading: Cargando })
 const Usuarios = dynamic(() => import('@/components/usuarios/Usuarios').then((m) => m.Usuarios), { loading: Cargando })
 const MetaAds = dynamic(() => import('@/components/meta-ads/MetaAds').then((m) => m.MetaAds), { loading: Cargando })
@@ -378,6 +379,8 @@ export const SECCIONES: Record<string, ComponentType> = {
   // Rollback: mover esta línea a SOMBRAS.
   exhib: Exhib,
   'mapa-local': MapaLocal,
+  // Exhibición (24-dic-2026): la pared de fundas del local de BDI, sus 151 lugares y los cambios.
+  exhibicion: ExhibicionBdi,
   // Ubicaciones depósito (4-oct-2026): en qué estante de atrás del local de Zattia está cada producto.
   'ubicaciones-local': UbicacionesLocal,
   // Meta Ads (19-jul-2026, sección NUEVA — no existe en el legacy): `/meta-ads` lo sirve

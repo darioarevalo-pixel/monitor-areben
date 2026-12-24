@@ -119,6 +119,9 @@ ya tienen ficha:
 - Mapa del local (percheros de Zattia) → **leer `docs/secciones/mapa-local.md`** antes de tocar
   `components/mapa-local/`, `lib/mapa-local/` o `api/_mapa-local.js`. ⛔ Se guarda el ARMADO, ⛔ no
   dónde cae cada prenda, y el cupo ⛔ nunca se pasa: lo que sobra sale como «No entran».
+- Exhibición (la pared de fundas del local de BDI) → **leer `docs/secciones/exhibicion.md`** antes de tocar
+  `components/exhibicion-bdi/`, `lib/exhibicion-bdi/`, `api/_exhibicion-bdi.js` o `sql/migrate-exhibicion-bdi.sql`. ⛔ Es `exhib` (el
+  chequeo de Zattia). 🔴 Retirar y exhibir ⛔ mueven stock; transferir las retiradas y el ajuste, sí.
 - Ubicaciones (el depósito grande de cada marca) → **leer `docs/secciones/ubicaciones.md`** antes de tocar
   `components/ubicaciones/`, `lib/ubicaciones/`, `api/_observaciones.js` o `api/_ubicaciones-erp.js`. 🔴 **Desde el corte de
   la línea la ubicación vive SÓLO en el ERP** (antes, doble), y Reposición y Logística la leen.
