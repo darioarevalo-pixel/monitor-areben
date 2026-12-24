@@ -22,9 +22,10 @@ import {
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, descuentoDeLinea, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
-import { MOTIVO_MINIMO } from '@/lib/erp/venta.core.js'
+import { cuentasParaElegir, MOTIVO_MINIMO, seOfreceLaForma } from '@/lib/erp/venta.core.js'
 import { rutaVigente } from '@/motor/cuentas/cuentas.mjs'
 import { DesarmeVenta } from './DesarmeVenta'
+import { AjusteDeCaja } from './AjusteDeCaja'
 import { CancelarVenta } from './CancelarVenta'
 import { CorregirCuenta } from './CorregirCuenta'
 import { VentanaCobros } from './VentanaCobros'
@@ -62,6 +63,8 @@ const LINEA: Record<string, string> = { bdi: 'BDI', zattia: 'Zattia', stunned: '
 /** El tono de un chip (`ESTADO`, `COBRO`) en la clase de la maqueta (`t-ok`, `c-ok`…). */
 /** Los estados en que el pedido de Tienda Nube ya ⛔ se puede cambiar (`ESTADO`). */
 const EMPAQUETADO = ['listo_retira', 'listo_envio']
+/** Al lado del botón apagado (Bruno 24-dic: parecía colgada). */
+const FaltaMotivo = () => <span role="note" style={{ marginRight: 'auto', alignSelf: 'center', fontSize: 13, fontWeight: 600, color: 'var(--mo-warning-ink)' }}>Falta el motivo.</span>
 const SALIDO = ['retirado', 'despachado', 'entregado']
 const TONO: Record<string, string> = { success: 'ok', warning: 'wa', brand: 'br', action: 'br', danger: 'ro', neutral: 'ne', info: 'in' }
 type Hecho = HechoHistorial & { sale?: string[]; entra?: string[] }
@@ -739,7 +742,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />
       )}
       {anulando && ficha && dev && !fila.anulada && (
-        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} onCerrar={() => setAnulando(false)} onListo={cancelada}
+        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} cierre={extra?.cierre ?? null} onCerrar={() => setAnulando(false)} onListo={cancelada}
           renglon={(l, extra) => <Producto nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe} marcas={extra} />}
           onCambiarProducto={pedidoTN && puedeErp('cambiar') && !cerradoTN ? () => { setAnulando(false); cambiar() } : null} />
       )}
@@ -753,6 +756,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       <Modal
         abierto={medioAbierto} ancho={pideMp ? 'ancho' : 'normal'} onCerrar={() => setMedioAbierto(false)} titulo={`Corregir la forma de pago ${esCambioCaja ? 'del cambio' : 'de la venta'} ${fila.ref}`}
         pie={<>
+          {medioNuevo && motivoMedio.trim().length < MOTIVO_MINIMO && <FaltaMotivo />}
           <Button variant="outline" onClick={() => setMedioAbierto(false)}>Cancelar</Button>
           <Button variant="solid" tone="brand" disabled={trabajando || !medioNuevo || faltaCuenta || faltaPin || pagoMp.falta || motivoMedio.trim().length < MOTIVO_MINIMO} onClick={() => void confirmarMedio()}>Corregir forma de pago</Button>
         </>}
@@ -763,20 +767,20 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
           <Notice tone="neutral">
             Cobrado: {(ficha?.pagos ?? []).filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo').map((p) => `${p.cuenta ?? p.medio ?? 'pago'} ${plata(p.monto)}`).join(' · ') || '—'}.
-            {!esCambioCaja && (ficha?.pagos ?? []).some((p) => p.medio === 'efectivo') && ' Deja de sumar al efectivo de la caja.'}
-            {cc?.caja && medioNuevo && efectivoAntes !== efectivoDespues && ` Caja ${cc.caja.codigo} · ${cc.caja.abierta ? 'Abierta' : 'Cerrada'}: Efectivo ${plata(efectivoAntes)} → ${plata(efectivoDespues)}.`}
+            {!esCambioCaja && (!extra?.cierre || extra.cierre.abierta) && (ficha?.pagos ?? []).some((p) => p.medio === 'efectivo') && ' Deja de sumar al efectivo de la caja.'}
+            {cc?.caja && (cc.caja.abierta || !extra?.cierre) && medioNuevo && efectivoAntes !== efectivoDespues && ` Caja ${cc.caja.codigo} · ${cc.caja.abierta ? 'Abierta' : 'Cerrada'}: Efectivo ${plata(efectivoAntes)} → ${plata(efectivoDespues)}.`}
           </Notice>
           <Field label="Forma de pago" required>
             <Select value={medioNuevo} onChange={(e) => { setMedioNuevo(e.target.value); setCuentaReal('') }}>
               <option value="">Elegí la forma de pago…</option>
-              {MEDIOS_CORREGIR.filter(([k]) => !esCambioCaja || (MEDIOS_CAMBIO.includes(k) && k !== cobroDelCambio?.medio)).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+              {MEDIOS_CORREGIR.filter(([k]) => (esCambioCaja ? MEDIOS_CAMBIO.includes(k) && k !== cobroDelCambio?.medio : seOfreceLaForma(k, cobrosDelMedio))).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </Select>
           </Field>
           {medioNuevo && cuentasReales.length > 0 && (
             <Field label="Cuenta" required>
               <Select value={cuentaReal} onChange={(e) => setCuentaReal(e.target.value)}>
                 <option value="">{deLaRuta?.cuenta_real_id ? `${nombreReal(deLaRuta.cuenta_real_id) ?? 'La de la forma de pago'} (la de siempre)` : 'Elegí la cuenta…'}</option>
-                {cuentasReales.filter((c) => c.id !== deLaRuta?.cuenta_real_id).map((c) => <option key={c.id} value={c.id}>{nombreReal(c.id)}{deLaRuta?.cuenta_real_id ? ' (excepción)' : ''}</option>)}
+                {cuentasParaElegir(cuentasReales, medioNuevo).filter((c) => c.id !== deLaRuta?.cuenta_real_id).map((c) => <option key={c.id} value={c.id}>{nombreReal(c.id)}{deLaRuta?.cuenta_real_id ? ' (excepción)' : ''}</option>)}
               </Select>
             </Field>
           )}
@@ -784,6 +788,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         <Field label="Motivo" required>
           <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivoMedio} onChange={(e) => setMotivoMedio(e.target.value)} />
         </Field>
+        <div style={{ marginTop: space[3] }}><AjusteDeCaja cierre={extra?.cierre} efectivo={medioNuevo && cobrosDelMedio.length === 1 ? (medioNuevo === 'efectivo' ? cobrosDelMedio[0].monto : 0) : null} /></div>
         {pinDelMedio && <div className="ctn" style={{ marginTop: space[3] }}><Encargada marca={marca} persona={personaMedio} setPersona={setPersonaMedio} pin={pinMedio} setPin={setPinMedio} /></div>}
         </div>
         {pideMp && <div style={{ flex: '1 1 340px', minWidth: 0 }}><PagoDeCorreccion p={pagoMp} antes={esCambioCaja ? 'Antes del cambio' : 'Antes de la venta'} /></div>}
@@ -792,6 +797,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       <Modal
         abierto={montoAbierto} onCerrar={() => setMontoAbierto(false)} titulo={`Corregir el monto del cobro de la venta ${fila.ref}`}
         pie={<>
+          {montoLeido > 0 && motivoMonto.trim().length < MOTIVO_MINIMO && <FaltaMotivo />}
           <Button variant="outline" onClick={() => setMontoAbierto(false)}>Cancelar</Button>
           <Button variant="solid" tone="brand" disabled={trabajando || !(montoLeido > 0) || cobrosEnPlata.length !== 1 || motivoMonto.trim().length < MOTIVO_MINIMO} onClick={() => void confirmarMonto()}>Corregir monto</Button>
         </>}
@@ -808,6 +814,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         <Field label="Motivo" required>
           <textarea className="mo-input mo-input--multi" style={{ width: '100%', boxSizing: 'border-box' }} value={motivoMonto} onChange={(e) => setMotivoMonto(e.target.value)} />
         </Field>
+        <div style={{ marginTop: space[3] }}><AjusteDeCaja cierre={extra?.cierre} efectivo={montoLeido > 0 && cobrosEnPlata.length === 1 && cobrosEnPlata[0].medio === 'efectivo' ? montoLeido : null} /></div>
       </Modal>
     </FichaCostado>
   )

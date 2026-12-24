@@ -331,7 +331,7 @@ export type CancelacionHecha = {
   tiendaNube: boolean
 }
 
-export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; devolucion: { forma: 'plata' | 'saldo' }; cliente?: { doc: string; nombre: string } }) =>
+export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; devolucion: { forma: 'plata' | 'saldo' }; /** Una venta en efectivo de una caja ya cerrada: ¿salió plata de la caja de hoy? (Bruno 24-dic) */ cajaDeHoy?: boolean; cliente?: { doc: string; nombre: string } }) =>
   pedir<CancelacionHecha>(post({ accion: 'cancelar', marca, ...x }), '', 'No se pudo cancelar.')
 
 export const registrarDevolucion = (marca: MarcaErp, ventaId: string) =>
@@ -713,6 +713,8 @@ export type ExtraDeVenta = {
   cobros?: CobroACorregir[]
   /** La plata de un cambio de la Caja (Bruno 21-dic); ⛔ viene = no es un cambio de la Caja o el servidor todavía ⛔ la manda. */
   cobroCambio?: CobroDeCambio | null
+  /** La caja donde entró la plata de la venta, para ajustar su cierre (Bruno 24-dic); ⛔ viene = no es de una caja. */
+  cierre?: CierreDeVenta | null
   /** Los cobros corregidos a Transferencia (sql/134): su pago de Mercado Pago, o `null` si se corrigió «Sin pago». */
   pagosMp?: PagoDeCobro[]
   /** ¿Es una venta de la Caja? (con `descuentos`). */
@@ -971,6 +973,7 @@ export type RutaDeCobroLeida = { marca: string; canal: string; medio: string; cu
  * cobros vigentes, lo que se lleva (el % de la forma de pago depende de la prenda) y las reglas de la Caja (el MISMO cálculo que cobró).
  * `caja`: la caja (turno) del cambio; si ya cerró, se recalcula.
  */
+export type CierreDeVenta = import('./ajuste-cierre.core.js').CierreDeVenta
 export type CobroDeCambio = {
   diferencia: number
   bonificacion: number
