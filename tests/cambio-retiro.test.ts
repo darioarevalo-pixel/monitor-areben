@@ -61,6 +61,19 @@ describe('lo que entra', () => {
   })
 })
 
+describe('trajo otra cosa: el cambio común cancela el CB', () => {
+  const b = { id: C, ventaId: V, cancelaCambioId: C, devueltas: [{ lineaId: L, cantidad: 1 }], items: [] }
+  it('viaja sólo con su venta, y ⛔ junto con retirarlo o con una falla', () => {
+    expect(leerCambiar(b)).toMatchObject({ cancelaCambioId: C, cambioId: null })
+    for (const x of [{ cancelaCambioId: '1001' }, { cambioId: C }, { fallaId: C }, { varias: true }]) expect(leerCambiar({ ...b, ...x }).error).toBe('El cambio que se cancela va con su venta.')
+  })
+  it('frena sólo el que ya se retiró o el de otra venta', async () => {
+    const f = (c: object | null) => frenoDelRetiro({ query: async (sql: string) => ({ rows: /from venta /.test(sql) || !c ? [] : [c] }) }, { id: C, ventaId: V, cambioRef: 'x', cancela: true })
+    expect([await f({ numero: 1001, estado: 'en_curso', llego: 'x' }), await f({ numero: 1001, estado: 'cancelado', llego: 'x' })]).toEqual([null, null])
+    expect(await f({ numero: 1001, estado: 'cerrado', llego: 'x' })).toMatch(/ya se retiró/); expect(await f(null)).toMatch(/no es de esta venta/)
+  })
+})
+
 describe('llegó al local', () => {
   const conMotor = async (_m: string, _q: string, fn: (pg: unknown) => unknown) => fn({})
   it('lo de la tanda viaja como producto:talle; BDI ⛔ pregunta', async () => {
@@ -93,6 +106,10 @@ describe('la Caja lo abre cargado', () => {
     const [v] = await conRetiros(sbDe({ data: [fila] }), 'zattia', ventas, { conMotor, nombres })
     expect(v.retira).toEqual({ id: C, numero: 1001, hasta: '27/12', devuelve: [{ lineaId: L, cantidad: 1 }],
       lleva: [{ cantidad: 1, stock: { local: 1, deposito: 4, fuente: 'erp', atras: [] }, variante: { product_id: 9, size_id: 2, product_name: 'JEAN DIMPLE', size_name: '38', sku: 'Z-38', barcode: '779' } }] })
+  })
+  it('🔴 el que todavía ⛔ llegó va en `enCamino`, ⛔ en `retira`, y ⛔ lee el stock', async () => {
+    const [v, otra] = await conRetiros(sbDe({ data: [{ ...fila, en_local_en: null }] }), 'zattia', [...ventas, { id: C, marca: 'zattia', numero: 1 }], { conMotor: async () => { throw new Error('⛔') }, nombres })
+    expect(v.enCamino).toEqual({ numero: 1001, devuelve: [{ lineaId: L, cantidad: 1 }] }); expect(v.retira).toBeUndefined(); expect(otra.enCamino).toBeUndefined()
   })
   it('sin la migración o sin poder leer, las ventas salen igual', async () => {
     for (const error of [{ code: '42703', message: 'x' }, { code: 'XX', message: 'x' }]) expect(await conRetiros(sbDe({ error }), 'zattia', ventas, { conMotor, nombres })).toEqual(ventas)

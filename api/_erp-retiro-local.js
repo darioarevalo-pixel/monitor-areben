@@ -44,7 +44,8 @@ export async function ventaDelCB(sb, numero) {
 }
 
 /**
- * Las ventas con su `retira`: lo que devuelve y lo que se lleva, para que la Caja lo abra cargado. Sólo si YA está en el local. Sin poder leerlo,
+ * Las ventas con su `retira`: lo que devuelve y lo que se lleva, para que la Caja lo abra cargado. Si todavía ⛔ está en el local va
+ * en `enCamino` (Bruno 24-dic: que lo diga la fila), ⛔ en `retira`: así ⛔ se abre. Sin poder leerlo,
  * las ventas salen igual (y el motor ⛔ deja cambiarla sin su CB).
  */
 export async function conRetiros(sb, marca, ventas, { conMotor, nombres }) {
@@ -52,10 +53,14 @@ export async function conRetiros(sb, marca, ventas, { conMotor, nombres }) {
   if (!ids.length) return ventas
   try {
     const { data, error } = await sb.from('cambio_envio').select('id, venta_id, marca, numero, camino, estado, en_local_en, cambio_envio_linea(n, lado, venta_linea_id, product_id, size_id, sku, nombre, cantidad)')
-      .in('venta_id', ids).eq('camino', 'retira').eq('estado', 'en_curso').eq('prueba', false).not('en_local_en', 'is', null)
+      .in('venta_id', ids).eq('camino', 'retira').eq('estado', 'en_curso').eq('prueba', false)
     if (error) { if (!sinRetiros(error)) throw new Error(error.message); return ventas }
     if (!data?.length) return ventas
-    const lineas = data.flatMap((c) => c.cambio_envio_linea.filter((l) => l.lado === 'entra').map((l) => ({ ...l, marca: c.marca })))
+    const llegaron = data.filter((c) => c.en_local_en)
+    const enCamino = new Map(data.filter((c) => esRetiro(c) && !c.en_local_en).map((c) => [c.venta_id, { numero: Number(c.numero), devuelve: c.cambio_envio_linea.filter((l) => l.lado === 'sale').sort((a, b) => a.n - b.n).map((l) => ({ lineaId: l.venta_linea_id, cantidad: l.cantidad })) }]))
+    const conCamino = (v) => (enCamino.has(v.id) ? { ...v, enCamino: enCamino.get(v.id) } : v)
+    if (!llegaron.length) return ventas.map(conCamino)
+    const lineas = llegaron.flatMap((c) => c.cambio_envio_linea.filter((l) => l.lado === 'entra').map((l) => ({ ...l, marca: c.marca })))
     const [deNombre, stock] = await Promise.all([
       nombres(sb, lineas.map((l) => l.product_id)),
       conMotor(marca, 'Retira en el local · stock', async (pg) => {
@@ -65,7 +70,7 @@ export async function conRetiros(sb, marca, ventas, { conMotor, nombres }) {
       }),
     ])
     if (!stock.por) throw new Error(stock.error)
-    const porVenta = new Map(data.filter(esRetiro).map((c) => {
+    const porVenta = new Map(llegaron.filter(esRetiro).map((c) => {
       const de = (lado) => c.cambio_envio_linea.filter((l) => l.lado === lado).sort((a, b) => a.n - b.n)
       return [c.venta_id, {
         id: c.id, numero: Number(c.numero), hasta: venceRetiro(c),
@@ -77,7 +82,7 @@ export async function conRetiros(sb, marca, ventas, { conMotor, nombres }) {
         }),
       }]
     }))
-    return ventas.map((v) => ({ ...v, retira: porVenta.get(v.id) ?? null }))
+    return ventas.map(conCamino).map((v) => ({ ...v, retira: porVenta.get(v.id) ?? null }))
   } catch (e) {
     console.error('[retira en el local] ventas', e?.message ?? e)
     return ventas
@@ -85,11 +90,13 @@ export async function conRetiros(sb, marca, ventas, { conMotor, nombres }) {
 }
 
 /** Por qué ese CB ⛔ se puede retirar, ANTES de esperar la transferencia de la clienta. El motor vuelve a mirar todo al guardar. */
-export async function frenoDelRetiro(db, { id, ventaId, cambioRef }) {
+export async function frenoDelRetiro(db, { id, ventaId, cambioRef, cancela = false }) {
   // El reintento del cambio que SÍ entró: lo contesta el motor («ya existía»).
   if ((await db.query(`select 1 from venta where origen = 'caja' and origen_ref = $1`, [cambioRef])).rows.length) return null
   const [c] = (await db.query(`select numero::int, estado, to_jsonb(c)->>'en_local_en' as llego from cambio_envio c where id = $1 and venta_id = $2 and camino = 'retira'`, [id, ventaId])).rows
   if (!c) return 'Ese cambio no es de esta venta.'
+  // Se cancela con un cambio común: ya cancelado o sin llegar, da igual; retirado, ⛔.
+  if (cancela && c.estado !== 'cerrado') return null
   if (c.estado !== 'en_curso') return `El CB-${c.numero} ${c.estado === 'cerrado' ? 'ya se retiró' : 'está cancelado'}.`
   return c.llego ? null : `El CB-${c.numero} todavía no está en el local.`
 }
@@ -110,20 +117,20 @@ export async function leerOnline() {
 const SQL_VOLVIO = `select l.product_id::text as p, p.nombre, va.talle, (-l.cantidad)::int as cantidad from venta_linea l join venta v on v.id = l.venta_id
     left join producto p on p.empresa_id = v.empresa_id and p.id = l.product_id left join variante va on va.empresa_id = v.empresa_id and va.product_id = l.product_id and va.size_id = l.size_id
   where l.venta_id = $1 and l.cantidad < 0 order by l.n`
-const SQL_SOLICITADO = `select l.product_id::text as p, l.nombre, l.cantidad - coalesce((select sum((x->>'cantidad')::int) from cambio_envio_pago e, jsonb_array_elements(e.detalle->'entra') x
-      where e.cambio_id = l.cambio_id and e.que = 'retirado' and x->>'product_id' = l.product_id::text and x->>'size_id' = l.size_id::text), 0)::int as cantidad
+const SQL_SOLICITADO = `select l.product_id::text as p, l.nombre, l.cantidad - coalesce((select sum(v.cantidad) from venta_linea v
+      where v.venta_id = $2 and v.cantidad > 0 and v.product_id = l.product_id and v.size_id = l.size_id), 0)::int as cantidad
   from cambio_envio_linea l where l.cambio_id = $1 and l.lado = 'entra' order by l.n`
 
 /**
  * «Exclusivo online, no exhibir» (Bruno 22-dic; reporte de Darío, Tablero 1100: en TODOS los cambios de la Caja): de lo que quedó en el local —lo que
- * devolvió y, de un CB, lo solicitado que ⛔ se llevó—, lo que vuelve al depósito. Es un aviso: el cambio ya está hecho, así que si algo ⛔ se puede
+ * devolvió y, de un CB retirado o cancelado por este cambio, lo solicitado que ⛔ se llevó—, lo que vuelve al depósito. Es un aviso: el cambio ya está hecho, así que si algo ⛔ se puede
  * leer, ninguno.
  * @param {any} db @param {{ ventaId: string, cambioId?: string | null }} cambio la venta del cambio, y el CB que cerró
  */
 export async function alDepositoDe(db, { ventaId, cambioId = null }, { leer = leerOnline } = {}) {
   try {
     const online = await leer()
-    const quedo = [...(await db.query(SQL_VOLVIO, [ventaId])).rows, ...(cambioId ? (await db.query(SQL_SOLICITADO, [cambioId])).rows : [])]
+    const quedo = [...(await db.query(SQL_VOLVIO, [ventaId])).rows, ...(cambioId ? (await db.query(SQL_SOLICITADO, [cambioId, ventaId])).rows : [])]
     return quedo.filter((l) => online.has(String(l.p)) && l.cantidad > 0).map((l) => [l.nombre, l.talle].filter(Boolean).join(' · ') + (l.cantidad > 1 ? ` × ${l.cantidad}` : ''))
   } catch (e) {
     console.error('[retira en el local] al depósito', e?.message ?? e)
