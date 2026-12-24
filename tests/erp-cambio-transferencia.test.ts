@@ -101,7 +101,7 @@ beforeEach(() => {
   ]
   tablas.productos = [{ id: 1, sku: 'STU-1', proveedor: null }, { id: 3, sku: 'STU-3', proveedor: null }]
   tablas.inventario = [{ product_id: 1, size_id: 10, sku: 'STU-1-S' }, { product_id: 3, size_id: 10, sku: 'STU-3-S' }]
-  tablas.ventas = [{ id: 30930, number: 30930, date_sale: '2026-11-10', total_price: 10000, client_name: 'Ana', sale_state: 'Confirmada' }]
+  tablas.ventas = [{ id: 30930, number: 30930, date_sale: '2026-12-10', total_price: 10000, client_name: 'Ana', sale_state: 'Confirmada' }]
   tablas.venta_detalles = [{ sale_id: 30930, product_id: 1, size_id: 10, size: 'S', product_name: 'Remera Stunned', quantity: 1, unit_price: 10000, total: 10000 }]
   tablas.caja_venta = []
   tablas.caja_venta_mp = []
@@ -195,6 +195,33 @@ describe('el cambio espera la transferencia con la ventana de la venta', () => {
 
   it('una salida en un cambio que ⛔ espera transferencia se rechaza', async () => {
     expect(await pedir({ pagos: [{ cuenta: REGLAS_INICIALES.medios.efectivo.normal }], salida: { tipo: 'comprobante', encargada } })).toMatchObject({ status: 409 })
+    expect(registrarCambio).not.toHaveBeenCalled()
+  })
+})
+
+describe('⏳ más de 30 días desde la venta (Bruno 24-dic: aparece bloqueada y se activa con PIN)', () => {
+  const SALIDA = { salida: { tipo: 'comprobante', encargada } }
+  const PIN = { fueraDePlazo: true, pin: '1234', pinPersona: 'Jose' }
+  it('el día 30 entra sin PIN; el 31 ⛔', async () => {
+    tablas.ventas[0].date_sale = '2026-11-13'
+    expect(await pedir(SALIDA)).toMatchObject({ ok: true })
+    expect(registrarCambio.mock.calls[0][1].detalle?.fuera_de_plazo).toBeUndefined()
+    registrarCambio.mockClear()
+    tablas.ventas[0].date_sale = '2026-11-12'
+    expect(await pedir(SALIDA)).toMatchObject({ status: 409, error: 'Pasaron más de 30 días: necesita el PIN de la encargada.' })
+    expect(registrarCambio).not.toHaveBeenCalled()
+  })
+  it('con el PIN de la encargada entra, queda quién autorizó y ⛔ autoriza otra cosa', async () => {
+    tablas.ventas[0].date_sale = '2026-10-01'
+    expect(await pedir({ ...SALIDA, ...PIN })).toMatchObject({ ok: true })
+    expect(registrarCambio.mock.calls[0][1].detalle).toMatchObject({ fuera_de_plazo: { autoriza: 'jose' } })
+    expect(registrarCambio.mock.calls[0][1].autoriza).toBeUndefined()
+  })
+  it('con el PIN mal, o sin PIN, ⛔ entra', async () => {
+    tablas.ventas[0].date_sale = '2026-10-01'
+    expect((await pedir({ ...SALIDA, fueraDePlazo: true })).status).toBe(400)
+    verificarPin.mockResolvedValue({ ok: false, error: { codigo: 'PIN_INCORRECTO', mensaje: 'PIN incorrecto' } })
+    expect(await pedir({ ...SALIDA, ...PIN })).toMatchObject({ status: 403 })
     expect(registrarCambio).not.toHaveBeenCalled()
   })
 })

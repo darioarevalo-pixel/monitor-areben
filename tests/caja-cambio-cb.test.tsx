@@ -80,6 +80,17 @@ describe('2 · devuelve otra cosa', () => {
     expect(await tira(() => c.devolverPrenda(AJENA as never, true))).toMatch(/^No coincide/)
     expect(c.otraCosa).toBeNull()
   })
+  it('⏳ de una venta de más de 30 días: retirado ⛔ pide PIN; como cambio común, viaja con el de la encargada', async () => {
+    await hacer(() => c.abrirRetiro({ ...venta, fueraDePlazo: true }, cb))
+    expect(c.fueraDePlazo).toBe(false)
+    await tira(() => c.devolverPrenda(TOP as never, true))
+    await hacer(() => c.setEncargada({ persona: 'ana', pin: '1234' }))
+    await hacer(() => c.seguirComun())
+    expect([c.fueraDePlazo, c.faltaPin]).toEqual([true, false])
+    await hacer(() => c.sumarNueva(BUZO as never, stock, true))
+    await act(async () => { await c.confirmar() })
+    expect(api.cambiarVenta.mock.calls[0][1]).toMatchObject({ cancelaCambioId: 'cb', fueraDePlazo: true, pinPersona: 'ana' })
+  })
   it('salir ⛔ cancela nada, y el que se retira bien viaja como siempre', async () => {
     await tira(() => c.devolverPrenda(TOP as never, true))
     await hacer(() => c.seguirComun())
