@@ -608,8 +608,9 @@ export function FilaRenglon({
           // La parte de una bikini va al precio de TN de la bikini (el servidor lo exige): se hace un descuento, ⛔ se cambia.
           readOnly={!!r.conjunto || precioFijo}
           title={r.conjunto ? 'El precio de la bikini es el de Tienda Nube: para rebajarla, un descuento.' : undefined}
-          placeholder={cargandoPrecios ? 'cargando…' : 'precio'}
-          onChange={(e) => setTexto(e.target.value)}
+          placeholder={modo === 'devuelve' ? 'Lo que pagó' : cargandoPrecios ? 'cargando…' : 'precio'}
+          // En el cambio el precio vale mientras se escribe: el botón del pie depende de él y ⛔ puede esperar a que se salga del campo.
+          onChange={(e) => { setTexto(e.target.value); if (modo !== 'venta') onPrecio(aNumero(e.target.value)) }}
           onBlur={() => {
             if (texto != null) onPrecio(aNumero(texto))
             setTexto(null)
