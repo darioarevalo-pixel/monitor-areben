@@ -111,6 +111,23 @@ async function prendasDeCambios(marca) {
   }
 }
 
+/**
+ * Lo que cada pedido web YA tiene fuera del estante, por su número: `Map(numero → { 'pid_sid': unidades })`. 🔴 Desde el 9-dic el libro baja al
+ * ESCANEAR en Logística, pero Tienda Nube sigue diciendo «sin empaquetar» hasta que se marca listo: sin esto la Reposición lo descontaba dos veces y
+ * volvía a pedir lo ya llevado (24-dic-2026: 23 renglones de más en un mes; #7871). La vista es la del motor (`tn_pedido_libro`, negativo = fuera).
+ * 🔴 Sin poder leerla TIRA: ⛔ una lista que pide de más, callada.
+ */
+async function fueraDelEstante(store, tienda, numeros) {
+  if (!numeros.length) return new Map()
+  const r = await conMotor(store, 'Reposición › lo ya escaneado', async (pg) => ({ filas: (await pg.query(`select o.numero::int as numero, l.product_id::text || '_' || l.size_id::text as vid, (-l.neto)::int as fuera
+      from tn_orden o join tn_pedido_libro l on l.tienda = o.tienda and l.tn_id = o.tn_id::text
+     where o.tienda = $1 and o.numero = any($2::bigint[]) and l.neto < 0`, [tienda, numeros])).rows }))
+  if (!r.filas) throw new Error(r.error)
+  const out = new Map()
+  for (const f of r.filas) out.set(f.numero, { ...out.get(f.numero), [f.vid]: f.fuera })
+  return out
+}
+
 export default async function handler(req, res) {
   const perfil = await exigirUsuario(req, res)
   if (!perfil) return
@@ -158,10 +175,12 @@ export default async function handler(req, res) {
         const tienda = store === 'zattia' && req.query.linea === 'stunned' ? 'stunned' : store
         try {
           const d = await leerPedidosWeb(req.headers && req.headers['x-monitor-auth'], Date.now(), tienda)
-          const prendas = d.pedidos.flatMap((p) => p.prendas.map((x) => ({ numero: p.numero, sku: x.sku, nombre: x.nombre, cantidad: x.cantidad, reserva: !!p.reserva })))
+          const fuera = await fueraDelEstante(store, tienda, d.pedidos.filter((p) => p.reserva).map((p) => p.numero))
+          const prendas = d.pedidos.flatMap((p) => p.prendas.map((x) => ({ numero: p.numero, sku: x.sku, nombre: x.nombre, cantidad: x.cantidad, reserva: !!p.reserva, ...(fuera.has(p.numero) ? { fuera: fuera.get(p.numero) } : {}) })))
           const c = store === 'zattia' ? await prendasDeCambios(tienda) : { prendas: [], noLeidas: 0 }
           return res.status(200).json({ ok: true, prendas: [...prendas, ...c.prendas], noLeidas: d.noLeidas + c.noLeidas })
-        } catch {
+        } catch (e) {
+          console.error(`[repo-armado] pedidos web: ${e?.message ?? e}`)
           return res.status(502).json({ error: 'No se pudieron leer los pedidos de Tienda Nube.' })
         }
       }

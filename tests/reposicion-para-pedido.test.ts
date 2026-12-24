@@ -188,3 +188,27 @@ describe('de qué pedido es cada unidad (Darío, 15-dic-2026: «se confunden de 
     expect(pedidosDeLoQueSeLleva(['CB-1001'], -1, 3)).toEqual(['CB-1001'])
   })
 })
+
+describe('lo ya escaneado en Logística ⛔ se vuelve a pedir (24-dic-2026, #7871)', () => {
+  const inv = [V('o', 'RSW-0073-CA', 'SWEATER OREGON', 'CAMEL'), V('cs', 'BKC-0008-S', 'CORPIÑO JULIET', 'S'), V('bs', 'BKB-0008-S', 'BOMBACHA JULIET', 'S')]
+  const oregon = { numero: 7871, sku: 'RSW-0073-CA', nombre: 'x', cantidad: 1, reserva: true }
+  const local = (p: Parameters<typeof reservadasEnPedidos>[1]) => descontarReservas(inv, reservadasEnPedidos(inv, p)).find((x) => x.vid === 'o')!.local
+  it('sin escanear, el depósito debe 1; escaneado, 0, y ⛔ lleva su número', () => {
+    expect(local([oregon])).toBe(-1)
+    const p = [{ ...oregon, fuera: { o: 1 } }]
+    expect(local(p)).toBe(0)
+    expect(unidadesEnPedidos(inv, p)).toEqual({})
+    expect(numerosEnPedidos(inv, p)).toEqual({})
+  })
+  it('otro pedido del mismo producto sin escanear se sigue pidiendo, con SU número', () => {
+    const p = [{ ...oregon, fuera: { o: 1 } }, { ...oregon, numero: 7880 }]
+    expect(numerosEnPedidos(inv, p)).toEqual({ o: [7880] })
+  })
+  it('a medias: 3 pedidas y 1 escaneada deja 2; dos líneas iguales consumen lo escaneado una sola vez', () => {
+    expect(unidadesEnPedidos(inv, [{ ...oregon, cantidad: 3, fuera: { o: 1 } }])).toEqual({ o: 2 })
+    expect(unidadesEnPedidos(inv, [{ ...oregon, fuera: { o: 1 } }, { ...oregon, fuera: { o: 1 } }])).toEqual({ o: 1 })
+  })
+  it('bikini con sólo el corpiño escaneado: falta la bombacha', () => {
+    expect(unidadesEnPedidos(inv, [{ numero: 1, sku: 'BKC-0008-S+BKB-0008-S', nombre: 'Bikini', cantidad: 1, reserva: true, fuera: { cs: 1 } }])).toEqual({ bs: 1 })
+  })
+})
