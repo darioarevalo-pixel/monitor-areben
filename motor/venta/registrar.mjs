@@ -24,7 +24,7 @@ import { fuentePagos, hayPlataDeCambios, soltarGift } from './pagos-fuente.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { fallaParaSalir, resolverFalla } from './falla-salida.mjs'
 import { enCambioConEnvio, hayCambioEnvio } from '../pedido/apartado.mjs'
-import { cerrarRetiro, retiroParaCerrar } from './cambio-retiro.mjs'
+import { cancelarRetiro, cerrarRetiro, retiroParaCerrar } from './cambio-retiro.mjs'
 
 const q = async (db, sql, params = []) => (await db.query(sql, params)).rows
 
@@ -451,6 +451,13 @@ export async function registrarCambio(db, e) {
     // «Retira en el local» (sql/132): este cambio ES el de la solicitud. La cierra al final, en la misma transacción.
     const retiro = e?.cambio_retiro_id == null ? null : await retiroParaCerrar(db, { id: e.cambio_retiro_id, venta: original?.venta, devueltas: e.devueltas })
     if (retiro && !retiro.ok) return retiro
+    // Trajo otra cosa (Bruno 24-dic): este cambio común REEMPLAZA a la solicitud. Va antes de mirar lo que está en curso y el stock: suelta la reserva.
+    if (e?.cancela_retiro_id != null) {
+      if (retiro) return falla('ENTRADA_INVALIDA', 'El cambio se retira o se cancela, no las dos cosas', 'cancela_retiro_id')
+      const x = await cancelarRetiro(db, { id: e.cancela_retiro_id, venta: original?.venta, usuario: e.usuario })
+      if (!x.ok) return x
+      e = { ...e, detalle: { ...(e.detalle ?? {}), retiro_cancelado: { id: x.id, numero: x.numero } } }
+    }
     const enCurso = retiro ? null : await frenarEnCambioConEnvio(db, e, [...(original ? [original] : []), ...origenes.values()])
     if (enCurso) return enCurso
     // «Cambiar en el local» de una FALLA (parte 6c, Bruno 21-dic): lo que vuelve es lo de la falla aceptada y va a «Fallado», ⛔ al stock.
