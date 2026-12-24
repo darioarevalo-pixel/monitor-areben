@@ -371,10 +371,10 @@ describe('venta de Areben Gestión anulada (ensayo Caja Stunned, 26-oct)', () =>
       movs: [], reglas: REGLAS, nombres: {}, cobrosGN: [], cobrosERP: [], anuladasGN: [],
     })
     expect(r.anuladasGN).toEqual([expect.objectContaining({ estado: 'en_erp', erp_numero: 25, gn_number: null })])
-    expect(readFileSync('api/_caja.js', 'utf-8')).toMatch(/from\('caja_venta'\)\.select\('[^']*erp_numero[^']*'\)\.eq\('turno_id'/)
+    expect(readFileSync('api/_caja-cierre.js', 'utf-8')).toMatch(/from\('caja_venta'\)\.select\('[^']*erp_numero[^']*'\)\.eq\('turno_id'/)
   })
   it('la consulta del turno pide la columna `anulada` (sin ella la regla de arriba nunca se entera)', () => {
-    const src = readFileSync('api/_caja.js', 'utf-8')
+    const src = readFileSync('api/_caja-cierre.js', 'utf-8')
     expect(src).toMatch(/from\('caja_venta'\)\.select\('[^']*a_mano, anulada'\)\.eq\('turno_id'/)
   })
 })

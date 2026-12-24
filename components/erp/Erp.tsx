@@ -286,7 +286,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const vistaActual = itemActual?.vistas?.find((v) => v.key === vista)
   // «Reportar un problema» (Bruno 13-dic): el reporte dice la marca y la pestaña, ⛔ «erp» a secas. La ficha abierta suma lo suyo.
   useLugarReporte(unirLugar(['Areben Gestión', marca === 'bdi' ? 'BDI' : lineaVista === 'stunned' ? 'Stunned' : 'Zattia', seccion.titulo, itemActual?.label, vistaActual?.label]))
-  useVentana(`${itemActual?.label ?? seccion.titulo} · Areben Gestión`, 'gestion')
+  useVentana('Areben Gestión', 'gestion')
   const otra = itemActual && deja(itemActual) ? itemActual.vistas?.find(deja) : undefined
   const bloqueada = !!itemActual && (!deja(itemActual) || (!!vistaActual && !deja(vistaActual)))
   useEffect(() => {

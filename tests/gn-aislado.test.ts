@@ -45,6 +45,7 @@ const GN = {
     'scripts/gn-formas-pago.mjs'
   ],
   'lee': [
+    'api/_caja-cierre.js',
     'api/_georef.js',
     'api/_gn.js',
     'api/_inventario-vivo.js',
