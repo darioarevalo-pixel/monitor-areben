@@ -11,7 +11,7 @@ vi.mock('../motor/venta/diferencia.mjs', () => m)
 vi.mock('../api/_erp-alerta-sin-stock.js', () => ({ alertasSinStock: h.alertas }))
 vi.mock('../api/_erp-tarea-devolucion.js', () => ({ abrirTareaDiferencia: h.abrir, cerrarTareaDiferencia: h.cerrar }))
 
-import { accionDeDiferencia, conectarDiferencias, pagosDeLaDiferencia, ventasConPagoPosible } from '../api/_erp-diferencia.js'
+import { accionDeDiferencia, conectarDiferencias, pagoDeCorreccion, pagosDeCorreccion, pagosDeLaDiferencia, ventasConPagoPosible } from '../api/_erp-diferencia.js'
 
 const V = '11111111-1111-1111-1111-111111111111'
 const CAMBIO = '2026-12-16T15:00:00.000Z'
@@ -40,6 +40,29 @@ beforeEach(() => {
   m.diferenciaDe.mockResolvedValue(base)
   for (const f of [m.cobrarDiferencia, m.conectarPago, m.descartarPago, m.editarDiferencia, m.registrarDevolucion, m.dejarSaldo]) f.mockResolvedValue({ ok: true, cobrado: 1800 })
   autorizar.mockResolvedValue({ autoriza: { usuario: 'jime' } })
+})
+
+describe('el pago de una corrección a Transferencia (Bruno 23-dic)', () => {
+  const venta = (v: object | null) => ({ ...deps, conMotor: async (_m: string, _q: string, fn: (d: unknown) => unknown) => fn(dbDe(v)) })
+  const dbDe = (v: object | null) => ({ query: async () => ({ rows: v ? [v] : [] }) })
+  const v = { numero: '33395', marca: 'zattia', ocurrida_en: CAMBIO }
+  const id = { marca: 'zattia', id: V }
+  it('la lista: el suyo ⛔ figura tomado, el de otra sí', async () => {
+    pagos = [pagoMp('194195', 1800), pagoMp('194196', 1800)]; tomados = new Map([['194195', '#33395'], ['194196', '#33400']])
+    const r = await pagosDeCorreccion({ ...id, monto: '1800' }, venta(v)) as { pagos: { id: string; tomado: boolean }[] }
+    expect(Object.fromEntries(r.pagos.map((p) => [p.id, !!p.tomado]))).toEqual({ 194195: false, 194196: true })
+    expect(await pagosDeCorreccion({ ...id, monto: '1800' }, venta(null))).toMatchObject({ status: 404 })
+    expect(await pagosDeCorreccion({ ...id, monto: undefined }, venta(v))).toMatchObject({ status: 400 })
+  })
+  it('elegirlo: libre o propio pasa; el de otra ⛔', async () => {
+    pagos = [pagoMp('194195', 1800)]
+    const pedir = () => pagoDeCorreccion(dbDe(v), { ...id, pagoId: '194195', monto: 1800 }, deps)
+    expect(await pedir()).toMatchObject({ pago: { id: '194195', monto: 1800 } })
+    tomados = new Map([['194195', '#33395']])
+    expect(await pedir()).toMatchObject({ pago: { id: '194195' } })
+    tomados = new Map([['194195', 'BDI #35000']])
+    expect(await pedir()).toMatchObject({ status: 409, codigo: 'PAGO_TOMADO' })
+  })
 })
 
 describe('cobrar', () => {

@@ -14,6 +14,8 @@
  * 🔑 Un CAMBIO DE LA CAJA se corrige acá igual que una venta (Bruno 23-dic, la 33395 de Zattia: la diferencia se cobró EN EL CAMBIO, la venta
  * original ⛔ tiene ese cobro). El MONTO de un cambio va por `corregirCobroCambio`. Un cambio que ⛔ es de la Caja ⇒ `ES_CAMBIO`.
  * Quién puede lo decide el monitor, ⛔ el motor.
+ * 🔑 EL PAGO DE MERCADO PAGO (sql/134, Bruno 23-dic): a Transferencia se elige el pago que entró (`mp_pago`) o se dice que ⛔ está (`sin_pago`),
+ * que se completa después con `conectarPagoCorreccion`. El pago elegido queda tomado mientras el cobro valga así (`venta_pago_mp`).
  *
  * `db` conectado y sin transacción. Devuelven `{ ok: true, … }` o `{ ok: false, error: { codigo, mensaje, campo? } }`.
  */
@@ -41,6 +43,7 @@ export async function pagosVigentes(db, ventaId) {
  *   ella, la de la marca con ese medio (`cuentaDelMedio`). `cuenta_real`: adónde fue la plata, si ⛔ es la de la ruta. Con una
  *   ruta «se elige en cada cobro» es la elegida; con una ruta que YA dice la cuenta es una EXCEPCIÓN (Bruno 29-oct: TN #135
  *   eligió efectivo y transfirió al alias del local) ⇒ sin comisión ni acreditación de la ruta y aviso `FUERA_DE_RUTA`.
+ *   `mp_pago`: { id, monto, cuando, origen } del pago elegido, ya releído de Mercado Pago por el monitor. `sin_pago`: true si ⛔ apareció.
  */
 export async function corregirMedioCobro(db, e) {
   if (!UUID.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
@@ -50,6 +53,10 @@ export async function corregirMedioCobro(db, e) {
   if (!motivo) return falla('ENTRADA_INVALIDA', 'Falta el motivo', 'motivo')
   const usuario = texto(e.usuario)
   if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién corrige', 'usuario')
+  if (e.mp_pago != null || e.sin_pago) {
+    if (e.medio !== 'transferencia' || (e.mp_pago != null && e.sin_pago)) return falla('ENTRADA_INVALIDA', 'El pago de Mercado Pago es de una Transferencia', 'mp_pago')
+    if (e.mp_pago != null && !pagoValido(e.mp_pago)) return falla('ENTRADA_INVALIDA', 'El pago no es un pago de Mercado Pago', 'mp_pago')
+  }
   await db.query('begin')
   try {
     const r = await dentro(db, e, motivo, usuario)
@@ -85,8 +92,86 @@ function cuentaDelMedio(conf, marca, medio, cuenta) {
   return { cuenta: igual ?? [...hay].sort((a, b) => gn(a) - gn(b) || String(a.nombre).localeCompare(String(b.nombre)))[0] }
 }
 
+const pagoValido = (p) => !!texto(String(p?.id ?? '')) && Number(p?.monto) > 0 && !Number.isNaN(Date.parse(p?.cuando))
+const hayPagoMp = async (db) => (await q(db, `select to_regclass('venta_pago_mp') is not null as hay`))[0].hay === true
+const SIN_134 = () => falla('SIN_MIGRACION', 'Todavía no disponible: falta la migración 134')
+
+/**
+ * ¿Puede quedar ese pago en ese cobro? null, o la falla. 🔑 El candado va por el id del pago: dos que lo eligen a la vez pasan de a uno.
+ * Mira TODO lo que toma un pago en esta base; la otra marca y Mercado Pago los mira el monitor. `caja_venta` es del monitor: puede ⛔ estar.
+ */
+async function pagoTomado(db, pago, p, venta) {
+  if (Math.abs(Number(pago.monto) - p.monto) >= 1) return falla('MONTO_DISTINTO', 'Ese pago es de otro monto', 'mp_pago')
+  const id = String(pago.id)
+  await q(db, `select pg_advisory_xact_lock(hashtextextended('mp_pago:' || $1, 0))`, [id])
+  const [hay] = await q(db, `select to_regclass('venta_diferencia') is not null as dif, to_regclass('cambio_envio_pago') is not null as envio,
+    to_regclass('caja_venta') is not null as caja, to_regclass('caja_venta_mp') is not null as varios`)
+  const donde = [
+    [`select 1 from venta_pago_mp where mp_pago_id = $1 and venta_pago_id <> $2`, [id, p.id]],
+    [`select 1 from venta where estado = 'confirmada' and id <> $2 and (detalle->'mp'->>'pago_id' = $1 or detalle->'mp'->'pagos' @> jsonb_build_array($1::text))`, [id, venta.id]],
+    hay.dif && [`select 1 from venta_diferencia where mp_pago_id = $1 and que in ('cobro', 'pago_conectado')`, [id]],
+    hay.envio && [`select 1 from cambio_envio_pago where mp_pago_id = $1 and que in ('cobro', 'pago_conectado')`, [id]],
+    // El de la MISMA venta de la Caja sí: se pasó a otra forma y vuelve a Transferencia.
+    hay.caja && [`select 1 from caja_venta where mp_pago_id = $1 and id::text <> $2`, [id, String(venta.origen_ref ?? '')]],
+    hay.varios && [`select 1 from caja_venta_mp where mp_pago_id = $1 and venta_id::text <> $2`, [id, String(venta.origen_ref ?? '')]],
+  ].filter(Boolean)
+  for (const [sql, args] of donde) if ((await q(db, `${sql} limit 1`, args)).length) return falla('PAGO_TOMADO', 'Ese pago ya está en otra venta', 'mp_pago')
+  return null
+}
+const datoDelPago = (p) => JSON.stringify({ monto: Number(p.monto), cuando: p.cuando, origen: p.origen ?? null })
+
+/** El pago de Mercado Pago de cada cobro corregido a Transferencia: `[{ pago_id, mp_pago_id, mp_pago, sin_pago }]`. Sin la 134, ninguno. */
+export async function pagosMpDe(db, ventaId) {
+  if (!await hayPagoMp(db)) return []
+  return q(db, 'select venta_pago_id::text as pago_id, mp_pago_id, mp_pago, sin_pago from venta_pago_mp where venta_id = $1', [ventaId])
+}
+
+/**
+ * CONECTAR EL PAGO a un cobro que ya se corrigió a Transferencia sin él (Bruno 23-dic: «1 si»): una fila que copia cómo vale el cobro y suma el
+ * pago. ⛔ Cambia la forma de pago, la cuenta ni el monto ⇒ vale también con factura.
+ * @param {{ venta_id: string, pago_id?: string, mp_pago: { id: string, monto: number, cuando: string, origen?: string }, usuario: string }} e
+ */
+export async function conectarPagoCorreccion(db, e) {
+  if (!UUID.test(String(e?.venta_id ?? ''))) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
+  if (e.pago_id != null && !UUID.test(String(e.pago_id))) return falla('ENTRADA_INVALIDA', 'El pago no es un id', 'pago_id')
+  if (!pagoValido(e.mp_pago)) return falla('ENTRADA_INVALIDA', 'El pago no es un pago de Mercado Pago', 'mp_pago')
+  const usuario = texto(e.usuario)
+  if (!usuario) return falla('ENTRADA_INVALIDA', 'Falta quién conecta', 'usuario')
+  await db.query('begin')
+  try {
+    const r = await dentroConectar(db, e, usuario)
+    await db.query(r.ok ? 'commit' : 'rollback')
+    return r
+  } catch (x) {
+    await db.query('rollback').catch(() => {})
+    throw x
+  }
+}
+
+async function dentroConectar(db, e, usuario) {
+  if (!await hayPagoMp(db)) return SIN_134()
+  const [v] = await q(db, 'select id, empresa_id, marca, numero, estado, origen_ref, prueba from venta where id = $1 for update', [e.venta_id])
+  if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
+  if (v.estado === 'anulada') return falla('ANULADA', `La venta ${v.numero} está anulada`)
+  // Sólo un cobro CORREGIDO a Transferencia: el que nació así lo conecta la Caja.
+  const corregidos = new Set((await q(db, 'select distinct venta_pago_id::text as id from venta_pago_correccion where venta_id = $1', [v.id])).map((x) => x.id))
+  const cobros = (await pagosVigentes(db, v.id)).filter((x) => x.monto > 0 && x.medio === 'transferencia' && corregidos.has(x.id) && (e.pago_id == null || x.id === String(e.pago_id).toLowerCase()))
+  if (!cobros.length) return falla('SIN_COBRO', `La venta ${v.numero} no tiene un cobro corregido a Transferencia`)
+  if (cobros.length > 1) return falla('PAGO_AMBIGUO', `La venta ${v.numero} tiene ${cobros.length} cobros: decí cuál (pago_id)`, 'pago_id')
+  const p = cobros[0]
+  if ((await pagosMpDe(db, v.id)).some((x) => x.pago_id === p.id && x.mp_pago_id)) return falla('YA_CONECTADO', 'Ese cobro ya tiene su pago')
+  const t = await pagoTomado(db, e.mp_pago, p, v)
+  if (t) return t
+  const [k] = await q(db, `insert into venta_pago_correccion (empresa_id, marca, venta_id, venta_pago_id, medio_antes, medio_despues,
+      cuenta_cobro_antes, cuenta_cobro_despues, cuenta_real_antes, cuenta_real_despues, comision_antes, comision_despues,
+      acredita_el_antes, acredita_el_despues, motivo, usuario, prueba, mp_pago_id, mp_pago)
+    values ($1, $2, $3, $4, 'transferencia', 'transferencia', $5, $5, $6, $6, $7, $7, $8, $8, 'Pago conectado', $9, $10, $11, $12::jsonb) returning id::text, creada_en`,
+  [v.empresa_id, v.marca, v.id, p.id, p.cuenta_cobro_id, p.cuenta_real_id ?? null, p.comision ?? null, p.acredita_el ?? null, usuario, v.prueba, String(e.mp_pago.id), datoDelPago(e.mp_pago)])
+  return { ok: true, correccion: { id: k.id, venta_id: v.id, numero: Number(v.numero), pago_id: p.id, monto: p.monto, mp_pago_id: String(e.mp_pago.id), usuario, creada_en: k.creada_en } }
+}
+
 async function dentro(db, e, motivo, usuario) {
-  const [v] = await q(db, 'select id, empresa_id, marca, canal, numero, tipo, origen, estado, ocurrida_en, prueba from venta where id = $1 for update', [e.venta_id])
+  const [v] = await q(db, 'select id, empresa_id, marca, canal, numero, tipo, origen, origen_ref, estado, ocurrida_en, prueba from venta where id = $1 for update', [e.venta_id])
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   if (v.estado === 'anulada') return falla('ANULADA', `La venta ${v.numero} está anulada`)
   if (v.tipo !== 'venta' && !(v.tipo === 'cambio' && v.origen === 'caja')) return falla('ES_CAMBIO', `La ${v.numero} es un cambio que no se cobró en la Caja: su forma de pago no se corrige acá`)
@@ -131,12 +216,19 @@ async function dentro(db, e, motivo, usuario) {
   }
   if (f && nuevo.medio !== medioAntes) return facturada()
   if (f && nuevo.cuenta_real_id == null) return falla('ENTRADA_INVALIDA', 'Falta la cuenta donde entró la plata', 'cuenta_real')
+  const conMp = e.mp_pago != null || e.sin_pago === true
+  if (conMp) {
+    if (!await hayPagoMp(db)) return SIN_134()
+    const t = e.mp_pago != null ? await pagoTomado(db, e.mp_pago, p, v) : null
+    if (t) return t
+  }
   const [k] = await q(db, `insert into venta_pago_correccion (empresa_id, marca, venta_id, venta_pago_id, medio_antes, medio_despues,
       cuenta_cobro_antes, cuenta_cobro_despues, cuenta_real_antes, cuenta_real_despues, comision_antes, comision_despues,
-      acredita_el_antes, acredita_el_despues, motivo, usuario, prueba)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) returning id::text, creada_en`,
+      acredita_el_antes, acredita_el_despues, motivo, usuario, prueba${conMp ? ', mp_pago_id, mp_pago, sin_pago' : ''})
+    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17${conMp ? ', $18, $19::jsonb, $20' : ''}) returning id::text, creada_en`,
   [v.empresa_id, v.marca, v.id, p.id, medioAntes ?? 'sin_medio', nuevo.medio, p.cuenta_cobro_id, c.cuenta.id, p.cuenta_real_id ?? null, nuevo.cuenta_real_id ?? null,
-    p.comision ?? null, nuevo.comision ?? null, p.acredita_el ?? null, nuevo.acredita_el ?? null, motivo, usuario, v.prueba])
+    p.comision ?? null, nuevo.comision ?? null, p.acredita_el ?? null, nuevo.acredita_el ?? null, motivo, usuario, v.prueba,
+    ...(conMp ? [e.mp_pago != null ? String(e.mp_pago.id) : null, e.mp_pago != null ? datoDelPago(e.mp_pago) : null, e.sin_pago === true] : [])])
   if (nuevo.cuenta_real_id == null) avisos.push('SIN_CUENTA_REAL')
   return { ok: true, correccion: { id: k.id, venta_id: v.id, numero: Number(v.numero), pago_id: p.id, monto: p.monto,
     medio_antes: medioAntes, medio_despues: nuevo.medio, cuenta_antes: p.cuenta, cuenta_despues: c.cuenta.nombre,
@@ -215,7 +307,8 @@ export async function correccionesDeMedio(db, { venta_id }) {
   if (!v) return falla('NO_ENCONTRADA', 'No está esa venta', 'venta_id')
   const correcciones = await q(db, `select k.id::text, k.venta_pago_id::text as pago_id, k.motivo, k.usuario, k.creada_en, k.medio_antes, k.medio_despues,
       ca.nombre as cuenta_antes, cd.nombre as cuenta_despues, k.comision_antes::float, k.comision_despues::float,
-      (to_jsonb(k)->>'monto_antes')::float as monto_antes, (to_jsonb(k)->>'monto_despues')::float as monto_despues
+      (to_jsonb(k)->>'monto_antes')::float as monto_antes, (to_jsonb(k)->>'monto_despues')::float as monto_despues,
+      to_jsonb(k)->>'mp_pago_id' as mp_pago_id, coalesce((to_jsonb(k)->>'sin_pago')::boolean, false) as sin_pago
     from venta_pago_correccion k join cuenta_cobro ca on ca.id = k.cuenta_cobro_antes join cuenta_cobro cd on cd.id = k.cuenta_cobro_despues
     where k.venta_id = $1 order by k.creada_en, k.id`, [venta_id])
   return { ok: true, correcciones, pagos: await pagosVigentes(db, venta_id) }

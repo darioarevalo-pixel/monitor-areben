@@ -155,7 +155,7 @@ import { ACCIONES_DEPOSITO, accionDeDeposito, depositosDeLinea } from './_erp-de
 import { ACCIONES as ACCIONES_SALIDA } from '../lib/erp/salida.core.js'
 import { accionDeCatalogo, historialDeProducto } from './_erp-catalogo.js'
 import { ACCIONES as ACCIONES_CATALOGO } from '../lib/erp/catalogo-edicion.core.js'
-import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
+import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarCuentaErp, cobrarPedidoErp, cobrarVentaErp, cobrosDeVentaErp, conectarPagoErp, corregirMedioErp, corregirMontoErp, corregirPrecioErp, corregirProductosErp, editarVentaErp, extraDeVenta, historialPedidoErp, buscarEnVentas, listaDeVentas, notaDeVentaErp, ventasAnteriores } from './_erp-ventas.js'
 import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { alDepositoDe, conRetiros, frenoDelRetiro, ventaDelCB } from './_erp-retiro-local.js'
@@ -170,7 +170,7 @@ import { ACCIONES_POSVENTA, accionPosventa, datosPosventa, datosPosventaCerradas
 import { MARCAS_FALLA_ENVIO, veFallaEnvio } from '../lib/erp/falla-envio.core.js'
 import { aplicarCambioTN, cotizarCambioTN, datosCambioTN } from './_erp-cambio-tn.js'
 import { cancelarVentaPropia, registrarDevolucionPropia } from './_erp-cancelar.js'
-import { ACCIONES_DIFERENCIA, accionDeDiferencia, pagosDeLaDiferencia, ventasConPagoPosible } from './_erp-diferencia.js'
+import { pagosDeCorreccion, ACCIONES_DIFERENCIA, accionDeDiferencia, pagosDeLaDiferencia, ventasConPagoPosible } from './_erp-diferencia.js'
 import { pagosDeDiferencias } from './_pagos-diferencias.js'
 import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransferencias, pedidosParaStock, resolverPaqueteErp } from './_erp-stock.js'
 import { listaDeProductos } from './_erp-productos.js'
@@ -2734,6 +2734,12 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
+    // Los pagos para corregir un cobro a Transferencia (Bruno 23-dic).
+    if (req.method === 'GET' && req.query.vista === 'correccion-pagos') {
+      const r = await pagosDeCorreccion({ marca: String(req.query.marca || ''), id: String(req.query.id || ''), monto: req.query.monto }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
     // Cobrar o devolver la diferencia de ese cambio (Bruno 14/16-dic, Tablero 2556): `api/_erp-diferencia.js`.
     if (req.method === 'GET' && (req.query.vista === 'diferencia-pagos' || req.query.vista === 'diferencia-posibles')) {
       const marca = String(req.query.marca || '')
@@ -3196,6 +3202,10 @@ export default async function handler(req, res) {
     }
     if (body.accion === 'corregir-medio') {
       const r = await corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, String(body.marca || ''), 'corregir-monto', aprobaciones, guardados) })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
+    if (body.accion === 'corregir-medio-pago') {
+      const r = await conectarPagoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-monto') {

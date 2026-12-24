@@ -42,6 +42,11 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 const conBases = (bdi: ReturnType<typeof base>, zattia: ReturnType<typeof base>) => (url: string) => (url === URL_BDI ? bdi : zattia)
 
 describe('pagosDeDiferencias (Caja, cron que ata, cambio del ERP)', () => {
+  it('el que tomó un cambio de la Caja (atado o «Varios pagos») y el de una corrección ⛔ se vuelven a ofrecer (Bruno 23-dic)', async () => {
+    const zattia = base({ mp_cuenta_uso: usos(1), venta: [{ id: 1, numero: 33395, marca: 'zattia', mp: { pago_id: 'C1' } }, { id: 2, numero: 33396, marca: 'stunned', mp: { pagos: ['C2', 'C3'] } }], venta_pago_mp: dif('K1', 'zattia') })
+    const ids = await pagosDeDiferencias({ sb: zattia, store: 'zattia', supabase: conBases(base({ mp_cuenta_uso: usos(2) }), zattia), tope: 50 })
+    expect(ids.sort()).toEqual(['C1', 'C2', 'C3', 'K1'])
+  })
   it('cuentas distintas y BDI colgada: Zattia sigue, sin esperar a BDI', async () => {
     const zattia = base({ mp_cuenta_uso: usos(430804572), venta_diferencia: dif('Z1', 'zattia') })
     const bdi = base({}, 'cuelga')

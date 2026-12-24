@@ -28,7 +28,7 @@ type Correccion = NonNullable<ExtraDeVenta['correcciones']>['correcciones'][numb
 export const ICONO_FORMA: Record<string, string> = { Transferencia: 'banco', Efectivo: 'billete', 'Pago Nube': 'plata', 'Mercado Pago': 'tarjeta' }
 const ICONO_MOTIVO: Record<string, string> = { 'Sin stock': 'cajavacia', 'El cliente pidió otro': 'pide', Otro: 'puntos' }
 export const nuevaRef = () => `dif-${crypto.randomUUID()}`
-const datoPago = (p: PagoParaElegir) => [p.origen, cuandoCorto(p.cuando), `N° de operación ${p.id}`, p.antes ? 'Antes del cambio' : null].filter(Boolean).join(' · ')
+const datoPago = (p: PagoParaElegir, antes = 'Antes del cambio') => [p.origen, cuandoCorto(p.cuando), `N° de operación ${p.id}`, p.antes ? antes : null].filter(Boolean).join(' · ')
 
 /** Espera su pago: falta cobrarla por transferencia, o se cobró con «Comprobante verificado» y el pago todavía no apareció. */
 export const esperaPago = (d: DiferenciaDeVenta | null | undefined) =>
@@ -251,7 +251,8 @@ export function usePagosRecibidos(leer: (monto: number) => Promise<Leidos>, mont
   const despues = libres.filter((x) => !x.antes && !x.descartado)
   return { pagos, libres, error, elegir, sinCuenta: !!leidos?.sinCuenta, pago: libres.find((x) => x.id === elegido)?.id ?? (despues.length === 1 ? despues[0].id : null) }
 }
-export function PagosRecibidos({ p, monto }: { p: ReturnType<typeof usePagosRecibidos>; monto: number }) {
+/** `antes`: cómo se dice que el pago entró antes («Antes del cambio» o, corrigiendo una venta, «Antes de la venta»). */
+export function PagosRecibidos({ p, monto, antes }: { p: ReturnType<typeof usePagosRecibidos>; monto: number; antes?: string }) {
   if (!p.pagos) return p.error ? <div className="recalc wa">{p.error}</div> : <div className="recalc ne">Leyendo…</div>
   return <>
     {p.pagos.length > 0 && <div className="pgs" role="radiogroup" aria-label="Pagos recibidos">{p.pagos.map((x) => {
@@ -259,7 +260,7 @@ export function PagosRecibidos({ p, monto }: { p: ReturnType<typeof usePagosReci
       return (
         <label key={x.id} className={`pg-r ${no ? 'usado' : ''} ${p.pago === x.id ? 'on' : ''}`}>
           <input type="radio" name="pago-diferencia" value={x.id} disabled={no} checked={p.pago === x.id} onChange={() => p.elegir(x.id)} />
-          <span className="x"><b className="num">{plata(x.monto)}</b> <span>{datoPago(x)}</span></span>
+          <span className="x"><b className="num">{plata(x.monto)}</b> <span>{datoPago(x, antes)}</span></span>
           {x.tomado ? <span className="pill t-ne">{x.tomadoPor ? `Venta ${x.tomadoPor}` : 'Otra venta'}</span> : x.mismo ? <span className="pill t-ok">Mismo monto</span> : null}
         </label>
       )

@@ -658,9 +658,16 @@ export type DiferenciaDeVenta = {
   /** Por dónde se puede devolver lo que sobró. */
   devolverPor: Array<{ id: string; nombre: string }>
 }
+export type PagoDeCobro = { pagoId: string; mp: { id: string; cuando: string | null; origen: string | null } | null }
 export type PagoParaElegir = { id: string; monto: number; cuando: string; origen: string; antes: boolean; mismo: boolean; tomado: boolean; tomadoPor: string | null; descartado: boolean }
 export const leerPagosDeDiferencia = (marca: MarcaErp, id: string, monto?: number) =>
   pedir<{ pagos: PagoParaElegir[]; posibles: PagoParaElegir[]; sinCuenta?: boolean }>(null, `&vista=diferencia-pagos&marca=${marca}&id=${id}${monto ? `&monto=${monto}` : ''}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
+/** Los pagos para «Corregir forma de pago» a Transferencia: los mismos que los de la diferencia, alrededor de la venta o del cambio. */
+export const leerPagosDeCorreccion = (marca: MarcaErp, id: string, monto: number) =>
+  pedir<{ pagos: PagoParaElegir[]; sinCuenta?: boolean }>(null, `&vista=correccion-pagos&marca=${marca}&id=${id}&monto=${monto}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
+/** Un cobro corregido «Sin pago»: el pago apareció después (Bruno 23-dic). ⛔ Cambia la forma de pago ni el monto. */
+export const conectarPagoDeCorreccion = (marca: MarcaErp, ventaId: string, pagoMp: string) =>
+  pedir<{ ok: true }>(post({ accion: 'corregir-medio-pago', marca, ventaId, pagoMp }), '', 'No se pudo conectar el pago.')
 /** Qué ventas de la lista tienen un «Pago posible». */
 export const leerPagosPosibles = (marca: MarcaErp) =>
   pedir<{ ventas: string[] }>(null, `&vista=diferencia-posibles&marca=${marca}&nc=${Date.now()}`, 'No se pudieron leer los pagos.')
@@ -706,6 +713,8 @@ export type ExtraDeVenta = {
   cobros?: CobroACorregir[]
   /** La plata de un cambio de la Caja (Bruno 21-dic); ⛔ viene = no es un cambio de la Caja o el servidor todavía ⛔ la manda. */
   cobroCambio?: CobroDeCambio | null
+  /** Los cobros corregidos a Transferencia (sql/134): su pago de Mercado Pago, o `null` si se corrigió «Sin pago». */
+  pagosMp?: PagoDeCobro[]
   /** ¿Es una venta de la Caja? (con `descuentos`). */
   ventaDeCaja?: boolean
   /** Los descuentos de una venta de la Caja (motor sql/129): cómo están (`estado`, la cuenta la hace `lib/erp/descuento-venta.core.js`)
@@ -755,7 +764,7 @@ export const corregirProductosDeVenta = (marca: MarcaErp, ventaId: string, c: Pr
   pedir<{ ok: true; correccion: CorreccionHecha; avisos: Array<{ codigo: string; sku: string | null; nivel: number }>; yaExistia: boolean }>(
     post({ accion: 'corregir-productos', marca, ventaId, ...c }), '', 'No se pudieron corregir los productos.')
 export type MedioCorregido = { medio_antes: string; medio_despues: string; cuenta_antes: string; cuenta_despues: string; monto: number; comision_despues: number | null }
-export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string; encargada?: { persona: string; pin: string } }) =>
+export const corregirMedioDeVenta = (marca: MarcaErp, ventaId: string, c: { medio: string; motivo: string; pagoId?: string; cuenta?: string | number; cuentaReal?: string; pagoMp?: string; sinPago?: boolean; encargada?: { persona: string; pin: string } }) =>
   pedir<{ ok: true; correccion: MedioCorregido; avisos: string[] }>(post({ accion: 'corregir-medio', marca, ventaId, ...c }), '', 'No se pudo corregir la forma de pago.')
 export type MontoCorregido = { monto_antes: number; monto_despues: number; cuenta: string | null }
 /** Corregir el MONTO de un cobro (Bruno 13-dic, Tablero 2529): el precio se corrige aparte. */

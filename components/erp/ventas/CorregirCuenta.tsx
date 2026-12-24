@@ -47,12 +47,12 @@ export function CorregirCuenta({ marca, ventaId, ventaRef, cobros, cuentas, nomb
     <Modal abierto onCerrar={onCerrar} titulo={`Cambiar cuenta de la venta ${ventaRef}`}
       pie={<>
         <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-        <Button disabled={trabajando || !cobro || !cuenta || motivo.trim().length < MOTIVO_MINIMO} onClick={() => void guardar()}>Cambiar cuenta</Button>
+        <Button variant="solid" tone="brand" disabled={trabajando || !cobro || !cuenta || motivo.trim().length < MOTIVO_MINIMO} onClick={() => void guardar()}>Cambiar cuenta</Button>
       </>}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: space[3], marginBottom: space[3] }}>
         {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
-        <Notice tone="neutral">Figura: {cobros.map(figura).join(' · ')}</Notice>
+        <Notice tone="neutral">Cobrado: {cobros.map(figura).join(' · ')}</Notice>
         {cobros.length > 1 && (
           <Field label="Cobro" required>
             <Select value={cobroId} onChange={(e) => { setCobroId(e.target.value); setCuenta('') }}>

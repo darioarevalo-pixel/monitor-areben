@@ -478,6 +478,11 @@ Tests: `tests/arca-*.test.ts`. Prueba contra ARCA: `scripts/arca-probar.mjs` (ce
 - 🔑 **Con factura se corrige SÓLO la cuenta donde entró la plata (Bruno 17-dic, Stunned #150: «por un lado es la venta y por otro
   lado es cobro»).** En la ficha, «Cambiar cuenta…» (`CorregirCuenta.tsx`) manda el cobro como está y cambia la cuenta
   real (`corregir-medio`). Otra forma de pago, otra cuenta de cobro, el monto, el precio o los productos ⇒ `FACTURADA`.
+- 🔑 **Corregir a TRANSFERENCIA lleva el pago de Mercado Pago** (Bruno 23-dic, motor sql/134; vale para una venta y para un cambio de la Caja): se elige
+  el que entró (`correccion-pagos`, la lista de la diferencia) o «Sin pago», que se completa después con «Conectar pago» en Cobros (`corregir-medio-pago`,
+  ⛔ PIN). El elegido queda tomado para la Caja, el cron, los cambios y la diferencia (`_pagos-diferencias.js`, vista `venta_pago_mp`); si el cobro pasa a otra
+  forma de pago o se anula la venta, queda libre. Con la plata en otra cuenta (la excepción) ⛔ se pide. 🔴 La 134 va ANTES que el monitor: sin ella,
+  corregir a Transferencia contesta «Todavía no disponible.».
 - 🔴 **Corregir una venta ⛔ la edita (motor sql/036 precio, sql/088 productos; Bruno 16/18-nov: «mismo número»).** La venta
   y sus líneas son inmutables: corregir PRODUCTOS agrega líneas (negativa = lo que se sacó, con `linea_origen_id` a la original;
   positiva = lo agregado), cada una con su movimiento en el depósito de la venta ⇒ las reglas de la noche cierran igual. El

@@ -9,15 +9,17 @@
  */
 
 import { useEffect } from 'react'
-import type { CobroDeCambio, FichaDeVenta, FilaVentaLista } from '@/lib/erp/cliente'
+import type { CobroDeCambio, FichaDeVenta, FilaVentaLista, PagoDeCobro } from '@/lib/erp/cliente'
+import { origenDelPago } from '@/lib/erp/diferencia.core.js'
+import { cuandoCorto } from '@/components/ui/PiezasLista'
 import { Cu, I } from './CambiarProductoTN'
 
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const ICONO: Record<string, string> = { efectivo: 'billete', transferencia: 'banco', debito: 'tarjeta', credito: 'tarjeta' }
 
-export type AccionesCobros = { registrar?: () => void; forma?: () => void; monto?: () => void; cuenta?: () => void }
+export type AccionesCobros = { registrar?: () => void; forma?: () => void; monto?: () => void; cuenta?: () => void; /** El cobro corregido «Sin pago». */ pago?: () => void }
 
-export function VentanaCobros({ fila, ficha, cc, acciones, onCerrar }: { fila: FilaVentaLista; ficha: FichaDeVenta; cc: CobroDeCambio | null; acciones: AccionesCobros; onCerrar: () => void }) {
+export function VentanaCobros({ fila, ficha, pagosMp = [], cc, acciones, onCerrar }: { fila: FilaVentaLista; ficha: FichaDeVenta; pagosMp?: PagoDeCobro[]; cc: CobroDeCambio | null; acciones: AccionesCobros; onCerrar: () => void }) {
   useEffect(() => {
     const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onCerrar() }
     window.addEventListener('keydown', k)
@@ -42,6 +44,8 @@ export function VentanaCobros({ fila, ficha, cc, acciones, onCerrar }: { fila: F
 
             {pagos.length === 0 ? <div style={{ ...sub, padding: '6px 2px' }}>Sin cobros.</div> : pagos.map((p, i) => {
               const medio = p.medio ?? ''
+              const conMp = pagosMp.length ? pagosMp.find((x) => x.pagoId === p.id) ?? (pagos.length === 1 ? pagosMp[0] : undefined) : undefined
+              const sinPago = !!conMp && !conMp.mp
               return (
                 <div key={p.id ?? i} style={{ border: '1px solid var(--mo-line)', borderRadius: 14, padding: 14, background: '#fff', display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -50,10 +54,13 @@ export function VentanaCobros({ fila, ficha, cc, acciones, onCerrar }: { fila: F
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                         {p.porcentaje ? <span className="pill t-ne"><I k="etiqueta" />{p.porcentaje}% sobre {plata(p.base ?? 0)}</span> : null}
                         {cc?.caja && medio === 'efectivo' && <span className={`pill ${cc.caja.abierta ? 't-ok' : 't-ne'}`}><I k="caja" />Caja {cc.caja.codigo} · {cc.caja.abierta ? 'Abierta' : 'Cerrada'}</span>}
-                      </div></div>
+                        {sinPago && <span className="pill t-wa"><I k="reloj" />Sin pago</span>}
+                      </div>
+                      {conMp?.mp && <div style={{ ...sub, marginTop: 6 }}>{[conMp.mp.origen ? origenDelPago(conMp.mp.origen) : null, conMp.mp.cuando ? cuandoCorto(conMp.mp.cuando) : null, `N° de operación ${conMp.mp.id}`].filter(Boolean).join(' · ')}</div>}</div>
                     <b className="num" style={{ fontSize: 20 }}>{plata(p.monto)}</b>
                   </div>
-                  {enCard.length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {(enCard.length > 0 || (sinPago && acciones.pago)) && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {sinPago && acciones.pago && <button className="b suave" style={{ height: 34, fontSize: 13 }} onClick={acciones.pago}><I k="banco" c="ic16" />Conectar pago</button>}
                     {enCard.map(([t, f, k]) => <button key={t} className="b" style={{ height: 34, fontSize: 13 }} onClick={f!}><I k={k} c="ic16" />{t}</button>)}
                   </div>}
                 </div>
