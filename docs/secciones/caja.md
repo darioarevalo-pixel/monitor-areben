@@ -726,8 +726,12 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 - 🔑 **DNI obligatorio para DEJAR saldo a favor** (motor `faltaDniParaSaldo`, `FALTA_DNI`): cambio, anulación, diferencia y cambio con envío.
 - 🔎 **CAMBIOS › LA VENTA SE BUSCA TAMBIÉN POR LA ORDEN DE TIENDA NUBE (Bruno 24-dic).** `vista=ventas&orden=1` (sólo el cambio la pide): las nuevas por `detalle.tn.numero`, la historia por `ventas.tn_order` → `gn_sale_id`.
   🔴 Los números se pisan (en 30 días, 24 de 25 órdenes de Stunned y 279 de 303 de Zattia son también el número de una venta) ⇒ salen TODAS y cada fila dice su orden; ⛔ abrir sola la primera. ⛔ Cubre las órdenes de Stunned de antes de su corte.
-- 🆕 **CAMBIOS › EL CB QUE SE RETIRA EN EL LOCAL (Bruno 22-dic).** Se busca por «CB-1001», la venta o la clienta (`vista=ventas` lo trae en `retira`, sólo si ya está en el local). Lo que devuelve se ESCANEA y
-  tiene que ser ése; lo que se lleva viene cargado, también se escanea, y puede eliminarse o cambiarse por otra cosa. Al registrar, cierra el CB. ⛔ Hay salida sin lector (`¿?`).
+- 🆕 **CAMBIOS › EL CB QUE SE RETIRA EN EL LOCAL (Bruno 22-dic).** Se busca por «CB-1001», la venta o la clienta (`vista=ventas` lo trae en `retira`, sólo si ya está en el local; si no llegó, en `enCamino`). Lo que devuelve se ESCANEA y
+  tiene que ser ése; lo que se lleva viene cargado, también se escanea, y puede eliminarse o cambiarse por otra cosa. Al registrar, cierra el CB.
+  - **Etiqueta rota (Bruno 24-dic)**: «Elegir a mano» en la banda, un paso más, y se pide en cada paso. Lo que entra así dice «Elegido a mano», ⛔ «Escaneado».
+  - **Devuelve otra cosa (24-dic)**: si está en la misma venta, «No coincide» ofrece «Seguir como cambio común». El CB se cancela AL REGISTRAR, en la transacción del cambio (`cancelaCambioId` ⇒ `cancela_retiro_id`
+    del motor): si el cambio ⛔ entra o se sale antes, el CB sigue como estaba. La venta del cambio guarda `detalle.retiro_cancelado`. Lo solicitado que quedó en el local lo propone Devolución.
+  - **Todavía ⛔ llegó (24-dic)**: lo dice la fila de la búsqueda y ese producto se frena al escanearlo. El resto de la venta se cambia igual.
 - 📦 **«Exclusivo online, no exhibir: …»** al terminar CUALQUIER cambio de Zattia (`alDepositoDe`, `api/_erp-retiro-local.js`; reporte de Darío, Tablero 1100). Sale de los marcados en Reposición. ⛔ Cubre Stunned: su
   marca de Exclusivo online ⛔ la publica `bdi-catalogo` (`solo=online` es sólo Zattia). Sin poder leerla, ⛔ dice nada.
 

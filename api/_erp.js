@@ -1466,7 +1466,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       return { status: 409, error: 'El total cambió: recargá la venta.', total: cobrado.total }
     }
     // El CB que ⛔ se puede retirar se dice ANTES de que la clienta transfiera.
-    const freno = c.cambioId ? await frenoDelRetiro(db, { id: c.cambioId, ventaId: c.ventaId, cambioRef: c.id }) : null
+    const freno = c.cambioId || c.cancelaCambioId ? await frenoDelRetiro(db, { id: c.cambioId ?? c.cancelaCambioId, ventaId: c.ventaId, cambioRef: c.id, cancela: !c.cambioId }) : null
     if (freno) return { status: 409, error: freno }
     // 🔑 Con transferencia se ESPERA el pago, como en la Caja (Bruno, 14-oct): recién con el pago encontrado
     // en Mercado Pago (o confirmado a mano con el comprobante, sin cuenta conectada) se registra el cambio.
@@ -1500,6 +1500,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       ...(c.modo === 'erp' ? { venta_original_id: c.ventaId } : {}),
       ...(c.fallaId ? { falla_id: c.fallaId } : {}),
       ...(c.cambioId ? { cambio_retiro_id: c.cambioId } : {}),
+      ...(c.cancelaCambioId ? { cancela_retiro_id: c.cancelaCambioId } : {}),
       ...(original_gn ? { original_gn } : {}),
       // El PIN pedido sólo por el plazo ⛔ autoriza otra cosa en el motor (vender sin stock).
       ...(autoriza && (c.modo === 'sin_ticket' || c.desestimar || c.bonificar) ? { autoriza } : {}),
@@ -1513,7 +1514,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       ? { mp, venta: { id: c.id, total: cobrado.total, espera_monto: cobrado.espera, erp_numero: Number(r.venta?.numero) || null, creada_en: mp.desde || new Date().toISOString(),
         renglones: c.nuevas.map((n) => ({ nombre: n.nombre ?? n.product_name ?? null, talle: n.talle ?? n.size_name ?? null, cantidad: n.cantidad })) } }
       : null
-    return { ok: true, venta: r.venta, total: cobrado.total, aFavor: r.a_favor, desestimado: r.desestimado ?? 0, saldo: r.saldo ?? null, ncPendiente: r.nc_pendiente, yaExistia: !!r.ya_existia, ...(marca === 'zattia' ? { alDeposito: await alDepositoDe(db, { ventaId: r.venta.id, cambioId: c.cambioId }) } : {}), alerta }
+    return { ok: true, venta: r.venta, total: cobrado.total, aFavor: r.a_favor, desestimado: r.desestimado ?? 0, saldo: r.saldo ?? null, ncPendiente: r.nc_pendiente, yaExistia: !!r.ya_existia, ...(marca === 'zattia' ? { alDeposito: await alDepositoDe(db, { ventaId: r.venta.id, cambioId: c.cambioId ?? c.cancelaCambioId }) } : {}), alerta }
   }).then(async (out) => {
     if (!out || !out.alerta) return out
     const { alerta, ...resto } = out

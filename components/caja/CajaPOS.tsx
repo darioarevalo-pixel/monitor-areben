@@ -117,7 +117,7 @@ import { ModalPinYMotivo, ModalVentaEnCero } from '@/components/caja/VentaEnCero
 import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
-import { useCambio } from '@/components/caja/useCambio'
+import { numeroDeOrigen, useCambio } from '@/components/caja/useCambio'
 import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
 import { ModalPinEncargada, ModalSinStock } from '@/components/caja/ModalSinStock'
 import { FacturarVenta } from '@/components/caja/FacturarVenta'
@@ -520,6 +520,13 @@ function POS() {
   const [pasoCambio, setPasoCambio] = useState<1 | 2>(1)
   const [verVentaOriginal, setVerVentaOriginal] = useState(false)
   const [pidePin, setPidePin] = useState(false)
+  /** El CB de una venta de más de 30 días que sigue como cambio común: ya es un cambio común, va con el PIN de la encargada. */
+  const [pidePinCB, setPidePinCB] = useState(false)
+  const seguirComoComun = () => {
+    setPidePinCB(false)
+    try { cambio.seguirComun(); setAviso(null) } catch (e) { setAviso({ tono: 'danger', texto: (e as Error).message }) }
+    enfocar()
+  }
   const [sinStock, setSinStock] = useState<{ faltan: PrendaSinStock[]; error: string | null } | null>(null)
   const [cobrandoCambio, setCobrandoCambio] = useState(false)
   const salirDelCambio = () => {
@@ -529,6 +536,7 @@ function POS() {
     setPasoCambio(1)
     setVerVentaOriginal(false)
     setPidePin(false)
+    setPidePinCB(false)
     setCobrandoCambio(false)
   }
   // El cambio quedó registrado: se sale del modo, sale su comprobante y queda la MISMA tarjeta que la venta (Bruno, 28-oct):
@@ -2029,7 +2037,16 @@ pendientes
               </div>
               {aviso && (
                 <div style={{ marginTop: space[3] }}>
-                  <Notice tone={aviso.tono}>{aviso.texto}</Notice>
+                  <Notice tone={aviso.tono}>
+                    {aviso.texto}
+                    {/* Devuelve otra cosa que la del CB (Bruno 24-dic): seguir como cambio común. El CB se cancela al registrar, ⛔ acá. */}
+                    {enCambio && cambio.retiro && cambio.otraCosa && (
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[3], marginTop: space[2] }}>
+                        <Button variant="solid" tone="brand" onClick={() => { if (cambio.venta?.fueraDePlazo) { cambio.setError(null); setPidePinCB(true) } else seguirComoComun() }}>Seguir como cambio común</Button>
+                        <span>El CB-{cambio.retiro.numero} se cancela al registrar el cambio.</span>
+                      </div>
+                    )}
+                  </Notice>
                 </div>
               )}
               {/* Sin lista a la vista: qué se puede hacer acá (prototipo del 5-oct). */}
@@ -2144,6 +2161,10 @@ pendientes
   const modalesCambioJSX = (
     <>
       {verVentaOriginal && <ModalVentaOriginal store={storeCaja() as MarcaErp} c={cambio} e={escaner} onCerrar={() => { setVerVentaOriginal(false); enfocar() }} onRetiro={() => { setVerVentaOriginal(false); setPasoCambio(1); enfocar() }} />}
+      {pidePinCB && (
+        <ModalEncargada c={cambio} porque={`La venta ${cambio.origen ? numeroDeOrigen(cambio.origen) : ''} pasó los 30 días para el cambio.`}
+          onCerrar={() => { setPidePinCB(false); cambio.setEncargada({ persona: '', pin: '' }); cambio.setError(null) }} onListo={seguirComoComun} />
+      )}
       {pidePin && (
         <ModalEncargada
           c={cambio}

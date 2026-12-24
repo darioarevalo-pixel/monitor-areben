@@ -29,6 +29,23 @@ export async function retiroParaCerrar(db, { id, venta, devueltas }) {
   return { ok: true, id: c.id, numero: c.numero, prueba: c.prueba }
 }
 
+/**
+ * La clienta trajo OTRA cosa y se sigue como cambio común (Bruno 24-dic): la solicitud se cancela ADENTRO de la transacción de ese cambio
+ * (`cancela_retiro_id`). Si el cambio ⛔ entra, el rollback la deja en curso y reservando. ⛔ tiene plata que soltar: la cobra la Caja.
+ * Ya cancelada (desde la ficha) es lo que se quería: sigue. La venta ya está bloqueada (`leerParaCambiar`).
+ */
+export async function cancelarRetiro(db, { id, venta, usuario }) {
+  if (!UUID.test(String(id ?? ''))) return falla('ENTRADA_INVALIDA', 'Falta el cambio', 'cancela_retiro_id')
+  if (!venta) return falla('ENTRADA_INVALIDA', 'El cambio que se retira va con su venta', 'venta_original_id')
+  const quien = String(usuario ?? '').trim()
+  if (!quien) return falla('ENTRADA_INVALIDA', 'Falta quién lo cancela', 'usuario')
+  const [c] = await q(db, `select id::text, venta_id::text, estado, camino, (to_jsonb(c)->>'numero')::int as numero from cambio_envio c where id = $1 for update`, [id])
+  if (!c || c.camino !== RETIRA || c.venta_id !== venta.id) return falla('NO_ENCONTRADA', 'Ese cambio no es de esta venta')
+  if (c.estado === 'cerrado') return falla('CERRADO', `El CB-${c.numero} ya se retiró`)
+  if (c.estado === 'en_curso') await q(db, `update cambio_envio set estado = 'cancelado', cancelado_por = $2, cancelado_en = now(), actualizado_en = now() where id = $1`, [c.id, quien])
+  return { ok: true, id: c.id, numero: c.numero }
+}
+
 /** Retirada: suelta la reserva y queda con el cambio de la Caja y lo que se llevó de verdad. Adentro de la transacción del cambio. */
 export async function cerrarRetiro(db, retiro, { venta, lineas, usuario }) {
   const nuevas = lineas.filter((l) => Number(l.cantidad) > 0)

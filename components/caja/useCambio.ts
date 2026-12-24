@@ -47,6 +47,8 @@ export type Vendida = {
   bikini?: { indice: number; nombre: string | null } | null
   /** Con varias ventas en el cambio: el número de SU venta (para agruparlas en pantalla). */
   ventaNumero?: number
+  /** Las unidades de un CB cuyo producto todavía ⛔ llegó al local: ⛔ se cambian hasta que llegue (Bruno 24-dic). */
+  enCamino?: { numero: number; cantidad: number }
 }
 export type Origen =
   | { tipo: 'gn'; id: string; numero: string | number; fecha: string | null; cliente: string | null; prueba: boolean }
@@ -138,9 +140,13 @@ export function ventaDeFicha(f: FichaDeVenta): VentaOriginal & { total: number }
 }
 
 /** Una venta que salió de la búsqueda: lo que se ve en la lista y cómo abrirla. */
-export type FilaVenta = { clave: string; numero: string | number; cliente: string | null; fecha: string | null; total: number; rotulo: 'Areben Gestión' | 'Gestión Nube'; prueba: boolean; /** Más de 30 días: aparece bloqueada y se abre con el PIN de la encargada. */ fueraDePlazo?: boolean; abrir: () => Promise<VentaOriginal & { total: number }>; /** «Tienda Nube Stunned · 182»: la orden de la que salió. */ orden?: string | null; /** El cambio que se retira en el local: trae lo que devuelve y lo que se lleva. */ retira?: CambioARetirar | null }
+export type FilaVenta = { clave: string; numero: string | number; cliente: string | null; fecha: string | null; total: number; rotulo: 'Areben Gestión' | 'Gestión Nube'; prueba: boolean; /** Más de 30 días: aparece bloqueada y se abre con el PIN de la encargada. */ fueraDePlazo?: boolean; abrir: () => Promise<VentaOriginal & { total: number }>; /** «Tienda Nube Stunned · 182»: la orden de la que salió. */ orden?: string | null; /** El cambio que se retira en el local: trae lo que devuelve y lo que se lleva. */ retira?: CambioARetirar | null; /** El CB cuyo producto todavía ⛔ llegó: la fila lo dice (Bruno 24-dic). */ enCamino?: CambioEnCamino | null }
 /** Un cambio «Retira en el local» que ya está en el local (Bruno 22-dic). */
 export type CambioARetirar = { id: string; numero: number; hasta: string; devuelve: { lineaId: string; cantidad: number }[]; lleva: { variante: Variante; cantidad: number; stock: Stock }[] }
+/** Un CB «Retira en el local» en curso cuyo producto todavía ⛔ está en el local. */
+export type CambioEnCamino = { numero: number; devuelve: { lineaId: string; cantidad: number }[] }
+/** La venta con las unidades de ese CB marcadas: el resto de la venta se cambia igual. */
+export const conEnCamino = <T extends VentaOriginal>(v: T, c: CambioEnCamino | null | undefined): T => (c ? { ...v, vendidas: v.vendidas.map((l) => { const d = c.devuelve.find((x) => x.lineaId === l.lineaId); return d ? { ...l, enCamino: { numero: c.numero, cantidad: d.cantidad } } : l }) } : v)
 
 /**
  * Buscar la venta original: del ERP por número, orden de Tienda Nube, CB o cliente (los números se pisan: ⛔ se elige sola) y, con `gn` (alguna línea de `lineas` ya cortó) y un número, también la de
@@ -183,7 +189,7 @@ export async function buscarVentasDelCambio(store: MarcaErp, texto: string, { gn
   // 🔴 Con la línea cortada (`gn`), una venta del ERP DE PRUEBA es la copia del paralelo de una de GN: cambiarla ⛔ movería el
   // stock (revisión 10-nov). Se ofrece sólo la de Gestión Nube; el servidor también la frena (`cambiarVentaPropia`).
   for (const v of r.ventas.filter((x) => x.tipo === 'venta' && x.estado === 'confirmada' && (!lineas || lineas.includes(x.marca)) && !(gn && x.prueba))) {
-    filas.push({ clave: `erp-${v.id}`, numero: v.numero, cliente: v.cliente, fecha: v.ocurridaEn, total: v.total, rotulo: 'Areben Gestión', prueba: v.prueba, fueraDePlazo: !v.prueba && !v.retira && ventaFueraDePlazo(v.ocurridaEn), orden: v.ordenTn ? `Tienda Nube ${ETIQUETA_LINEA[v.marca as Linea] ?? v.marca} · ${v.ordenTn}` : null, retira: v.retira ?? null, abrir: async () => ventaDeFicha(await leerFichaDeVenta(store, v.id)) })
+    filas.push({ clave: `erp-${v.id}`, numero: v.numero, cliente: v.cliente, fecha: v.ocurridaEn, total: v.total, rotulo: 'Areben Gestión', prueba: v.prueba, fueraDePlazo: !v.prueba && !v.retira && ventaFueraDePlazo(v.ocurridaEn), orden: v.ordenTn ? `Tienda Nube ${ETIQUETA_LINEA[v.marca as Linea] ?? v.marca} · ${v.ordenTn}` : null, retira: v.retira ?? null, enCamino: v.enCamino ?? null, abrir: async () => conEnCamino(ventaDeFicha(await leerFichaDeVenta(store, v.id)), v.enCamino) })
   }
   return { filas, aviso: filas.length ? null : aviso ?? 'No hay ventas con esa búsqueda.' }
 }
@@ -262,6 +268,14 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const [porEscanear, setPorEscanear] = useState<Devuelta[]>([])
   /** Lo reservado para llevar que ya pasó por el lector, por producto y talle: escanearlo CONFIRMA, ⛔ agrega otra unidad (Bruno 22-dic). */
   const [llevaLeido, setLlevaLeido] = useState<Record<string, number>>({})
+  /** Etiqueta rota (Bruno 24-dic): en qué paso del CB se está eligiendo a mano, y qué entró así (⛔ dice «Escaneado»). Cada paso se pide de nuevo. */
+  const [aMano, setAMano] = useState<1 | 2 | null>(null)
+  const [elegidas, setElegidas] = useState<string[]>([])
+  /** El CB que se dejó por un cambio común: lo cancela el servidor AL REGISTRAR, junto con el cambio (Bruno 24-dic). Saliendo, sigue como estaba. */
+  const [cancela, setCancela] = useState<CambioARetirar | null>(null)
+  /** Lo que vino en vez de lo pedido y está en la misma venta: con esto se ofrece seguir como cambio común. */
+  const [otraCosa, setOtraCosa] = useState<Variante | null>(null)
+  const limpiarCB = () => { setAMano(null); setElegidas([]); setCancela(null); setOtraCosa(null) }
   const claveLleva = (v: Variante) => `${v.product_id}/${v.size_id}`
   const reservada = (v: Variante) => retiro?.lleva.find((x) => claveLleva(x.variante) === claveLleva(v)) ?? null
   const llevaEscaneada = (v: Variante) => { const r = reservada(v); return !!r && (llevaLeido[claveLleva(v)] ?? 0) >= r.cantidad }
@@ -293,6 +307,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   }
 
   function empezarDeNuevo() {
+    limpiarCB()
     setRetiro(null)
     setVenta(null)
     setDevueltas([])
@@ -327,6 +342,8 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       // Contra el ticket: el talle vendido, aunque haya vuelto otro.
       devuelve: lista.map((d) => como({ ...d, sizeId: d.sizeVendido, talle: d.ticket ?? d.talle })),
     })
+    // El motor lo frena igual (`CAMBIO_EN_CURSO`): acá se dice al escanear, ⛔ al registrar.
+    for (const l of v.vendidas) if (l.enCamino && cuantasDe(lista, l.clave) + l.cambiado + l.enCamino.cantidad > l.cantidad) throw new Error(`${l.nombre} · ${l.talle} es del CB-${l.enCamino.numero}: lo que se lleva todavía no está en el local.`)
   }
 
   /** Elegir la venta original sin devolver nada todavía (la pantalla del ERP marca después, producto por producto). */
@@ -342,6 +359,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   function abrirRetiro(v: VentaOriginal, r: CambioARetirar) {
     const lista = r.devuelve.flatMap((d) => { const l = v.vendidas.find((x) => x.lineaId === d.lineaId); return l ? [devueltaDe(l, d.cantidad)] : [] })
     validar(v, lista)
+    limpiarCB()
     setDecididas({})
     setPreguntaBikini(null)
     setVenta(v)
@@ -350,6 +368,27 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     setLlevaLeido({})
     setNuevas(r.lleva.map((x) => ({ variante: x.variante, cantidad: x.cantidad, precio: precioDe(x.variante) ?? '', stock: x.stock })))
     setRetiro(r)
+  }
+
+  /** Devuelve otra cosa que la pedida ⇒ cambio común de la misma venta, con lo que trajo ya cargado. El CB se cancela al registrar. */
+  function seguirComun() {
+    if (!retiro || !otraCosa) return
+    devolverTalle(otraCosa)
+    setCancela(retiro)
+    setRetiro(null)
+    setPorEscanear([])
+    setNuevas([])
+    setLlevaLeido({})
+    setAMano(null)
+    setOtraCosa(null)
+    setError(null)
+  }
+
+  /** Lo que falta escanear de lo que devuelve, elegido a mano (con «Elegir a mano» ya tocado). */
+  function elegirDevuelta(d: Devuelta) {
+    if (aMano !== 1) return
+    devolverTalle({ product_id: d.productId, size_id: d.sizeId, product_name: d.nombre, size_name: d.talle, sku: d.sku, barcode: null } as Variante, d.vendida)
+    setElegidas((xs) => [...xs, d.clave])
   }
 
   /**
@@ -497,9 +536,13 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   function devolverPrenda(v: Variante, conLector = true) {
     if (retiro) {
       const pedidas = porEscanear.map((d) => `${d.nombre} · ${d.talle}`).join(', ')
-      if (!porEscanear.some((d) => d.productId === v.product_id && d.sizeId === v.size_id)) throw new Error(`No coincide: ${v.product_name} · ${v.size_name}. Devuelve ${pedidas}.`)
+      const pedido = porEscanear.some((d) => d.productId === v.product_id && d.sizeId === v.size_id)
+      // Está en la venta (y queda para cambiar): se ofrece seguir. Si ⛔ está, tampoco entra en un cambio común con este ticket.
+      setOtraCosa(!pedido && vendidas.some((l) => l.productId === v.product_id && (l.sizeId === v.size_id || conTalleLibre(l)) && l.cantidad - l.cambiado > 0) ? v : null)
+      if (!pedido) throw new Error(`No coincide: ${v.product_name} · ${v.size_name}. Devuelve ${pedidas}.`)
       if (!faltaEscanear.some((d) => d.productId === v.product_id && d.sizeId === v.size_id)) throw new Error(`${v.product_name} · ${v.size_name} ya está escaneado.`)
-      if (!conLector) throw new Error('Escanear la etiqueta del producto que devuelve.')
+      if (!conLector && aMano !== 1) throw new Error('Escanear la etiqueta del producto que devuelve.')
+      if (!conLector) setElegidas((xs) => [...xs, porEscanear.find((d) => d.productId === v.product_id && d.sizeId === v.size_id)!.clave])
     }
     if (venta && venta.origen.tipo !== 'suelto') {
       devolverTalle(v)
@@ -537,9 +580,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   /** Devuelve qué pasó, para el sonido del POS: entró y deja el local en 0 (`ultima`), entró (`ok`) o se abrió la pregunta de la bikini. */
   function sumarNueva(v: Variante, stock?: Stock, conLector = true): 'ultima' | 'ok' | 'pregunta' {
     // El que se retira en el local: lo que se lleva también se escanea, sea lo solicitado u otra cosa (Bruno 22-dic: «si ambas»).
-    if (retiro && !conLector) throw new Error('Escanear la etiqueta del producto que se lleva.')
+    if (retiro && !conLector && aMano !== 2) throw new Error('Escanear la etiqueta del producto que se lleva.')
     const pedida = reservada(v)
     if (pedida) {
+      if (!conLector && !llevaEscaneada(v)) setElegidas((xs) => [...xs, claveLleva(v)])
       // Se había eliminado y al final se lo lleva: vuelve a entrar, ya escaneado.
       if (!nuevas.some((x) => claveLleva(x.variante) === claveLleva(v))) {
         setNuevas((xs) => [...xs, { variante: pedida.variante, cantidad: pedida.cantidad, precio: precioDe(pedida.variante) ?? '', stock: stock ?? pedida.stock }])
@@ -627,7 +671,10 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   const eliminarReservada = (v: Variante) => {
     setNuevas((xs) => xs.filter((x) => claveLleva(x.variante) !== claveLleva(v)))
     setLlevaLeido((m) => ({ ...m, [claveLleva(v)]: 0 }))
+    setElegidas((xs) => xs.filter((k) => k !== claveLleva(v)))
   }
+  /** ¿Esto del CB entró a mano? (la `clave` de lo que devuelve, o el producto que se lleva). */
+  const elegidaAMano = (x: string | Variante) => elegidas.includes(typeof x === 'string' ? x : claveLleva(x))
   /** Lo solicitado que sigue en el cambio y ⛔ pasó por el lector: así ⛔ se cobra. */
   const faltaLlevar = nuevas.filter((n) => reservada(n.variante) && !llevaEscaneada(n.variante))
 
@@ -800,7 +847,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!venta) return
     const deEste = id
     const comun = {
-      id, items, ...(retiro ? { cambioId: retiro.id } : {}),
+      id, items, ...(retiro ? { cambioId: retiro.id } : {}), ...(cancela ? { cancelaCambioId: cancela.id } : {}),
       pagos: resto > 0 ? pedidos : [], total: cobrado.total, desde: espera?.desde ?? null, saldo: saldoUsado, ...(verTodos.current ? { todos: true } : {}),
       cliente: pideClienta ? { doc: clienta.doc, nombre: clienta.nombre, whatsapp: clienta.whatsapp || null } : null,
       ...(fueraDePlazo ? { fueraDePlazo: true, pin: encargada.pin, pinPersona: encargada.persona.trim() } : {}),
@@ -843,6 +890,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   return {
     venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, pctPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
     saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, bonifica, setBonifica, bonificaDif, motivoBonifica, setMotivoBonifica, faltaMotivo, fueraDePlazo, pinCompleto, hecho, setHecho, error, setError, trabajando, correr,
+    aMano, setAMano, elegidaAMano, elegirDevuelta, cancela, otraCosa, setOtraCosa, seguirComun,
     retiro, reservada, llevaEscaneada, eliminarReservada, faltaLlevar, faltaEscanear, abrirRetiro, empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, tomarVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,
