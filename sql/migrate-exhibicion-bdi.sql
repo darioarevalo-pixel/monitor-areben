@@ -1,3 +1,4 @@
+-- bases: bdi
 -- Exhibición de BDI: la pared de fundas del local (151 lugares), qué hay en cada uno y los cambios.
 -- Correr en el proyecto Supabase de BDI (la sección `exhibicion` es `brands: ['bdi']`). Es idempotente.
 --
@@ -16,6 +17,8 @@
 --   select count(*) from exhibicion_lugar;                                   -- 151
 --   select stock_minimo, coleccion from exhibicion_config;                   -- 50 · Summer Trip
 --   select relname, relrowsecurity from pg_class where relname like 'exhibicion_%' and relkind = 'r';   -- 4, todas en true
+--
+--   select has_table_privilege('motor', 'public.exhibicion_cambio', 'update');   -- true
 --
 -- ROLLBACK (se lleva la pared cargada y el historial de cambios; ⛔ toca el stock):
 --   drop table if exists exhibicion_cambio, exhibicion_lugar, exhibicion_diseno, exhibicion_config;
@@ -82,3 +85,10 @@ alter table exhibicion_lugar enable row level security;
 alter table exhibicion_cambio enable row level security;
 alter table exhibicion_diseno enable row level security;
 alter table exhibicion_config enable row level security;
+
+-- 🔴 El monitor entra a esta base con el rol `motor`: sin su permiso la sección da «permission denied» (los tests, como superusuario, ⛔ lo ven).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'motor') then
+    grant select, insert, update, delete on exhibicion_lugar, exhibicion_cambio, exhibicion_diseno, exhibicion_config to motor;
+  end if;
+end $$;

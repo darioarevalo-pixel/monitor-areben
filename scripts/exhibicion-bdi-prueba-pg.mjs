@@ -30,7 +30,10 @@ for (const f of ['001-libro', '005-venta', '006a-semilla-bdi', '009-precio-costo
   if (f === '066-ubicacion') await db.query('create schema if not exists espejo_motor')
   await correr(join(MOTOR, `sql/${f}.sql`))
 }
+// 🔑 Los verbos corren con el rol `motor` y SUS permisos, como en producción (como superusuario ⛔ se ve un permiso que falta).
+await db.query((await import(join(MOTOR, 'lib/rol.mjs'))).sqlPermisos())
 await correr('sql/migrate-exhibicion-bdi.sql'); await correr('sql/migrate-exhibicion-bdi.sql')   // idempotente
+await db.query('grant usage on schema public to motor')
 assert.equal((await q('select count(*)::int n from exhibicion_lugar'))[0].n, 151)
 
 // Cuatro diseños: 1 se termina (40), 2 y 3 sanos, 4 sano en 18 Pro Max sin 17.
@@ -43,7 +46,8 @@ await db.query(`insert into erp_corte (linea, instante, creado_por) values ('bdi
 const nivel = async (p, t, d) => (await q('select coalesce(sum(cantidad), 0)::int n from stock_movimiento where product_id = $1 and size_id = $2 and deposito = $3', [p, t, d]))[0].n
 const enLugar = async (l) => { const [r] = await q('select product_id::int p, size_id::int t from exhibicion_lugar where lugar = $1', [l]); return r.p == null ? null : [r.p, r.t] }
 const estado = async (l) => (await q(`select estado from exhibicion_cambio where lugar = $1 order by creado_en desc limit 1`, [l]))[0]?.estado
-process.env.DATABASE_URL_BDI = URL
+process.env.DATABASE_URL_BDI = URL.replace(/\/\/[^@]*@/, '//motor:x@')
+await db.query('set role motor'); await otra.query('set role motor')
 let armados = 0
 /** Lo que hace Reposición al transferir (`api/_repo-armado.js`), con su código: marca los cambios y mueve Depósito → Exhibición. */
 async function preparar() {
