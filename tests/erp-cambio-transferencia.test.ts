@@ -151,6 +151,22 @@ describe('el cambio espera la transferencia con la ventana de la venta', () => {
     expect(mails[0].asunto).toMatch(/Cambiar cuenta/)
   })
 
+  // 🔴 Stunned #172 (23-dic): CG está apagada en Stunned ⇒ el motor contestaba CUENTA_DESCONOCIDA con la plata ya adentro.
+  it('la transferencia a «Transferencia CG» (20595) entra al ERP como «Transferencia» (13015), igual que la venta', async () => {
+    const espera = (await pedir({ pagos: [{ cuenta: 20595 }] })).espera as number
+    expect(espera).toBeGreaterThan(0)
+    pagosMp = [{ id: '999', monto: espera, cuando: new Date(AHORA + 5_000).toISOString(), origen: 'mp' }]
+    expect(await pedir({ pagos: [{ cuenta: 20595 }] })).toMatchObject({ ok: true })
+    const e = registrarCambio.mock.calls[0][1]
+    expect(e.marca).toBe('stunned')
+    expect(e.pagos).toMatchObject([{ cuenta: 13015, monto: espera }])
+  })
+
+  it('«Cambiar cuenta» con CG: la cuenta traducida y la cuenta REAL elegida', async () => {
+    expect(await pedir({ pagos: [{ cuenta: 20595 }], salida: { tipo: 'cuenta', encargada, titular: 'dario' } })).toMatchObject({ ok: true })
+    expect(registrarCambio.mock.calls[0][1].pagos).toMatchObject([{ cuenta: 13015, cuenta_real: 'r-dario', fuera_de_ruta: true }])
+  })
+
   it('«Cambiar cuenta» a Terceros sin la cuenta real dada de alta ⛔ registra', async () => {
     expect(await pedir({ salida: { tipo: 'cuenta', encargada, titular: 'terceros' } })).toMatchObject({ status: 409, error: expect.stringMatching(/Todavía no disponible/) })
     expect(registrarCambio).not.toHaveBeenCalled()

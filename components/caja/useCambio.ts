@@ -22,7 +22,7 @@ import { hoyIso } from '@/lib/fechas/dia'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { bikiniDePartes, conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, tallesDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import type { Config, Stock, Variante } from '@/lib/caja/cliente'
-import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type SalidaCambio, type VentaGnCambio } from '@/lib/erp/cliente'
+import { buscarVentas, cambiarVenta, leerFichaDeVenta, leerSaldo, leerVentaGnCambio, verificarPin, type ConjuntoDeVenta, type CruceCambio, type FichaDeVenta, type MarcaErp, type PagoMp, type SalidaCambio, type VentaGnCambio, type VentaPropia } from '@/lib/erp/cliente'
 import { cobroDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filasDeLaDiferencia, MOTIVO_MIN, nuevasDelCambio } from '@/lib/erp/venta.core.js'
 import type { ComprobanteCambio } from '@/lib/caja/ticket'
 import { deVentas } from '@/lib/erp/ticket-erp'
@@ -149,19 +149,33 @@ export async function buscarVentasDelCambio(store: MarcaErp, texto: string, { gn
   const filas: FilaVenta[] = []
   let aviso: string | null = null
   const t = texto.trim()
+  let vieja: VentaGnCambio | null = null
   if (gn && /^\d{1,12}$/.test(t)) {
     try {
       const leida = await leerVentaGnCambio(t, store)
       const deAca = lineas ? leida.lineas.filter((l) => lineas.includes(l.linea)) : leida.lineas
       if (!deAca.length) throw new Error(`La venta ${leida.venta.numero} de Gestión Nube no tiene productos de ${(lineas ?? []).map((l) => ETIQUETA_LINEA[l as Linea] ?? l).join(' ni de ')}.`)
-      const g = ventaDeGn({ ...leida, lineas: deAca })
-      const o = g.origen as Extract<Origen, { tipo: 'gn' }>
-      filas.push({ clave: `gn-${o.id}`, numero: o.numero, cliente: o.cliente, fecha: o.fecha, total: g.total, rotulo: 'Gestión Nube', prueba: o.prueba, abrir: async () => g })
+      vieja = { ...leida, lineas: deAca }
     } catch (e) {
       aviso = e instanceof Error ? e.message : null
     }
   }
   const r = await buscarVentas(store, { q: t, desde: '', hasta: '' })
+  if (vieja) {
+    // 🔑 UNA vez cada venta (Bruno 24-dic): las tablas del sistema anterior tienen copia de TODAS las de Areben Gestión, con el precio de
+    // lista ⇒ salía dos veces con dos totales. Queda la de Areben Gestión; la vieja, sólo por los productos que ⛔ están allá (Stunned antes
+    // de su corte). Si se buscó por el id viejo, la de Areben Gestión se busca por su número.
+    const id = String(vieja.venta.id), numero = String(vieja.venta.numero)
+    const esCopia = (v: VentaPropia) => v.copia === id
+    if (!r.ventas.some(esCopia) && numero !== t) r.ventas.push(...(await buscarVentas(store, { q: numero, desde: '', hasta: '' })).ventas.filter(esCopia))
+    const marcas = new Set(r.ventas.filter((v) => esCopia(v) && !v.prueba).map((v) => v.marca as string))
+    const faltan = vieja.lineas.filter((l) => !marcas.has(l.linea))
+    if (faltan.length) {
+      const g = ventaDeGn({ ...vieja, lineas: faltan })
+      const o = g.origen as Extract<Origen, { tipo: 'gn' }>
+      filas.push({ clave: `gn-${o.id}`, numero: o.numero, cliente: o.cliente, fecha: o.fecha, total: g.total, rotulo: 'Gestión Nube', prueba: o.prueba, abrir: async () => g })
+    }
+  }
   // 🔴 Con la línea cortada (`gn`), una venta del ERP DE PRUEBA es la copia del paralelo de una de GN: cambiarla ⛔ movería el
   // stock (revisión 10-nov). Se ofrece sólo la de Gestión Nube; el servidor también la frena (`cambiarVentaPropia`).
   for (const v of r.ventas.filter((x) => x.tipo === 'venta' && x.estado === 'confirmada' && (!lineas || lineas.includes(x.marca)) && !(gn && x.prueba))) {
@@ -458,6 +472,15 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     preguntarBikini(queda, lista)
   }
 
+  /** La venta elegida, todavía sin nada devuelto: lo que vuelve se ESCANEA (Bruno 24-dic: «que se obligue a escanear cada parte»). */
+  function tomarVenta(nueva: VentaOriginal) {
+    const misma = venta && JSON.stringify(venta.origen) === JSON.stringify(nueva.origen)
+    if (misma) return
+    if (devueltas.length && venta) return sumarVenta(nueva)
+    setDecididas({})
+    setVenta(nueva)
+  }
+
   /** La pantalla del ERP: «Agregar otra venta» suma la venta elegida al cambio sin sacar lo ya devuelto. */
   function sumarVenta(nueva: VentaOriginal) {
     if (!venta || !devueltas.length) return elegirVenta(nueva)
@@ -684,10 +707,14 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   }
   /** Lo que pagaría con cada forma de pago, pagando todo con ella: lo que dicen las tarjetas (como en la venta). */
   const totalPorMedio: Partial<Record<MedioCambio, number>> = {}
+  /** El % que baja cada forma de pago (el del cobro calculado, ⛔ el de la regla suelta): lo dice la tarjeta, como en la venta. */
+  const pctPorMedio: Partial<Record<MedioCambio, number>> = {}
   if (reglas?.medios && diferencia > 0) {
     for (const m of MEDIOS_CAMBIO) {
       try {
-        totalPorMedio[m] = cobroDelCambio({ diferencia, pagos: resto > 0 ? [{ cuenta: cuentaDe(m) }] : [], reglas, nuevas: filas, saldo: saldoUsado }).total
+        const r = cobroDelCambio({ diferencia, pagos: resto > 0 ? [{ cuenta: cuentaDe(m) }] : [], reglas, nuevas: filas, saldo: saldoUsado })
+        totalPorMedio[m] = r.total
+        pctPorMedio[m] = Number((r.pagos.find((p: { cuenta: number | string }) => p.cuenta !== 'saldo') as { porcentaje?: number } | undefined)?.porcentaje ?? 0)
       } catch {
         /* sin regla: la tarjeta dice — */
       }
@@ -806,9 +833,9 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   })
 
   return {
-    venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
+    venta, origen, tipo, vendidas, devueltas, nuevas, medio, setMedio, pagos, setPagos, varios, setVarios, seisCuotas, setSeisCuotas, preguntaCuotas, totalPorMedio, pctPorMedio, aBase, filas, clienta, setClienta, espera, setEspera, comprobante, setComprobante,
     saldo, usaSaldo, setUsaSaldo, encargada, setEncargada, desestima, setDesestima, desestimaSaldo, bonifica, setBonifica, bonificaDif, motivoBonifica, setMotivoBonifica, faltaMotivo, hecho, setHecho, error, setError, trabajando, correr,
-    retiro, reservada, llevaEscaneada, eliminarReservada, faltaLlevar, faltaEscanear, abrirRetiro, empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
+    retiro, reservada, llevaEscaneada, eliminarReservada, faltaLlevar, faltaEscanear, abrirRetiro, empezarDeNuevo, elegirVenta, sumarVenta, devolverDeVenta, tomarVenta, devolverPrenda, cambiarCantidadDevuelta, ponerPrecioDevuelta, sumarNueva, cambiarNueva, cambiarCantidadNueva,
     sinPrecio, sinPrecioDevuelta, unidadesDevueltas, unidadesNuevas, vuelve, diferencia, reglas, docLimpio, saldoUsado, resto, cuenta, errorCobro, cobrado,
     aFavor, pideClienta, faltaClienta, faltaPin, listo, lineaDelCambio, erpLineas, deEnsayo, buscarSaldo, probarPin, confirmar,
     /** Para la ventana de la transferencia: manda el cambio (con una salida) y TIRA con el error; y pide la lista larga de pagos. */

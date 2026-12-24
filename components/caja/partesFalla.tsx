@@ -9,7 +9,7 @@
 
 import { Button, Card, Notice, color, font, space, weight } from '@/components/ui'
 import { plata } from '@/lib/caja/ticket'
-import type { Renglon } from './partes'
+import { FilaRenglon, type Renglon } from './partes'
 
 export function BandaFalla({ onSalir, trabajando }: { onSalir: () => void; trabajando: boolean }) {
   return (
@@ -23,30 +23,15 @@ export function BandaFalla({ onSalir, trabajando }: { onSalir: () => void; traba
   )
 }
 
-/** Un renglón de la falla: nombre, talle, cantidad, $0 y ✕. Con `pendiente` ya está cargada en Post-venta y falta descontarla. */
+/** Un renglón de la falla: el de la venta (foto, SKU, stock y posición), en $0. Con `fallaId` ya está cargada en Post-venta y falta descontarla. */
 function FilaFalla({ r, onCantidad, onSacar, trabajando }: { r: Renglon; onCantidad: (n: number) => void; onSacar: () => void; trabajando: boolean }) {
   const cargada = r.fallaId != null
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto 72px 36px', gap: space[2], alignItems: 'center', padding: `${space[3]}px 0`, borderBottom: `1px solid ${color.line}`, fontSize: font.base }}>
-      <span style={{ minWidth: 0 }}>
-        <b>{r.variante.product_name}</b>
-        <br />
-        <span style={{ color: color.mut, fontSize: font.sm }}>{r.variante.size_name}</span>
-        {cargada && (
-          <>
-            <br />
-            <span style={{ color: color.danger, fontSize: font.sm }}>Cargada en Post-venta, falta descontar el stock</span>
-          </>
-        )}
-      </span>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: space[1] }}>
-        <Button size="sm" variant="ghost" aria-label="Una menos" disabled={trabajando || cargada} onClick={() => onCantidad(r.cantidad - 1)} style={{ height: 32, minWidth: 32 }}>−</Button>
-        <span style={{ minWidth: 20, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{r.cantidad}</span>
-        <Button size="sm" variant="ghost" aria-label="Una más" disabled={trabajando || cargada} onClick={() => onCantidad(r.cantidad + 1)} style={{ height: 32, minWidth: 32 }}>+</Button>
-      </span>
-      <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{plata(0)}</span>
-      <Button size="sm" variant="ghost" aria-label="Sacar" disabled={trabajando || cargada} onClick={onSacar} style={{ height: 32, minWidth: 32 }}>✕</Button>
-    </div>
+    <FilaRenglon
+      r={r} modo="falla" importe={0} cargandoPrecios={false} mirandoWeb={false} avisoWeb={null} trabajando={trabajando} cantidadFija={cargada}
+      onCantidad={onCantidad} onPrecio={() => {}} onRebaja={() => {}} onSacar={cargada ? undefined : onSacar}
+      extra={cargada ? <span style={{ color: color.danger, fontSize: font.sm }}>Cargada en Post-venta, falta descontar el stock</span> : null}
+    />
   )
 }
 
