@@ -97,7 +97,7 @@ import { esAdmin, puedeErp, puedeVerAlguna } from '../lib/permisos.core.js'
 import { DIAS_MIS_GASTOS, FALTA_GASTO, FALTA_REVISION, NEGOCIOS_DASHBOARD, categoriaDeOficinaValida, categoriaValida, cuerpoParaDashboard, delQueCarga, detalleDeMotivo, estadoDeGasto, faltaColumnaGasto, faltaRevision, motivoDeGasto, negocioPorDefecto } from '../lib/caja/gasto.core.js'
 import { mandarGastoAlDashboard } from '../lib/caja/gasto-puente.js'
 import { cfgDeMarca } from './_recepciones-base.js'
-import { GN_BASE, dormir, gnFetch } from './_gn.js'
+import { GN_BASE, gnFetch } from './_gn.js'
 import { filasVivas } from '../lib/gn/inventario-vivo.core.js'
 import { limpiarRepetida } from '../lib/caja/repetida.core.js'
 import { armarVentaGN, cobro, exigirCuentas, exigirFeria, cuentaDeOferta, idsDeFeria, medioDeCuenta, mismaVenta, montoAEsperar, nombreParaTicket, normalizarOferta, normalizarPctCampanias, normalizarPreciosFijos, reglaDeCuenta, renglones } from '../lib/caja/core.core.js'
@@ -117,6 +117,7 @@ import { destinoPorCorte, lineaDelRenglon, lineasErpDeStore, todoEnErp } from '.
 import { lineaEnErp } from '../lib/erp/corte.core.js'
 import { lineaDe } from '../lib/lineas.core.js'
 import { cortesDeCaja } from './_caja-corte.js'
+import { COLS_MOV, COLS_TURNO, cabeceras, leerJson, lecturaDelCierre, olvidarLecturasDelCierre } from './_caja-cierre.js'
 import { claveDe } from '../lib/ubicaciones-local/core.core.js'
 import { MARCA_POR_DEFECTO, ladoDelEspejo, marcaDeCaja, tokenDe } from '../lib/caja/marcas.core.js'
 import { exigirConjuntos, marcaDe as marcaDeConjunto } from '../lib/caja/conjuntos.core.js'
@@ -127,7 +128,7 @@ import { ANTES_MANUAL_MS, AVISO_SIN_PAGO_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RE
 import { reglasDeHoy as reglasDeHoyDe } from './_caja-reglas.js'
 import { aplicarFormasDePago, cuentasDeReglas } from '../lib/caja/formas-pago.core.js'
 import { indicePorSku, ordenesSinLeer, pedidosSinArmar } from '../lib/caja/pedidos-web.core.js'
-import { anuladasEnGN, avisoDeCierre, cobrosDeERP, diferenciasEnEfectivo, cobrosDeGN, diferencia, fotoDelCierre, recalcularCierre, puedeAnularMov, puedeMoverEfectivo, puedeUsarPOS, quienesSeEnteranDelCierre, resumenTurno, usuarioDe } from '../lib/caja/cierre.core.js'
+import { avisoDeCierre, diferencia, fotoDelCierre, puedeAnularMov, puedeMoverEfectivo, puedeUsarPOS, quienesSeEnteranDelCierre, usuarioDe } from '../lib/caja/cierre.core.js'
 import { billetesDe, limpiarConteo, totalDeConteo } from '../lib/caja/conteo.core.js'
 import { anotarAnuladasDelCierre } from '../lib/caja/anuladas.js'
 import { FALTA_ARQUEO, armarArqueo, billetesDelSobre, faltaColumnaArqueo, leerCodigo, sobreEsperado } from '../lib/caja/arqueo.core.js'
@@ -156,7 +157,6 @@ const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  * (medido el 3-oct); el de ventas ⛔ lee `inventario`. BDI: `GN_TOKEN_VENTAS_BDI` / `GN_TOKEN`.
  */
 const tokensGN = (marca) => ({ ventas: tokenDe(marca.tokenVentas, process.env), lectura: tokenDe(marca.tokenLectura, process.env) })
-const cabeceras = (token) => ({ Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' })
 
 /** Las cuentas de GN POR MARCA (cada una es otra empresa en GN), cacheadas por instancia: cambian una vez por año. */
 const cacheCuentas = new Map()
@@ -200,37 +200,8 @@ export async function leerPedidosWeb(sobre, ahora, store = STORE) {
   return datos
 }
 
-// Los cobros de GN del turno (W3b): el filtro de fechas de `GET /ventas` es por el día de la VENTA,
-// ⛔ del cobro, y el pedido web se paga al retirar: 16 de 22 cobros en efectivo de pedidos web se
-// cargaron OTRO día que la venta, hasta 5 después (medido el 4-oct sobre 60 días) ⇒ 10 días atrás.
-// 🔴 19-oct: ⛔ alcanzaba. El pedido web #7170 (venta del 5-oct) se cobró en efectivo el 16-oct, 11 días
-// después: quedó afuera del esperado y el cierre de la tarde dio SOBRA $24.976 (con él, −$116). Hay
-// pedidos de retiro sin pagar desde el 1-oct ⇒ 45 días: 1 página de Efectivo y 3 de Feria, ~4,5 s (medido 19-oct).
-const DIAS_COBROS_GN = 45
-/** 60 s por instancia y por turno: la pantalla del turno ⛔ le gasta el cupo a GN. El cierre lee fresco. */
-let cacheCobrosGN = null
-/** Lo mismo para las anuladas en GN (A12): una lectura de `ventas/obtener` por día del turno. */
-let cacheAnuladas = null
-export const olvidarCobrosGN = () => { cacheCobrosGN = null; cacheAnuladas = null; cacheCuentas.clear() }
+export const olvidarCobrosGN = () => { olvidarLecturasDelCierre(); cacheCuentas.clear() }
 
-/**
- * Una lectura de GN para el turno. 🔴 GN corta a **2 consultas por segundo, COMPARTIDAS con la casa** (el
- * POS, los syncs): un 429 con `retry-after: 1` (medido el 13-oct) ⛔ es «GN no contestó». Con un solo
- * intento, el cierre frenaba en las dos cajas con GN contestando bien. Se espera lo que dice (1 a 5 s) y
- * se reintenta, hasta 4 veces: ⛔ más, que el techo de la función es 30 s.
- */
-async function gnLeerTurno(url, tok) {
-  for (let intento = 1; ; intento++) {
-    const r = await gnFetch(url, { headers: cabeceras(tok) }, 1)
-    if (r.status !== 429 || intento >= 4) return r
-    await dormir(Math.min(Math.max(Number(r.headers?.get?.('retry-after')) || 1, 1), 5) * 1000)
-  }
-}
-
-async function leerJson(r) {
-  const t = await r.text()
-  try { return JSON.parse(t) } catch { return t.slice(0, 300) }
-}
 
 /** PostgREST contesta 42P01 / PGRST205 cuando la tabla ⛔ existe (falta `sql/migrate-caja-gift-card.sql`). */
 const faltaGift = (e) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /caja_gift.*(does not exist|schema cache)|Could not find the table/i.test(e.message || ''))
@@ -395,109 +366,6 @@ export default async function handler(req, res) {
   }
 
   /**
-   * El efectivo cobrado en GN dentro del turno que ⛔ es venta presencial (W3b). `null` si GN ⛔ contesta:
-   * el turno se muestra igual y dice que faltan.
-   */
-  async function cobrosGNDelTurno(turno, reglas, fresco, cortes) {
-    if (turno.deposito === 'evento') return []   // el evento cobra sólo Stunned, en el ERP: ⛔ hay GN que mirar
-    // 🔑 Todas las líneas de esta Caja ya estaban en el ERP al abrirla (`erp_corte`): GN ⛔ tiene ventas de este local, y
-    // el día que se apague leerlo frenaría el cierre. Sin saber los cortes (`null`), GN como siempre.
-    if (cortes && todoEnErp(cortes, store, new Date(turno.abierto_en))) return []
-    const ahora = Date.now()
-    if (!fresco && cacheCobrosGN && cacheCobrosGN.turno === turno.id && ahora - cacheCobrosGN.en < 60_000) return cacheCobrosGN.datos
-    const cuentas = Object.entries(reglas.cuentas || {}).filter(([, r]) => r && r.efectivo).map(([id]) => Number(id))
-    const tok = tokenLectura || token
-    try {
-      const ventas = []
-      for (const cuenta of cuentas) {
-        for (let pag = 1; pag <= 5; pag++) {
-          const qs = new URLSearchParams({
-            account_id: String(cuenta), include_payments: '1', per_page: '200', page: String(pag),
-            dateFrom: diaArgentino(Date.parse(turno.abierto_en) - DIAS_COBROS_GN * DIA_MS), dateTo: diaArgentino(ahora),
-          })
-          const r = await gnLeerTurno(`${GN_BASE}/ventas?${qs}`, tok)
-          if (!r.ok) throw new Error(`GN ${r.status}`)
-          const d = await leerJson(r)
-          ventas.push(...(d && Array.isArray(d.data) ? d.data : []))
-          if (!(d && d.meta && d.meta.has_more_pages)) break
-          // Auditoría (11-oct): cortaba en 5 páginas CALLADO. Leído a medias es ⛔ leído: el cierre frena.
-          if (pag === 5) throw new Error('más de 5 páginas de cobros')
-        }
-      }
-      // Las de la Caja entre las que cobraron en el turno (cualquier turno: una reintentada lleva la hora del
-      // reintento). Por NÚMERO de GN y ⛔ por ventana de fechas: 45 días de la Caja pasan las 1.000 filas
-      // que PostgREST corta callado.
-      const hasta = turno.cerrado_en || new Date(ahora).toISOString()
-      const candidatas = [...new Set(cobrosDeGN({ ventas, desde: turno.abierto_en, hasta, cuentas, deCaja: [] }).map((c) => c.venta).filter((n) => n != null))]
-      let deCaja = []
-      if (candidatas.length) {
-        const propias = await sb.from('caja_venta').select('gn_sale_id').in('gn_number', candidatas).not('gn_sale_id', 'is', null)
-        if (propias.error) throw new Error(propias.error.message)
-        deCaja = (propias.data || []).map((v) => Number(v.gn_sale_id))
-      }
-      const datos = cobrosDeGN({ ventas, desde: turno.abierto_en, hasta, cuentas, deCaja })
-      cacheCobrosGN = { turno: turno.id, en: ahora, datos }
-      return datos
-    } catch {
-      return null
-    }
-  }
-
-  /**
-   * El efectivo de los pedidos web que se cobraron en el turno y nacen en el ERP, ⛔ en GN (Stunned desde el 29-oct): los de
-   * cada línea de esta Caja que ya cortó (`erp_corte`: BDI 15/16-nov, Zattia 23-nov). Ninguna ⇒ `[]`. `null` si la base o
-   * los cortes ⛔ contestan: ⛔ suman y el cierre frena, como con GN. Las ventas del ERP viven en la base de la marca, la misma
-   * de `caja_venta`.
-   */
-  async function cobrosERPDelTurno(turno, cortes) {
-    // Los pedidos de TN cobrados van al cierre del LOCAL, ⛔ al del evento.
-    if (turno.deposito === 'evento') return []
-    if (!cortes) return null
-    const lineas = lineasErpDeStore(cortes, store)
-    if (!lineas.length) return []
-    const hasta = turno.cerrado_en || new Date().toISOString()
-    const { data, error } = await sb.from('venta')
-      .select('id, numero, estado, origen, tipo, prueba, ocurrida_en, detalle')
-      // Los pedidos de TN y los CAMBIOS de la Caja (7-dic: su efectivo está en el cajón y ⛔ tienen `caja_venta`).
-      .in('marca', lineas).or('origen.eq.tn,and(origen.eq.caja,tipo.eq.cambio)').eq('estado', 'confirmada').eq('prueba', false)
-      .gte('ocurrida_en', turno.abierto_en).lt('ocurrida_en', hasta).limit(500)
-    if (error) return null
-    // La DIFERENCIA de un «Cambiar producto» cobrada (o devuelta) en efectivo está en el cajón del día en que se cobró, ⛔ el de la
-    // venta (Bruno 14-dic: si retira, la paga al retirar).
-    const deDif = await diferenciasDelTurno(lineas, turno.abierto_en, hasta)
-    if (!deDif) return null
-    if (!(data || []).length) return deDif
-    const aparte = await sb.from('venta_diferencia').select('venta_pago_id').in('que', ['cobro', 'devolucion']).in('venta_id', data.map((v) => v.id))
-    if (aparte.error && !sinTabla(aparte.error)) return null
-    const deLaDiferencia = new Set((aparte.data || []).map((x) => x.venta_pago_id))
-    // 🔴 El pago como VALE HOY (`venta_pago_vigente`, ⛔ `venta_pago`): «Corregir medio» ⛔ edita el pago, agrega una corrección.
-    // Eligió «Efectivo» en TN y pagó con tarjeta ⇒ corregido, ⛔ suma al cajón.
-    const pagos = await sb.from('venta_pago_vigente').select('id, venta_id, monto, cuenta_cobro_id').in('venta_id', data.map((v) => v.id))
-    if (pagos.error) return null
-    pagos.data = (pagos.data || []).filter((p) => !deLaDiferencia.has(p.id))
-    const ids = [...new Set((pagos.data || []).map((p) => p.cuenta_cobro_id))]
-    const cuentas = ids.length ? await sb.from('cuenta_cobro').select('id, medio').in('id', ids) : { data: [] }
-    if (cuentas.error) return null
-    const medio = new Map((cuentas.data || []).map((c) => [c.id, c.medio]))
-    const ventas = data.map((v) => ({ ...v, venta_pago: (pagos.data || []).filter((p) => p.venta_id === v.id).map((p) => ({ monto: p.monto, cuenta: { medio: medio.get(p.cuenta_cobro_id) ?? null } })) }))
-    return [...cobrosDeERP({ ventas, desde: turno.abierto_en, hasta }), ...deDif]
-  }
-  /** La tabla de las diferencias todavía ⛔ está (antes de la migración del motor). */
-  const sinTabla = (e) => e.code === '42P01' || e.code === 'PGRST205'
-  /** Las diferencias cobradas o devueltas EN EFECTIVO en el turno. `null` si la base ⛔ contesta (el cierre frena). */
-  async function diferenciasDelTurno(lineas, desde, hasta) {
-    const d = await sb.from('venta_diferencia').select('venta_pago_id, en, detalle, venta:venta_id(numero, detalle)').in('marca', lineas).in('que', ['cobro', 'devolucion']).eq('prueba', false)
-      .gte('en', desde).lt('en', hasta).limit(500)
-    if (d.error) return sinTabla(d.error) ? [] : null
-    if (!(d.data || []).length) return []
-    const p = await sb.from('venta_pago_vigente').select('id, monto, cuenta_cobro_id').in('id', d.data.map((x) => x.venta_pago_id))
-    if (p.error) return null
-    const c = await sb.from('cuenta_cobro').select('id, medio').in('id', [...new Set(p.data.map((x) => x.cuenta_cobro_id))])
-    if (c.error) return null
-    return diferenciasEnEfectivo({ diferencias: d.data, pagos: p.data, cuentas: c.data })
-  }
-
-  /**
    * La línea de cada renglón del ticket, del PRODUCTO del espejo (`productos`: SKU y, en Zattia, el proveedor de respaldo) y
    * el SKU de la variante (`lineaDelRenglon`). En BDI todo es BDI: ⛔ se consulta. TIRA si la base ⛔ contesta.
    */
@@ -540,62 +408,8 @@ export default async function handler(req, res) {
     return { billetes: limpio, total, en: new Date().toISOString(), por: perfil.name || null }
   }
 
-  /**
-   * Las ventas del turno que GN ya ⛔ tiene (A12): una anulada a mano en GN desaparece de `ventas/obtener`.
-   * Se leen ENTEROS los días de las ventas `en_gn` del turno; ⛔ se pudo ⇒ `null` (el cierre frena).
-   */
-  async function anuladasDelTurno(turno, ventas, fresco) {
-    const ahora = Date.now()
-    if (!fresco && cacheAnuladas && cacheAnuladas.turno === turno.id && ahora - cacheAnuladas.en < 60_000) return cacheAnuladas.datos
-    const enGN = ventas.filter((v) => v.estado === 'en_gn' && Number(v.gn_sale_id) > 0)
-    const dias = [...new Set(enGN.map((v) => fechaLocal(new Date(v.creada_en))))]
-    const tok = tokenLectura || token
-    try {
-      const ids = []
-      for (const dia of dias) {
-        for (let pag = 1; ; pag++) {
-          if (pag > 5) throw new Error('más de 5 páginas de ventas en un día')
-          const r = await gnLeerTurno(`${GN_BASE}/ventas/obtener?from=${dia}&to=${dia}&per_page=200&page=${pag}`, tok)
-          if (!r.ok) throw new Error(`GN ${r.status}`)
-          const d = await leerJson(r)
-          if (!d || !Array.isArray(d.data)) throw new Error('GN contestó otra cosa')
-          ids.push(...d.data.map((x) => Number(x && x.id)))
-          if (!(d.meta && d.meta.has_more_pages)) break
-        }
-      }
-      const datos = anuladasEnGN({ ventas: enGN, idsGN: ids })
-      cacheAnuladas = { turno: turno.id, en: ahora, datos }
-      return datos
-    } catch {
-      return null
-    }
-  }
-
-  /** El turno con lo que cobró, por cuenta, y sus movimientos. Los nombres de las cuentas, los de GN si contesta. */
-  async function conResumen(turno, fresco = false) {
-    const [ventas, movs, { reglas }] = await Promise.all([
-      sb.from('caja_venta').select('id, estado, renglones, pagos, total, creada_en, gn_sale_id, gn_number, erp_numero, a_mano, anulada').eq('turno_id', turno.id).limit(2000),
-      sb.from('caja_turno_mov').select(COLS_MOV).eq('turno_id', turno.id).order('creado_en', { ascending: true }),
-      leerConfig(),
-    ])
-    if (ventas.error) throw new Error(ventas.error.message)
-    if (movs.error) throw new Error(movs.error.message)
-    const nombres = {}
-    try {
-      for (const c of await cuentasGN()) if (c.nombre) nombres[c.id] = c.nombre
-    } catch { /* caen los nombres de las reglas */ }
-    // De a una, ⛔ en paralelo: las dos juntas ya pasaban las 2 consultas por segundo de GN.
-    const cortes = await cortesDeCaja(store).catch((e) => { console.error('[caja] erp_corte:', e && e.message); return null })
-    const cobrosGN = await cobrosGNDelTurno(turno, reglas, fresco, cortes)
-    const anuladasGN = await anuladasDelTurno(turno, ventas.data || [], fresco)
-    const cobrosERP = await cobrosERPDelTurno(turno, cortes)
-    const resumen = resumenTurno({ turno, ventas: ventas.data || [], movs: movs.data || [], reglas, nombres, cobrosGN, cobrosERP, anuladasGN })
-    // 🔑 Todas las líneas de esta Caja ya estaban en el ERP al abrirla (BDI desde su corte): GN ⛔ cuenta nada y la pantalla
-    // ⛔ lo nombra. Sin saber los cortes (`null`), como siempre.
-    resumen.soloErp = !!cortes && todoEnErp(cortes, store, new Date(turno.abierto_en))
-    // `salidas` sigue siendo el nombre de la lista (la pantalla la lee así): son TODOS los movimientos.
-    return { ...turno, resumen, salidas: movs.data || [] }
-  }
+  // La cuenta del cierre (`api/_caja-cierre.js`): la misma para la Caja y para el ajuste al corregir una venta (Bruno 24-dic).
+  const { conResumen, rehacerCierre, conSinAjustar } = lecturaDelCierre({ sb, store, token, tokenLectura, leerConfig, cuentasGN })
 
   // El ticket por mail (F4): sin `MAILER_URL` o `MAILER_TICKET_KEY` la venta sale igual, sin mail.
   const mailer = { url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }
@@ -969,7 +783,7 @@ export default async function handler(req, res) {
           .order('abierto_en', { ascending: false }).limit(500)
         if (error) throw new Error(error.message)
         const a = await conArqueo(data || [])
-        return res.status(200).json({ turnos: a.filas, arqueo: a.disponible ? { disponible: true } : { disponible: false, error: FALTA_ARQUEO } })
+        return res.status(200).json({ turnos: await conSinAjustar(a.filas), arqueo: a.disponible ? { disponible: true } : { disponible: false, error: FALTA_ARQUEO } })
       }
       // El ARQUEO (30-oct): el sobre por su código (`Z-0142` escaneado o tipeado) ⇒ la caja, con lo que tiene que traer.
       if (accion === 'arqueo') {
@@ -979,7 +793,7 @@ export default async function handler(req, res) {
         if (faltaColumnaArqueo(error)) return res.status(409).json({ error: FALTA_ARQUEO })
         if (error) throw new Error(error.message)
         if (!data) return res.status(404).json({ error: 'No hay ninguna caja con ese código.' })
-        return res.status(200).json({ turno: data, sobre: sobreEsperado(data, billetesDe()), billetes: billetesDelSobre(data, billetesDe()) })
+        return res.status(200).json({ turno: (await conSinAjustar([data]))[0], sobre: sobreEsperado(data, billetesDe()), billetes: billetesDelSobre(data, billetesDe()) })
       }
       if (accion === 'gift') return responderGift(req.query.codigo)
       if (accion === 'saldo') {
@@ -1038,29 +852,17 @@ export default async function handler(req, res) {
       // anulada en GN) ⇒ el esperado se rearma con lo de HOY. Sin `guardar` sólo muestra qué cambiaría; con `guardar`
       // lo escribe y anota lo anterior en `resumen.recalculos`. ⛔ Toca lo contado ni el sobre (`recalcularCierre`).
       if (accion === 'recalcular-cierre') {
-        if (!esAdmin(perfil)) return res.status(403).json({ error: 'Recalcular un cierre lo hace un admin.' })
         const id = String(b.id || '')
         if (!UUID.test(id)) return res.status(400).json({ error: 'id de caja inválido.' })
-        let r = await sb.from('caja_turno').select(`${COLS_TURNO}, deposito`).eq('id', id).eq('store', store).maybeSingle()
-        if (r.error && faltaColumnaDeposito(r.error)) r = await sb.from('caja_turno').select(COLS_TURNO).eq('id', id).eq('store', store).maybeSingle()
-        if (r.error) throw new Error(r.error.message)
-        const t = r.data
-        if (!t) return res.status(404).json({ error: 'Esa caja no existe.' })
-        if (!t.cerrado_en || t.contado == null) return res.status(409).json({ error: 'Esa caja todavía está abierta: se recalcula al cerrarla.' })
-        const con = await conResumen(t, true)
-        // Con algo sin leer, el esperado nuevo saldría MAL: ⛔ se guarda a medias.
-        if (con.resumen.cobrosGN === null || con.resumen.anuladasGN === null || con.resumen.cobrosERP === null) {
-          return res.status(409).json({ error: 'Gestión Nube o Areben Gestión no contestaron: sin eso el cierre saldría mal. Reintentar en un minuto.' })
+        // «Ajustar» (Bruno 24-dic): si quedó «Sin ajustar», lo reintenta todo el que corrige. Lo demás, sólo un admin.
+        if (!esAdmin(perfil)) {
+          const t = puedeErp(perfil, store, 'corregir-medio') ? await sb.from('caja_turno').select(COLS_TURNO).eq('id', id).eq('store', store).maybeSingle() : null
+          if (!t || !t.data || !(await conSinAjustar([t.data]))[0].sin_ajustar) return res.status(403).json({ error: 'Recalcular un cierre lo hace un admin.' })
         }
-        const rc = recalcularCierre({ turno: t, con, por: perfil.name || null, porUsuario: usuarioDe(perfil), en: new Date().toISOString() })
-        const vista = { antes: rc.antes, despues: rc.despues, cambia: rc.cambia, efectivoAntes: (t.resumen && t.resumen.efectivo) || null, efectivoDespues: rc.foto.resumen.efectivo }
-        if (b.guardar !== true) return res.status(200).json(vista)
-        if (!rc.cambia) return res.status(409).json({ error: 'El cierre ya está al día: no hay nada que recalcular.', ...vista })
-        // Si otro admin lo recalculó en el medio, ⛔ se pisa: se vuelve a mirar.
-        const up = await sb.from('caja_turno').update(rc.foto).eq('id', id).eq('esperado', t.esperado).not('cerrado_en', 'is', null).select(COLS_TURNO).maybeSingle()
-        if (up.error) throw new Error(up.error.message)
-        if (!up.data) return res.status(409).json({ error: 'Otro admin acaba de cambiar ese cierre. Recargá la lista.' })
-        return res.status(200).json({ ...vista, turno: await conNumero(up.data) })
+        const r = await rehacerCierre(id, { guardar: b.guardar === true, por: perfil.name || null, porUsuario: usuarioDe(perfil) })
+        const { status, turno: hecho, ...vista } = r
+        if (status) return res.status(status).json(vista)
+        return res.status(200).json(hecho ? { ...vista, turno: await conNumero(hecho) } : vista)
       }
       if (accion === 'politica') {
         if (!esAdmin(perfil)) return res.status(403).json({ error: 'Sólo un admin cambia la política de cambio del ticket.' })
@@ -2125,11 +1927,9 @@ const COLUMNAS_ENVIO = `${COLUMNAS}, payload`
 /** Cuántas ventas manda el POS por vuelta de `reintentar-pendientes`: cada una puede tardar hasta ~10 s. */
 const REINTENTOS_POR_VUELTA = 2
 // 🔴 `conteos` y `abierto_por_usuario` son de `sql/migrate-caja-conteos.sql`: sin correrlo, el turno ⛔ carga.
-const COLS_MOV = 'id, tipo, monto, motivo, usuario, usuario_cuenta, creado_en, anulado_en, anulado_por, anulado_motivo'
 // La revisión de los gastos (sql/migrate-gasto-revision.sql): en la caja chica y en la oficina, las mismas columnas.
 const COLS_REVISION = 'revision, revisado_por, revisado_en, revision_motivo, dashboard_gasto_id'
 const COLS_OFICINA = `id, store, categoria, detalle, monto, fecha, usuario, usuario_cuenta, creado_en, ${COLS_REVISION}`
-const COLS_TURNO = 'id, abierto_en, abierto_por, abierto_por_usuario, fondo, cerrado_en, cerrado_por, contado, esperado, resumen, nota, conteos'
 /** Los conteos intermedios que guarda un turno: los últimos. Un turno normal cuenta dos o tres veces. */
 const MAX_INTERMEDIOS = 50
 const pesos = (n) => `$${Number(n).toLocaleString('es-AR')}`

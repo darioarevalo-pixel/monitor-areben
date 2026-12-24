@@ -120,14 +120,16 @@ import { aLaListaDeLaCaja } from '../motor/venta/armar.mjs'
 import { esEntregadoSinCobrarTN } from '../motor/venta/pago-tn.mjs'
 import { armarPrecioDeProducto, leerCarga, leerSoltar, lineaDelProducto, sinCostos } from '../lib/erp/precio.core.js'
 import { configPg } from '../lib/pg.core.js'
-import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
+import { armarFicha, bonificarNuevas, cambiadasDe, devolucionDeFicha, cobroDelCambio, nuevasDelCambio, diferenciaDeCambio, diferenciaDeCambioSuelto, filaDeVenta, repartirCopia, leerAnular, leerBusqueda, leerCambiar, listaEnGN, rangoDeDias, textoDelMotor } from '../lib/erp/venta.core.js'
 import { marcaDeCaja } from '../lib/caja/marcas.core.js'
 import { cobroCambioParaLaFicha, corregirCobroCambioErp } from './_erp-cobro-cambio.js'
+import { cancelarConCaja, cierreDeLaVenta, conAjusteDeCaja } from './_erp-ajuste-cierre.js'
 import { corregirDescuentoErp, descuentosParaLaFicha } from './_erp-descuento.js'
 import { anotarAnuladaDelErp } from '../lib/caja/anulada-erp.core.js'
 import { NC_DESDE_LA_VENTA, receptorDeFicha as receptorDeLaFicha, envioDeVenta, totalAFacturar, armarFacturaDelCambio, claveDeFactura, esDeVentaPropia, clavesDeFactura, distintaDeLaPedida, leerFacturar, mesDeVenta, opcionDeCondicion, puedeFacturar, puedeFacturarCambio, puedeHacerNC, renglonesDeVenta, ultimaFacturaAtada, claveDeRefactura, vivasYAcreditadas, puedeRefacturar } from '../lib/erp/factura.core.js'
 import { cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
 import { cuentaRealDe, mailAlerta, pasoLaEspera, titularDe } from '../lib/caja/otra-cuenta.core.js'
+import { pagosSinCajaGerencia } from '../lib/caja/motor.core.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 import { medioDeCuenta } from '../lib/caja/core.core.js'
 import { feriaDeCampanias, reglasDeHoy, reglasGuardadas } from './_caja-reglas.js'
@@ -161,7 +163,7 @@ import { anularPagoCuentaErp, corregirSaldoInicialErp, precioACuentaErp, cobrarC
 import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambioEnvio } from './_erp-cambio-envio.js'
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { alDepositoDe, conRetiros, frenoDelRetiro, ventaDelCB } from './_erp-retiro-local.js'
-import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, veRetiro } from '../lib/erp/cambio-envio.core.js'
+import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, ventaFueraDePlazo, veRetiro } from '../lib/erp/cambio-envio.core.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
 import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_erp-redespacho.js'
 import { veRedespacho } from '../lib/erp/redespacho.core.js'
@@ -845,21 +847,41 @@ export async function historialDePrenda({ marca, producto, talle }) {
 const PG_DE_MARCA = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
 
 /**
+ * Las ventas de la orden de Tienda Nube `numero` (Bruno 24-dic: el cambio se busca también por la orden). Las nuevas la llevan en
+ * `detalle.tn`; las de la historia, en su copia (`ventas.tn_order`, por `gn_sale_id`).
+ * @returns {Promise<{ ids: string[], viejas: string[] }>}
+ */
+async function ventasDeLaOrden(sb, numero) {
+  const [nuevas, copias] = await Promise.all([
+    sb.from('venta').select('id').eq('origen', 'tn').eq('detalle->tn->>numero', String(numero)).limit(20),
+    sb.from('ventas').select('id').eq('tn_order', String(numero)).limit(20),
+  ])
+  if (nuevas.error) throw new Error(`venta por orden: ${nuevas.error.message}`)
+  if (copias.error) throw new Error(`ventas por orden: ${copias.error.message}`)
+  return { ids: nuevas.data.map((v) => String(v.id)), viejas: copias.data.map((v) => String(v.id)) }
+}
+
+/**
  * Ventas propias (las que escribe el motor, `motor/venta/`): busca por número, cliente o fecha. Lee
  * directo de la base (contrato de la venta, §2); ⛔ escribe. Stunned vive en la base de Zattia.
+ * `conOrden`: un número busca además por la orden de Tienda Nube, y cada venta dice la suya (`ordenTn`). Lo pide sólo el cambio.
  */
-export async function buscarVentas({ marca, q, desde, hasta, propias = false }) {
+export async function buscarVentas({ marca, q, desde, hasta, propias = false, conOrden = false }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   const b = leerBusqueda({ q, desde, hasta })
   if (b.error) return { status: 400, error: b.error }
   const { url, key } = cfgDeMarca(marca)
   const sb = createClient(url, key)
-  let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, cliente:cliente_id (nombre, doc)')
+  let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, gn_sale_id, id_espejo, ordenTn:detalle->tn->>numero, cliente:cliente_id (nombre, doc)')
   // El CB que se retira en el local, con «CB-1001» o el número solo (que también puede ser el de una venta).
   const delCB = marca === 'zattia' && (b.cb ?? b.numero) != null ? await ventaDelCB(sb, b.cb ?? b.numero) : null
   if (b.cb != null && !delCB) return { ventas: [], cortado: false }
   if (b.cb != null) consulta = consulta.eq('id', delCB)
-  else if (b.numero != null) consulta = delCB ? consulta.or(`numero.eq.${b.numero},id.eq.${delCB}`) : consulta.eq('numero', b.numero)
+  const deOrden = conOrden && b.numero != null ? await ventasDeLaOrden(sb, b.numero) : { ids: [], viejas: [] }
+  if (b.cb == null && b.numero != null) {
+    const ids = [...(delCB ? [delCB] : []), ...deOrden.ids]
+    consulta = consulta.or([`numero.eq.${b.numero}`, ...(ids.length ? [`id.in.(${ids})`] : []), ...(deOrden.viejas.length ? [`gn_sale_id.in.(${deOrden.viejas})`] : [])].join(','))
+  }
   // Sin la historia de GN ANTES del tope de 100 (una clienta con muchas compras en GN taparía las del ERP).
   if (propias) consulta = consulta.neq('origen', 'gn')
   if (b.cliente) {
@@ -874,7 +896,11 @@ export async function buscarVentas({ marca, q, desde, hasta, propias = false }) 
   if (r.hasta) consulta = consulta.lt('ocurrida_en', r.hasta)
   const { data, error } = await consulta.order('ocurrida_en', { ascending: false }).limit(101)
   if (error) throw new Error(`venta: ${error.message}`)
-  return { ventas: await conRetiros(sb, marca, data.slice(0, 100).map(filaDeVenta), { conMotor, nombres: nombresDeVariantes }), cortado: data.length > 100 }
+  const fila = (v) => {
+    const orden = v.ordenTn ?? (deOrden.viejas.includes(String(v.gn_sale_id)) ? b.numero : null)
+    return { ...filaDeVenta(v), ...(conOrden && orden != null ? { ordenTn: String(orden) } : {}) }
+  }
+  return { ventas: await conRetiros(sb, marca, data.slice(0, 100).map(fila), { conMotor, nombres: nombresDeVariantes }), cortado: data.length > 100 }
 }
 
 /** La ficha de una venta propia (`venta_ficha`), con el nombre de cada prenda y sus cambios. */
@@ -921,6 +947,11 @@ export async function fichaDeVenta({ marca, id, deCaja = false }) {
   if (devueltas.error) throw new Error(`venta_linea: ${devueltas.error.message}`)
   const deEsta = new Set(idsLineas)
   if (devueltas.data) devueltas.data = devueltas.data.filter((x) => deEsta.has(x.linea_origen_id))
+  // Lo cambiado desde su copia del sistema anterior (`cambio_de.gn_venta`) también cuenta: esos cambios ⛔ apuntan a la línea.
+  const cambiadas = cambiadasDe(devueltas.data)
+  // Es para mostrar: si ⛔ se puede leer, la ficha abre igual y el freno está al registrar (`frenoDeLaCopia`).
+  const deLaCopia = await cambiadoPorCopia(sb, f, cambiadas).catch((e) => { console.error('[cambiado desde la copia]', e?.message); return new Map() })
+  for (const [id, n] of deLaCopia) cambiadas.set(id, (cambiadas.get(id) || 0) + n)
   // Los TOTALES de sus comprobantes (base de facturación): si las NC ya acreditan la factura entera, ⛔ se ofrece otra.
   const ids = (f.facturas || []).map((x) => x.factura_id).filter(Boolean)
   const montos = new Map()
@@ -934,7 +965,7 @@ export async function fichaDeVenta({ marca, id, deCaja = false }) {
   // 🩱 Las bikinis de la venta (de TN o de la Caja): el cambio las necesita para saber qué renglones van juntos (regla del motor).
   const { conjuntosDe } = await import('../motor/venta/conjuntos.mjs')
   const conjuntos = conjuntosDe(f).map((c) => ({ variant_id: c.variant_id ?? null, nombre: c.nombre ?? null, cantidad: Number(c.cantidad) || 1, piezas: (c.piezas || []).map((pz) => ({ product_id: Number(pz.product_id), size_id: Number(pz.size_id), cantidad: Number(pz.cantidad) || 1 })) }))
-  const ficha = armarFicha(f, { nombres, cambios: cambios.data || [], original: original.data, cambiadas: cambiadasDe(devueltas.data), montos, devolucion })
+  const ficha = armarFicha(f, { nombres, cambios: cambios.data || [], original: original.data, cambiadas, montos, devolucion })
   // 27-nov (#7588): el envío de TN, de GN y del mayorista vive en `detalle`; la ficha lo muestra aparte de los productos.
   const { envioDe } = await import('../lib/erp/ventas-producto.core.js')
   return { ...ficha, lineas: conImporteDelCambio(ficha.lineas, await renglonesDeLaCaja(sb, f)), sinCreditoGN, conjuntos, envio: envioDe(f.detalle) }
@@ -950,6 +981,46 @@ async function renglonesDeLaCaja(sb, v) {
   const { data, error } = await sb.from('caja_venta').select('renglones').eq('gn_sale_id', String(v.gn_sale_id)).limit(1)
   if (error) throw new Error(`caja_venta: ${error.message}`)
   return data?.[0]?.renglones ?? null
+}
+
+/** Lo ya cambiado desde la copia de una venta en el sistema anterior, por línea. Sin cambios así (casi siempre) ⛔ abre el motor. */
+export async function cambiadoPorCopia(sb, v, cambiadas) {
+  if (v.prueba || v.tipo !== 'venta') return new Map()
+  // `venta_ficha` ⛔ trae `id_espejo`.
+  const enlace = await sb.from('venta').select('id_espejo, gn_sale_id').eq('id', v.id).maybeSingle()
+  if (enlace.error) throw new Error(`venta: ${enlace.error.message}`)
+  const copia = enlace.data?.gn_sale_id ?? enlace.data?.id_espejo
+  if (copia == null) return new Map()
+  const { data, error } = await sb.from('venta').select('id').eq('tipo', 'cambio').eq('estado', 'confirmada').eq('detalle->cambio_de->>gn_venta', String(copia)).limit(1)
+  if (error) throw new Error(`venta: ${error.message}`)
+  if (!data?.length) return new Map()
+  const { yaCambiadoDeGN } = await import('../motor/venta/cambio-gn.mjs')
+  const marca = v.marca === 'stunned' ? 'zattia' : v.marca
+  const ya = await conMotor(marca, 'La venta', (db) => yaCambiadoDeGN(db, [v.marca], String(copia)))
+  if (!(ya instanceof Map)) throw new Error('No se pudo leer lo ya cambiado de la venta.')
+  return repartirCopia((v.lineas || []).filter((l) => l.cantidad > 0).map((l) => ({ ...l, cambiado: cambiadas.get(l.id) || 0 })), ya)
+}
+
+/** El mismo control al REGISTRAR, antes de cobrar: el motor cuenta por línea y ⛔ ve los cambios hechos desde la copia. null si se puede. */
+export async function frenoDeLaCopia(db, devueltas, cambioRef) {
+  const ids = devueltas.map((d) => d.linea_id)
+  const ventas = (await db.query(`select distinct v.id, v.numero, v.marca, coalesce(v.gn_sale_id, v.id_espejo)::text as copia from venta v join venta_linea l on l.venta_id = v.id
+    where l.id = any($1::uuid[]) and not v.prueba and coalesce(v.gn_sale_id, v.id_espejo) is not null
+      and exists (select 1 from venta c where c.tipo = 'cambio' and c.estado = 'confirmada' and c.detalle->'cambio_de'->>'gn_venta' = coalesce(v.gn_sale_id, v.id_espejo)::text)`, [ids])).rows
+  if (!ventas.length) return null
+  const { yaCambiadoDeGN } = await import('../motor/venta/cambio-gn.mjs')
+  for (const v of ventas) {
+    const ya = await yaCambiadoDeGN(db, [v.marca], v.copia)
+    const lineas = (await db.query(`select l.id, l.product_id, l.size_id, l.cantidad, coalesce((select -sum(d.cantidad) from venta_linea d join venta x on x.id = d.venta_id
+        where d.linea_origen_id = l.id and d.cantidad < 0 and x.estado = 'confirmada' and x.tipo = 'cambio' and x.id::text <> $2 and coalesce(x.origen_ref, '') <> $2), 0)::int as cambiado
+      from venta_linea l where l.venta_id = $1 and l.cantidad > 0 order by l.n`, [v.id, String(cambioRef ?? '')])).rows
+    const copia = repartirCopia(lineas, ya)
+    for (const l of lineas) {
+      const pide = devueltas.filter((d) => d.linea_id === l.id).reduce((t, d) => t + Number(d.cantidad), 0)
+      if (pide > 0 && copia.has(l.id) && pide > Number(l.cantidad) - Number(l.cambiado) - copia.get(l.id)) return `La venta #${v.numero} ya tiene ese producto cambiado.`
+    }
+  }
+  return null
 }
 
 /** Cada línea de la ficha con `importeCambio`: lo que vale en un cambio (la ficha sigue mostrando lo que se cobró). */
@@ -1102,7 +1173,7 @@ async function giftYaUsada(db, marca, ventaId) {
 }
 
 /** Anula una venta propia con motivo (sólo admin: lo chequea el handler). La plata vuelve a los mismos pagos. */
-export async function anularVentaPropia({ marca, body, usuario }) {
+export async function anularVentaPropia({ marca, body, usuario, enCaja = false }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   const a = leerAnular(body)
   if (a.error) return { status: 400, error: a.error }
@@ -1120,7 +1191,7 @@ export async function anularVentaPropia({ marca, body, usuario }) {
       const o = (await db.query('select origen, origen_ref from venta where id = $1', [a.ventaId])).rows[0]
       if (o && o.origen === 'caja' && o.origen_ref) {
         const { url, key } = cfgDeMarca(marca)
-        const n = await anotarAnuladaDelErp(createClient(url, key), String(o.origen_ref), { por: usuario, motivo: a.motivo })
+        const n = await anotarAnuladaDelErp(createClient(url, key), String(o.origen_ref), { por: usuario, motivo: a.motivo, enCaja })
         if (n.error) cajaSinAnotar = n.error
       }
     } catch (e) { cajaSinAnotar = String((e && e.message) || e).slice(0, 200) }
@@ -1216,7 +1287,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
   // Zattia desde su corte. Lo decide `marcaDelCambio` adentro, con la línea del PRODUCTO.
   // Sin ticket, el PIN de la encargada se verifica ACÁ (⛔ un `autoriza` armado en el navegador), antes de abrir el cambio.
   let autoriza = null
-  if (c.modo === 'sin_ticket' || c.desestimar || c.bonificar) {
+  if (c.modo === 'sin_ticket' || c.desestimar || c.bonificar || c.fueraDePlazo) {
     const a = await autorizarConPin({ marca, persona: c.pin.persona, pin: c.pin.pin }, { conMotor })
     if (!a.autoriza) return { status: a.status || 403, error: a.error || 'PIN incorrecto' }
     autoriza = a.autoriza
@@ -1237,7 +1308,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
     // La venta que se cambia manda la MARCA y el `prueba` del cambio (el motor ⛔ cambia una de prueba con uno real ni
     // al revés, ni entre marcas). Stunned vive en la base de Zattia con marca `stunned`: mandar la de la Caja daba OTRA_MARCA.
     // El suelto es de la línea de sus productos, permitido si esa línea cortó, y REAL (`prueba: false`): ⛔ una llave.
-    let marcaVenta, prueba, devueltas, diferencia, original_gn = null
+    let marcaVenta, prueba, devueltas, diferencia, original_gn = null, fechaGn = null
     if (c.modo === 'erp') {
       const [orig] = (await db.query('select prueba, marca, origen, gn_sale_id from venta where id = $1', [c.ventaId])).rows
       marcaVenta = orig ? orig.marca : marca
@@ -1298,6 +1369,7 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
           devueltas.push({ product_id: d.product_id, size_id: d.size_id, sku: l.sku, cantidad: d.cantidad, precio: l.precio })
           lineasDevueltas.push(l.linea)
         }
+        fechaGn = g.venta.fecha
         original_gn = { sale_id: g.venta.id, numero: g.venta.numero, fecha: g.venta.fecha, lineas: g.lineas.map((l) => ({ product_id: l.product_id, size_id: l.size_id, cantidad: l.cantidad })) }
       } else {
         const skus = await skusDeVariantes(sb, c.devueltas)
@@ -1310,6 +1382,20 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       marcaVenta = m.marca
       prueba = false
       diferencia = diferenciaDeCambioSuelto({ devueltas, nuevas: c.nuevas })
+    }
+    if (c.modo === 'erp' || c.modo === 'varias') {
+      const yaCambiada = await frenoDeLaCopia(db, c.devueltas, c.id)
+      if (yaCambiada) return { status: 409, error: yaCambiada }
+    }
+    // ⏳ Más de 30 días desde la venta: sólo con el PIN de la encargada (Bruno 24-dic). La falla tiene su propio plazo y el que se retira en
+    // el local se pidió en término.
+    let plazo = null
+    if (c.modo !== 'sin_ticket' && !c.fallaId && !c.cambioId && !prueba) {
+      const fechas = c.modo === 'gn' ? [fechaGn] : (await db.query('select distinct v.ocurrida_en as fecha from venta v join venta_linea l on l.venta_id = v.id where l.id = any($1::uuid[])', [c.devueltas.map((d) => d.linea_id)])).rows.map((x) => x.fecha)
+      if (fechas.some((f) => ventaFueraDePlazo(f))) {
+        if (!autoriza) return { status: 409, error: 'Pasaron más de 30 días: necesita el PIN de la encargada.' }
+        plazo = { autoriza: autoriza.usuario }
+      }
     }
     // 🩱 Lo que se lleva de una bikini (Bruno 21/22-nov): la bikini entera y a su precio, o la parte que vuelve sola en OTRO talle, a
     // lo que vale la parte. Lo que vuelve lo frena el motor (`CONJUNTO_INCOMPLETO`). Sin poder leer las bikinis, un cambio que se
@@ -1407,17 +1493,20 @@ export async function cambiarVentaPropia({ marca, body, usuario }) {
       }
       cobrado = { ...cobrado, pagos: cobrado.pagos.map((p) => (p.cuenta === 'saldo' ? { ...p, cuenta: cs.id } : p)) }
     }
+    // «ERP sin CG» (Bruno, 10-nov), como la venta: va al final, con la cuenta real de «Cambiar cuenta» ya puesta.
+    cobrado = { ...cobrado, pagos: pagosSinCajaGerencia(cobrado.pagos, reglas) }
     const r = await registrarCambio(db, {
       origen: 'caja', origen_ref: c.id, marca: marcaVenta, usuario: usuario || 'erp', prueba, deposito: 'local',
       ...(c.modo === 'erp' ? { venta_original_id: c.ventaId } : {}),
       ...(c.fallaId ? { falla_id: c.fallaId } : {}),
       ...(c.cambioId ? { cambio_retiro_id: c.cambioId } : {}),
       ...(original_gn ? { original_gn } : {}),
-      ...(autoriza ? { autoriza } : {}),
+      // El PIN pedido sólo por el plazo ⛔ autoriza otra cosa en el motor (vender sin stock).
+      ...(autoriza && (c.modo === 'sin_ticket' || c.desestimar || c.bonificar) ? { autoriza } : {}),
       ...(c.desestimar ? { devolucion: { forma: 'desestima' } } : {}),
       devueltas, nuevas: c.nuevas, pagos: cobrado.pagos,
       ...(c.cliente ? { cliente: c.cliente } : {}),
-      ...(mp || conjuntosNuevos.length || bonificacion ? { detalle: { ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}), ...(bonificacion ? { bonificacion } : {}) } } : {}),
+      ...(mp || conjuntosNuevos.length || bonificacion || plazo ? { detalle: { ...(plazo ? { fuera_de_plazo: plazo } : {}), ...(mp ? { mp } : {}), ...(conjuntosNuevos.length ? { conjuntos: conjuntosNuevos } : {}), ...(bonificacion ? { bonificacion } : {}) } } : {}),
     })
     if (!r.ok) return errorDelMotor(r)
     const alerta = mp && (mp.cruce === 'comprobante' || mp.cruce === 'otra_cuenta') && !r.ya_existia
@@ -3064,8 +3153,9 @@ export default async function handler(req, res) {
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conDev = veDevolucion(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cambiosEnvio, fallasEnvio, devoluciones] = await Promise.all([extraDeVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
+      const [r, cierre, cambiosEnvio, fallasEnvio, devoluciones] = await Promise.all([extraDeVenta({ marca, id }), cierreDeLaVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
         conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined, conDev ? devolucionesDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined])
+      if (cierre && !r.status) r.cierre = cierre
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       if (devoluciones && !r.status) r.devoluciones = devoluciones
@@ -3082,7 +3172,7 @@ export default async function handler(req, res) {
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'ventas') {
-      const r = await buscarVentas({ marca: String(req.query.marca || ''), q: req.query.q, desde: req.query.desde, hasta: req.query.hasta, propias: req.query.propias === '1' })
+      const r = await buscarVentas({ marca: String(req.query.marca || ''), q: req.query.q, desde: req.query.desde, hasta: req.query.hasta, propias: req.query.propias === '1', conOrden: req.query.orden === '1' })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 
@@ -3212,13 +3302,13 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error, ...(r.codigo ? { codigo: r.codigo } : {}) } : r)
     }
     if (body.accion === 'anular') {
-      const r = await anularVentaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      const r = await cancelarConCaja({ marca: String(body.marca || ''), body, perfil }, (enCaja) => anularVentaPropia({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, enCaja }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     // «Cancelar» con motivo (Bruno 14-dic): la anulación de arriba + el ajuste «Sin stock», la alerta y la devolución pendiente.
     if (body.accion === 'cancelar') {
       if (!MARCAS.includes(String(body.marca || ''))) return res.status(400).json({ error: 'Marca inválida' })
-      const r = await cancelarVentaPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor, anular: anularVentaPropia })
+      const r = await cancelarConCaja({ marca: String(body.marca), body, perfil }, (enCaja) => cancelarVentaPropia({ marca: String(body.marca), body, usuario: perfil.name || perfil.user || null }, { conMotor, anular: (x) => anularVentaPropia({ ...x, enCaja }) }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'registrar-devolucion') {
@@ -3227,7 +3317,7 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio') {
-      const r = await corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, String(body.marca || ''), 'corregir-monto', aprobaciones, guardados) })
+      const r = await conAjusteDeCaja({ marca: String(body.marca || ''), ventaId: body.ventaId, perfil }, () => corregirMedioErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, String(body.marca || ''), 'corregir-monto', aprobaciones, guardados) }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-medio-pago') {
@@ -3235,12 +3325,12 @@ export default async function handler(req, res) {
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-monto') {
-      const r = await corregirMontoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null })
+      const r = await conAjusteDeCaja({ marca: String(body.marca || ''), ventaId: body.ventaId, perfil }, () => corregirMontoErp({ marca: String(body.marca || ''), body, usuario: perfil.name || perfil.user || null }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-cobro-cambio') {
       const marcaC = String(body.marca || '')
-      const r = await corregirCobroCambioErp({ marca: marcaC, body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, marcaC, 'corregir-monto', aprobaciones, guardados) }, { conMotor })
+      const r = await conAjusteDeCaja({ marca: marcaC, ventaId: body.ventaId, perfil }, () => corregirCobroCambioErp({ marca: marcaC, body, usuario: perfil.name || perfil.user || null, sinPin: puedeErp(perfil, marcaC, 'corregir-monto', aprobaciones, guardados) }, { conMotor }))
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
     if (body.accion === 'corregir-descuento') {

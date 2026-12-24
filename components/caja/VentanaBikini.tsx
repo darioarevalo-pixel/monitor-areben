@@ -50,7 +50,10 @@ function Marco({ e, onCerrar, escaneada, delLector = true, falta, children }: { 
   )
 }
 
+/** Elegir a mano es un paso más (Bruno 24-dic: «para que intenten escanearlo siempre»): los talles aparecen recién con el botón. */
 function Talles({ children, cuantos }: { children: ReactNode; cuantos: number }) {
+  const [aMano, setAMano] = useState(false)
+  if (!aMano) return <Button variant="ghost" onClick={() => setAMano(true)} style={{ justifySelf: 'start' }}>Elegir talle a mano</Button>
   return (
     <div style={{ display: 'grid', gap: space[2] }}>
       <div style={{ color: color.mut, fontSize: font.md }}>Elegir talle</div>
@@ -121,13 +124,15 @@ export function VentanaCambio({ c, e, onListo }: { c: Cambio; e: Escaner; onList
 
 /** El talle que volvió de verdad, aunque el ticket diga otro (Bruno 19-dic): uno por unidad, y «Ticket S» cuando ⛔ coincide. */
 export function TalleQueVuelve({ c, d, fijo = false }: { c: Cambio; d: Devuelta; fijo?: boolean }) {
+  const [aMano, setAMano] = useState(false)
   const l = c.vendidas.find((x) => x.clave === d.vendida)
   if (!l || !c.conTalleLibre(l)) return null
   const talles = c.tallesDe(d.productId)
   const lista = talles.some((t) => t.size_id === l.sizeId) ? talles : [{ size_id: l.sizeId, talle: l.talle }, ...talles]
   return (
     <>
-      {!fijo && Array.from({ length: d.cantidad }, (_, i) => (
+      {!fijo && !aMano && <Button size="sm" variant="ghost" onClick={() => setAMano(true)}>Cambiar talle</Button>}
+      {!fijo && aMano && Array.from({ length: d.cantidad }, (_, i) => (
         <Select key={i} aria-label={`Talle de ${d.nombre}`} value={String(d.sizeId)} onChange={(ev) => { try { c.corregirTalle(d.clave, Number(ev.target.value)); c.setError(null) } catch (x) { c.setError(x instanceof Error ? x.message : 'No se pudo.') } }} style={{ width: 'auto', height: 32 }}>
           {lista.map((t) => <option key={t.size_id} value={t.size_id}>Talle {t.talle}</option>)}
         </Select>

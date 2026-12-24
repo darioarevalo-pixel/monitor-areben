@@ -4,19 +4,75 @@
  * «Ayuda / problemas» (Bruno, 12-oct): un botón fijo abajo a la derecha, en todo el monitor, para dejar
  * registrado algo que falta mejorar o un problema que pasó. La sección y la URL se guardan solas; el
  * autor, el servidor (de la sesión). Un admin ve la lista en el mismo botón y los marca resueltos.
+ * Bruno, 24-dic-2026: ⛔ se veía (dos personas pidieron el botón en la Caja, y ya estaba) ⇒ oscuro y con signo, redondo (Bruno, mismo día: «un boton unico en vez del texto»): el texto sale al pasar el mouse;
+ * y quien reporta un problema elige la gravedad, que ordena la lista.
  * En el POS va abajo a la IZQUIERDA: a la derecha está «Continuar al cobro».
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
-import { Badge, Button, Field, Modal, Notice, color, font, radius, space, weight } from '@/components/ui'
-import { crearReporte, leerReportes, marcarReporte, type Reporte, type TipoReporte } from '@/lib/reportes/cliente'
+import { Badge, Button, Field, Modal, Notice, color, font, radius, space, toneSolid, toneTokens, weight, type Tone } from '@/components/ui'
+import { cambiarGravedad, crearReporte, leerReportes, marcarReporte, type Gravedad, type Reporte, type TipoReporte } from '@/lib/reportes/cliente'
+import { GRAVEDADES, ordenarReportes } from '@/lib/reportes/core.core.js'
 import { lugarDelReporte, lugarParaMostrar } from '@/lib/reportes/lugar'
 
 const fechaCorta = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
 
+const TONO = (g: { tono: string }) => g.tono as Tone
+
+/** Las tres gravedades, para elegir una. Con su explicación: sin ella, todo es urgente. */
+function ElegirGravedad({ valor, onChange }: { valor: Gravedad | null; onChange: (g: Gravedad) => void }) {
+  return (
+    <div role="group" aria-label="Gravedad" style={{ display: 'grid', gap: space[1.5] }}>
+      <b style={{ fontSize: font.sm, color: color.ink2 }}>Gravedad</b>
+      <div style={{ display: 'grid', gap: space[2], gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        {GRAVEDADES.map((g) => {
+          const puesta = valor === g.v
+          const t = toneTokens[TONO(g)]
+          return (
+            <button
+              key={g.v}
+              type="button"
+              aria-pressed={puesta}
+              onClick={() => onChange(g.v as Gravedad)}
+              style={{
+                height: 'auto', fontFamily: 'inherit', display: 'grid', gap: space[0.5], alignContent: 'start', textAlign: 'left', padding: space[3], cursor: 'pointer', borderRadius: radius.md,
+                border: `1px solid ${puesta ? t.fg : color.line2}`, boxShadow: puesta ? `inset 0 0 0 1px ${t.fg}` : 'none', background: puesta ? t.bg : color.surface,
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: space[1.5], fontSize: font.base, fontWeight: weight.semibold, color: color.ink }}>
+                <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: toneSolid[TONO(g)], flex: 'none' }} />
+                {g.txt}
+              </span>
+              <span style={{ fontSize: font.sm, color: color.mut }}>{g.ayuda}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** La gravedad de un reporte de la lista: con su color, y un admin la cambia ahí mismo (los de antes ⛔ tienen). */
+function SelectorGravedad({ r, onChange }: { r: Reporte; onChange: (g: Gravedad | null) => void }) {
+  const g = GRAVEDADES.find((x) => x.v === r.gravedad)
+  const t = toneTokens[g ? TONO(g) : 'neutral']
+  return (
+    <select
+      aria-label="Gravedad"
+      value={r.gravedad ?? ''}
+      onChange={(e) => onChange((e.target.value || null) as Gravedad | null)}
+      style={{ height: 30, padding: `0 ${space[2]}px`, borderRadius: radius.md, border: `1px solid ${g ? t.border : color.line2}`, background: g ? t.bg : color.surface, color: g ? t.fg : color.mut, font: 'inherit', fontSize: font.sm, fontWeight: g ? weight.semibold : weight.normal, cursor: 'pointer' }}
+    >
+      <option value="">Sin gravedad</option>
+      {GRAVEDADES.map((x) => <option key={x.v} value={x.v}>{x.txt}</option>)}
+    </select>
+  )
+}
+
 export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: string | null; admin: boolean; lado?: 'derecha' | 'izquierda' }) {
   const [abierto, setAbierto] = useState(false)
   const [tipo, setTipo] = useState<TipoReporte>('problema')
+  const [gravedad, setGravedad] = useState<Gravedad | null>(null)
   const [texto, setTexto] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [msg, setMsg] = useState<{ tono: 'success' | 'danger'; texto: string } | null>(null)
@@ -39,8 +95,9 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
     setMsg(null)
     try {
       // La pantalla abierta dice dónde está (el ERP: la pestaña y la venta); si no dijo nada, la sección del monitor.
-      await crearReporte({ tipo, texto, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
+      await crearReporte({ tipo, texto, gravedad: tipo === 'problema' ? gravedad : null, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
       setTexto('')
+      setGravedad(null)
       setMsg({ tono: 'success', texto: 'Guardado. Queda registrado para revisarlo.' })
       if (admin) setLista(await leerReportes())
     } catch (e) {
@@ -59,6 +116,16 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
     }
   }
 
+  async function gravar(r: Reporte, g: Gravedad | null) {
+    try {
+      const { reporte } = await cambiarGravedad(r.id, g)
+      setLista((l) => (l ?? []).map((x) => (x.id === reporte.id ? reporte : x)))
+    } catch (e) {
+      setErrLista((e as Error).message)
+    }
+  }
+
+  const ordenados = useMemo(() => ordenarReportes(lista ?? []), [lista])
   const abiertos = (lista ?? []).filter((r) => r.estado === 'abierto')
   return (
     <>
@@ -69,6 +136,7 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
           setMsg(null)
         }}
         title="Reportar un problema o proponer una mejora"
+        aria-label="Reportar un problema"
         // `mo-boton-reportes`: en el ERP del celular sube arriba de la barra de abajo (globals.css § erp).
         className="mo-boton-reportes"
         style={{
@@ -78,19 +146,24 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
           // Debajo de las ventanas (`.mo-backdrop`, z 200): en el celular tapaba el botón de guardar de
           // «Nueva tarea» (Darío, 20-oct). Con una ventana abierta queda atrás del velo, como el resto.
           zIndex: 150,
-          height: 'auto',
-          padding: `${space[2]}px ${space[3]}px`,
+          height: 48,
+          minWidth: 48,
+          fontFamily: 'inherit',
+          display: 'inline-flex',
+          alignItems: 'center',
+          padding: '0 9px',
           borderRadius: radius.pill,
-          border: `1px solid ${color.line2}`,
-          background: color.surface,
-          color: color.ink2,
-          fontSize: font.sm,
+          border: `1px solid ${color.surface}`,
+          background: color.ink,
+          color: color.surface,
+          fontSize: font.base,
           fontWeight: weight.semibold,
-          boxShadow: '0 2px 8px rgba(0,0,0,.12)',
+          boxShadow: '0 4px 14px rgba(0,0,0,.28)',
           cursor: 'pointer',
         }}
       >
-        Reportar un problema
+        <span aria-hidden style={{ width: 28, height: 28, flex: 'none', borderRadius: '50%', background: color.danger, fontSize: font.lg, display: 'grid', placeItems: 'center', fontWeight: weight.heavy, lineHeight: 1 }}>!</span>
+        <span className="mo-boton-reportes-texto">Reportar un problema</span>
       </button>
       {abierto && (
         <Modal abierto onCerrar={() => setAbierto(false)} titulo="Reportar un problema" ancho={admin ? 'xl' : undefined}>
@@ -112,9 +185,10 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                 data-foco
               />
             </Field>
+            {tipo === 'problema' && <ElegirGravedad valor={gravedad} onChange={setGravedad} />}
             <span style={{ fontSize: font.sm, color: color.mut }}>Se guarda con tu usuario y la pantalla en la que estás.</span>
             <div>
-              <Button tone="brand" variant="solid" loading={guardando} disabled={!texto.trim()} onClick={guardar}>
+              <Button tone="brand" variant="solid" loading={guardando} disabled={!texto.trim() || (tipo === 'problema' && !gravedad)} onClick={guardar}>
                 Guardar
               </Button>
             </div>
@@ -125,14 +199,23 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                 {errLista && <Notice tone="danger">{errLista}</Notice>}
                 {!lista && !errLista && <span style={{ fontSize: font.sm, color: color.mut }}>Leyendo…</span>}
                 {lista && lista.length === 0 && <span style={{ fontSize: font.sm, color: color.mut }}>Reportes: ninguno.</span>}
-                {(lista ?? []).map((r) => (
+                {abiertos.length > 0 && (
+                  <div style={{ display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
+                    {GRAVEDADES.map((g) => (
+                      <Badge key={g.v} tone={TONO(g)}>{g.txt} · {abiertos.filter((r) => r.gravedad === g.v).length}</Badge>
+                    ))}
+                    <Badge>Sin gravedad · {abiertos.filter((r) => !r.gravedad).length}</Badge>
+                  </div>
+                )}
+                {ordenados.map((r) => (
                   <div key={r.id} style={{ display: 'grid', gap: space[0.5], padding: space[2], border: `1px solid ${color.line}`, borderRadius: radius.md, opacity: r.estado === 'resuelto' ? 0.6 : 1 }}>
                     <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap', fontSize: font.sm }}>
-                      <Badge tone={r.tipo === 'problema' ? 'danger' : 'warning'}>{r.tipo === 'problema' ? 'Problema' : 'Mejora'}</Badge>
+                      <Badge>{r.tipo === 'problema' ? 'Problema' : 'Mejora'}</Badge>
                       <b>{r.autor}</b>
                       <span style={{ color: color.mut }}>{fechaCorta(r.creado_en)}</span>
                       {lugarParaMostrar(r.seccion, r.url) && <span style={{ color: color.mut }} title={r.url ?? undefined}>· {lugarParaMostrar(r.seccion, r.url)}</span>}
                       <span style={{ flex: 1 }} />
+                      <SelectorGravedad r={r} onChange={(g) => gravar(r, g)} />
                       <Button size="sm" variant="ghost" onClick={() => marcar(r)}>
                         {r.estado === 'abierto' ? 'Marcar resuelto' : 'Reabrir'}
                       </Button>

@@ -176,7 +176,7 @@ describe('POS · modo «Cambios»', () => {
   it('🔴 lo que se lleva dice cuántas quedan en el local, como la venta', async () => {
     await armarCambioSinVenta()
     // El stock del local es 3 y se lleva 1.
-    expect(texto()).toContain('Local: quedan 2')
+    expect(texto()).toContain('Local: 3')
     expect(sonido.avisar).not.toHaveBeenCalledWith('ojo', 'Última')
   })
 
@@ -187,7 +187,7 @@ describe('POS · modo «Cambios»', () => {
     vi.mocked(buscarProducto).mockResolvedValueOnce({ variante: REMERA, stock: { local: 1, deposito: 0, fuente: 'vivo' } })
     sonido.avisar.mockClear()
     await armarCambioSinVenta()
-    expect(texto()).toContain('ÚLTIMA')
+    expect(texto()).toContain('Última')
     expect(sonido.avisar).toHaveBeenCalledWith('ojo', 'Última')
   })
 

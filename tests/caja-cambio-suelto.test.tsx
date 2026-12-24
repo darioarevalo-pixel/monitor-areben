@@ -28,7 +28,7 @@ const REMERA = { product_id: 7, size_id: 3, product_name: 'Remera', size_name: '
 const JEAN = { product_id: 9, size_id: 4, product_name: 'Jean', size_name: '40', sku: 'ZAT-JEAN-40', barcode: null }
 const OTRA_STU = { product_id: 8, size_id: 3, product_name: 'Buzo', size_name: 'M', sku: 'STU-BUZ-M', barcode: null }
 const GN = {
-  venta: { id: '30930', numero: '30930', fecha: '2026-09-01T12:00:00Z', cliente: 'Ana', prueba: true },
+  venta: { id: '30930', numero: '30930', fecha: new Date().toISOString(), cliente: 'Ana', prueba: true },
   lineas: [{ product_id: 7, size_id: 3, sku: 'STU-REM-M', nombre: 'Remera', talle: 'M', cantidad: 2, precio: 15000, cambiado: 0, linea: 'stunned' }],
 }
 

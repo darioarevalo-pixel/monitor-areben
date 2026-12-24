@@ -82,6 +82,37 @@ export const ESTILO_MEDIO: Record<Medio, { icono: 'efectivo' | 'transferencia' |
   credito: { icono: 'tarjeta', fondo: 'var(--mo-pink-bg)', tinta: 'var(--mo-pink)' },
 }
 
+/** La tarjeta de una forma de pago: la MISMA en el cobro de la venta y en el del cambio (Bruno 24-dic). `children`: su cuenta, su % y sus avisos. */
+export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, children }: { medio: Medio; activa: boolean; apagada: boolean; monto: string; title?: string; onElegir: () => void; children?: React.ReactNode }) {
+  const estilo = ESTILO_MEDIO[medio]
+  return (
+    <button
+      type="button"
+      onClick={onElegir}
+      aria-pressed={activa}
+      disabled={apagada}
+      title={title}
+      className="caja-tarjeta"
+      style={{
+        height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: space[3], borderRadius: radius.lg,
+        border: `2px solid ${activa ? color.success : color.line}`,
+        background: activa ? color.successBg : apagada ? color.bg : color.surface,
+        cursor: apagada ? 'not-allowed' : 'pointer',
+        opacity: apagada ? 0.5 : 1,
+      }}
+    >
+      <span style={{ display: 'grid', placeItems: 'center', width: 40, height: 40, borderRadius: radius.md, background: estilo.fondo, color: estilo.tinta, flexShrink: 0 }}>
+        <Icono nombre={estilo.icono} size={22} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: space[0.5] }}>
+        <span style={{ fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{NOMBRE_MEDIO[medio]}</span>
+        {children}
+      </span>
+      <span style={{ fontSize: font.lg, fontWeight: weight.bold, color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{monto}</span>
+    </button>
+  )
+}
+
 
 /** Las cuatro formas de pago que ve la cajera, en el orden del mostrador. */
 export const MEDIOS: Medio[] = ['efectivo', 'transferencia', 'debito', 'credito']
@@ -458,8 +489,24 @@ export function FilaRenglon({
   feria = false,
   promos = null,
   tactil = false,
+  modo = 'venta',
+  extra = null,
+  cantidadFija = false,
+  precioFijo = false,
+  trabajando = false,
 }: {
   r: Renglon
+  /**
+   * El MISMO renglón en todos los estados del POS (Bruno 24-dic: «todo igual que una venta comun, con la foto del producto, el stock»):
+   * `lleva` = lo que se lleva en un cambio (sin descuento a mano: el cambio ⛔ lo tiene) · `devuelve` = lo que vuelve (resta, sin stock) ·
+   * `falla` = $0, sin precio ni descuento.
+   */
+  modo?: 'venta' | 'lleva' | 'devuelve' | 'falla'
+  /** Lo propio del estado (talle que volvió, escaneado, aviso), al lado de la cantidad. */
+  extra?: React.ReactNode
+  cantidadFija?: boolean
+  precioFijo?: boolean
+  trabajando?: boolean
   /** Vista de celular: los botones de cantidad y la cruz de 40 px (el pulgar), ⛔ los 28 de la PC. */
   tactil?: boolean
   /** Las promos que le tocaron a esta prenda (W5), o null. Las aplica `aplicarPromos`, ⛔ la cajera. */
@@ -472,7 +519,8 @@ export function FilaRenglon({
   onRebaja: (rb: Rebaja | null) => void
   /** Lo que queda del renglón después de su descuento (null si ⛔ se puede calcular). */
   importe: number | null
-  onSacar: () => void
+  /** Sin esto, sin cruz. */
+  onSacar?: () => void
   /** La prenda está en un pedido web sin armar (W1). */
   avisoWeb: { tipo: 'separada' | 'reponer' | 'sin_stock'; texto: string } | null
   /** Los pedidos web todavía ⛔ llegaron: sin esto, «sin aviso» parece «en ningún pedido». */
@@ -484,7 +532,7 @@ export function FilaRenglon({
   // Con descuento a mano: el de lista tachado y el que queda al lado (Bruno, 5-oct).
   const conRebaja = (!!r.rebaja || !!promos?.length) && importe != null && lista != null && lista - importe > 0.004
   const paso = (delta: number, etiqueta: string, signo: string) => (
-    <button type="button" onClick={() => onCantidad(r.cantidad + delta)} aria-label={etiqueta} style={{ height: tactil ? 40 : 28, width: tactil ? 40 : 28, display: 'grid', placeItems: 'center', border: 0, background: 'transparent', color: color.ink2, fontSize: font.lg, cursor: 'pointer' }}>
+    <button type="button" disabled={trabajando} onClick={() => onCantidad(r.cantidad + delta)} aria-label={etiqueta} style={{ height: tactil ? 40 : 28, width: tactil ? 40 : 28, display: 'grid', placeItems: 'center', border: 0, background: 'transparent', color: color.ink2, fontSize: font.lg, cursor: 'pointer' }}>
       {signo}
     </button>
   )
@@ -504,11 +552,12 @@ export function FilaRenglon({
       </div>
       <div style={{ gridRow: 'span 2', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
         {conRebaja && <s style={{ display: 'block', color: color.mut2, fontSize: font.xs }}>{plata(lista as number)}</s>}
-        <b style={{ fontSize: font.md, color: conRebaja ? color.successInk : color.ink }}>{importe != null ? plata(importe) : lista != null ? plata(lista) : '—'}</b>
+        <b style={{ fontSize: font.md, color: modo === 'devuelve' ? color.danger : conRebaja ? color.successInk : color.ink }}>{modo === 'devuelve' ? '−' : ''}{importe != null ? plata(importe) : lista != null ? plata(lista) : '—'}</b>
       </div>
-      <button
+      {!onSacar ? <span style={{ gridRow: 'span 2' }} /> : <button
         type="button"
         onClick={onSacar}
+        disabled={trabajando}
         className="caja-sacar"
         aria-label={r.conjunto ? `Sacar ${r.conjunto.nombre} del pedido (las dos partes)` : `Sacar ${r.variante.product_name} · ${r.variante.size_name} del pedido`}
         title={r.conjunto ? 'Sacar la bikini del pedido (las dos partes)' : 'Sacar del pedido'}
@@ -516,15 +565,14 @@ export function FilaRenglon({
         style={{ gridRow: 'span 2', alignSelf: 'start', height: tactil ? 40 : 24, width: tactil ? 40 : 24, display: 'grid', placeItems: 'center', border: 0, background: 'transparent', borderRadius: radius.md, color: color.danger, cursor: 'pointer', padding: 0 }}
       >
         <Icono nombre="cruz" size={16} />
-      </button>
+      </button>}
       <div style={{ display: 'flex', gap: space[1.5], alignItems: 'center', flexWrap: 'wrap', fontSize: font.xs, color: color.mut, minWidth: 0 }}>
         <span style={{ fontSize: font.sm }}>{r.variante.size_name}</span>
         {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
-        <span>·</span>
-        <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
+        {modo !== 'devuelve' && <>
         {/* En el local «depósito» es el de atrás de la percha, que ya está en `local`. El Depósito de GN
             (18210) ⛔ vende desde la caja: sólo repone. Bruno 8-dic: «Depósito: N» (⛔ «Para reponer»). */}
-        <span>· Depósito: {r.stock.deposito}</span>
+        <StockDelLocal stock={r.stock} cantidad={r.cantidad} conDeposito />
         {/* 🔑 Ubicaciones depósito: dónde buscarla atrás. Va EN EL RENGLÓN porque la mayoría se escanea y
             ⛔ pasa por la búsqueda (Bruno, 5-oct). Sin estante ⛔ se dice nada: está todo en percha. */}
         {!!r.stock.atras?.length && (
@@ -534,6 +582,7 @@ export function FilaRenglon({
           </span>
         )}
         {r.stock.fuente === 'espejo' && <span title={r.stock.motivo}>· Stock de anoche (Gestión Nube sin respuesta)</span>}
+        </>}
       </div>
       {/* B5 (Bruno, 11-oct): cambiar el precio es libre, pero se ve (y queda en la venta). */}
       {((r.precioLista != null && r.precio != null && Math.abs(r.precioLista - r.precio) > 0.004) || mirandoWeb || avisoWeb) && (
@@ -545,30 +594,32 @@ export function FilaRenglon({
         </div>
       )}
       {/* Los controles van a lo ancho del renglón: con el precio editable ⛔ entran debajo del nombre. */}
-      <div style={{ gridColumn: '1 / -1', display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'nowrap' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', height: tactil ? 44 : 28, border: `1px solid ${color.line2}`, borderRadius: radius.md, background: color.surface, flexShrink: 0 }}>
+      <div style={{ gridColumn: '1 / -1', display: 'flex', gap: space[2], alignItems: 'center', flexWrap: extra ? 'wrap' : 'nowrap' }}>
+        {cantidadFija ? <span style={{ fontSize: font.sm, color: color.mut }}>×{r.cantidad}</span> : <div style={{ display: 'inline-flex', alignItems: 'center', height: tactil ? 44 : 28, border: `1px solid ${color.line2}`, borderRadius: radius.md, background: color.surface, flexShrink: 0 }}>
           {paso(-1, 'Una menos', '−')}
           <span style={{ minWidth: 28, textAlign: 'center', fontWeight: weight.semibold, fontSize: font.base, fontVariantNumeric: 'tabular-nums' }}>{r.cantidad}</span>
           {paso(1, 'Una más', '+')}
-        </div>
-        <Input
+        </div>}
+        {modo !== 'falla' && !(modo === 'devuelve' && precioFijo) && <Input
           inputMode="decimal"
           autoComplete="off"
           value={texto ?? (r.precio != null ? String(r.precio) : '')}
           invalid={!(r.precio && r.precio > 0)}
           // La parte de una bikini va al precio de TN de la bikini (el servidor lo exige): se hace un descuento, ⛔ se cambia.
-          readOnly={!!r.conjunto}
+          readOnly={!!r.conjunto || precioFijo}
           title={r.conjunto ? 'El precio de la bikini es el de Tienda Nube: para rebajarla, un descuento.' : undefined}
-          placeholder={cargandoPrecios ? 'cargando…' : 'precio'}
-          onChange={(e) => setTexto(e.target.value)}
+          placeholder={modo === 'devuelve' ? 'Lo que pagó' : cargandoPrecios ? 'cargando…' : 'precio'}
+          // En el cambio el precio vale mientras se escribe: el botón del pie depende de él y ⛔ puede esperar a que se salga del campo.
+          onChange={(e) => { setTexto(e.target.value); if (modo !== 'venta') onPrecio(aNumero(e.target.value)) }}
           onBlur={() => {
             if (texto != null) onPrecio(aNumero(texto))
             setTexto(null)
           }}
           style={{ width: tactil ? 96 : 84, height: tactil ? 44 : 28, textAlign: 'right', color: color.brand, fontWeight: weight.semibold, fontSize: font.base }}
-          aria-label="Precio"
-        />
-        <CampoRebaja valor={r.rebaja ?? null} onCambio={onRebaja} chico />
+          aria-label={modo === 'devuelve' ? 'Lo que pagó' : 'Precio'}
+        />}
+        {modo === 'venta' && <CampoRebaja valor={r.rebaja ?? null} onCambio={onRebaja} chico />}
+        {extra}
       </div>
     </div>
   )
@@ -645,9 +696,7 @@ export function FilaBikini({
             <div key={claveDeRenglon(r)} style={{ display: 'flex', gap: space[1.5], alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
               <span style={{ fontSize: font.sm }}>{[parteDe(r.variante.product_name), r.variante.size_name].filter(Boolean).join(' ')}</span>
               {(r.variante.sku ?? r.variante.barcode) && <span style={{ color: color.mut2 }}>· {r.variante.sku ?? r.variante.barcode}</span>}
-              <span>·</span>
-              <StockDelLocal stock={r.stock} cantidad={r.cantidad} />
-              <span>· Depósito: {r.stock.deposito}</span>
+              <StockDelLocal stock={r.stock} cantidad={r.cantidad} conDeposito />
               {!!r.stock.atras?.length && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: weight.semibold, color: color.brand, background: color.brandBg, border: `1px solid ${color.brandBorder}`, padding: '0 6px', borderRadius: radius.pill }}>
                   <Icono nombre="ubicaciones" size={12} />
@@ -835,14 +884,18 @@ export function ResumenCobro({ c, nombreCuenta }: { c: { subtotal: number; aVent
  * pendiente. «Agregar otra venta» va en el mismo panel.
  */
 /**
- * Lo que queda en el local con lo que ya está en el pedido: «quedan N», «ÚLTIMA» o sin stock. Lo usan el renglón de la venta, las partes
- * de la bikini y lo que se lleva en un cambio (Bruno 30-nov: el cambio ⛔ decía «última unidad» como la venta).
+ * El stock del Local, en corto (Bruno 24-dic, #90c8226e: «textos lo más cortos posibles»): «Local: 3» es el stock REAL, ⛔ lo que queda
+ * después de cobrar; «Última» si con lo del pedido se termina y «Sin stock» si ⛔ alcanza. Lo usan el renglón de la venta, las partes de la
+ * bikini y lo que se lleva en un cambio, que va sin el Depósito.
  */
-export function StockDelLocal({ stock, cantidad }: { stock: Stock; cantidad: number }) {
+export function StockDelLocal({ stock, cantidad, conDeposito }: { stock: Stock; cantidad: number; conDeposito?: boolean }) {
   const quedan = stock.local - cantidad
-  if (quedan < 0) return <Badge tone="danger">Local: sin stock en {stock.fuente === 'erp' ? 'Areben Gestión' : 'Gestión Nube'}</Badge>
-  if (quedan === 0) return <Badge tone="warning">ÚLTIMA</Badge>
-  return <span>Local: quedan {quedan}</span>
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: space[1.5], whiteSpace: 'nowrap' }}>
+      {quedan < 0 ? <Badge tone="danger">Sin stock</Badge> : quedan === 0 ? <Badge tone="warning">Última</Badge> : <span>Local: {stock.local}</span>}
+      {conDeposito && <span>· Depósito: {stock.deposito}</span>}
+    </span>
+  )
 }
 
 export function UltimaVenta({
@@ -966,7 +1019,7 @@ export function PedidosWebSinArmar({ datos, error }: { datos: PedidosWeb | null;
           style={{ height: 'auto', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', fontSize: font.base }}
         >
           <b>
-            {abierto ? '▾' : '▸'} {n === 1 ? '1 pedido web sin armar' : `${n} pedidos web sin armar`}
+            {abierto ? '▾' : '▸'} {n === 1 ? '1 pedido web sin preparar' : `${n} pedidos web sin preparar`}
           </b>
           {sinPagar > 0 && <span> ({sinPagar === n ? (n === 1 ? 'sin pagar' : 'todos sin pagar') : `${sinPagar} sin pagar`})</span>}
           {n > 0 && <span> · el más viejo {hace(datos.pedidos[0].horas)}</span>}

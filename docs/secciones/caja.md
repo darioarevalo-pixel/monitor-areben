@@ -423,15 +423,15 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 - ⚠️ `cancelada` = esperaba y ⛔ llegó. Cancelar una que ya cruzó ⇒ 409. Hay que volver a escanear.
 - 🔑 **Pedidos web sin armar (v2, W1)** (`lib/caja/pedidos-web.core.js`, `action=pedidos-web`): los de
   TN **POR EMPAQUETAR** (`envio_estado === 'unpacked'`), pagados o **sin pagar** («a convenir»: paga al
-  retirar), éstos marcados aparte —«(sin pagar)», y «Reservada» si todos lo son— (Bruno, 4-oct). ⛔ «pagada + abierta»: medido el 4-oct,
+  retirar), éstos marcados aparte —«(sin pagar)»— (Bruno, 4-oct). ⛔ «pagada + abierta»: medido el 4-oct,
   daba 34 y 28 ya estaban empaquetadas esperando retiro. Se leen del audit de bdi-catalogo en 3 tramos
   de 3 días (corta en 200 por pedido) y lo que ⛔ llegó se dice. Caché de 60 s por instancia.
 - 🔴 **Desde el corte, lo SIN PREPARAR ⛔ bajó del libro** (es reserva; Bruno 16-nov: la funda baja al PREPARAR, ⛔ al pagar): cada pedido lleva `reserva` (`esReservaTN` del motor con el corte de la tienda, `pedidosSinArmar`) y `stockSinReservasWeb` se lo resta antes del aviso, al Local en Zattia y Stunned y al Depósito en BDI; lo de abajo vale con GN.
 - 🔑 **Sin token de GN** se frena sólo lo que va a GN (`enviar`, `confirmar`): lo del ERP cobra igual. Formas de pago: con todas las líneas cortadas y GN sin contestar, valen las cuentas de las reglas.
 - 🔴 **El stock del Local YA descontó el pedido web**: cada orden de TN entra a GN como venta del Local
   (4 de 4 pagados y 7 de 7 sin pagar, medido), y el Depósito ⛔ lo toca. Tres avisos (Bruno, 4-oct):
-  alcanza el Local ⇒ «Pedido web #N sin armar»; ⛔ alcanza el Local pero sí el Depósito ⇒ ámbar
-  «traer N del depósito»; ⛔ alcanza ni con el Depósito ⇒ rojo «si la vendés, queda sin stock». Textos cortos
+  alcanza el Local ⇒ «Pedido #N sin preparar»; ⛔ alcanza el Local pero sí el Depósito ⇒ ámbar
+  «Reservada · Pedido #N»; ⛔ alcanza ni con el Depósito ⇒ el mismo texto en rojo (Bruno 24-dic). Textos cortos
   y el cartel corta línea (Bruno, 12-oct: el `Badge` es `nowrap` y estiraba el carrito a lo ancho).
   El cruce es por SKU de variante (TN y GN usan el mismo). La Caja ⛔ frena: gana el local.
 - 🔑 **«Con sonido / Sin sonido»** (botón en Escanear, Bruno 4-oct): apaga el pitido y la voz de la Caja en
@@ -724,6 +724,8 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
 - Al terminar, **`AvisoTarjeta`** por cada tarjeta: sin saldo ⇒ «Tarjeta sin saldo · Recibile la tarjeta ····XXXX»; con saldo ⇒ «Saldo
   restante $X · Devolvele la tarjeta ····XXXX». Con transferencia, cuando llega.
 - 🔑 **DNI obligatorio para DEJAR saldo a favor** (motor `faltaDniParaSaldo`, `FALTA_DNI`): cambio, anulación, diferencia y cambio con envío.
+- 🔎 **CAMBIOS › LA VENTA SE BUSCA TAMBIÉN POR LA ORDEN DE TIENDA NUBE (Bruno 24-dic).** `vista=ventas&orden=1` (sólo el cambio la pide): las nuevas por `detalle.tn.numero`, la historia por `ventas.tn_order` → `gn_sale_id`.
+  🔴 Los números se pisan (en 30 días, 24 de 25 órdenes de Stunned y 279 de 303 de Zattia son también el número de una venta) ⇒ salen TODAS y cada fila dice su orden; ⛔ abrir sola la primera. ⛔ Cubre las órdenes de Stunned de antes de su corte.
 - 🆕 **CAMBIOS › EL CB QUE SE RETIRA EN EL LOCAL (Bruno 22-dic).** Se busca por «CB-1001», la venta o la clienta (`vista=ventas` lo trae en `retira`, sólo si ya está en el local). Lo que devuelve se ESCANEA y
   tiene que ser ése; lo que se lleva viene cargado, también se escanea, y puede eliminarse o cambiarse por otra cosa. Al registrar, cierra el CB. ⛔ Hay salida sin lector (`¿?`).
 - 📦 **«Exclusivo online, no exhibir: …»** al terminar CUALQUIER cambio de Zattia (`alDepositoDe`, `api/_erp-retiro-local.js`; reporte de Darío, Tablero 1100). Sale de los marcados en Reposición. ⛔ Cubre Stunned: su

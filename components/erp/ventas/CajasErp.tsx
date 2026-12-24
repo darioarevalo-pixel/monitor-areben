@@ -26,6 +26,7 @@ import { DatoFicha, DatosFicha, FichaCostado } from '@/components/ui/FichaCostad
 import { BotonActualizar, ChipEstado, VistasLista, cuandoCorto } from '@/components/ui/PiezasLista'
 import { arquearSobre, leerCajaAbierta, leerCajaDelSobre, leerTurnosCaja, recalcularCierre, type EfectivoCierre, type MarcaErp } from '@/lib/erp/cliente'
 import { esAdmin } from '@/lib/permisos'
+import { usePuedeErp } from '@/lib/erp/usePuedeErp'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import {
   PERIODOS_CAJA, VISTAS_CAJA, alternarColumnaCaja, armarFilasCajas, billetesQueNoCoinciden, cajaDelCodigo, columnasCaja, contarVistasCaja, esAlerta, filtrarCaja, moverColumna,
@@ -48,6 +49,8 @@ const COLUMNAS = columnasCaja()
 const MOVIL: Record<string, MovilColumna> = { codigo: 'titulo', dif: 'dato', abrio: 'chico', arqueo: 'chico' }
 /** La Caja del local es UNA para Zattia y Stunned (Bruno, 30-oct): ⛔ «Caja Zattia». */
 const NOMBRE: Record<MarcaErp, string> = { bdi: 'Caja BDI', zattia: 'Caja del local' }
+/** Se corrigió una venta de la caja cerrada y el ajuste falló (Bruno 24-dic). */
+const AJUSTE = { sin: ['warning', 'Sin ajustar'] } as const
 /** El sobre (Bruno 10-dic): Abierta · Por revisar · Verificado · Con diferencia. */
 const SOBRE = { abierta: ['action', 'Abierta'], sin_recibir: ['warning', 'Por revisar'], lista: ['success', 'Verificado'], diferencia: ['danger', 'Con diferencia'] } as const
 const GRILLA_REVISION: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(0, .8fr) 72px auto', alignItems: 'center', gap: 10 }
@@ -91,6 +94,7 @@ export function CajasErp() {
   const usuario = perfil?.name ?? null
   const rolVisto = useRolVisto()
   const admin = esAdmin(perfil) && !rolVisto
+  const puedeErp = usePuedeErp(marca)
   const angosta = usePantallaAngosta()
   const lista = 'erp-cajas'
   const [periodo, setPeriodo] = useState('mes')
@@ -214,7 +218,8 @@ export function CajasErp() {
   }
 
   const columnas = (angosta ? prefs.orden : prefs.visibles).map((k) => {
-    const [titulo, ancho, ordena] = COLUMNAS[k]
+    const [titulo, normal, ordena] = COLUMNAS[k]
+    const ancho = k === 'dif' && filas.some((f) => f.sinAjustar) ? '200px' : normal // entra «Sin ajustar» al lado del importe
     return { key: k, titulo, ancho, ordena, derecha: ['ventas', 'esp', 'cont', 'dif', 'fondo'].includes(k), movil: MOVIL[k] ?? 'oculta' }
   })
   const plata = (n: number | null) => (n == null ? <span style={{ color: color.mut2 }}>—</span> : <MoneyText value={n} />)
@@ -227,7 +232,7 @@ export function CajasErp() {
     if (k === 'ventas') return f.ventas == null ? <span style={{ color: color.mut2 }}>—</span> : <span>{f.ventas}</span>
     if (k === 'esp') return plata(f.esperado)
     if (k === 'cont') return plata(f.contado)
-    if (k === 'dif') return <Diferencia n={f.diferencia} />
+    if (k === 'dif') return f.sinAjustar ? <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ChipEstado mapa={AJUSTE} k="sin" /><Diferencia n={f.diferencia} /></span> : <Diferencia n={f.diferencia} />
     if (k === 'fondo') return plata(f.fondo)
     if (k === 'nota') return <span title={f.nota ?? undefined} style={{ color: f.nota ? color.ink2 : color.mut2 }}>{f.nota ?? '—'}</span>
     if (k === 'arqueo') return <ChipEstado mapa={SOBRE} k={f.sobreEstado} />
@@ -307,6 +312,12 @@ export function CajasErp() {
         ) : undefined}>
         {fichaFila && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: space[4] }}>
+            {fichaFila.sinAjustar && !verRecalculo && (
+              <Notice tone="warning">
+                Sin ajustar: se corrigió {fichaFila.sinAjustar.ventas.map((n) => `la venta #${n}`).join(' y ')} y el cierre quedó como estaba.{' '}
+                {puedeErp('corregir-medio') && <Button variant="outline" onClick={() => void correrRecalculo(fichaFila, false)}>Ajustar</Button>}
+              </Notice>
+            )}
             {verRecalculo && <Recalculado r={verRecalculo} onGuardar={() => void correrRecalculo(fichaFila, true)} onCancelar={() => setRecalculo(null)} />}
             <div style={{ display: 'grid', gridTemplateColumns: angosta ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: space[6] }}>
               <section>

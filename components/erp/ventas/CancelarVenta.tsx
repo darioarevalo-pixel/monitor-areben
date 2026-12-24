@@ -7,22 +7,26 @@
  * ⛔ Notificar por e-mail: Tienda Nube se cancela a mano (Bruno 14-dic), y ahí se le avisa al cliente.
  */
 import { useEffect, useState } from 'react'
-import { cancelarVenta, type CancelacionHecha, type DevolucionDeVenta, type FichaDeVenta } from '@/lib/erp/cliente'
+import { cancelarVenta, type CancelacionHecha, type CierreDeVenta, type DevolucionDeVenta, type FichaDeVenta } from '@/lib/erp/cliente'
 import { MOTIVOS_CANCELAR, faltaParaCancelar, frenoDeCancelar } from '@/lib/erp/cancelar.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import type { MarcaErp } from '@/lib/erp/cliente'
+import { preguntaCajaDeHoy } from '@/lib/erp/ajuste-cierre.core.js'
+import { AjusteDeCaja } from './AjusteDeCaja'
 import { Cu, I } from './CambiarProductoTN'
 
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const ICONO: Record<string, string> = { sin_stock: 'cajavacia', arrepentimiento: 'retorno', no_retiro: 'reloj', duplicado: 'igual', otro: 'puntos' }
 
-export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, renglon, onCerrar, onListo, onCambiarProducto }: {
+export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = null, renglon, onCerrar, onListo, onCambiarProducto }: {
   marca: MarcaErp
   ventaRef: string
   /** El número del pedido de Tienda Nube, si es de la tienda. */
   pedido: string | number | null
   ficha: FichaDeVenta
   dev: DevolucionDeVenta
+  /** La caja donde entró la plata: ya cerrada y en efectivo ⇒ pregunta si salió de la caja de hoy (Bruno 24-dic). */
+  cierre?: CierreDeVenta | null
   /** Cómo se dibuja un producto en la ficha (la misma forma). */
   renglon: (l: FichaDeVenta['lineas'][number], extra: React.ReactNode) => React.ReactNode
   onCerrar: () => void
@@ -36,6 +40,7 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, renglon, on
   const [sinStock, setSinStock] = useState<string[]>(lineas.length === 1 ? [lineas[0].id] : [])
   const hayPlata = dev.pagadoEnPlata > 0
   const [forma, setForma] = useState<'plata' | 'saldo'>('plata')
+  const [deHoy, setDeHoy] = useState<boolean | null>(null)
   const [cliDoc, setCliDoc] = useState('')
   const [cliNombre, setCliNombre] = useState('')
   const [trabajando, setTrabajando] = useState(false)
@@ -51,16 +56,17 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, renglon, on
   const deposito = NOMBRE_DEPOSITO[ficha.venta.deposito as keyof typeof NOMBRE_DEPOSITO] ?? ficha.venta.deposito
   const destino = empaquetado ? `Pedidos cancelados · ${deposito}` : deposito
   const formaElegida = hayPlata ? forma : 'plata'
+  const preguntaHoy = preguntaCajaDeHoy(cierre, formaElegida)
   const pideClienta = formaElegida === 'saldo' && !ficha.cliente
   const freno = frenoDeCancelar({ vuelta: dev.vueltaSiAnula, motivo })
-  const falta = freno ?? (faltaParaCancelar({ motivo, porque, sinStock: ss ? sinStock : [] }) || (pideClienta && !(cliDoc.trim() && cliNombre.trim()) ? 'Falta el documento y el nombre de la clienta.' : ''))
+  const falta = freno ?? (faltaParaCancelar({ motivo, porque, sinStock: ss ? sinStock : [] }) || (pideClienta && !(cliDoc.trim() && cliNombre.trim()) ? 'Falta el documento y el nombre de la clienta.' : '') || (preguntaHoy && deHoy == null ? 'Falta decir si salió plata de la caja de hoy.' : ''))
   const medios = ficha.pagos.filter((p) => p.medio !== 'cuenta' && p.medio !== 'saldo').map((p) => p.cuenta ?? p.medio).filter(Boolean).join(', ')
 
   const confirmar = async () => {
     setTrabajando(true)
     setError(null)
     try {
-      const r = await cancelarVenta(marca, { ventaId: ficha.venta.id, motivo, porque, sinStock: ss ? sinStock : [], devolucion: { forma: formaElegida },
+      const r = await cancelarVenta(marca, { ventaId: ficha.venta.id, motivo, porque, sinStock: ss ? sinStock : [], devolucion: { forma: formaElegida }, ...(preguntaHoy ? { cajaDeHoy: deHoy === true } : {}),
         ...(pideClienta ? { cliente: { doc: cliDoc.trim(), nombre: cliNombre.trim() } } : {}) })
       onListo(r)
     } catch (e) {
@@ -109,6 +115,15 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, renglon, on
                 </div>
               </div>
             ) : <div className="rq">No entró plata: no hay nada que devolver.</div>}
+            {preguntaHoy && cierre && (
+              <div><span className="lbl">¿Salió plata de la caja de hoy?</span>
+                <div className="tiles" style={{ gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
+                  <button className={`tile ${deHoy === true ? 'on' : ''}`} aria-pressed={deHoy === true} disabled={!cierre.hoy} onClick={() => setDeHoy(true)}><span>Sí · {plata(cierre.efectivo)}<br /><small>{cierre.hoy ? `Salida de la caja ${cierre.hoy}` : 'No hay una caja abierta'}</small></span></button>
+                  <button className={`tile ${deHoy === false ? 'on' : ''}`} aria-pressed={deHoy === false} onClick={() => setDeHoy(false)}><span>No<br /><small>Se ajusta la caja {cierre.codigo}</small></span></button>
+                </div>
+                {deHoy === false && <div style={{ marginTop: 8 }}><AjusteDeCaja cierre={cierre} efectivo={0} /></div>}
+              </div>
+            )}
             {pideClienta && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <div className="campo chico" style={{ flex: 1 }}><input placeholder="Documento de la clienta" aria-label="Documento de la clienta" value={cliDoc} onChange={(e) => setCliDoc(e.target.value)} /></div>
