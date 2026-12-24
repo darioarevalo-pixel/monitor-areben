@@ -20,7 +20,15 @@ export type NroPedido = number | string
 const esCambio = (n: NroPedido) => typeof n === 'string'
 
 /** Una prenda de un pedido sin armar, como la manda `action=pedidos-web` de `repo-armado`. */
-export type PrendaPedido = { numero?: NroPedido; sku: string; nombre: string; cantidad: number; reserva?: boolean }
+export type PrendaPedido = {
+  numero?: NroPedido
+  sku: string
+  nombre: string
+  cantidad: number
+  reserva?: boolean
+  /** Lo que el PEDIDO entero ya tiene fuera del estante (escaneado en Logística), por variante: ya bajó del libro, ⛔ se cuenta de nuevo. */
+  fuera?: Record<string, number>
+}
 
 type Variante = Pick<RepoItem, 'vid' | 'sku' | 'name' | 'size' | 'local'>
 
@@ -45,14 +53,19 @@ function esLaMismaPrenda(v: Pick<Variante, 'name' | 'size'>, nombre: string): bo
     .every((palabra) => variante.split(/[^A-Z0-9]+/).includes(palabra))
 }
 
-/** Qué variante es cada prenda pedida (una línea de bikini son dos). En el orden de `prendas`. */
-function cruzar(todas: Variante[], prendas: PrendaPedido[]): { vid: string; p: PrendaPedido }[] {
+/**
+ * Qué variante es cada prenda pedida (una línea de bikini son dos) y cuántas FALTAN preparar. En el orden de `prendas`.
+ * 🔴 Lo ya escaneado (`fuera`) ⛔ cuenta: bajó del libro aunque Tienda Nube diga «sin empaquetar» (24-dic-2026). `fuera` es del pedido
+ * entero: dos líneas con la misma variante lo consumen entre las dos.
+ */
+function cruzar(todas: Variante[], prendas: PrendaPedido[]): { vid: string; p: PrendaPedido; n: number }[] {
   const porSku = new Map<string, Variante[]>()
   for (const v of todas) {
     const k = clave(v.sku)
     if (k) porSku.set(k, [...(porSku.get(k) ?? []), v])
   }
-  const out: { vid: string; p: PrendaPedido }[] = []
+  const out: { vid: string; p: PrendaPedido; n: number }[] = []
+  const usadas = new Map<string, number>()
   for (const p of prendas) {
     // 🔴 La bikini 2027 se vende en TN como CONJUNTO y la línea trae el SKU de sus partes unido con «+»
     // (`BKC-0008-S+BKB-0008-M`: corpiño S + bombacha M; medido 26-nov en #7583 y #7586). En el inventario están
@@ -63,7 +76,11 @@ function cruzar(todas: Variante[], prendas: PrendaPedido[]): { vid: string; p: P
       const candidatas = porSku.get(parte)
       if (!candidatas) continue
       const v = candidatas.length === 1 ? candidatas[0] : partes.length === 1 ? candidatas.find((c) => esLaMismaPrenda(c, p.nombre)) : undefined
-      if (v) out.push({ vid: v.vid, p })
+      if (!v) continue
+      const k = `${p.numero}|${v.vid}`
+      const ya = Math.min(p.cantidad, Math.max(0, (p.fuera?.[v.vid] ?? 0) - (usadas.get(k) ?? 0)))
+      if (ya) usadas.set(k, (usadas.get(k) ?? 0) + ya)
+      if (p.cantidad > ya) out.push({ vid: v.vid, p, n: p.cantidad - ya })
     }
   }
   return out
@@ -72,14 +89,14 @@ function cruzar(todas: Variante[], prendas: PrendaPedido[]): { vid: string; p: P
 /** `{ vid: unidades de esa variante en pedidos sin armar }`. `todas` es el inventario de la línea, para ver qué SKU se repiten. */
 export function unidadesEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, number> {
   const out: Record<string, number> = {}
-  for (const { vid, p } of cruzar(todas, prendas)) out[vid] = (out[vid] || 0) + p.cantidad
+  for (const { vid, n } of cruzar(todas, prendas)) out[vid] = (out[vid] || 0) + n
   return out
 }
 
 /** `{ vid: el número de pedido de cada unidad }`, del pedido más viejo al más nuevo (así los manda el servidor). */
 export function numerosEnPedidos(todas: Variante[], prendas: PrendaPedido[]): Record<string, NroPedido[]> {
   const out: Record<string, NroPedido[]> = {}
-  for (const { vid, p } of cruzar(todas, prendas)) (out[vid] ||= []).push(...Array<NroPedido>(p.cantidad).fill(p.numero ?? 0))
+  for (const { vid, p, n } of cruzar(todas, prendas)) (out[vid] ||= []).push(...Array<NroPedido>(n).fill(p.numero ?? 0))
   return out
 }
 

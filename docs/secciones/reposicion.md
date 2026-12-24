@@ -398,6 +398,10 @@ dice cuáles van a la **bolsa de pedidos**.
   desde el corte de Zattia, 4 pedidos de retiro esperando hasta 61 h). Desde el 25-nov el Local que cuenta es **el físico MENOS
   lo reservado** (`descontarReservas`, sólo las prendas `reserva` de `pedidos-web`: lo pagado antes del corte ya bajó el libro)
   y los pedidos se leen **siempre** (antes, sólo con algún negativo).
+- 🔴 **Lo ya ESCANEADO en Logística ⛔ se resta de nuevo** (Bruno 24-dic-2026: «a veces se transfiere y se pide la reposición de nuevo»). Desde el
+  9-dic el libro baja al escanear, pero Tienda Nube sigue diciendo «sin empaquetar»: se descontaba dos veces y la lista volvía a pedir lo ya
+  llevado (medido: 23 renglones de más en un mes; #7871). `pedidos-web` manda `fuera` (la vista `tn_pedido_libro`, por pedido y variante) y
+  `cruzar` cuenta sólo lo que falta. Sin poder leer la vista ⇒ 502, ⛔ una lista que pide de más callada.
 - 🔑 **Cuántas = la menor entre el negativo del Local y lo que hay en pedidos sin armar** (`lib/reposicion/paraPedido.ts`).
   Pedido con stock en el Local: se saca de ahí.
 - 🔴 **Negativo sin pedido = «A revisar», ⛔ se repone** (Darío, 12-nov-2026; reemplaza «va al perchero» del 1-nov): la prenda
