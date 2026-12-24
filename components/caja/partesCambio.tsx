@@ -75,6 +75,9 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
   const [cant, setCant] = useState<Record<string, number>>({})
   const [aviso, setAviso] = useState<string | null>(null)
   const [buscando, setBuscando] = useState(false)
+  // Con la venta abierta (y después de cada lectura) el lector escribe acá: sin esto el primer escaneo se perdía.
+  const leyendo = !!mirando && !aMano
+  useEffect(() => { if (leyendo && !e.buscando && !buscando) lector.current?.focus() }, [leyendo, e.buscando, buscando])
 
   async function buscar() {
     setBuscando(true)
