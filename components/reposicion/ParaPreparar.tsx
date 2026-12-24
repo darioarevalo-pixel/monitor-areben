@@ -79,7 +79,7 @@ function Tarjeta({ a, escaneo, onPreparar, onImprimir, onResolver, cargando }: {
   const destino = escaneo === 'destino'
   const r = resumenArmado(a.pedido, a.escaneos || {})
   const titulo = `${a.sentido === 'devolver' ? 'Devolución' : 'Reposición'} ${ETIQUETA_LINEA[a.linea]}`
-  const camino = a.sentido === 'devolver' ? 'Local → Depósito' : 'Depósito → Local'
+  const camino = a.sentido === 'devolver' ? 'Local → Depósito' : a.pedido.some((l) => l.exhib) ? 'Depósito → Local y Exhibición' : 'Depósito → Local'
   const hecho = a.estado === 'transferido'
   const sinConfirmar = a.estado === 'revisar' || (a.estado === 'transfiriendo' && trabado(a))
   const enCurso = a.estado === 'en_curso' || (a.estado === 'transfiriendo' && !sinConfirmar)

@@ -15,7 +15,7 @@
  */
 
 import { ubicCmp } from './core'
-import { grupoDe, GRUPOS_REPOSICION } from './paraPedido'
+import { grupoDe, GRUPOS_REPOSICION, tituloDeLinea } from './paraPedido'
 
 const PIEZA = /^(BOMBACHA|CORPIÑO|CORPINO)\s+(.+)$/
 
@@ -73,14 +73,24 @@ export function cmpRecorrido(a: Recorrible, b: Recorrible): number {
  */
 export type OrdenLista = 'grupo' | 'posicion'
 
-/** La lista en el orden elegido. `posicionDe` = la posición de hoy de cada renglón. ⛔ No cambia la lista que recibe. */
-export function ordenarLista<T extends Recorrible & { paraPedido?: number }>(lineas: T[], orden: OrdenLista, posicionDe: (l: T) => string): T[] {
+/**
+ * La lista en el orden elegido. Las fundas para la pared (BDI) van SIEMPRE al final y como vienen: ya están en el recorrido de la pared,
+ * de abajo a arriba y de izquierda a derecha (Bruno 23-dic-2026), y ⛔ saltan de lugar mientras el Depósito escribe.
+ * `posicionDe` = la posición de hoy de cada renglón. ⛔ No cambia la lista que recibe.
+ */
+export function ordenarLista<T extends Recorrible & { paraPedido?: number; exhib?: unknown }>(lineas: T[], orden: OrdenLista, posicionDe: (l: T) => string): T[] {
   const peso = (l: T) => (orden === 'grupo' ? GRUPOS_REPOSICION.findIndex((g) => g.clave === grupoDe(l.paraPedido || 0)) : 0)
+  const pared = lineas.filter((l) => l.exhib)
+  if (pared.length) return [...ordenarLista(lineas.filter((l) => !l.exhib), orden, posicionDe), ...pared]
   return [...lineas].sort((a, b) => peso(a) - peso(b) || cmpRecorrido({ ...a, ubic: posicionDe(a) }, { ...b, ubic: posicionDe(b) }))
 }
 
 /** Sólo se elige si la lista tiene de los dos grupos: con uno solo, las dos formas dan lo mismo. */
-export const tieneDosGrupos = (lineas: { paraPedido?: number }[]) => new Set(lineas.map((l) => grupoDe(l.paraPedido || 0))).size > 1
+export const tieneDosGrupos = (lineas: { paraPedido?: number; exhib?: unknown }[]) => new Set(lineas.filter((l) => !l.exhib).map((l) => grupoDe(l.paraPedido || 0))).size > 1
+
+/** ¿Va cada grupo con su título? Sí con más de uno, salvo Pedidos y Reposición mezclados por posición (saldrían repetidos). */
+export const conTitulos = (lineas: { paraPedido?: number; exhib?: unknown }[], orden: OrdenLista) =>
+  new Set(lineas.map(tituloDeLinea)).size > 1 && !(orden === 'posicion' && tieneDosGrupos(lineas))
 
 const CLAVE_ORDEN = 'monitor_repo_orden'
 

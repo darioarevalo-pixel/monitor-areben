@@ -31,9 +31,11 @@ Reemplaza la planilla y el ojo. Maqueta aprobada por Bruno y Darío el 23-dic-20
 - ⚠️ «Venta sin sale» = cobrada a 75 % o más de la lista. Da igual que la planilla de Bruno en 145 de 155 diseños (24-dic-2026); en
   otros 10 da más. Ordena los reemplazos; ⛔ decide qué se cambia.
 
+- 🔑 **Quien deja un cambio `preparada` es Reposición**, al transferir (`api/_exhibicion-preparar.js`, § Exhibición de
+  `reposicion.md`): ahí el Depósito puede cambiar el lugar o sumar una funda que nadie pidió desde esta pantalla.
+
 ## Pendiente
 
-- ▶️ Reposición de BDI: el grupo Exhibición y la etiqueta 50 × 25. Es quien transfiere Depósito → Exhibición y deja `preparada`.
 - ▶️ Prueba con una funda real y el armado de la pared (`scripts/exhibicion-bdi-armado.mjs`, sin `--cargar` sólo muestra).
 
 ## Cómo se prueba

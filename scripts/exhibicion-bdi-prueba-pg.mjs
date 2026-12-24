@@ -3,13 +3,15 @@
  * Exhibición de BDI contra un Postgres LOCAL y vacío (⛔ producción): los verbos de `api/_exhibicion-bdi.js` con el esquema y los verbos
  * REALES del motor. El oráculo es la base (el libro de stock, los lugares), ⛔ lo que contesta el verbo.
  *
- *   VENTA_TEST_PG=postgres://t@127.0.0.1:54331/postgres node scripts/exhibicion-bdi-prueba-pg.mjs <ruta de areben-motor>
+ *   VENTA_TEST_PG=postgres://t:x@127.0.0.1:54331/postgres node scripts/exhibicion-bdi-prueba-pg.mjs <ruta de areben-motor>
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import pg from 'pg'
 import { ajuste, configurar, deshacer, elegir, enviar, escanear, guardarDisenos, transferirRetiradas, verPared } from '../api/_exhibicion-bdi.js'
+import { enReposicion, sacarDeReposicion, soltarPreparadas, tomarPreparadas } from '../api/_exhibicion-preparar.js'
+import { transferirEnErp } from '../api/_repo-documento.js'
 
 const URL = process.env.VENTA_TEST_PG, MOTOR = process.argv[2]
 if (!URL || !/127\.0\.0\.1|localhost/.test(URL) || !MOTOR) { console.error('Falta VENTA_TEST_PG (un Postgres LOCAL) o la ruta del motor'); process.exit(2) }
@@ -41,15 +43,19 @@ await db.query(`insert into erp_corte (linea, instante, creado_por) values ('bdi
 const nivel = async (p, t, d) => (await q('select coalesce(sum(cantidad), 0)::int n from stock_movimiento where product_id = $1 and size_id = $2 and deposito = $3', [p, t, d]))[0].n
 const enLugar = async (l) => { const [r] = await q('select product_id::int p, size_id::int t from exhibicion_lugar where lugar = $1', [l]); return r.p == null ? null : [r.p, r.t] }
 const estado = async (l) => (await q(`select estado from exhibicion_cambio where lugar = $1 order by creado_en desc limit 1`, [l]))[0]?.estado
-/** Lo que va a hacer Reposición (etapa 3): transfiere Depósito → Exhibición y deja los cambios preparados. */
+process.env.DATABASE_URL_BDI = URL
+let armados = 0
+/** Lo que hace Reposición al transferir (`api/_repo-armado.js`), con su código: marca los cambios y mueve Depósito → Exhibición. */
 async function preparar() {
-  const m = await import('../motor/stock/transferencia.mjs')
-  const filas = await q(`select entra_product_id::int product_id, entra_size_id::int size_id, count(*)::int cantidad from exhibicion_cambio where estado = 'en_reposicion' group by 1, 2`)
-  const t = await m.crearTransferencia(db, { linea: 'bdi', desde: 'deposito_minorista', hacia: 'exhibicion', usuario: 'dep', renglones: filas })
-  const e = { transferencia_id: t.transferencia.id, usuario: 'dep', renglones: filas }
-  for (const f of ['armarTransferencia', 'enviarTransferencia', 'recibirTransferencia']) assert.equal((await m[f](db, e)).ok, true)
-  await q(`update exhibicion_cambio set estado = 'preparada' where estado = 'en_reposicion'`)
+  const r = await enReposicion(db)
+  assert.equal(r.activa, true)
+  const fundas = r.cambios.map((c) => ({ ref: c.id, lugar: c.lugar, p: Number(c.pid), t: Number(c.sid) }))
+  assert.equal((await tomarPreparadas(db, fundas, 'dep')).ok, true)
+  const m = await mover(`ra${++armados}`, 1, fundas)
+  assert.equal(m.ok, true, m.error)
 }
+const mover = (armadoId, tanda, fundas) => transferirEnErp({ store: 'bdi', linea: 'bdi', armadoId, tanda, prendas: Object.fromEntries(fundas.map((x) => [`${x.p}_${x.t}_${x.ref}`, 1])),
+  desde: 'deposito_minorista', hacia: 'exhibicion', recibir: 'al_armar', usuario: 'dep' })
 const f = (lugar, p, t) => ({ lugar, p, t })
 
 // 1. Vacía y apagada: se elige, ⛔ se manda.
@@ -142,5 +148,42 @@ assert.ok((await verPared(db)).propuestas.some((x) => x.lugar === 'A1' && x.moti
 
 // 10. Lo de Exhibición ⛔ llegó al espejo que leen los canales.
 assert.equal((await q(`select count(*)::int n from inventario where store_name ilike 'exhib%'`))[0].n, 0)
+// 11. Reposición: dos lugares intercambiados, una cargada allá con un `ref` nuevo, y el motor que dice que no.
+await q(`update exhibicion_cambio set estado = 'descartada' where estado in ('pendiente', 'en_reposicion', 'preparada', 'retirada')`)
+const sello = async () => q('select id, lugar, estado, sale_product_id, preparado_en from exhibicion_cambio order by id')
+assert.equal((await elegir(db, { cambios: [f('B1', 2, 21), f('B2', 3, 31), f('B3', 3, 31)] }, 'bruno')).ok, true)
+assert.equal((await enviar(db, { cambios: [f('B1', 2, 21), f('B2', 3, 31)] }, 'bruno')).ok, true)
+const de = Object.fromEntries((await enReposicion(db)).cambios.map((x) => [x.lugar, x.id]))
+const nueva = '11111111-2222-4333-8444-555555555555'
+const trio = [{ ref: de.B1, lugar: 'B2', p: 2, t: 21 }, { ref: de.B2, lugar: 'B1', p: 3, t: 31 }, { ref: nueva, lugar: 'B4', p: 3, t: 31 }]
+const foto = await sello()
+assert.match((await tomarPreparadas(db, [{ ...trio[2], lugar: 'B3' }], 'dep')).error, /B3 ya tiene otro cambio/)   // B3 está pendiente en Exhibición
+assert.equal((await tomarPreparadas(db, [{ ...trio[0], p: 4 }], 'dep')).status, 409)   // otra funda con ese cambio
+assert.equal((await tomarPreparadas(db, [trio[0], { ...trio[1], lugar: 'B2' }], 'dep')).status, 400)
+assert.deepEqual(await sello(), foto)
+const toma = await tomarPreparadas(db, trio, 'dep')
+assert.deepEqual([toma.previas.length, toma.nuevas], [2, [nueva]])
+assert.deepEqual((await q(`select lugar, entra_product_id::int p, estado from exhibicion_cambio where id = any($1::uuid[]) order by lugar`, [trio.map((x) => x.ref)])).map((x) => [x.lugar, x.p, x.estado]),
+  [['B1', 3, 'preparada'], ['B2', 2, 'preparada'], ['B4', 3, 'preparada']])
+await soltarPreparadas(db, toma)
+assert.deepEqual(await sello(), foto)
+// Ahora sí: 2 de la misma funda van en UN renglón, y reintentar ⛔ mueve ni crea dos veces.
+const [n0, e0] = [await nivel(3, 31, 'deposito_minorista'), await nivel(3, 31, 'exhibicion')]
+for (const vez of [1, 2]) {
+  assert.equal((await tomarPreparadas(db, trio, 'dep')).ok, true, `vez ${vez}`)
+  assert.equal((await mover('raX', 2, trio)).ok, true, `vez ${vez}`)
+}
+assert.deepEqual([await nivel(3, 31, 'deposito_minorista'), await nivel(3, 31, 'exhibicion')], [n0 - 2, e0 + 2])
+assert.equal((await q(`select count(*)::int n from exhibicion_cambio where id = $1`, [nueva]))[0].n, 1)
+assert.equal((await transferirEnErp({ store: 'bdi', linea: 'bdi', armadoId: 'raX', tanda: 2, prendas: { '3_31': 1 }, desde: 'deposito_minorista', hacia: 'local', recibir: 'al_armar', usuario: 'dep' })).ok, undefined)
+// El libro las reconoce por el número de tanda: `motor/` ⛔ las cuenta otra vez.
+assert.equal((await q(`select count(*)::int n from stock_transferencia where origen_ref = 'raX:t2' and hacia = 'exhibicion' and estado = 'recibida'`))[0].n, 1)
+// Sacar del grupo: vuelve a Pendientes; una ya preparada ⛔.
+assert.equal((await enviar(db, { cambios: [f('B3', 3, 31)] }, 'bruno')).ok, true)
+const b3 = (await enReposicion(db)).cambios.find((x) => x.lugar === 'B3').id
+assert.equal((await sacarDeReposicion(db, b3)).ok, true)
+assert.equal(await estado('B3'), 'pendiente')
+assert.equal((await sacarDeReposicion(db, nueva)).status, 409)
+
 await db.end(); await otra.end()
 console.log('exhibicion-bdi-prueba-pg: OK')

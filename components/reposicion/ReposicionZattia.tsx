@@ -38,7 +38,7 @@ import { conIngresos, DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, 
 import { filasDevolucionBdi, grupoBdi } from '@/lib/reposicion/devolucionBdi'
 import { reposicionPDFFilas } from '@/lib/reposicion/pdf'
 import { escaneoDe, escaneoPorDefecto } from '@/lib/reposicion/escaneo'
-import { guardarOrden, leerOrden, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
+import { conTitulos, guardarOrden, leerOrden, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
 import { agregar, buscarParaAgregar, filasManual, maximoAgregar, type Agregados } from '@/lib/reposicion/manual'
 import { conBolsa, pedidoDevolucion, propuesta, ROTULO_PRIORIDAD, vendidasPorProducto, type GrupoPropuesta } from '@/lib/reposicion/solicitud'
 import type { Producto } from '@/lib/etl/tipos'
@@ -49,10 +49,12 @@ import { HistorialArmados } from './HistorialArmados'
 import { ParaPreparar, useParaPreparar } from './ParaPreparar'
 import { ConfigRepo } from './ConfigRepo'
 import { ModalImprimirRepo } from './ModalImprimirRepo'
+import { BuscadorFundas, useExhibicionRepo } from './GrupoExhibicion'
+import { enRecorridoDePared, esExhib, esLugar, lugarMal, type LineaExhib } from '@/lib/reposicion/exhibicion'
 import { BuscadorManual, ListaRepo, type GrupoLista, type ProdLista, type VarLista } from './ListaRepo'
 import { BarraRepo, ChipMarca, IconoInfo, IconoMarca, PALABRA_MARCA, Pastilla, type Marca } from './partes'
 import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion'
-import { avisoBolsa, conCambios, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosDeFila, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, textoPedidos, unidadesEnPedidos, type NroPedido, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
+import { avisoBolsa, GRUPO_EXHIBICION, tituloDeLinea, conCambios, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosDeFila, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, textoPedidos, unidadesEnPedidos, type NroPedido, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
 import { cambiarCantidadesArmado, enviarAPreparar, leerHoy, leerPedidosSinArmar, pedidoDesde, prepararPedido, resolverArmado, resumenArmado, storeDeLinea, talle, trabado, type Armado, type LineaPedido, type Sentido } from '@/lib/reposicion/armado'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
@@ -204,11 +206,18 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const limpiar = (s?: Sentido) => {
     setCorregidas((x) => (s ? { ...x, [s]: {} } : VACIO))
     setAgregados((x) => (s ? { ...x, [s]: {} } : VACIO))
+    if (s !== 'devolver') {
+      exhib.limpiar()
+      setCargandoExhib(false)
+    }
   }
 
   const [armados, setArmados] = useState<Record<Sentido, Armado | null>>({ llevar: null, devolver: null })
   /** El pedido «Para preparar» sin empezar de cada sentido (de esta línea). */
   const [pedidosEnv, setPedidosEnv] = useState<Record<Sentido, Armado | null>>({ llevar: null, devolver: null })
+  // BDI: las fundas para la pared (Bruno 23-dic-2026). Con la preparación abierta mandan las de la preparación.
+  const exhib = useExhibicionRepo({ activo: bdi && !solo, clave: rep.vuelta, enviadas: pedidosEnv.llevar?.pedido ?? [], ubicDe })
+  const [cargandoExhib, setCargandoExhib] = useState(false)
   const abierto = (s: Sentido) => (armados[s]?.estado === 'en_curso' ? armados[s] : null)
   const armLlevar = abierto('llevar')
   const armDev = abierto('devolver')
@@ -219,7 +228,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   /** Lo calculado: sin la preparación, la lista; con ella, lo que la preparación tiene (salvo lo Manual). */
   const baseLlevar = useMemo(() => {
     if (!armLlevar) return llevar
-    const en = new Set(armLlevar.pedido.filter((l) => !l.manual).map((l) => l.vid))
+    const en = new Set(armLlevar.pedido.filter((l) => !l.manual && !l.exhib).map((l) => l.vid))
     return [...llevar.filter((f) => en.has(f.it.vid)), ...[...en].filter((v) => !calcLlevar.has(v)).flatMap((v) => (filaDe.get(v) ? [filaDe.get(v)!] : []))]
   }, [armLlevar, llevar, calcLlevar, filaDe])
   const manualSinArmado = useMemo(() => filasManual(filas, agregados.llevar, calcLlevar, cfg, linea, hoy), [filas, agregados.llevar, calcLlevar, cfg, linea, hoy])
@@ -274,7 +283,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         manualDev.map((f) => ({ f, cant: agregados.devolver[f.it.vid] || 0 })),
       ),
     )
-  const pedidoLlevar = (enPedidosAhora: Record<string, number>, numerosAhora: Record<string, NroPedido[]>) => pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado, numerosAhora)
+  const pedidoLlevar = (enPedidosAhora: Record<string, number>, numerosAhora: Record<string, NroPedido[]>) => [...pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado, numerosAhora), ...enRecorridoDePared(exhib.lineas)]
   const pedidoActual = (s: Sentido): LineaPedido[] => abierto(s)?.pedido ?? (s === 'llevar' ? pedidoLlevar(enPedidos, numeros) : pedidoDev())
 
   // La info de Tienda Nube de la devolución: alta y precio promocional (Darío, 19-oct-2026).
@@ -418,6 +427,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   /** «Enviar a preparar» (Bruno 12-dic-2026): la lista queda fija en un pedido; uno nuevo reemplaza al que no se empezó. */
   const onEnviar = async (s: Sentido) => {
     if (abierto(s)) return
+    const mal = s === 'llevar' ? lugarMal(exhib.lineas) : null
+    if (mal) return toast.aviso(mal)
     let enPedidosAhora: Record<string, number> = {}
     let numerosAhora: Record<string, NroPedido[]> = {}
     if (s === 'llevar') {
@@ -522,6 +533,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         if (l.paraPedido) marcas.push(avisoBolsa(l.nros))
         const ne = lin === linea ? noEncontrados[l.vid] : undefined
         if (ne) marcas.push(`No encontrado ${veces(ne.veces)}`)
+        if (l.exhib) marcas.push(l.exhib.lugar ? `Exhibición ${l.exhib.lugar}` : 'Exhibición: falta el lugar')
         if (l.caja) marcas.push(`Caja cerrada de ${l.caja}`)
       } else if (!sinBolsa) marcas.push(l.bolsa ? 'En bolsa' : 'Libre')
       return { cant: l.cant, nombre: `${l.name} · ${talle(l.size) || 'Única'}`, posicion: s === 'llevar' ? posDe(lin, l) : '', sku: l.sku, marcas }
@@ -544,7 +556,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     reposicionPDFFilas(
       // Al papel va sólo lo que se hace (Darío, 11-oct): ni stock ni ventas, ni «para exhibir» (lo avisa el escaneo).
       // Por posición ⛔ hay títulos (saldrían repetidos): el pedido lo dice el renglón. Con el número, siempre.
-      enRecorrido(s, lin, pedido).map((l) => ({ nota: s === 'llevar' && l.paraPedido && (l.nros?.length || (orden === 'posicion' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (orden === 'posicion' ? undefined : l.paraPedido ? 'Pedidos' : 'Reposición') : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
+      enRecorrido(s, lin, pedido).map((l) => ({ nota: l.exhib ? `Lugar: ${l.exhib.lugar || '______'}` : s === 'llevar' && l.paraPedido && (l.nros?.length || (orden === 'posicion' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (conTitulos(pedido, orden) ? tituloDeLinea(l) : undefined) : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
       lin,
       lin === linea ? rep.lastUpdate : null,
       s === 'llevar' ? 'Reposición del local' : 'Devolución al depósito',
@@ -635,6 +647,25 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         prods: prodsDe(fs, (f) => f, (f) => varLlevar(f, false), (f) => ({ venta: ventaSemanal(f) })),
       })),
   ]
+  const lineasExhib: LineaExhib[] = armLlevar ? armLlevar.pedido.filter(esExhib) : exhib.lineas
+  const repetido = (l: LineaExhib) => lineasExhib.some((x) => x !== l && x.exhib.lugar === l.exhib.lugar)
+  if (bdi && (lineasExhib.length || (cargandoExhib && !armLlevar)))
+    gruposLlevar.push({
+      ...GRUPO_EXHIBICION,
+      // Un renglón por lugar: la misma funda puede ir a más de uno.
+      prods: lineasExhib.map((l) => {
+        const f = filaDe.get(`${l.pid}_${l.sid}`)
+        return {
+          pid: l.pid, name: l.name, cat: f?.it.cat ?? '', foto: fotoDe(l),
+          vars: [{
+            vid: l.vid, talle: talle(l.size) || 'Única', sku: l.sku, cant: 1, max: 1, min: 1, marcas: [],
+            lugar: { valor: l.exhib.lugar, mal: !esLugar(l.exhib.lugar) || repetido(l), ...(armLlevar ? {} : { cambiar: (t: string) => exhib.ponerLugar(l.exhib.ref, t) }) },
+            celdas: f ? [{ k: 'Local', v: f.it.local }, { k: 'Depósito', v: f.it.deposito }, { k: 'Venta semanal', v: f.d.porSemana.toLocaleString('es-AR') }] : [],
+          }],
+        }
+      }),
+      pie: armLlevar ? undefined : <BuscadorFundas inv={inv} lineas={lineasExhib} fotoDe={fotoDe} onAgregar={exhib.agregar} />,
+    })
   const varDev = (f: FilaVentas, sobra: number, manual: boolean): VarLista => {
     const a = armDev
     const ya = a ? (a.escaneos?.[f.it.vid] || 0) + (transferidoDe(a.transfer)[f.it.vid] || 0) : 0
@@ -723,11 +754,11 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
 
   const a = abierto(sentido)
   const trabada = armados[sentido]?.estado === 'revisar' || armados[sentido]?.estado === 'transfiriendo'
-  const hayCorregidas = !a && (Object.keys(corregidas[sentido]).length > 0 || Object.keys(agregados[sentido]).length > 0)
+  const hayCorregidas = !a && (Object.keys(corregidas[sentido]).length > 0 || Object.keys(agregados[sentido]).length > 0 || (sentido === 'llevar' && exhib.tocado))
 
   const pendientesPreparar = (pp.pedidos ?? []).filter((x) => x.estado !== 'transferido').length
   const pestanas: { key: Pestana; label: string; badge?: number }[] = [
-    { key: 'llevar' as Pestana, label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) },
+    { key: 'llevar' as Pestana, label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) + exhib.lineas.length },
     { key: 'devolver' as Pestana, label: 'Devolución', badge: armDev ? resumenArmado(armDev.pedido, {}).pedidas : propuestaDev.reduce((s, g) => s + g.variantes.reduce((x, v) => x + cantDev(v.f.it.vid, v.sobra), 0), 0) },
     { key: 'preparar' as Pestana, label: 'Para preparar', badge: pendientesPreparar },
     { key: 'historial' as Pestana, label: 'Historial' },
@@ -818,6 +849,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             </div>
           )}
 
+          {sentido === 'llevar' && exhib.error && (
+            <div style={{ marginBottom: space[3] }}>
+              <Notice tone="warning" icon="⚠">No se pudo leer Exhibición: la lista puede no tener sus fundas. Actualizá antes de enviar.</Notice>
+            </div>
+          )}
+
           <div style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap', marginBottom: space[3] }}>
             <span style={{ fontSize: font.md, color: color.ink2, marginRight: space[1] }}>
               <b>{total}</b> {total === 1 ? 'producto' : 'productos'} · {variantes} {variantes === 1 ? 'variante' : 'variantes'}
@@ -879,16 +916,23 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
                 onCant(sentido, f, n, manual)
               }}
               onBolsa={sentido === 'devolver' && !bdi ? onBolsa : undefined}
-              onSacar={(pid) => {
+              onSacar={(pid, vid) => {
+                const pared = lineasExhib.find((l) => l.vid === vid)
+                if (pared) return void exhib.sacar(pared.exhib.ref)
                 for (const f of manuales.filter((x) => x.it.pid === pid)) onCant(sentido, f, 0, true)
               }}
             />
           )}
           {!buscando && !trabada && (
-            <div style={{ marginTop: space[3] }}>
+            <div style={{ marginTop: space[3], display: 'flex', gap: space[2], flexWrap: 'wrap' }}>
               <Button variant="outline" onClick={() => setBuscando(true)} title={sentido === 'llevar' ? 'Buscar un producto y agregarlo a la lista' : 'Buscar un producto del local y agregarlo a la devolución'}>
                 + Agregar productos
               </Button>
+              {sentido === 'llevar' && exhib.disponible && !cargandoExhib && !lineasExhib.length && !a && (
+                <Button variant="outline" onClick={() => setCargandoExhib(true)} title="Fundas para la pared del local">
+                  Exhibición
+                </Button>
+              )}
             </div>
           )}
           {sentido === 'llevar' && revisar.length > 0 && <RevisarNegativos filas={revisar} />}

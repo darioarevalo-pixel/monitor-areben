@@ -25,19 +25,19 @@ import { puedeSub, puedeVerAlguna } from '../lib/permisos.core.js'
 import { SQL_CATALOGO, cambioDe, catalogoDe, esRetiradaEnLocal, lugarDe } from '../lib/exhibicion-bdi/datos.core.js'
 import { armarPared, indiceDe, leerCodigo, porQueNoSeElige, reemplazo } from '../lib/exhibicion-bdi/reglas.core.js'
 
-const ABIERTOS = ['pendiente', 'en_reposicion', 'preparada', 'retirada']
+export const ABIERTOS = ['pendiente', 'en_reposicion', 'preparada', 'retirada']
 const DEPOSITO = 'deposito_minorista'
 const MOTIVO_AJUSTE = { fallado: 'fallado', faltante: 'faltante_robo' }
 
-const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
-const no = (status, error) => ({ status, error })
+export const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
+export const no = (status, error) => ({ status, error })
 const mismaFunda = (a, b) => !!a && !!b && a.p === b.p && a.t === b.t
 const leerFundas = (l) => (Array.isArray(l) && l.length > 0 && l.length <= 151
   && l.every((c) => indiceDe(c?.lugar) >= 0 && Number.isInteger(c.p) && Number.isInteger(c.t))
   && new Set(l.map((c) => c.lugar)).size === l.length ? l.map((c) => ({ lugar: c.lugar, p: c.p, t: c.t })) : null)
 
 /** Todo lo de la pared cambia de a uno: el candado dura lo que la transacción. Un `{ status }` ⇒ rollback. */
-async function enTransaccion(db, fn) {
+export async function enTransaccion(db, fn) {
   await db.query('begin')
   try {
     await db.query(`select pg_advisory_xact_lock(hashtextextended('exhibicion-bdi', 0))`)
