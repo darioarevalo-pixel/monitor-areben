@@ -30,7 +30,6 @@ export type ParedBdi = {
   leidoEn: string
   puede: { editar: boolean }
 }
-export type DestinoRetiradas = 'deposito_minorista' | 'local'
 type ConLugar = Funda & { lugar: string }
 
 async function leerRespuesta<T>(r: Response): Promise<T> {
@@ -55,6 +54,6 @@ export const elegirFundas = (cambios: ConLugar[]) => accion('elegir', { cambios 
 export const deshacerCambio = (id: string) => accion('deshacer', { id })
 export const enviarAReposicion = (cambios: ConLugar[]) => accion<{ enviadas: number }>('enviar', { cambios })
 export const escanearFunda = (codigo: string) => accion<{ accion: 'retirar' | 'exhibir'; id: string; lugar: string; nombre: string }>('escanear', { codigo })
-export const transferirRetiradas = (destino: DestinoRetiradas) => accion<{ numero: number; unidades: number; recibida: boolean }>('transferir', { destino })
+export const transferirRetiradas = () => accion<{ numero: number; unidades: number }>('transferir', {})
 export const ajustarExhibida = (lugar: string, motivo: 'fallado' | 'faltante') => accion<{ numero: number }>('ajuste', { lugar, motivo })
 export const configurarExhibicion = (stockMinimo: number) => accion('configurar', { stockMinimo })

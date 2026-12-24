@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({ perfil: null as unknown, conMotor: vi.fn() }))
 vi.mock('../api/_auth.js', () => ({ exigirUsuario: async () => m.perfil }))
 vi.mock('../api/_motor-pg.js', () => ({ conMotor: m.conMotor }))
-import handler, { DESTINOS } from '../api/_exhibicion-bdi.js'
+import handler from '../api/_exhibicion-bdi.js'
 
 const persona = (permisos: string[], marca = 'bdi') => ({ name: 'P', admin: false, cuenta: null, funcion: [], acceso: { bdi: {}, zattia: {}, [marca]: Object.fromEntries(permisos.map((k) => [k, true])) } })
 async function pedir(perfil: unknown, req: object) {
@@ -46,5 +46,4 @@ describe('api/_exhibicion-bdi.js · la puerta', () => {
     expect(r.status).toBe(503); expect(JSON.stringify(r.body)).not.toContain('secreto')
     log.mockRestore()
   })
-  it('las retiradas ⛔ se transfieren a Exhibición', () => expect(Object.keys(DESTINOS)).toEqual(['deposito_minorista', 'local']))
 })

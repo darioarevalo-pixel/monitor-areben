@@ -17,6 +17,7 @@ Reemplaza la planilla y el ojo. Maqueta aprobada por Bruno y Darío el 23-dic-20
 
 - 🔴 **Retirar y exhibir ⛔ mueven stock.** La funda está en la ubicación Exhibición desde que Reposición la prepara hasta que se
   transfiere o se ajusta. Mueven stock sólo `transferir` y `ajuste`, con los verbos del motor.
+- 🔑 **Las retiradas vuelven siempre al Depósito** (Bruno, 24-dic-2026), en una transferencia que queda en camino hasta que la reciben allá.
 - 🔴 **Exhibición ⛔ vende**: lo que está ahí no se ofrece en ningún canal. Una retirada sin transferir es stock que no se vende.
 - 🔑 **Las propuestas las calcula el servidor en cada lectura y ⛔ se guardan.** Se guarda un cambio recién cuando alguien elige o envía;
   `enviar` manda la lista que se vio en pantalla y el servidor la vuelve a validar.
@@ -33,7 +34,6 @@ Reemplaza la planilla y el ojo. Maqueta aprobada por Bruno y Darío el 23-dic-20
 ## Pendiente
 
 - ▶️ Reposición de BDI: el grupo Exhibición y la etiqueta 50 × 25. Es quien transfiere Depósito → Exhibición y deja `preparada`.
-- ▶️ A dónde van las retiradas (¿? Depósito o Local): por ahora se elige al transferir.
 - ▶️ Prueba con una funda real y el armado de la pared (`scripts/exhibicion-bdi-armado.mjs`, sin `--cargar` sólo muestra).
 
 ## Cómo se prueba

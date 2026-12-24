@@ -105,15 +105,12 @@ describe('Exhibición (BDI)', () => {
     sueltos[1](contestar({ error: 'En A1 va GUM.' }, 409)); await esperar()
     expect(div.textContent).toContain('En A1 va GUM.')
   })
-  it('las retiradas ⛔ se transfieren sin elegir el destino', async () => {
+  it('las retiradas vuelven al Depósito con un toque, sin elegir destino', async () => {
     await abrir({ propuestas: [], retiradas: [{ id: 'c1', lugar: 'A1', sale: { p: 1, t: 1 }, entra: null, motivo: 'diseno', estado: 'exhibida', exhibidoEn: '' }] })
+    responder = () => contestar({ ok: true, numero: 9, unidades: 1 })
     await tocar('Cambios (0)'); await tocar('Transferir retiradas (1)')
-    expect(boton('Transferir')!.disabled).toBe(true)
-    const s = document.querySelector('select')!
-    act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(s, 'local'); s.dispatchEvent(new Event('change', { bubbles: true })) })
-    responder = () => contestar({ ok: true, numero: 9, unidades: 1, recibida: true })
-    await tocar('Transferir')
-    expect(enviados).toEqual([{ recurso: 'exhibicion-bdi', accion: 'transferir', destino: 'local' }])
+    expect(enviados).toEqual([{ recurso: 'exhibicion-bdi', accion: 'transferir' }])
+    expect(document.body.textContent).toContain('T-9 en camino al Depósito.')
   })
   it('si falla la lectura lo dice; en otra marca ⛔ pide nada', async () => {
     m.api.mockResolvedValue(contestar({ error: 'Todavía no disponible.' }, 409))

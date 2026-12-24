@@ -92,26 +92,26 @@ assert.equal(await estado('H1'), 'exhibida')
 
 // 6. La vuelta: con la retirada todavía en Exhibición; al Depósito sale YA y queda en camino; dos a la vez ⇒ una sola transferencia.
 assert.equal(await nivel(1, 11, 'exhibicion'), 2)
-assert.equal((await transferirRetiradas(db, { destino: 'exhibicion' }, 'loc')).status, 400)
-const dos = await Promise.all([transferirRetiradas(db, { destino: 'deposito_minorista' }, 'loc'), transferirRetiradas(otra, { destino: 'deposito_minorista' }, 'loc')])
+const dos = await Promise.all([transferirRetiradas(db, {}, 'loc'), transferirRetiradas(otra, {}, 'loc')])
 const una = dos.find((r) => r.ok)
-assert.deepEqual([dos.filter((r) => r.ok).length, una.unidades, una.recibida], [1, 1, false])
+assert.deepEqual([dos.filter((r) => r.ok).length, una.unidades], [1, 1])
 assert.deepEqual([await nivel(1, 11, 'exhibicion'), await nivel(1, 11, 'deposito_minorista')], [1, 18])
 assert.equal((await verPared(db)).retiradas.length, 0)
-// La otra, al Local: entra en el momento.
+// Un destino que venga en el pedido ⛔ cuenta: va al Depósito y queda en camino.
 await escanear(db, { codigo: 'F11' }, 'loc'); await escanear(db, { codigo: await cod('A1') }, 'loc')
-assert.equal((await transferirRetiradas(db, { destino: 'local' }, 'loc')).recibida, true)
-assert.deepEqual([await nivel(1, 11, 'exhibicion'), await nivel(1, 11, 'local')], [0, 1])
+assert.equal((await transferirRetiradas(db, { destino: 'local' }, 'loc')).ok, true)
+assert.deepEqual([await nivel(1, 11, 'exhibicion'), await nivel(1, 11, 'local')], [0, 0])
+assert.deepEqual((await q(`select distinct hacia from stock_transferencia where desde = 'exhibicion'`)).map((t) => t.hacia), ['deposito_minorista'])
 
 // 7. El motor dice que no (Exhibición apagada): las retiradas se sueltan y el stock ⛔ se toca.
 await elegir(db, { cambios: [f('H2', 4, 41)] }, 'bruno'); await enviar(db, { cambios: [f('H2', 4, 41)] }, 'bruno'); await preparar()
 await escanear(db, { codigo: 'F21' }, 'loc')
 const antes = await nivel(2, 21, 'exhibicion')
 await q(`update deposito set activo = false where id = 'exhibicion'`)
-assert.equal((await transferirRetiradas(db, { destino: 'local' }, 'loc')).status, 409)
+assert.equal((await transferirRetiradas(db, {}, 'loc')).status, 409)
 await q(`update deposito set activo = true where id = 'exhibicion'`)
 assert.deepEqual([(await verPared(db)).retiradas.length, await nivel(2, 21, 'exhibicion')], [1, antes])
-await escanear(db, { codigo: 'F41' }, 'loc'); await transferirRetiradas(db, { destino: 'local' }, 'loc')
+await escanear(db, { codigo: 'F41' }, 'loc'); await transferirRetiradas(db, {}, 'loc')
 
 // 8. El ajuste: baja 1 de Exhibición, el lugar queda vacío con el mismo diseño propuesto, y ⛔ se deshace ni se repite.
 const ex = await nivel(4, 41, 'exhibicion')

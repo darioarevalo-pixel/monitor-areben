@@ -20,11 +20,11 @@ import { buscadorDe, cuentasDeCambios, filasDeCambios, paraEnviar, type FiltroPa
 import { avisar } from '@/lib/sonido'
 import { imagenDe } from '@/lib/tn'
 import { Cambios, type Voz } from './Cambios'
-import { Configurar, ElegirFunda, NuevoAjuste, TransferirRetiradas } from './Dialogos'
+import { Configurar, ElegirFunda, NuevoAjuste } from './Dialogos'
 import { Pared } from './Pared'
 import type { Buscador } from './partes'
 
-type Dialogo = { tipo: 'elegir' | 'ajuste'; lugar: string } | { tipo: 'transferir' | 'configurar' } | null
+type Dialogo = { tipo: 'elegir' | 'ajuste'; lugar: string } | { tipo: 'configurar' } | null
 
 export function ExhibicionBdi() {
   const { marca } = useSesion()
@@ -118,15 +118,13 @@ function Pantalla() {
         <Pared pared={pared} filas={filas} b={b} filtro={filtro} onFiltro={setFiltro} lugar={lugar} onLugar={setLugar} ocupado={ocupado}
           onElegir={elegir} onAjuste={(l) => setDialogo({ tipo: 'ajuste', lugar: l })} onDeshacer={(id) => void hacer(async () => { await deshacerCambio(id); return 'Cambio deshecho.' })} />
       ) : (
-        <Cambios pared={pared} filas={filas} b={b} voz={voz} ocupado={ocupado} onEscanear={escanear} onElegir={elegir} onTransferir={() => setDialogo({ tipo: 'transferir' })}
+        <Cambios pared={pared} filas={filas} b={b} voz={voz} ocupado={ocupado} onEscanear={escanear} onElegir={elegir} onTransferir={() => void hacer(async () => { const r = await transferirRetiradas(); return `T-${r.numero} en camino al Depósito.` })}
           onEnviar={() => void hacer(async () => { const r = await enviarAReposicion(paraEnviar(filas)); return r.enviadas === 1 ? '1 funda enviada a Reposición.' : `${r.enviadas} fundas enviadas a Reposición.` })} />
       )}
       {dialogo?.tipo === 'elegir' && <ElegirFunda pared={pared} filas={filas} lugar={dialogo.lugar} ocupado={ocupado} onCerrar={cerrar}
         onGuardar={(f: Funda) => void hacer(async () => { await elegirFundas([{ lugar: dialogo.lugar, ...f }]); return `${dialogo.lugar} guardado.` })} />}
       {dialogo?.tipo === 'ajuste' && <NuevoAjuste lugar={dialogo.lugar} nombre={nombre(dialogo.lugar)} ocupado={ocupado} onCerrar={cerrar}
         onGuardar={(m) => void hacer(async () => { const r = await ajustarExhibida(dialogo.lugar, m); return `Ajuste A-${r.numero} guardado.` })} />}
-      {dialogo?.tipo === 'transferir' && <TransferirRetiradas unidades={pared.retiradas.length} ocupado={ocupado} onCerrar={cerrar}
-        onGuardar={(d) => void hacer(async () => { const r = await transferirRetiradas(d); return `T-${r.numero} · ${r.recibida ? 'en el Local' : 'en camino'}.` })} />}
       {dialogo?.tipo === 'configurar' && <Configurar stockMinimo={pared.stockMinimo} ocupado={ocupado} onCerrar={cerrar}
         onGuardar={(n) => void hacer(async () => { await configurarExhibicion(n); return 'Configuración guardada.' })} />}
     </>

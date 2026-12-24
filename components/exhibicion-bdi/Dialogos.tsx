@@ -2,10 +2,10 @@
 
 import { useState } from 'react'
 import { Button, Field, Input, Modal, Select, space } from '@/components/ui'
-import type { DestinoRetiradas, Funda, ParedBdi } from '@/lib/exhibicion-bdi/cliente'
+import type { Funda, ParedBdi } from '@/lib/exhibicion-bdi/cliente'
 import { cambioDeLugar, disenosParaElegir, variantesParaElegir, type FilaCambio } from '@/lib/exhibicion-bdi/vista'
 
-/** Los cuatro diálogos comparten el pie. Se montan sólo abiertos: cada apertura arranca de cero. */
+/** Los tres diálogos comparten el pie. Se montan sólo abiertos: cada apertura arranca de cero. */
 function Dialogo({ titulo, boton, puede = true, ocupado, onCerrar, onGuardar, children }: {
   titulo: string; boton: string; puede?: boolean; ocupado: boolean; onCerrar: () => void; onGuardar: () => void; children: React.ReactNode
 }) {
@@ -52,17 +52,6 @@ export function NuevoAjuste({ lugar, nombre, onGuardar, ...base }: Base & { luga
       <div>{nombre}<br />Exhibición − 1</div>
       <Field label="Motivo">
         <Select value={motivo} onChange={(e) => setMotivo(e.target.value as typeof motivo)}><option value="fallado">Fallado</option><option value="faltante">Faltante</option></Select>
-      </Field>
-    </Dialogo>
-  )
-}
-
-export function TransferirRetiradas({ unidades, onGuardar, ...base }: Base & { unidades: number; onGuardar: (d: DestinoRetiradas) => void }) {
-  const [destino, setDestino] = useState<DestinoRetiradas | ''>('')
-  return (
-    <Dialogo {...base} titulo={`Transferir retiradas (${unidades})`} boton="Transferir" puede={!!destino} onGuardar={() => destino && onGuardar(destino)}>
-      <Field label="Destino">
-        <Select value={destino} onChange={(e) => setDestino(e.target.value as typeof destino)}><option value="" disabled>Elegí el destino</option><option value="deposito_minorista">Depósito</option><option value="local">Local</option></Select>
       </Field>
     </Dialogo>
   )

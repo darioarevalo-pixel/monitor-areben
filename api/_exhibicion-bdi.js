@@ -6,7 +6,7 @@
  *   POST { recurso, accion: 'deshacer', id }                          saca un cambio pendiente (`editar`)
  *   POST { recurso, accion: 'enviar', cambios: [{ lugar, p, t }] }    los manda a Reposición (`editar`)
  *   POST { recurso, accion: 'escanear', codigo }                      retira o exhibe, según lo que siga
- *   POST { recurso, accion: 'transferir', destino }                   las retiradas vuelven al Depósito o pasan al Local
+ *   POST { recurso, accion: 'transferir' }                            las retiradas vuelven al Depósito
  *   POST { recurso, accion: 'ajuste', lugar, motivo }                 la funda exhibida está fallada o falta (`editar`)
  *   POST { recurso, accion: 'configurar', stockMinimo, coleccion? }   (`editar`)
  *   POST { recurso, accion: 'disenos', disenos: [...] }               color, estilo, colección (`editar`; lo usa el script del armado)
@@ -27,8 +27,6 @@ import { armarPared, indiceDe, leerCodigo, porQueNoSeElige, reemplazo } from '..
 
 const ABIERTOS = ['pendiente', 'en_reposicion', 'preparada', 'retirada']
 const DEPOSITO = 'deposito_minorista'
-/** A dónde pueden ir las retiradas. ¿? Bruno todavía ⛔ definió cuál es la de siempre: se elige al transferir. */
-export const DESTINOS = { [DEPOSITO]: 'Depósito', local: 'Local' }
 const MOTIVO_AJUSTE = { fallado: 'fallado', faltante: 'faltante_robo' }
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -167,9 +165,8 @@ export function escanear(db, { codigo }, usuario) {
   })
 }
 
-/** Las retiradas salen de Exhibición en UNA transferencia. Al Depósito queda en camino (la reciben allá); al Local entra ya. */
-export async function transferirRetiradas(db, { destino }, usuario) {
-  if (!Object.hasOwn(DESTINOS, String(destino))) return no(400, 'Elegí el destino.')
+/** Las retiradas vuelven SIEMPRE al Depósito (Bruno, 24-dic-2026), en UNA transferencia que queda en camino: la reciben allá. */
+export async function transferirRetiradas(db, _body, usuario) {
   const m = await import('../motor/stock/transferencia.mjs')
   const ref = randomUUID()
   const tomadas = await enTransaccion(db, () => q(db, `update exhibicion_cambio set retiro_ref = $1
@@ -185,7 +182,7 @@ export async function transferirRetiradas(db, { destino }, usuario) {
       where x.marca = 'bdi' and (v.product_id, v.size_id) in (select * from unnest($1::bigint[], $2::bigint[]))`, [tomadas.map((r) => r.sale_product_id), tomadas.map((r) => r.sale_size_id)])
     const de = new Map(codigos.map((c) => [`${c.p}:${c.t}`, c]))
     const renglones = [...cuenta].map(([k, cantidad]) => ({ product_id: Number(k.split(':')[0]), size_id: Number(k.split(':')[1]), sku: de.get(k)?.sku ?? null, barcode: de.get(k)?.barcode ?? null, cantidad }))
-    const c = await m.crearTransferencia(db, { linea: 'bdi', desde: 'exhibicion', hacia: destino, usuario, origen: 'libre', origen_ref: `exhibicion:${ref}`, nota: 'Retiradas de Exhibición', renglones })
+    const c = await m.crearTransferencia(db, { linea: 'bdi', desde: 'exhibicion', hacia: DEPOSITO, usuario, origen: 'libre', origen_ref: `exhibicion:${ref}`, nota: 'Retiradas de Exhibición', renglones })
     let r = c
     if (c.ok) {
       id = c.transferencia.id
@@ -199,8 +196,7 @@ export async function transferirRetiradas(db, { destino }, usuario) {
       console.error(`[exhibicion-bdi] transferir: ${r.error?.codigo} ${r.error?.mensaje}`)
       return no(409, 'No se pudo transferir: volvé a intentar.')
     }
-    const rec = destino === 'local' ? await m.recibirTransferencia(db, { transferencia_id: id, usuario, renglones }) : null
-    return { ok: true, numero: Number(c.transferencia.numero), unidades: tomadas.length, recibida: rec?.ok === true }
+    return { ok: true, numero: Number(c.transferencia.numero), unidades: tomadas.length }
   } catch (e) {
     // 🔴 Si ya salió, ⛔ se sueltan: volver a mandarlas las descontaría dos veces. Queda en camino y se recibe desde Transferencias.
     if (!salio) await soltar().catch(() => {})
