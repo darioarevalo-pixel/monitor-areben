@@ -183,7 +183,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
         {falla && <Notice tone="warning">Cambio por falla: devuelve {falla.lineas.map((l) => (l.cantidad > 1 ? `${l.nombre} × ${l.cantidad}` : l.nombre)).join(', ')}. Lo que vuelve queda con falla.</Notice>}
         <form onSubmit={(e) => { e.preventDefault(); void buscar() }} style={{ display: 'flex', gap: space[2], marginTop: space[3], flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Venta" style={{ flex: '1 1 220px' }}>
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nº de venta, nombre, DNI o mail" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nº de venta, orden de Tienda Nube, nombre, DNI o mail" />
           </Field>
           <Button type="submit" disabled={c.trabajando}>Buscar</Button>
           {conCorte && <Button variant="outline" disabled={c.trabajando || tipo === 'suelto'} onClick={() => { c.empezarDeNuevo(); setVentas(null); c.elegirVenta({ origen: { tipo: 'suelto' }, vendidas: [] }) }}>Cambio sin venta</Button>}
@@ -210,7 +210,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
                 <TBody>
                   {ventas.map((v) => (
                     <Tr key={v.clave} onClick={() => void abrir(v)} style={{ cursor: 'pointer' }}>
-                      <Td>#{v.numero} <Badge tone={v.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{v.rotulo}</Badge>{v.prueba && <> <Badge tone="warning">Prueba</Badge></>}{v.fueraDePlazo && !falla && <> <Badge tone="danger">Más de 30 días · PIN</Badge></>}</Td>
+                      <Td>#{v.numero} <Badge tone={v.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{v.rotulo}</Badge>{v.orden && <> <Badge tone="neutral">{v.orden}</Badge></>}{v.prueba && <> <Badge tone="warning">Prueba</Badge></>}{v.fueraDePlazo && !falla && <> <Badge tone="danger">Más de 30 días · PIN</Badge></>}</Td>
                       <Td>{v.fecha ? cuandoCorto(v.fecha) : ''}</Td>
                       <Td>{v.cliente ?? 'Consumidor final'}</Td>
                       <Td style={{ textAlign: 'right' }}><MoneyText value={v.total} /></Td>

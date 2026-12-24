@@ -155,7 +155,7 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
           <>
             <form onSubmit={(e) => { e.preventDefault(); void buscar() }} style={{ display: 'flex', gap: space[2], alignItems: 'flex-end' }}>
               <Field label="Venta" style={{ flex: 1 }}>
-                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscala por número de venta, de factura, de cambio (CB) o por cliente" autoFocus />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Número de venta, orden de Tienda Nube, cambio (CB) o cliente" autoFocus />
               </Field>
               <Button type="submit" variant="solid" tone="brand" loading={buscando}>Buscar</Button>
             </form>
@@ -165,6 +165,7 @@ export function ModalVentaOriginal({ store, c, e, onCerrar, onRetiro }: { store:
                 {lista.map((f) => (
                   <button key={f.clave} type="button" onClick={() => { if (f.fueraDePlazo) { c.setError(null); setVencida(f) } else void abrir(f) }} style={{ height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: `${space[2]}px ${space[3]}px`, border: `1px solid ${color.line}`, borderRadius: radius.lg, background: color.surface, cursor: 'pointer', color: color.ink }}>
                     <b style={{ minWidth: 64 }}>#{f.numero}</b>
+                    {f.orden && <Badge tone="neutral">{f.orden}</Badge>}
                     <span style={{ flex: 1, minWidth: 0 }}>{f.cliente ?? 'Consumidor final'}</span>
                     {f.retira ? <Badge tone="success">CB-{f.retira.numero} · Retira en el local</Badge> : <Badge tone={f.rotulo === 'Areben Gestión' ? 'brand' : 'neutral'}>{f.rotulo}</Badge>}
                     {f.prueba && <Badge tone="warning">Prueba</Badge>}

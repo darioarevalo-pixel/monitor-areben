@@ -46,6 +46,16 @@ describe('Cambio · cada venta sale UNA vez (Bruno 24-dic)', () => {
   })
 })
 
+describe('Cambio · buscar por la orden de Tienda Nube (Bruno 24-dic)', () => {
+  beforeEach(() => { vi.clearAllMocks(); api.leerVentaGnCambio.mockRejectedValue(new Error('no está')) })
+  it('la pide, y con dos ventas del mismo número salen las dos y cada una dice su orden', async () => {
+    api.buscarVentas.mockResolvedValue({ ventas: [propia({ id: 'a', numero: 182, marca: 'stunned' }), propia({ id: 'b', numero: 151, marca: 'stunned', ordenTn: '182' })], cortado: false })
+    const { filas } = await buscarVentasDelCambio('zattia', '182', { gn: true, lineas: ['zattia', 'stunned'] })
+    expect(api.buscarVentas).toHaveBeenCalledWith('zattia', expect.objectContaining({ q: '182', orden: true }))
+    expect(filas.map((f) => [f.numero, f.orden])).toEqual([[182, null], [151, 'Tienda Nube Stunned · 182']])
+  })
+})
+
 describe('Cambio · lo ya cambiado desde la copia cuenta', () => {
   const l = (id: string, cantidad: number, cambiado = 0, size_id = 1) => ({ id, product_id: '1', size_id, cantidad, cambiado })
   it('se reparte entre las líneas del mismo producto y talle, sin pasarse', () => {

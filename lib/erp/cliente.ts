@@ -241,6 +241,8 @@ export const eliminarAjuste = (linea: LineaErp, ajusteId: string) =>
 export type VentaPropia = {
   /** El id de su copia en las tablas del sistema anterior. */
   copia?: string
+  /** La orden de Tienda Nube de la que salió; sólo con `orden` en la búsqueda (el cambio). */
+  ordenTn?: string
   id: string; numero: number; marca: 'bdi' | 'zattia' | 'stunned'; tipo: 'venta' | 'cambio'; estado: 'confirmada' | 'anulada'
   origen: string; canal: string; deposito: string; total: number; prueba: boolean; ocurridaEn: string; cliente: string | null
   /** El CB que se retira en el local y ya llegó (Bruno 22-dic); lo pone sólo el buscador (`vista=ventas`). */
@@ -287,8 +289,8 @@ export type FichaDeVenta = {
 }
 
 /** `propias`: sin la historia importada de GN (`origen = 'gn'`), que repite números del ERP. */
-export const buscarVentas = (marca: MarcaErp, f: { q: string; desde: string; hasta: string; propias?: boolean }) =>
-  pedir<{ ventas: VentaPropia[]; cortado: boolean }>(null, `&vista=ventas&marca=${marca}&q=${encodeURIComponent(f.q)}&desde=${f.desde}&hasta=${f.hasta}${f.propias ? '&propias=1' : ''}&nc=${Date.now()}`, 'No se pudo buscar.')
+export const buscarVentas = (marca: MarcaErp, f: { q: string; desde: string; hasta: string; propias?: boolean; orden?: boolean }) =>
+  pedir<{ ventas: VentaPropia[]; cortado: boolean }>(null, `&vista=ventas&marca=${marca}&q=${encodeURIComponent(f.q)}&desde=${f.desde}&hasta=${f.hasta}${f.propias ? '&propias=1' : ''}${f.orden ? '&orden=1' : ''}&nc=${Date.now()}`, 'No se pudo buscar.')
 
 /** `deCaja`: `id` es el de la venta de la Caja (`caja_venta.id`), ⛔ el de Areben Gestión. */
 export const leerFichaDeVenta = (marca: MarcaErp, id: string, { deCaja = false }: { deCaja?: boolean } = {}) =>

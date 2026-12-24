@@ -138,12 +138,12 @@ export function ventaDeFicha(f: FichaDeVenta): VentaOriginal & { total: number }
 }
 
 /** Una venta que salió de la búsqueda: lo que se ve en la lista y cómo abrirla. */
-export type FilaVenta = { clave: string; numero: string | number; cliente: string | null; fecha: string | null; total: number; rotulo: 'Areben Gestión' | 'Gestión Nube'; prueba: boolean; /** Más de 30 días: aparece bloqueada y se abre con el PIN de la encargada. */ fueraDePlazo?: boolean; abrir: () => Promise<VentaOriginal & { total: number }>; /** El cambio que se retira en el local: trae lo que devuelve y lo que se lleva. */ retira?: CambioARetirar | null }
+export type FilaVenta = { clave: string; numero: string | number; cliente: string | null; fecha: string | null; total: number; rotulo: 'Areben Gestión' | 'Gestión Nube'; prueba: boolean; /** Más de 30 días: aparece bloqueada y se abre con el PIN de la encargada. */ fueraDePlazo?: boolean; abrir: () => Promise<VentaOriginal & { total: number }>; /** «Tienda Nube Stunned · 182»: la orden de la que salió. */ orden?: string | null; /** El cambio que se retira en el local: trae lo que devuelve y lo que se lleva. */ retira?: CambioARetirar | null }
 /** Un cambio «Retira en el local» que ya está en el local (Bruno 22-dic). */
 export type CambioARetirar = { id: string; numero: number; hasta: string; devuelve: { lineaId: string; cantidad: number }[]; lleva: { variante: Variante; cantidad: number; stock: Stock }[] }
 
 /**
- * Buscar la venta original: del ERP por número o cliente y, con `gn` (alguna línea de `lineas` ya cortó) y un número, también la de
+ * Buscar la venta original: del ERP por número, orden de Tienda Nube, CB o cliente (los números se pisan: ⛔ se elige sola) y, con `gn` (alguna línea de `lineas` ya cortó) y un número, también la de
  * Gestión Nube con ese número. `lineas`: sólo las ventas de ESAS líneas —el POS, con las de su Caja que ya cortaron, y la pantalla
  * del ERP, con la tienda del menú (Bruno, 30-oct: mirando Stunned ofrecía ventas de Zattia)—; sin `lineas` (BDI), todas. De la de
  * Gestión Nube quedan sólo los productos de esas líneas (el servidor ya dejó sólo las cortadas). Devuelve las filas y, aparte, por
@@ -164,7 +164,7 @@ export async function buscarVentasDelCambio(store: MarcaErp, texto: string, { gn
       aviso = e instanceof Error ? e.message : null
     }
   }
-  const r = await buscarVentas(store, { q: t, desde: '', hasta: '' })
+  const r = await buscarVentas(store, { q: t, desde: '', hasta: '', orden: true })
   if (vieja) {
     // 🔑 UNA vez cada venta (Bruno 24-dic): las tablas del sistema anterior tienen copia de TODAS las de Areben Gestión, con el precio de
     // lista ⇒ salía dos veces con dos totales. Queda la de Areben Gestión; la vieja, sólo por los productos que ⛔ están allá (Stunned antes
@@ -183,7 +183,7 @@ export async function buscarVentasDelCambio(store: MarcaErp, texto: string, { gn
   // 🔴 Con la línea cortada (`gn`), una venta del ERP DE PRUEBA es la copia del paralelo de una de GN: cambiarla ⛔ movería el
   // stock (revisión 10-nov). Se ofrece sólo la de Gestión Nube; el servidor también la frena (`cambiarVentaPropia`).
   for (const v of r.ventas.filter((x) => x.tipo === 'venta' && x.estado === 'confirmada' && (!lineas || lineas.includes(x.marca)) && !(gn && x.prueba))) {
-    filas.push({ clave: `erp-${v.id}`, numero: v.numero, cliente: v.cliente, fecha: v.ocurridaEn, total: v.total, rotulo: 'Areben Gestión', prueba: v.prueba, fueraDePlazo: !v.prueba && !v.retira && ventaFueraDePlazo(v.ocurridaEn), retira: v.retira ?? null, abrir: async () => ventaDeFicha(await leerFichaDeVenta(store, v.id)) })
+    filas.push({ clave: `erp-${v.id}`, numero: v.numero, cliente: v.cliente, fecha: v.ocurridaEn, total: v.total, rotulo: 'Areben Gestión', prueba: v.prueba, fueraDePlazo: !v.prueba && !v.retira && ventaFueraDePlazo(v.ocurridaEn), orden: v.ordenTn ? `Tienda Nube ${ETIQUETA_LINEA[v.marca as Linea] ?? v.marca} · ${v.ordenTn}` : null, retira: v.retira ?? null, abrir: async () => ventaDeFicha(await leerFichaDeVenta(store, v.id)) })
   }
   return { filas, aviso: filas.length ? null : aviso ?? 'No hay ventas con esa búsqueda.' }
 }

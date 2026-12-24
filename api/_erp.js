@@ -847,21 +847,41 @@ export async function historialDePrenda({ marca, producto, talle }) {
 const PG_DE_MARCA = { bdi: 'DATABASE_URL_BDI', zattia: 'DATABASE_URL_ZATTIA' }
 
 /**
+ * Las ventas de la orden de Tienda Nube `numero` (Bruno 24-dic: el cambio se busca también por la orden). Las nuevas la llevan en
+ * `detalle.tn`; las de la historia, en su copia (`ventas.tn_order`, por `gn_sale_id`).
+ * @returns {Promise<{ ids: string[], viejas: string[] }>}
+ */
+async function ventasDeLaOrden(sb, numero) {
+  const [nuevas, copias] = await Promise.all([
+    sb.from('venta').select('id').eq('origen', 'tn').eq('detalle->tn->>numero', String(numero)).limit(20),
+    sb.from('ventas').select('id').eq('tn_order', String(numero)).limit(20),
+  ])
+  if (nuevas.error) throw new Error(`venta por orden: ${nuevas.error.message}`)
+  if (copias.error) throw new Error(`ventas por orden: ${copias.error.message}`)
+  return { ids: nuevas.data.map((v) => String(v.id)), viejas: copias.data.map((v) => String(v.id)) }
+}
+
+/**
  * Ventas propias (las que escribe el motor, `motor/venta/`): busca por número, cliente o fecha. Lee
  * directo de la base (contrato de la venta, §2); ⛔ escribe. Stunned vive en la base de Zattia.
+ * `conOrden`: un número busca además por la orden de Tienda Nube, y cada venta dice la suya (`ordenTn`). Lo pide sólo el cambio.
  */
-export async function buscarVentas({ marca, q, desde, hasta, propias = false }) {
+export async function buscarVentas({ marca, q, desde, hasta, propias = false, conOrden = false }) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Marca inválida' }
   const b = leerBusqueda({ q, desde, hasta })
   if (b.error) return { status: 400, error: b.error }
   const { url, key } = cfgDeMarca(marca)
   const sb = createClient(url, key)
-  let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, gn_sale_id, id_espejo, cliente:cliente_id (nombre, doc)')
+  let consulta = sb.from('venta').select('id, numero, marca, tipo, estado, origen, canal, deposito, total, prueba, ocurrida_en, gn_sale_id, id_espejo, ordenTn:detalle->tn->>numero, cliente:cliente_id (nombre, doc)')
   // El CB que se retira en el local, con «CB-1001» o el número solo (que también puede ser el de una venta).
   const delCB = marca === 'zattia' && (b.cb ?? b.numero) != null ? await ventaDelCB(sb, b.cb ?? b.numero) : null
   if (b.cb != null && !delCB) return { ventas: [], cortado: false }
   if (b.cb != null) consulta = consulta.eq('id', delCB)
-  else if (b.numero != null) consulta = delCB ? consulta.or(`numero.eq.${b.numero},id.eq.${delCB}`) : consulta.eq('numero', b.numero)
+  const deOrden = conOrden && b.numero != null ? await ventasDeLaOrden(sb, b.numero) : { ids: [], viejas: [] }
+  if (b.cb == null && b.numero != null) {
+    const ids = [...(delCB ? [delCB] : []), ...deOrden.ids]
+    consulta = consulta.or([`numero.eq.${b.numero}`, ...(ids.length ? [`id.in.(${ids})`] : []), ...(deOrden.viejas.length ? [`gn_sale_id.in.(${deOrden.viejas})`] : [])].join(','))
+  }
   // Sin la historia de GN ANTES del tope de 100 (una clienta con muchas compras en GN taparía las del ERP).
   if (propias) consulta = consulta.neq('origen', 'gn')
   if (b.cliente) {
@@ -876,7 +896,11 @@ export async function buscarVentas({ marca, q, desde, hasta, propias = false }) 
   if (r.hasta) consulta = consulta.lt('ocurrida_en', r.hasta)
   const { data, error } = await consulta.order('ocurrida_en', { ascending: false }).limit(101)
   if (error) throw new Error(`venta: ${error.message}`)
-  return { ventas: await conRetiros(sb, marca, data.slice(0, 100).map(filaDeVenta), { conMotor, nombres: nombresDeVariantes }), cortado: data.length > 100 }
+  const fila = (v) => {
+    const orden = v.ordenTn ?? (deOrden.viejas.includes(String(v.gn_sale_id)) ? b.numero : null)
+    return { ...filaDeVenta(v), ...(conOrden && orden != null ? { ordenTn: String(orden) } : {}) }
+  }
+  return { ventas: await conRetiros(sb, marca, data.slice(0, 100).map(fila), { conMotor, nombres: nombresDeVariantes }), cortado: data.length > 100 }
 }
 
 /** La ficha de una venta propia (`venta_ficha`), con el nombre de cada prenda y sus cambios. */
@@ -3148,7 +3172,7 @@ export default async function handler(req, res) {
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
     }
     if (req.method === 'GET' && req.query.vista === 'ventas') {
-      const r = await buscarVentas({ marca: String(req.query.marca || ''), q: req.query.q, desde: req.query.desde, hasta: req.query.hasta, propias: req.query.propias === '1' })
+      const r = await buscarVentas({ marca: String(req.query.marca || ''), q: req.query.q, desde: req.query.desde, hasta: req.query.hasta, propias: req.query.propias === '1', conOrden: req.query.orden === '1' })
       return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
     }
 
