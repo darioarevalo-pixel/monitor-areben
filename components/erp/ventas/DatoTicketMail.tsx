@@ -23,7 +23,7 @@ export function DatoTicketMail({ marca, fila }: { marca: MarcaErp; fila: FilaVen
   if (!venta || !sePuedeEnviarTicket(venta)) return null
   const a = ticketEnviadoA(venta)
   return (
-    <div className="dato">
+    <div className="dato" style={{ gridColumn: '1 / -1' }}>
       <Cu k="factura" tono="br" tam="s" />
       <span style={{ minWidth: 0, flex: 1 }}><span className="k">Ticket por mail</span><span className="v" title={a ?? undefined}>{a ?? 'Sin enviar'}</span></span>
       <button type="button" className="b" onClick={() => setAbierta(true)}>{a ? 'Reenviar' : 'Enviar'}</button>
