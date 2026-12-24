@@ -23,22 +23,29 @@ afterEach(() => { vi.unstubAllEnvs(); h.query.mockReset() })
 
 describe('los pedidos que lee Reposición', () => {
   it('🔒 con la salida a Logística apagada pide sólo los que se retiran en el local; en BDI ⛔ pregunta', async () => {
-    h.query.mockResolvedValue({ rows: [{ numero: 1002, camino: 'retira', sku: 'C', nombre: 'C', cantidad: 1 }] })
+    h.query.mockImplementation(async (sql: string) => ({ rows: /tn_pedido_libro/.test(sql) ? [] : [{ numero: 1002, camino: 'retira', sku: 'C', nombre: 'C', cantidad: 1 }] }))
     expect((await pedidos('zattia')).prendas.map((x) => x.numero)).toEqual([7758, 'CB-1002 · Retira en el local'])
     expect(deLasPrendas()[1]).toEqual(['zattia', false])
-    h.query.mockClear(); await pedidos('bdi', 'bdi'); expect(h.query).not.toHaveBeenCalled()
+    h.query.mockClear(); await pedidos('bdi', 'bdi'); expect(deLasPrendas()).toBeUndefined()
   })
   it('prendida, suma los de la marca con su número; en BDI ⛔', async () => {
     vi.stubEnv('CAMBIOS_A_LOGISTICA', 'si')
-    h.query.mockResolvedValue({ rows: [{ numero: 1001, sku: 'B', nombre: 'B', cantidad: 2 }] })
+    h.query.mockImplementation(async (sql: string) => ({ rows: /tn_pedido_libro/.test(sql) ? [] : [{ numero: 1001, sku: 'B', nombre: 'B', cantidad: 2 }] }))
     expect((await pedidos('stunned')).prendas[1]).toEqual({ numero: 'CB-1001', sku: 'B', nombre: 'B', cantidad: 2, reserva: true })
     expect(deLasPrendas()[1]).toEqual(['stunned', true])
     expect((await pedidos('bdi', 'bdi')).prendas).toHaveLength(1)
   })
   it('si ⛔ se pudieron leer, lo dice', async () => {
     vi.stubEnv('CAMBIOS_A_LOGISTICA', 'si'); vi.spyOn(console, 'error').mockImplementation(() => {})
-    h.query.mockRejectedValue(new Error('x'))
+    h.query.mockImplementation(async (sql: string) => { if (/tn_pedido_libro/.test(sql)) return { rows: [] }; throw new Error('x') })
     expect((await pedidos('zattia')).noLeidas).toBe(1)
+  })
+  it('🔴 lo ya escaneado viaja con su pedido; sin poder leerlo ⛔ manda una lista que pida de más', async () => {
+    h.query.mockImplementation(async (sql: string) => ({ rows: /tn_pedido_libro/.test(sql) ? [{ numero: 7758, vid: '1_2', fuera: 1 }] : [] }))
+    expect((await pedidos('zattia')).prendas[0]).toMatchObject({ numero: 7758, fuera: { '1_2': 1 } })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.query.mockImplementation(async (sql: string) => { if (/tn_pedido_libro/.test(sql)) throw new Error('x'); return { rows: [] } })
+    expect(await pedidos('zattia')).toEqual({ error: 'No se pudieron leer los pedidos de Tienda Nube.' })
   })
 })
 
