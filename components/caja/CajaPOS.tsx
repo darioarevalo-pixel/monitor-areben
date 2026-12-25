@@ -51,6 +51,8 @@ import { traerAudit } from '@/lib/tn-audit'
 import type { MarcaErp } from '@/lib/erp/cliente'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
 import { avisar as avisarSiempre, prepararSonido, type Aviso } from '@/lib/sonido'
+import { cobroDosMarcas, partesPorMarca, porQueSeparadas } from '@/lib/caja/dos-marcas.core.js'
+import { ResumenDosMarcas } from '@/components/caja/ResumenDosMarcas'
 import { NOMBRE_MEDIO, aPagarDe, montoAEsperar, msjOferta, ofertaDe, baseParaMonto, cobro, cuentaDeMedio, cuentaDeOferta, idsDeFeria, mediosOfertaAparte, nombreParaTicket, pagosDeMedio, pagosDeVarios, pctDeMedio, pctDePrenda, pctOfertaDeLinea, renglones, subtotal, subtotalDeFeria } from '@/lib/caja/core.core.js'
 import { hoyIso, promosDeCreditoEnMostrador } from '@/lib/agenda'
 import { useAgenda } from '@/store/useAgenda'
@@ -79,6 +81,7 @@ import {
   buscarNombre,
   buscarProducto,
   cancelarVenta,
+  confirmarDosMarcas,
   confirmarVenta,
   elegirVariante,
   leerConfig,
@@ -339,7 +342,7 @@ function POS() {
   const [eligiendo, setEligiendo] = useState<ProductoLista | null>(null)
   const vuelta = useRef(0)
   const [enviando, setEnviando] = useState(false)
-  const [ultima, setUltima] = useState<{ venta: Venta; ticket: DatosTicket; regalo?: boolean; /** Es un CAMBIO (Bruno, 28-oct): la misma tarjeta que la venta. */ cambio?: { aFavor: number; desestimado?: number } } | null>(null)
+  const [ultima, setUltima] = useState<{ venta: Venta; ticket: DatosTicket; /** Zattia y Stunned juntas: la segunda venta. */ otra?: { venta: Venta; ticket: DatosTicket; regalo?: boolean }; regalo?: boolean; /** Es un CAMBIO (Bruno, 28-oct): la misma tarjeta que la venta. */ cambio?: { aFavor: number; desestimado?: number } } | null>(null)
   const [pendientes, setPendientes] = useState<Venta[]>([])
   const scanRef = useRef<HTMLInputElement>(null)
 
@@ -674,7 +677,14 @@ function POS() {
   function agregar(variante: Variante, stock: Stock) {
     // 🔑 Un ticket es de UNA marca (Bruno, 26-oct): con alguna línea de esta Caja en el ERP (`erp_lineas`, por su corte), la
     // prenda de la otra se cobra aparte. El servidor frena igual (`destinoPorCorte`).
-    if ((config?.erp_lineas?.length || config?.stunned_erp) && bor.renglones.some((r) => esStunnedVariante(r.variante) !== esStunnedVariante(variante))) {
+    // 🔑 Bruno, 25-dic (`d59f1f3e`): con `dos_marcas` se cobran juntas (dos ventas por detrás), salvo lo que ⛔ se puede repartir.
+    const otraMarca = bor.renglones.some((r) => esStunnedVariante(r.variante) !== esStunnedVariante(variante))
+    const separadas = otraMarca && config?.dos_marcas ? porQueSeparadas({ falla: bor.falla, publicidad: bor.publicidad, giftCard: bor.gift?.some((g) => !g.doc) || bor.renglones.some((r) => r.gift), saldo: bor.gift?.some((g) => g.doc), descuento: bor.descuentoVenta }) : null
+    if (separadas) {
+      setAviso({ tono: 'warning', texto: separadas })
+      return
+    }
+    if (!config?.dos_marcas && (config?.erp_lineas?.length || config?.stunned_erp) && otraMarca) {
       setAviso({ tono: 'warning', texto: `Un ticket es de una sola marca: este producto es de ${esStunnedVariante(variante) ? 'Stunned' : 'Zattia'} y la venta de ahora es de ${esStunnedVariante(variante) ? 'Zattia' : 'Stunned'}. Cobrá una y después la otra.` })
       return
     }
@@ -938,11 +948,27 @@ function POS() {
   const repartoRegalo = repartoElegido?.firma === firmaRegalo ? repartoElegido.valor : unidadesDeRegalo(renglonesRegalo).map(() => 1)
   // 🔑 W5: las promos, con el MISMO núcleo que el servidor (`aplicarPromos`). La de compra la
   // reemplaza el descuento a mano a la venta (Bruno, 5-oct).
-  const conPromo = (() => {
+  const conPromoDe = (de: typeof items) => {
     try {
-      return promosSinGift(items, (prendas) => aplicarPromos({ items: prendas, promos: reglas?.promos, feriaIds: idsDeFeria(reglas), hoy: hoyIso() }))
+      return promosSinGift(de, (prendas) => aplicarPromos({ items: prendas, promos: reglas?.promos, feriaIds: idsDeFeria(reglas), hoy: hoyIso() }))
     } catch {
-      return { items, venta: null, aplicadas: [], regalos: [] }
+      return { items: de, venta: null, aplicadas: [], regalos: [] }
+    }
+  }
+  // 🔑 Zattia y Stunned juntas (`dos-marcas.core.js`): cada marca con SUS promos, su % y su redondeo, como cobrada sola.
+  const partesMarca = partesPorMarca(bor.renglones.map((r) => (esStunnedVariante(r.variante) ? 'stunned' : 'zattia')))
+  const dosMarcas = !!config?.dos_marcas && partesMarca.length > 1
+  const promosPorMarca = dosMarcas ? partesMarca.map((p) => conPromoDe(p.indices.map((i) => items[i]))) : []
+  const conPromo = (() => {
+    if (!dosMarcas) return conPromoDe(items)
+    const juntos = items.slice()
+    partesMarca.forEach((p, k) => p.indices.forEach((i, j) => { juntos[i] = promosPorMarca[k].items[j] }))
+    const ventas = promosPorMarca.map((p) => p.venta).filter((v) => v != null)
+    return {
+      ...promosPorMarca[0],
+      items: juntos,
+      venta: ventas.length ? { ...ventas[0], nombre: ventas.map((v) => v.nombre).join(' y '), pesos: ventas.reduce((t, v) => t + v.pesos, 0) } : null,
+      regalos: promosPorMarca.flatMap((p) => p.regalos),
     }
   })()
   // 🎁 El regalo por compra mayor a (Bruno 8-dic, la tote): la compra llega, ⛔ hay uno en el pedido y la clienta ⛔ dijo que no.
@@ -987,10 +1013,16 @@ function POS() {
   const [pidePub, setPidePub] = useState(false)
   const faltaPinPub = pidePinPub && autorizoPub?.firma !== firmaPub
   const sobraPublicidad = usadoPublicidad != null && aFavorN != null ? Math.round((aFavorN - usadoPublicidad) * 100) / 100 : null
+  /** Los renglones y la promo de compra de cada marca, para `cobroDosMarcas`. */
+  const paraCobrar = (fs: NonNullable<typeof filas>) => partesMarca.map((p, k) => {
+    const v = promosPorMarca[k]?.venta
+    return { ...p, filas: p.indices.map((i) => fs[i]), descuentoVenta: v ? { tipo: 'pesos' as const, valor: v.pesos, sinFeria: true } : null }
+  })
   // Lo que queda después de las rebajas a mano: es lo que decide si se ofrecen las 6 cuotas.
   const aPagar = (() => {
     if (!filas || !reglas) return null
     try {
+      if (dosMarcas) return Math.round(paraCobrar(filas).reduce((t, p) => t + aPagarDe(p.filas, reglas, p.descuentoVenta), 0) * 100) / 100
       return aPagarDe(filas, reglas, descuentoVenta)
     } catch {
       return null
@@ -1015,7 +1047,7 @@ function POS() {
   // 🎁 La venta en $0 (Bruno 21-dic, `lib/caja/cero.core.js`): con el descuento a mano el total da $0 ⇒ ⛔ hay forma de pago; la
   // registra la encargada con su PIN y un motivo. La publicidad y la gift card tienen su camino.
   const enCero = (() => {
-    if (enPublicidad || usos.length || !filas || !reglas) return null
+    if (enPublicidad || dosMarcas || usos.length || !filas || !reglas) return null
     try {
       return cobroEnCero({ filas, reglas, descuentoVenta })
     } catch {
@@ -1051,6 +1083,11 @@ function POS() {
   // Si el pedido cambia de forma (entra o sale la oferta, o queda todo en oferta), el reparto se rearma.
   const formaVarios = `${repartoOferta}-${hayResto}`
   const [formaVista, setFormaVista] = useState(formaVarios)
+  // Con las dos marcas ⛔ hay «Varios pagos»: si estaba prendido, se vuelve a elegir una sola forma de pago.
+  if (dosMarcas && varios) {
+    setVarios(false)
+    setPagos([{ medio: null, base: '' }])
+  }
   if (formaVista !== formaVarios) {
     setFormaVista(formaVarios)
     if (varios) setPagos(variosIniciales(null))
@@ -1064,7 +1101,7 @@ function POS() {
     if (!filasC?.length || !reglas?.medios) return m
     for (const medio of MEDIOS) {
       try {
-        m[medio] = cobro({ filas: filasC, pagos: pagosDe(medio, reglas), reglas, descuentoVenta: descuentoC }).total
+        m[medio] = dosMarcas && filas ? cobroDosMarcas({ partes: paraCobrar(filas), medio, reglas, respuestas }).c.total : cobro({ filas: filasC, pagos: pagosDe(medio, reglas), reglas, descuentoVenta: descuentoC }).total
       } catch {
         /* sin regla: la tarjeta muestra — */
       }
@@ -1103,6 +1140,10 @@ function POS() {
       if (enCero) return { c: enCero, pedidos: [], error: null }
       if (restoGift?.cubre) return { c: cobroConGift({ filas, canjes: giftPagos, saldo, resto: restoGift, pagos: [], reglas: rg }), pedidos: [], error: null }
       if (pagos.some((p) => p.medio == null)) return { c: null, pedidos: [], error: null }
+      if (dosMarcas) {
+        const r = cobroDosMarcas({ partes: paraCobrar(filas), medio: pagos[0].medio as Medio, reglas: rg, respuestas })
+        return { c: r.c, pedidos: [], partes: r.partes, error: null }
+      }
       // Un solo pago: el armado de la forma de pago (con la traba de feria). Varios: lo que repartió la cajera.
       const conBase = (lista: PagoUI[], a: (medio: Medio, monto: number) => number | null) => lista.map((p) => ({ medio: p.medio as Medio, base: a(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }))
       const pedidos = !varios
@@ -1119,6 +1160,7 @@ function POS() {
     }
   })()
   const c = elCobro.c
+  const partesCobro = 'partes' in elCobro ? elCobro.partes ?? null : null
   /** Lo que la cajera cobra AHORA: el total menos lo que pagó la gift card. */
   const aCobrar = Math.round(((c?.total ?? 0) - usadoGift) * 100) / 100
   // Los pagos que eligió la cajera: los de las gift cards van adelante.
@@ -1191,6 +1233,10 @@ function POS() {
 
   /** Llegó la transferencia y la venta salió a GN: recién ahora el ticket. */
   function llegoTransferencia(venta: Venta) {
+    if (venta.juntas?.length) {
+      void imprimirLasDos(venta.juntas, regalos.current.delete(venta.id))
+      return
+    }
     const ticket = ticketGuardado(venta)
     const reparto = regalos.current.get(venta.id)
     const regalo = regalos.current.delete(venta.id)
@@ -1260,6 +1306,7 @@ function POS() {
     const pub = publicidadAutorizada ?? (faltaPinPub ? null : autorizoPub)
     if (pidePinPub && !pub) { setPidePub(true); return }
     if (pidePinPub && pub && !encargada) encargada = pub.encargada
+    if (dosMarcas) { await confirmarLasDos(encargada); return }
     setEnviando(true)
     setAviso(null)
     // Un id que esta computadora ya cobró ⛔ se manda: el pedido de ahora es otra venta.
@@ -1355,6 +1402,75 @@ function POS() {
     } finally {
       setEnviando(false)
       // Con la ventana del PIN abierta, el foco ⛔ se va al lector de atrás.
+      if (!ventanaPin) enfocar()
+    }
+  }
+
+  /** El reparto de «Regalo» de cada marca: el de las unidades de SUS productos. */
+  const regaloDe = (ticket: DatosTicket) => unidadesDeRegalo(ticket.renglones).map(() => 1)
+
+  /** Los tickets de las dos ventas, uno atrás del otro. */
+  async function imprimirLasDos(ventas: Venta[], conRegalo: boolean) {
+    const [a, b] = ventas.map((venta) => ({ venta, ticket: ticketGuardado(venta), regalo: conRegalo }))
+    setUltima({ ...a, otra: b })
+    avisar(ventas.every(ventaLlego) ? 'ok' : 'ojo')
+    refrescarPendientes()
+    refrescarTurno()
+    try {
+      for (const x of [a, b]) await imprimir(x.ticket, ahora(), conRegalo ? 'regalo' : 'ticket', regaloDe(x.ticket))
+    } catch (e) {
+      setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` })
+    }
+  }
+
+  /** 🔑 Zattia y Stunned juntas: UN cobro, DOS ventas. El servidor las guarda a las dos o a ninguna. */
+  async function confirmarLasDos(encargada?: { persona: string; pin: string }) {
+    if (!partesCobro) return
+    setEnviando(true)
+    setAviso(null)
+    const conRegalo = regalo
+    setBor((b) => ({ ...b, enviado: true }))
+    let ventanaPin = false
+    try {
+      const r = await confirmarDosMarcas({
+        id: bor.id,
+        ventas: partesCobro.map((p) => ({
+          linea: p.linea,
+          items: p.indices.map((i) => { const x = bor.renglones[i]; return { ...items[i], nombre: x.variante.product_name, talle: x.variante.size_name, sku: x.variante.sku ?? null, linea: p.linea as 'zattia' | 'stunned', foto: x.foto, precioLista: x.precioLista ?? null, repetida: x.repetida ?? null } }),
+          pagos: p.pedidos,
+          total: p.c.total,
+        })),
+        total: c?.total ?? 0,
+        email: bor.email.trim() || null,
+        nota: bor.nota?.trim() || null,
+        pagaCon: enEfectivo > 0 ? pagaConN : null,
+        ...(encargada ? { encargada } : {}),
+      })
+      anotarCobrada(bor.id)
+      setSinStock(null)
+      setBor({ id: nuevoId(), renglones: [], email: '', descuentoVenta: null })
+      limpiarCobro()
+      setEnCobro(false)
+      if (r.espera) {
+        setUltima(null)
+        if (conRegalo) regalos.current.set(r.espera.id, [])
+        setValidando(r.espera)
+        refrescarPendientes()
+        refrescarTurno()
+        return
+      }
+      await imprimirLasDos(r.ventas, conRegalo)
+    } catch (e) {
+      avisar('no')
+      const rebote = (e as { datos?: { sinStock?: boolean; faltan?: PrendaSinStock[] } }).datos
+      if (rebote?.sinStock) {
+        ventanaPin = true
+        setSinStock({ faltan: rebote.faltan ?? [], error: encargada ? (e as Error).message : null })
+        return
+      }
+      setAviso({ tono: 'danger', texto: (e as Error).message })
+    } finally {
+      setEnviando(false)
       if (!ventanaPin) enfocar()
     }
   }
@@ -1567,23 +1683,43 @@ pendientes
                 : 'Se reintentan solas cada 3 min mientras el POS está abierto.'}
             </Notice>
     )
-  const ultimaJSX =
-    ultima && (
+  const tarjetaUltima = (u: NonNullable<typeof ultima>, conOtra: boolean) => (
             <UltimaVenta
-              venta={ultima.venta}
+              key={u.venta.id}
+              venta={u.venta}
               nombreCuenta={nombreCuenta}
               esEfectivo={esEfectivo}
-              regalo={ultima.regalo}
-              cambio={ultima.cambio}
-              onReimprimir={movil ? undefined : () => imprimir(ultima.ticket, ahora())}
-              onFacturar={puedeFacturar ? () => setFacturando(ultima.venta) : undefined}
-              onTicketCambio={movil ? undefined : () => ticketCambio(ultima.ticket)}
-              onOtra={() => {
+              regalo={u.regalo}
+              cambio={u.cambio}
+              onReimprimir={movil ? undefined : () => imprimir(u.ticket, ahora())}
+              onFacturar={puedeFacturar ? () => setFacturando(u.venta) : undefined}
+              onTicketCambio={movil ? undefined : () => ticketCambio(u.ticket)}
+              onOtra={conOtra ? () => {
                 setUltima(null)
                 enfocar()
-              }}
+              } : undefined}
             />
-    )
+  )
+  const filaResumen = ({ indices, bikini }: (typeof grupos)[number]) => {
+                      const r = bor.renglones[indices[0]]
+                      const imp = importeDe(indices)
+                      return (
+                        <div key={bikini ? `k${bikini.variant_id}` : r.gift ?? claveDe(r.variante)} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: weight.semibold, color: color.ink, textTransform: 'uppercase' }}>
+                              {bikini ? bikini.nombre ?? r.variante.product_name : r.variante.product_name} {!bikini && feriaIds.has(Number(r.variante.product_id)) && <Badge tone="warning">Oferta</Badge>}
+                            </div>
+                            <div style={{ color: color.mut }}>
+                              {bikini ? indices.map((j) => [parteDe(bor.renglones[j].variante.product_name), bor.renglones[j].variante.size_name].filter(Boolean).join(' ')).join(' / ') : r.variante.size_name} · ×{bikini ? bikini.cantidad : r.cantidad}
+                            </div>
+                          </div>
+                          <b style={{ color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{imp != null ? plata(imp) : '—'}</b>
+                        </div>
+                      )
+                    }
+  const ultimaJSX = ultima && (ultima.otra
+    ? <div style={{ display: 'grid', gap: space[2] }}>{tarjetaUltima(ultima, false)}{tarjetaUltima(ultima.otra, true)}</div>
+    : tarjetaUltima(ultima, true))
   const modalesTurnoJSX = (
     <>
       {facturando && <FacturarVenta store={storeCaja() as MarcaErp} venta={facturando} onCerrar={() => setFacturando(null)} />}
@@ -1745,7 +1881,7 @@ pendientes
           {giftLeida && (
             <ModalGiftCard
               gift={giftLeida.gift}
-              cargarBloqueado={bor.gift?.some((g) => !g.doc) ? 'Una gift card no se paga con otra gift card.' : bor.gift?.length ? 'Una gift card no se paga con saldo a favor.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
+              cargarBloqueado={dosMarcas ? 'La gift card no va con Zattia y Stunned juntas.' : bor.gift?.some((g) => !g.doc) ? 'Una gift card no se paga con otra gift card.' : bor.gift?.length ? 'Una gift card no se paga con saldo a favor.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
               onCargar={cargarGift}
               onCerrar={() => {
                 setGiftLeida(null)
@@ -1801,27 +1937,15 @@ pendientes
                       <CampoMail valor={bor.email} onCambio={(m) => setBor((b) => ({ ...b, email: m }))} sinMail />
                     </Field>
                   )}
-                  <div style={{ display: 'grid', gap: space[2], fontSize: font.sm }}>
-                    {grupos.map(({ indices, bikini }) => {
-                      const r = bor.renglones[indices[0]]
-                      const imp = importeDe(indices)
-                      return (
-                        <div key={bikini ? `k${bikini.variant_id}` : r.gift ?? claveDe(r.variante)} style={{ display: 'flex', justifyContent: 'space-between', gap: space[2] }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: weight.semibold, color: color.ink, textTransform: 'uppercase' }}>
-                              {bikini ? bikini.nombre ?? r.variante.product_name : r.variante.product_name} {!bikini && feriaIds.has(Number(r.variante.product_id)) && <Badge tone="warning">Oferta</Badge>}
-                            </div>
-                            <div style={{ color: color.mut }}>
-                              {bikini ? indices.map((j) => [parteDe(bor.renglones[j].variante.product_name), bor.renglones[j].variante.size_name].filter(Boolean).join(' ')).join(' / ') : r.variante.size_name} · ×{bikini ? bikini.cantidad : r.cantidad}
-                            </div>
-                          </div>
-                          <b style={{ color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{imp != null ? plata(imp) : '—'}</b>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  {regalo && !movil && <RepartoRegalo titulo renglones={renglonesRegalo} valor={repartoRegalo} onCambio={(valor) => setRepartoElegido({ firma: firmaRegalo, valor })} />}
-                  <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: space[2] }}>
+                  {dosMarcas ? (
+                    <ResumenDosMarcas partes={partesMarca} cobradas={partesCobro} total={c?.total ?? aPagar}
+                      renglones={(linea) => grupos.filter(({ indices }) => partesMarca.find((p) => p.linea === linea)?.indices.includes(indices[0])).map(filaResumen)}
+                      subtotalDe={(p) => p.indices.reduce((t, k) => t + (filas?.[k]?.importe ?? 0), 0)} />
+                  ) : (
+                  <div style={{ display: 'grid', gap: space[2], fontSize: font.sm }}>{grupos.map(filaResumen)}</div>
+                  )}
+                  {regalo && !movil && !dosMarcas && <RepartoRegalo titulo renglones={renglonesRegalo} valor={repartoRegalo} onCambio={(valor) => setRepartoElegido({ firma: firmaRegalo, valor })} />}
+                  {!dosMarcas && <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: space[2] }}>
                     {c ? (
                       <ResumenCobro c={c} nombreCuenta={nombreCuenta} />
                     ) : (
@@ -1830,7 +1954,7 @@ pendientes
                         <span>{aPagar != null ? plata(aPagar) : '—'}</span>
                       </div>
                     )}
-                  </div>
+                  </div>}
                 </div>
 
                 {/* Derecha: las formas de pago, con la cuenta debajo (Bruno, 5-oct). */}
@@ -1840,7 +1964,7 @@ pendientes
                       <b style={{ fontSize: font.lg, color: color.ink }}>Formas de pago</b>
                       <div style={{ color: color.mut, fontSize: font.sm }}>{varios ? 'Repartir lo que paga entre formas de pago' : 'Elegir con qué paga el total'}</div>
                     </div>
-                    {!sinMedios && (
+                    {!sinMedios && !dosMarcas && (
                       <Button
                         variant={varios ? 'soft' : 'outline'}
                         tone={varios ? 'brand' : 'neutral'}
@@ -1923,7 +2047,7 @@ pendientes
                         )
                       })}
                       {/* 🎁 Bruno 18-dic: usar la gift card o el saldo a favor es una forma de pago más, «Gift card o DNI». */}
-                      {storeCaja() === 'zattia' && !enCambio && !enFalla && !enPublicidad && (
+                      {storeCaja() === 'zattia' && !dosMarcas && !enCambio && !enFalla && !enPublicidad && (
                         <BotonGiftODni yaUsadas={(bor.gift ?? []).map((g) => g.codigo)} onUsar={(u) => setBor((b) => ({ ...b, gift: [...(b.gift ?? []), u] }))} />
                       )}
                     </div>
@@ -2269,7 +2393,7 @@ pendientes
               ) : (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                 <span style={{ color: color.mut }}>Descuento</span>
-                <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />
+                {dosMarcas ? <span style={{ color: color.mut, fontSize: font.sm }}>No va con Zattia y Stunned juntas</span> : <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />}
               </div>
               )}
               {!enPublicidad && !descuentoManual && conPromo.venta && (
@@ -2314,7 +2438,7 @@ pendientes
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: space[2] }}>
             {opcion('Ventas', () => setVerVentas(true))}
             {puedeFalla && !enPublicidad && opcion(enFalla ? 'Salir de falla' : 'Falla', () => (enFalla ? void salirDeFalla() : entrarAFalla()))}
-            {!enFalla && opcion(enPublicidad ? 'Salir de publicidad' : 'Publicidad', () => (enPublicidad ? salirDePublicidad() : entrarAPublicidad()))}
+            {!enFalla && !dosMarcas && opcion(enPublicidad ? 'Salir de publicidad' : 'Publicidad', () => (enPublicidad ? salirDePublicidad() : entrarAPublicidad()))}
             {!soloMirar && opcion('Contar billetes', () => setPanelTurno('contar'))}
             {!soloMirar && opcion('+ Ingreso', () => setPanelTurno('ingreso'))}
             {!soloMirar && opcion('+ Salida', () => setPanelTurno('salida'))}
@@ -2401,7 +2525,7 @@ pendientes
             </button>
           )}
           {/* «Publicidad» (Bruno, 25-nov; ⛔ «Canje»): la persona y lo que tiene a favor, descontado del total. */}
-          <button type="button" className="pos-tbtn" onClick={() => (enPublicidad ? salirDePublicidad() : entrarAPublicidad())} aria-pressed={enPublicidad} disabled={enCambio || enFalla || enviando} style={{ height: 36 }}>
+          <button type="button" className="pos-tbtn" onClick={() => (enPublicidad ? salirDePublicidad() : entrarAPublicidad())} aria-pressed={enPublicidad} disabled={enCambio || enFalla || enviando || dosMarcas} style={{ height: 36 }}>
             Publicidad
           </button>
           <button
@@ -2514,7 +2638,7 @@ pendientes
                 ) : (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                   <span style={{ color: color.mut }}>Descuento</span>
-                  <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />
+                  {dosMarcas ? <span style={{ color: color.mut, fontSize: font.sm }}>No va con Zattia y Stunned juntas</span> : <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />}
                 </div>
                 )}
                 {!enPublicidad && !descuentoManual && conPromo.venta && (
