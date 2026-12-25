@@ -63,6 +63,10 @@ export function SeccionHeader({ seccion, grupo }: { seccion: string; grupo?: str
   // títulos. Se puede porque Hoy ⛔ usa la barra de acciones (sí la usan Equipo y Tareas fijas).
   if (seccion === 'agenda' && !(Array.isArray(partes) && partes[1])) return null
 
+  // Compras en Flores se usa parado en un local, con el celular: el nombre ya está en la barra de
+  // arriba y el encabezado se comía un cuarto de la pantalla (Bruno, 25-dic). ⛔ Usa la barra de acciones.
+  if (seccion === 'compras-flores') return null
+
   return (
     <header className="seccion-header">
       <div className="seccion-header-txt">

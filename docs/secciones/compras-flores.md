@@ -39,3 +39,4 @@ falta subir) · `api/_compras-flores.js`, por `?recurso=compras-flores` · tabla
 - Palabras a confirmar con Darío: Reclamar · Factura entregada / pendiente · Productos comprados · Captura del WhatsApp ·
   Sin subir.
 - ¿? Pasarle novedades a la reposición («pedí y no les queda más»): Bruno lo pidió el 25-dic, va en un registro aparte.
+- Sin el encabezado común (título, descripción y ⓘ): lo pidió Bruno el 25-dic. Se corta en `components/layout/SeccionHeader.tsx`.
