@@ -6,18 +6,22 @@
  * autor, el servidor (de la sesión). Un admin ve la lista en el mismo botón y los marca resueltos.
  * Bruno, 24-dic-2026: ⛔ se veía (dos personas pidieron el botón en la Caja, y ya estaba) ⇒ oscuro y con signo, redondo (Bruno, mismo día: «un boton unico en vez del texto»): el texto sale al pasar el mouse;
  * y quien reporta un problema elige la gravedad, que ordena la lista.
+ * Bruno, 25-dic-2026 (pedido de Lorena, `#39bf9fcd`): fotos adjuntas o una captura pegada; en la lista se agrandan al tocarlas.
  * En el POS va abajo a la IZQUIERDA: a la derecha está «Continuar al cobro».
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type DragEvent } from 'react'
 
+import { EditorFotos, MiniaturasFotos } from '@/components/agenda/FotosTarea'
 import { Badge, Button, Field, Modal, Notice, color, font, radius, space, toneSolid, toneTokens, weight, type Tone } from '@/components/ui'
 import { cambiarGravedad, crearReporte, leerReportes, marcarReporte, type Gravedad, type Reporte, type TipoReporte } from '@/lib/reportes/cliente'
-import { GRAVEDADES, ordenarReportes } from '@/lib/reportes/core.core.js'
+import { GRAVEDADES, MAX_FOTOS_REPORTE, ordenarReportes } from '@/lib/reportes/core.core.js'
 import { lugarDelReporte, lugarParaMostrar } from '@/lib/reportes/lugar'
 
 const fechaCorta = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
 
 const TONO = (g: { tono: string }) => g.tono as Tone
+
+const traeArchivos = (d: DataTransfer | null) => !!d && [...d.types].includes('Files')
 
 /** Las tres gravedades, para elegir una. Con su explicación: sin ella, todo es urgente. */
 function ElegirGravedad({ valor, onChange }: { valor: Gravedad | null; onChange: (g: Gravedad) => void }) {
@@ -74,6 +78,11 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
   const [tipo, setTipo] = useState<TipoReporte>('problema')
   const [gravedad, setGravedad] = useState<Gravedad | null>(null)
   const [texto, setTexto] = useState('')
+  const [fotos, setFotos] = useState<string[]>([])
+  const [subiendo, setSubiendo] = useState(false)
+  // Bruno, 25-dic: una foto arrastrada al botón abre el reporte con la foto cargada. En el formulario abierto también se suelta.
+  const [soltadas, setSoltadas] = useState<File[]>([])
+  const [encima, setEncima] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [msg, setMsg] = useState<{ tono: 'success' | 'danger'; texto: string } | null>(null)
   const [lista, setLista] = useState<Reporte[] | null>(null)
@@ -90,13 +99,54 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
     }
   }, [abierto, admin])
 
+  // Soltada al lado, el navegador abría la foto en lugar de la pantalla (en la Caja, con la venta a medio cargar). Donde otro la
+  // recibe (`defaultPrevented`, un campo de archivo) ⛔ se toca.
+  useEffect(() => {
+    const frenar = (e: globalThis.DragEvent) => {
+      if (e.defaultPrevented || !traeArchivos(e.dataTransfer) || (e.target instanceof HTMLInputElement && e.target.type === 'file')) return
+      e.preventDefault()
+      e.dataTransfer!.dropEffect = 'none'
+    }
+    window.addEventListener('dragover', frenar)
+    window.addEventListener('drop', frenar)
+    return () => {
+      window.removeEventListener('dragover', frenar)
+      window.removeEventListener('drop', frenar)
+    }
+  }, [])
+
+  const recibir = {
+    onDragOver: (e: DragEvent) => {
+      if (!traeArchivos(e.dataTransfer)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+      setEncima(true)
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEncima(false)
+    },
+    onDrop: (e: DragEvent) => {
+      if (!traeArchivos(e.dataTransfer)) return
+      e.preventDefault()
+      setEncima(false)
+      setSoltadas([...e.dataTransfer.files])
+      if (!abierto) setMsg(null)
+      setAbierto(true)
+    },
+  }
+  const cerrar = () => {
+    setAbierto(false)
+    setSoltadas([]) // al reabrir ⛔ se suben de nuevo
+  }
+
   async function guardar() {
     setGuardando(true)
     setMsg(null)
     try {
       // La pantalla abierta dice dónde está (el ERP: la pestaña y la venta); si no dijo nada, la sección del monitor.
-      await crearReporte({ tipo, texto, gravedad: tipo === 'problema' ? gravedad : null, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
+      await crearReporte({ tipo, texto, gravedad: tipo === 'problema' ? gravedad : null, fotos, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
       setTexto('')
+      setFotos([])
       setGravedad(null)
       setMsg({ tono: 'success', texto: 'Guardado. Queda registrado para revisarlo.' })
       if (admin) setLista(await leerReportes())
@@ -139,6 +189,8 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
         aria-label="Reportar un problema"
         // `mo-boton-reportes`: en el ERP del celular sube arriba de la barra de abajo (globals.css § erp).
         className="mo-boton-reportes"
+        data-encima={encima && !abierto ? '' : undefined}
+        {...recibir}
         style={{
           position: 'fixed',
           bottom: 16,
@@ -166,8 +218,8 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
         <span className="mo-boton-reportes-texto">Reportar un problema</span>
       </button>
       {abierto && (
-        <Modal abierto onCerrar={() => setAbierto(false)} titulo="Reportar un problema" ancho={admin ? 'xl' : undefined}>
-          <div style={{ display: 'grid', gap: space[3] }}>
+        <Modal abierto onCerrar={cerrar} titulo="Reportar un problema" ancho={admin ? 'xl' : undefined}>
+          <div {...recibir} style={{ display: 'grid', gap: space[3], borderRadius: radius.md, outline: encima ? `2px dashed ${color.brand}` : undefined, outlineOffset: 6 }}>
             <div style={{ display: 'flex', gap: space[2] }}>
               {(['problema', 'falta'] as const).map((t) => (
                 <Button key={t} size="sm" variant={tipo === t ? 'solid' : 'outline'} tone={tipo === t ? 'brand' : 'neutral'} onClick={() => setTipo(t)} aria-pressed={tipo === t}>
@@ -185,10 +237,14 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                 data-foco
               />
             </Field>
+            <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
+              <EditorFotos fotos={fotos} onChange={setFotos} carpeta="reportes" tope={MAX_FOTOS_REPORTE} pegar soltadas={soltadas} onSubiendo={setSubiendo} />
+              {fotos.length === 0 && <span className="mo-solo-compu" style={{ fontSize: font.sm, color: color.mut }}>O pegá una captura con Ctrl+V.</span>}
+            </div>
             {tipo === 'problema' && <ElegirGravedad valor={gravedad} onChange={setGravedad} />}
             <span style={{ fontSize: font.sm, color: color.mut }}>Se guarda con tu usuario y la pantalla en la que estás.</span>
             <div>
-              <Button tone="brand" variant="solid" loading={guardando} disabled={!texto.trim() || (tipo === 'problema' && !gravedad)} onClick={guardar}>
+              <Button tone="brand" variant="solid" loading={guardando} disabled={subiendo || !texto.trim() || (tipo === 'problema' && !gravedad)} onClick={guardar}>
                 Guardar
               </Button>
             </div>
@@ -221,6 +277,7 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                       </Button>
                     </div>
                     <span style={{ whiteSpace: 'pre-wrap', fontSize: font.base }}>{r.texto}</span>
+                    <MiniaturasFotos fotos={r.fotos} />
                   </div>
                 ))}
               </div>

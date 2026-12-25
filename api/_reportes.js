@@ -2,7 +2,7 @@
 //
 //   GET  ?recurso=reportes                          → { ok, reportes }   ⚠️ SOLO admin (sin los del panel)
 //   GET  ?recurso=reportes&de=panel                 → los del panel de WhatsApp, para quien ve el panel (Darío, 14-dic)
-//   POST { recurso:'reportes', action:'crear', tipo, texto, gravedad?, seccion?, url? }   → { ok, id }
+//   POST { recurso:'reportes', action:'crear', tipo, texto, gravedad?, fotos?, seccion?, url? }   → { ok, id }
 //   POST { recurso:'reportes', action:'estado', id, estado }                   ⚠️ SOLO admin
 //   POST { recurso:'reportes', action:'gravedad', id, gravedad|null }          ⚠️ SOLO admin
 //
@@ -18,7 +18,7 @@ import { esAdmin, puedeVerAlguna } from '../lib/permisos.core.js';
 import { esDelPanel, gravedadValida, reporteValido, SECCION_PANEL } from '../lib/reportes/core.core.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CAMPOS = 'id, creado_en, autor, tipo, texto, gravedad, seccion, url, estado, resuelto_por, resuelto_en';
+const CAMPOS = 'id, creado_en, autor, tipo, texto, gravedad, fotos, seccion, url, estado, resuelto_por, resuelto_en';
 
 /** Siempre la base de BDI: acá no hay marca. */
 function cfgMaestra() {
@@ -48,13 +48,13 @@ export default async function handler(req, res) {
       if (req.query && req.query.de === 'panel') {
         if (!delPanel) return res.status(403).json({ error: 'Tu usuario no tiene acceso al panel.' });
         const { data, error } = await sb.from('reportes').select(CAMPOS).like('seccion', `${SECCION_PANEL}%`).order('creado_en', { ascending: false }).limit(200);
-        if (error && sinTabla(error)) return res.status(409).json({ error: 'Falta correr sql/migrate-reportes.sql o sql/migrate-reportes-gravedad.sql en la base de BDI.' });
+        if (error && sinTabla(error)) return res.status(409).json({ error: 'Falta correr sql/migrate-reportes.sql, sql/migrate-reportes-gravedad.sql o sql/migrate-reportes-fotos.sql en la base de BDI.' });
         if (error) throw new Error(error.message);
         return res.status(200).json({ ok: true, reportes: data || [] });
       }
       if (!admin) return res.status(403).json({ error: 'Los reportes los ve un admin.' });
       const { data, error } = await sb.from('reportes').select(CAMPOS).order('creado_en', { ascending: false }).limit(300);
-      if (error && sinTabla(error)) return res.status(409).json({ error: 'Falta correr sql/migrate-reportes.sql o sql/migrate-reportes-gravedad.sql en la base de BDI.' });
+      if (error && sinTabla(error)) return res.status(409).json({ error: 'Falta correr sql/migrate-reportes.sql, sql/migrate-reportes-gravedad.sql o sql/migrate-reportes-fotos.sql en la base de BDI.' });
       if (error) throw new Error(error.message);
       // Los del panel son de Darío: ⛔ van a la lista general.
       return res.status(200).json({ ok: true, reportes: (data || []).filter((r) => !esDelPanel(r.seccion)).slice(0, 200) });
@@ -70,7 +70,7 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: e.message });
         }
         const { data, error } = await sb.from('reportes').insert({ ...r, autor: yo }).select('id').single();
-        if (error && sinTabla(error)) return res.status(409).json({ error: 'Falta correr sql/migrate-reportes.sql o sql/migrate-reportes-gravedad.sql en la base de BDI.' });
+        if (error && sinTabla(error)) return res.status(409).json({ error: 'Falta correr sql/migrate-reportes.sql, sql/migrate-reportes-gravedad.sql o sql/migrate-reportes-fotos.sql en la base de BDI.' });
         if (error) throw new Error(error.message);
         return res.status(200).json({ ok: true, id: data.id });
       }
