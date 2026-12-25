@@ -86,6 +86,8 @@ a {
 .mo-boton-reportes:focus-visible .mo-boton-reportes-texto { max-width: 200px; padding: 0 8px; }
 @media (hover: hover) { .mo-boton-reportes:hover .mo-boton-reportes-texto { max-width: 200px; padding: 0 8px; } }
 @media (prefers-reduced-motion: reduce) { .mo-boton-reportes-texto { transition: none; } }
+/* Lo que sólo sirve con teclado («pegá una captura»): en el celular ⛔ va. */
+@media (hover: none) { .mo-solo-compu { display: none !important; } }
 
 /* ══ Encabezado de sección ════════════════════════════════════
    Eyebrow de categoría + título + descripción, y a la derecha las ACCIONES: el rediseño

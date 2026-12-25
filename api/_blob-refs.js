@@ -34,6 +34,7 @@ const FUENTES = [
   // ⚠️ Esta se lee dos veces: acá para saber quién la nombra, y en `piezasYaEnMeta` para saber
   // cuáles de esas ya tienen su copia arriba. Ver el docblock de allá.
   { tabla: 'meta_ads_plan_paso', carpeta: 'piezas' },
+  { tabla: 'reportes', carpeta: 'reportes' },
 ];
 
 /** Las carpetas sobre las que este archivo SÍ puede afirmar «no la usa nadie». */

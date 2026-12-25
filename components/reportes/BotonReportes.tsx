@@ -6,13 +6,15 @@
  * autor, el servidor (de la sesión). Un admin ve la lista en el mismo botón y los marca resueltos.
  * Bruno, 24-dic-2026: ⛔ se veía (dos personas pidieron el botón en la Caja, y ya estaba) ⇒ oscuro y con signo, redondo (Bruno, mismo día: «un boton unico en vez del texto»): el texto sale al pasar el mouse;
  * y quien reporta un problema elige la gravedad, que ordena la lista.
+ * Bruno, 25-dic-2026 (pedido de Lorena, `#39bf9fcd`): fotos adjuntas o una captura pegada; en la lista se agrandan al tocarlas.
  * En el POS va abajo a la IZQUIERDA: a la derecha está «Continuar al cobro».
  */
 import { useEffect, useMemo, useState } from 'react'
 
+import { EditorFotos, MiniaturasFotos } from '@/components/agenda/FotosTarea'
 import { Badge, Button, Field, Modal, Notice, color, font, radius, space, toneSolid, toneTokens, weight, type Tone } from '@/components/ui'
 import { cambiarGravedad, crearReporte, leerReportes, marcarReporte, type Gravedad, type Reporte, type TipoReporte } from '@/lib/reportes/cliente'
-import { GRAVEDADES, ordenarReportes } from '@/lib/reportes/core.core.js'
+import { GRAVEDADES, MAX_FOTOS_REPORTE, ordenarReportes } from '@/lib/reportes/core.core.js'
 import { lugarDelReporte, lugarParaMostrar } from '@/lib/reportes/lugar'
 
 const fechaCorta = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
@@ -74,6 +76,8 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
   const [tipo, setTipo] = useState<TipoReporte>('problema')
   const [gravedad, setGravedad] = useState<Gravedad | null>(null)
   const [texto, setTexto] = useState('')
+  const [fotos, setFotos] = useState<string[]>([])
+  const [subiendo, setSubiendo] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [msg, setMsg] = useState<{ tono: 'success' | 'danger'; texto: string } | null>(null)
   const [lista, setLista] = useState<Reporte[] | null>(null)
@@ -95,8 +99,9 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
     setMsg(null)
     try {
       // La pantalla abierta dice dónde está (el ERP: la pestaña y la venta); si no dijo nada, la sección del monitor.
-      await crearReporte({ tipo, texto, gravedad: tipo === 'problema' ? gravedad : null, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
+      await crearReporte({ tipo, texto, gravedad: tipo === 'problema' ? gravedad : null, fotos, seccion: lugarDelReporte(seccion), url: typeof window !== 'undefined' ? window.location.pathname + window.location.search : null })
       setTexto('')
+      setFotos([])
       setGravedad(null)
       setMsg({ tono: 'success', texto: 'Guardado. Queda registrado para revisarlo.' })
       if (admin) setLista(await leerReportes())
@@ -185,10 +190,14 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                 data-foco
               />
             </Field>
+            <div style={{ display: 'flex', gap: space[2], alignItems: 'center', flexWrap: 'wrap' }}>
+              <EditorFotos fotos={fotos} onChange={setFotos} carpeta="reportes" tope={MAX_FOTOS_REPORTE} pegar onSubiendo={setSubiendo} />
+              {fotos.length === 0 && <span className="mo-solo-compu" style={{ fontSize: font.sm, color: color.mut }}>O pegá una captura con Ctrl+V.</span>}
+            </div>
             {tipo === 'problema' && <ElegirGravedad valor={gravedad} onChange={setGravedad} />}
             <span style={{ fontSize: font.sm, color: color.mut }}>Se guarda con tu usuario y la pantalla en la que estás.</span>
             <div>
-              <Button tone="brand" variant="solid" loading={guardando} disabled={!texto.trim() || (tipo === 'problema' && !gravedad)} onClick={guardar}>
+              <Button tone="brand" variant="solid" loading={guardando} disabled={subiendo || !texto.trim() || (tipo === 'problema' && !gravedad)} onClick={guardar}>
                 Guardar
               </Button>
             </div>
@@ -221,6 +230,7 @@ export function BotonReportes({ seccion, admin, lado = 'derecha' }: { seccion: s
                       </Button>
                     </div>
                     <span style={{ whiteSpace: 'pre-wrap', fontSize: font.base }}>{r.texto}</span>
+                    <MiniaturasFotos fotos={r.fotos} />
                   </div>
                 ))}
               </div>

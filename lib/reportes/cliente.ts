@@ -15,6 +15,7 @@ export type Reporte = {
   tipo: TipoReporte
   texto: string
   gravedad: Gravedad | null
+  fotos: string[]
   seccion: string | null
   url: string | null
   estado: 'abierto' | 'resuelto'
@@ -30,7 +31,7 @@ async function pedirPost<T>(body: Record<string, unknown>, siFalla: string): Pro
   return d as T
 }
 
-export const crearReporte = (r: { tipo: TipoReporte; texto: string; seccion: string | null; url: string | null; gravedad?: Gravedad | null }) =>
+export const crearReporte = (r: { tipo: TipoReporte; texto: string; seccion: string | null; url: string | null; gravedad?: Gravedad | null; fotos?: string[] }) =>
   pedirPost<{ id: string }>({ action: 'crear', ...r }, 'No se pudo guardar el reporte.')
 
 export const marcarReporte = (id: string, estado: Reporte['estado']) =>

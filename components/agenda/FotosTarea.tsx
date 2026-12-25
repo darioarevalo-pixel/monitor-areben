@@ -9,40 +9,76 @@
  * 🔑 Las fotos se suben al Blob al elegirlas (carpeta `agenda/`) y el ítem guarda sólo las URLs en
  * `datos.fotos`. ⚠️ Sacar una foto del formulario ⛔ no la elimina del Blob: queda sin dueño, y de
  * eso se ocupa la pantalla Archivos (ver `docs/secciones/archivos.md`).
+ *
+ * También las usa «Reportar un problema» (Lorena, `#39bf9fcd`), con su `carpeta` y con `pegar`: una captura se pega con Ctrl+V.
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, color, font, space } from '@/components/ui'
-import { achicarADataUrl, subirBlob } from '@/lib/imagenes'
+import { achicarADataUrl, subirBlob, type PrefijoBlob } from '@/lib/imagenes'
 
 const TOPE = 10
 
-export function EditorFotos({ fotos, onChange }: { fotos: string[]; onChange: (f: string[]) => void }) {
+export function EditorFotos({ fotos, onChange, carpeta = 'agenda', tope = TOPE, pegar = false, onSubiendo }: {
+  fotos: string[]
+  onChange: (f: string[]) => void
+  carpeta?: PrefijoBlob
+  tope?: number
+  /** Acepta una imagen pegada en cualquier lado de la pantalla mientras el formulario está abierto. */
+  pegar?: boolean
+  /** Hay fotos subiendo: el formulario ⛔ deja guardar, o la foto se pierde. */
+  onSubiendo?: (si: boolean) => void
+}) {
   const galeria = useRef<HTMLInputElement>(null)
   const [subiendo, setSubiendo] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
-  async function subir(input: HTMLInputElement) {
-    const archivos = [...(input.files || [])].slice(0, TOPE - fotos.length)
-    // Se limpia ya: sin esto, elegir dos veces la misma foto ⛔ dispara el onChange.
-    input.value = ''
+  // Lo último, ⛔ lo del render: con dos pegadas seguidas, la segunda en terminar pisaba a la primera.
+  const actuales = useRef(fotos)
+  const enCamino = useRef(0)
+  useEffect(() => {
+    actuales.current = fotos
+  }, [fotos])
+
+  async function subir(todos: File[]) {
+    const archivos = todos.slice(0, Math.max(0, tope - actuales.current.length - enCamino.current))
     if (!archivos.length) return
     setError(null)
-    setSubiendo(archivos.length)
-    const nuevas: string[] = []
+    enCamino.current += archivos.length
+    setSubiendo(enCamino.current)
+    onSubiendo?.(true)
     let fallaron = 0
     // De a una: el servidor corta el cuerpo en 1,5 MB y una tanda de diez juntas no tiene sentido.
     for (const a of archivos) {
       try {
-        nuevas.push(await subirBlob(await achicarADataUrl(a), 'agenda'))
+        const url = await subirBlob(await achicarADataUrl(a), carpeta)
+        actuales.current = [...actuales.current, url]
+        onChange(actuales.current)
       } catch {
         fallaron++
       }
-      setSubiendo((n) => n - 1)
+      enCamino.current--
+      setSubiendo(enCamino.current)
     }
-    onChange([...fotos, ...nuevas])
+    if (!enCamino.current) onSubiendo?.(false)
     if (fallaron) setError(fallaron === 1 ? 'Una foto no se pudo subir.' : `${fallaron} fotos no se pudieron subir.`)
   }
+
+  const alPegar = useRef(subir)
+  useEffect(() => {
+    alPegar.current = subir
+  })
+  useEffect(() => {
+    if (!pegar) return
+    const oir = (e: ClipboardEvent) => {
+      const imagenes = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+      if (!imagenes.length) return // texto: sigue de largo
+      e.preventDefault()
+      void alPegar.current(imagenes)
+    }
+    document.addEventListener('paste', oir)
+    return () => document.removeEventListener('paste', oir)
+  }, [pegar])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
@@ -64,7 +100,7 @@ export function EditorFotos({ fotos, onChange }: { fotos: string[]; onChange: (f
           ))}
         </div>
       )}
-      {fotos.length < TOPE && (
+      {fotos.length < tope && (
         <div>
           <Button variant="outline" disabled={subiendo > 0} onClick={() => galeria.current?.click()}>
             {subiendo > 0 ? `Subiendo ${subiendo}…` : fotos.length ? '📷 Agregar más' : '📷 Adjuntar fotos'}
@@ -78,7 +114,12 @@ export function EditorFotos({ fotos, onChange }: { fotos: string[]; onChange: (f
         accept="image/*"
         multiple
         style={{ display: 'none' }}
-        onChange={(e) => void subir(e.currentTarget)}
+        onChange={(e) => {
+          const elegidas = [...(e.currentTarget.files || [])]
+          // Se limpia ya: sin esto, elegir dos veces la misma foto ⛔ dispara el onChange.
+          e.currentTarget.value = ''
+          void subir(elegidas)
+        }}
       />
       {error && <div style={{ fontSize: font.sm, color: color.dangerInk }}>{error}</div>}
     </div>
@@ -109,7 +150,7 @@ export function MiniaturasFotos({ fotos }: { fotos: string[] | undefined }) {
           }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={grande} alt="Foto de la tarea" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 10 }} />
+          <img src={grande} alt="Foto" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 10 }} />
         </div>
       )}
     </>
