@@ -57,3 +57,33 @@ it('pegar texto ⛔ sube nada; más de 5 ⇒ suben 5', async () => {
   expect(fotos()).toBe(5)
   expect(h.subir).toHaveBeenCalledTimes(5)
 })
+
+const arrastre = (tipo: string, donde: Element, files: File[], types = ['Files']) => {
+  const e = Object.assign(new Event(tipo, { bubbles: true, cancelable: true }), { dataTransfer: { files, types, dropEffect: '' } })
+  act(() => { donde.dispatchEvent(e) })
+  return e
+}
+it('🔑 soltar una foto en el botón abre el reporte con la foto cargada; cerrar y reabrir ⛔ la sube de nuevo', async () => {
+  act(() => root.render(<BotonReportes seccion="agenda" admin={false} />))
+  const b = boton('Reportar un problema')
+  expect(arrastre('dragover', b, []).defaultPrevented).toBe(true)
+  expect(b.hasAttribute('data-encima')).toBe(true)
+  arrastre('drop', b, [captura('a')]); await asentar()
+  expect(document.querySelector('textarea')).toBeTruthy()
+  expect(fotos()).toBe(1)
+  // En el formulario abierto, otra.
+  arrastre('drop', document.querySelector('textarea')!, [captura('b')]); await asentar()
+  expect(fotos()).toBe(2)
+  act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) }); await asentar()
+  expect(document.querySelector('textarea')).toBeNull()
+  await tocar('Reportar un problema')
+  expect(fotos()).toBe(2)
+  expect(h.subir).toHaveBeenCalledTimes(2)
+})
+it('🔴 soltada al lado ⛔ abre la foto en el navegador; un texto o un campo de archivo ⛔ se tocan', () => {
+  act(() => root.render(<><input type="file" id="f" /><BotonReportes seccion="pos" admin={false} /></>))
+  expect(arrastre('drop', document.body, [captura('a')]).defaultPrevented).toBe(true)
+  expect(document.querySelector('textarea')).toBeNull()
+  expect(arrastre('drop', document.body, [], ['text/plain']).defaultPrevented).toBe(false)
+  expect(arrastre('drop', document.getElementById('f')!, [captura('a')]).defaultPrevented).toBe(false)
+})

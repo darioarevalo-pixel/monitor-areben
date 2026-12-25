@@ -19,13 +19,15 @@ import { achicarADataUrl, subirBlob, type PrefijoBlob } from '@/lib/imagenes'
 
 const TOPE = 10
 
-export function EditorFotos({ fotos, onChange, carpeta = 'agenda', tope = TOPE, pegar = false, onSubiendo }: {
+export function EditorFotos({ fotos, onChange, carpeta = 'agenda', tope = TOPE, pegar = false, soltadas, onSubiendo }: {
   fotos: string[]
   onChange: (f: string[]) => void
   carpeta?: PrefijoBlob
   tope?: number
   /** Acepta una imagen pegada en cualquier lado de la pantalla mientras el formulario está abierto. */
   pegar?: boolean
+  /** Archivos soltados afuera del editor (el botón, el formulario): una lista NUEVA cada vez que sueltan. */
+  soltadas?: File[]
   /** Hay fotos subiendo: el formulario ⛔ deja guardar, o la foto se pierde. */
   onSubiendo?: (si: boolean) => void
 }) {
@@ -68,6 +70,12 @@ export function EditorFotos({ fotos, onChange, carpeta = 'agenda', tope = TOPE, 
   useEffect(() => {
     alPegar.current = subir
   })
+  const yaTomadas = useRef<File[] | undefined>(undefined)
+  useEffect(() => {
+    if (!soltadas?.length || yaTomadas.current === soltadas) return
+    yaTomadas.current = soltadas
+    void alPegar.current(soltadas)
+  }, [soltadas])
   useEffect(() => {
     if (!pegar) return
     const oir = (e: ClipboardEvent) => {
