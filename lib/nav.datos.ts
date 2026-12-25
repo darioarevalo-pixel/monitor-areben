@@ -172,6 +172,15 @@ export const PERM_CAT: PermCat[] = [
     ]
   },
   {
+    "key": "compras-flores",
+    "area": "compras",
+    "label": "Compras en Flores",
+    "info": "Lo que se compró en cada viaje a Flores, desde el celular: el proveedor con sus productos, ventas y stock, el total, cómo se pagó, cuánto factura y las fotos. Las facturas pendientes quedan con su fecha comprometida para reclamarlas por WhatsApp. Los artículos y las unidades se cargan en Ingresos.",
+    "brands": [
+      "zattia"
+    ]
+  },
+  {
     "key": "recorridas",
     "area": "compras",
     "label": "Recorridas",
@@ -1340,6 +1349,7 @@ export const NAV_CATS: NavCat[] = [
     "keys": [
       "pedidos-clientes",
       "fundas-modelo",
+      "compras-flores",
       "recorridas",
       "ingresos",
       "recepciones",

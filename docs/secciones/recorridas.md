@@ -22,6 +22,7 @@ Todo el dominio y el handler son de `prm`. Ver `docs/secciones/prm.md` § «Lo q
 
 ## Reglas que el código no dice
 
+- 🔑 Desde el 25-dic-2026 la PLATA de la compra y su factura se cargan en `compras-flores` (⛔ acá, ⛔ en la visita).
 - 🔴 **La compra NO se carga acá, y es una decisión de Bruno**: *«generalmente las mando vía WhatsApp
   para que lo carguen desde esa app»*. La compra entra al sistema de Ingresos y vuelve **contada**
   por el webhook de la OC — unidades pedidas, contadas, diferencia. Por eso `proveedor_visita.compre`

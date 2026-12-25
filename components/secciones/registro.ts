@@ -53,6 +53,7 @@ const Envios = dynamic(() => import('@/components/envios/Envios').then((m) => m.
 const Buzon = dynamic(() => import('@/components/buzon/Buzon').then((m) => m.Buzon), { loading: Cargando })
 const PedidosClientes = dynamic(() => import('@/components/pedidos-clientes/PedidosClientes').then((m) => m.PedidosClientes), { loading: Cargando })
 const Recepciones = dynamic(() => import('@/components/recepciones/Recepciones').then((m) => m.Recepciones), { loading: Cargando })
+const ComprasFlores = dynamic(() => import('@/components/compras-flores/ComprasFlores').then((m) => m.ComprasFlores), { loading: Cargando })
 const Recorridas = dynamic(() => import('@/components/recorridas/Recorridas').then((m) => m.Recorridas), { loading: Cargando })
 const PRM = dynamic(() => import('@/components/prm/PRM').then((m) => m.PRM), { loading: Cargando })
 const Acreedores = dynamic(() => import('@/components/acreedores/Acreedores').then((m) => m.Acreedores), { loading: Cargando })
@@ -239,6 +240,7 @@ export const SECCIONES: Record<string, ComponentType> = {
   // es el SABER —la ficha, los compromisos abiertos, si entrega lo que le pedimos y cómo vendió—.
   // ⛔ Comparten `lib/prm/` y el handler `api/_prm.js`: ninguna regla vive dos veces.
   recorridas: Recorridas,
+  'compras-flores': ComprasFlores,
   prm: PRM,
   // El flip de Caducados (18-jul-2026, Tanda A #10): `/caducados` lo sirve el shell.
   // Candidatos a depurar (sin stock + última venta > N días) con fetches propios a

@@ -13,6 +13,15 @@ arrancar, `git commit -F msg -- <rutas>`, ⛔ nunca `git add -A`.
 
 ---
 
+## ▶️ COMPRAS EN FLORES (Bruno, 25-dic-2026), sin publicar
+
+- Sección `compras-flores`, sólo Zattia. Ficha: `docs/secciones/compras-flores.md`.
+- Antes de publicar: crear la tabla en producción con `node scripts/apply-compras-flores.mjs`.
+- **Palabras a confirmar con Darío**: Reclamar · Factura entregada / Factura pendiente · Productos comprados · Captura del WhatsApp · Sin subir.
+- Novedades de Flores para la reposición («pedimos algo y no les queda más»): registro aparte, a definir con Bruno.
+
+---
+
 ## ▶️ SEGUIMIENTO DE ENVÍOS, por fuera de Reclamos — 4-nov-2026 (dictado por Bruno, sin construir)
 
 Problema: los paquetes quedan en sucursal, la gente no se entera y las devoluciones se pierden.
