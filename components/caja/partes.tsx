@@ -522,7 +522,7 @@ export function FilaRenglon({
   /** Sin esto, sin cruz. */
   onSacar?: () => void
   /** La prenda está en un pedido web sin armar (W1). */
-  avisoWeb: { tipo: 'separada' | 'reponer' | 'sin_stock'; texto: string } | null
+  avisoWeb: { tipo: 'reponer' | 'sin_stock'; texto: string } | null
   /** Los pedidos web todavía ⛔ llegaron: sin esto, «sin aviso» parece «en ningún pedido». */
   mirandoWeb: boolean
 }) {
@@ -655,7 +655,7 @@ export function FilaBikini({
   onCantidad: (n: number) => void
   onRebaja: (rb: Rebaja | null) => void
   onSacar: () => void
-  avisos: Array<{ tipo: 'separada' | 'reponer' | 'sin_stock'; texto: string } | null>
+  avisos: Array<{ tipo: 'reponer' | 'sin_stock'; texto: string } | null>
   mirandoWeb: boolean
   tactil?: boolean
 }) {

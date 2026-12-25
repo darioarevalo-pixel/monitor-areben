@@ -349,7 +349,7 @@ export function PedidoCambio({ paso, c, onCobro, puedeCobrar, fotoDe, precioDe, 
   /** Las mismas ayudas del renglón de la venta (Bruno 24-dic: «todo igual que una venta comun, con la foto del producto, el stock»). */
   fotoDe: (productId: number, sku: string | null) => string | null
   precioDe: (v: Variante) => number | null
-  avisoWeb: (v: Variante, stock: Stock, cantidad: number) => { tipo: 'separada' | 'reponer' | 'sin_stock'; texto: string } | null
+  avisoWeb: (v: Variante, stock: Stock, cantidad: number) => { tipo: 'reponer' | 'sin_stock'; texto: string } | null
   mirandoWeb: boolean
 }) {
   const fila = (izq: React.ReactNode, der: React.ReactNode, fuerte = false) => (

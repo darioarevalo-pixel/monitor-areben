@@ -299,8 +299,8 @@ export type PedidoWeb = {
   prendas: Array<{ sku: string; nombre: string; cantidad: number }>
   sinSku: number
 }
-/** `porSku`: qué pedidos llevan cada variante. `noLeidas`: órdenes del rango que TN ⛔ devolvió. `guardada`: la del aparato, mientras llega la nueva. */
-export type PedidosWeb = { pedidos: PedidoWeb[]; porSku: Record<string, Array<{ numero: number; cantidad: number; sinPagar: boolean }>>; noLeidas: number; leidoEn: string; guardada?: boolean }
+/** `porSku`: qué pedidos llevan cada variante. `fuera`: lo ya escaneado en Logística, por pedido y variante (`pid_sid`). `noLeidas`: órdenes del rango que TN ⛔ devolvió. `guardada`: la del aparato, mientras llega la nueva. */
+export type PedidosWeb = { pedidos: PedidoWeb[]; porSku: Record<string, Array<{ numero: number; cantidad: number; sinPagar: boolean }>>; fuera?: Record<string, Record<string, number>>; noLeidas: number; leidoEn: string; guardada?: boolean }
 export const leerPedidosWeb = () => get<PedidosWeb>('action=pedidos-web', 'No se pudieron leer los pedidos web.')
 
 /** `rebaja` es SÓLO la de la cajera: la promo la aplica el servidor (con `categorias`, las de Tienda Nube). */

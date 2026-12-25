@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avisoDeRenglon, stockSinReservasWeb, claveSku, estaSinArmar, indicePorSku, pedidosSinArmar } from '@/lib/caja/pedidos-web.core.js'
+import { avisoDeRenglon, faltaPreparar, stockSinReservasWeb, claveSku, estaSinArmar, indicePorSku, pedidosSinArmar } from '@/lib/caja/pedidos-web.core.js'
 
 /**
  * Caja v2 · W1: los pedidos web sin armar (4-oct-2026). Órdenes REALES de Zattia leídas de
@@ -254,10 +254,8 @@ describe('caja · pedidos web sin armar', () => {
 describe('caja · el aviso del renglón', () => {
   const porSku = indicePorSku(pedidosSinArmar(todas, AHORA, { corte: null }))
 
-  it('el AIXA Rojo con 1 libre en el Local: está separada, lo libre alcanza', () => {
-    const a = avisoDeRenglon({ sku: 'RVE-0022-RO', local: 1, deposito: 0, enCarrito: 1, porSku })
-    expect(a?.tipo).toBe('separada')
-    expect(a?.texto).toMatch(/#7153/)
+  it('🔑 lo libre del Local alcanza para la venta y el pedido ⇒ ⛔ avisa (Bruno 25-dic), justo o con mucho stock', () => {
+    for (const local of [1, 12]) expect(avisoDeRenglon({ sku: 'RVE-0022-RO', local, deposito: 0, enCarrito: 1, porSku })).toBeNull()
   })
 
   it('🔴 con 0 libres en el Local la de la percha ES la del pedido: el pedido queda sin stock', () => {
@@ -288,7 +286,7 @@ describe('caja · el aviso del renglón', () => {
 
   it('el SKU se compara sin mayúsculas ni espacios', () => {
     expect(claveSku('  rve-0022-ro ')).toBe('RVE-0022-RO')
-    expect(avisoDeRenglon({ sku: ' rve-0022-ro', local: 3, deposito: 0, enCarrito: 1, porSku })?.tipo).toBe('separada')
+    expect(avisoDeRenglon({ sku: ' rve-0022-ro', local: 0, deposito: 0, enCarrito: 1, porSku })?.tipo).toBe('sin_stock')
   })
 
   it('un pedido SIN PAGAR se nombra aparte, con «(sin pagar)»', () => {
@@ -299,7 +297,6 @@ describe('caja · el aviso del renglón', () => {
     ] as never)
     expect(avisoDeRenglon({ sku: 'B-1', local: 0, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Reservada · Pedido #7160 (sin pagar)')
     expect(avisoDeRenglon({ sku: 'C-1', local: 0, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Reservada · Pedido #7153, #7161 (sin pagar)')
-    expect(avisoDeRenglon({ sku: 'B-1', local: 2, deposito: 0, enCarrito: 1, porSku: por })?.texto).toBe('Pedido #7160 (sin pagar) sin preparar')
   })
 
   it('una prenda en ningún pedido, o sin SKU ⇒ sin aviso', () => {
@@ -357,10 +354,30 @@ describe('stockSinReservasWeb: desde el corte, el pedido sin pagar ⛔ bajó del
   })
 })
 
+describe('faltaPreparar: lo ya escaneado en Logística ⛔ cuenta (#bc81d6b2)', () => {
+  const porSku = { 'A-1': [{ numero: 7824, cantidad: 1, sinPagar: false, reserva: true }, { numero: 7900, cantidad: 2, sinPagar: false, reserva: true }] }
+  const aviso = (fuera: Record<string, Record<string, number>> | undefined, local: number) => {
+    const p = faltaPreparar({ sku: 'a-1', vid: '1_2', porSku, fuera })
+    const libre = stockSinReservasWeb({ store: 'zattia', enEvento: false, stock: { local, deposito: 0, fuente: 'erp' }, sku: 'A-1', porSku: p })
+    return avisoDeRenglon({ sku: 'A-1', ...libre, enCarrito: 1, porSku: p })
+  }
+  it('🔴 todo escaneado y queda 1 en el Local ⇒ ⛔ avisa; sin saberlo, avisa', () => {
+    expect(aviso({ 7824: { '1_2': 1 }, 7900: { '1_2': 2 } }, 1)).toBeNull()
+    expect(aviso(undefined, 1)?.texto).toBe('Reservada · Pedido #7824, #7900')
+  })
+  it('una parte escaneada ⇒ nombra y resta sólo lo que falta', () => {
+    expect(aviso({ 7824: { '1_2': 1 }, 7900: { '1_2': 1 } }, 1)?.texto).toBe('Reservada · Pedido #7900')
+    expect(aviso({ 7824: { '1_2': 1 }, 7900: { '1_2': 1 } }, 2)).toBeNull()
+  })
+  it('lo escaneado de OTRA variante del pedido ⛔ lo descuenta', () => {
+    expect(faltaPreparar({ sku: 'A-1', vid: '1_2', porSku, fuera: { 7824: { '9_9': 1 } } })['A-1']).toHaveLength(2)
+  })
+})
+
 describe('stockSinReservasWeb está enganchado al aviso del POS', () => {
   it('el renglón del POS pasa el stock por acá antes del aviso', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync('components/caja/CajaPOS.tsx', 'utf8')
-    expect(src).toMatch(/const libre = stockSinReservasWeb\(\{[^}]*stock, sku[^}]*\}\)\s*\n\s*return avisoDeRenglon\(\{ sku, \.\.\.libre,/)
+    expect(src).toMatch(/faltaPreparar\(\{ sku, vid: [^\n]*porSku: pedidosWeb\.porSku, fuera: pedidosWeb\.fuera \}\)\s*\n\s*const libre = stockSinReservasWeb\(\{[^}]*stock, sku[^}]*\}\)\s*\n\s*return avisoDeRenglon\(\{ sku, \.\.\.libre,/)
   })
 })

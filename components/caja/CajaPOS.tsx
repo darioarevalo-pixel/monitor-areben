@@ -55,7 +55,7 @@ import { NOMBRE_MEDIO, aPagarDe, montoAEsperar, msjOferta, ofertaDe, baseParaMon
 import { hoyIso, promosDeCreditoEnMostrador } from '@/lib/agenda'
 import { useAgenda } from '@/store/useAgenda'
 import { palabrasDeBusqueda } from '@/lib/caja/buscar.core.js'
-import { avisoDeRenglon, stockSinReservasWeb } from '@/lib/caja/pedidos-web.core.js'
+import { avisoDeRenglon, faltaPreparar, stockSinReservasWeb } from '@/lib/caja/pedidos-web.core.js'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { aplicarPromos } from '@/lib/caja/promos.core.js'
 import { cobroConGift, filasConGift, leerGift, leerSaldo, promosSinGift, repartirUso } from '@/lib/caja/gift-cobro.core.js'
@@ -455,8 +455,9 @@ function POS() {
     (v: Variante, stock: Stock, enCarrito: number) => {
       if (!pedidosWeb) return null
       const sku = v.sku ?? ''
-      const libre = stockSinReservasWeb({ store: storeCaja(), enEvento: puestoCaja() === 'evento', stock, sku, porSku: pedidosWeb.porSku })
-      return avisoDeRenglon({ sku, ...libre, enCarrito, porSku: pedidosWeb.porSku })
+      const porSku = faltaPreparar({ sku, vid: `${v.product_id}_${v.size_id}`, porSku: pedidosWeb.porSku, fuera: pedidosWeb.fuera })
+      const libre = stockSinReservasWeb({ store: storeCaja(), enEvento: puestoCaja() === 'evento', stock, sku, porSku })
+      return avisoDeRenglon({ sku, ...libre, enCarrito, porSku })
     },
     [pedidosWeb],
   )
@@ -696,7 +697,7 @@ function POS() {
     })
     const web = avisoWeb(variante, stock, enCarrito)
     // La Caja ⛔ frena (gana el local, Bruno 4-oct): avisa, y el pedido se resuelve después.
-    if (web && web.tipo !== 'separada') {
+    if (web) {
       avisar('ojo', web.tipo === 'sin_stock' ? 'Comprada online' : 'Traer del depósito')
       setAviso({ tono: web.tipo === 'sin_stock' ? 'danger' : 'warning', texto: web.texto })
     } else if (stock.local - enCarrito <= 0) avisar('ojo', 'Última')

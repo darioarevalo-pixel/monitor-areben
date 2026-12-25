@@ -246,6 +246,8 @@ vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), s
 const canjePos = { canje: null as null | { persona: string; bikinis: number } | { error: string } }
 const canjeParaCobrar = vi.fn(async (..._a: unknown[]) => canjePos.canje)
 const entregarCanjeEnPos = vi.fn(async (_a: Fila) => true)
+const { fueraDelEstante } = vi.hoisted(() => ({ fueraDelEstante: vi.fn(async (..._a: unknown[]) => new Map<number, Record<string, number>>()) }))
+vi.mock('../api/_pedidos-fuera.js', () => ({ fueraDelEstante }))
 vi.mock('../api/_caja-canje.js', () => ({ canjeParaCobrar, entregarCanjeEnPos, canjesParaElPos: async () => [] }))
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => consulta(t) }) }))
 
@@ -1371,6 +1373,20 @@ describe('caja · pedidos web sin armar (W1)', () => {
     expect((r.body?.pedidos as Fila[]).map((p) => p.numero)).toEqual([6984, 7153])
     expect(Object.keys(r.body?.porSku as Fila).sort()).toEqual(['RTO-0149-BL', 'RVE-0022-RO'])
     expect(r.body?.noLeidas).toBe(0)
+  })
+
+  it('🔴 lo ya escaneado viaja en `fuera` (#bc81d6b2); si ⛔ se puede leer, los pedidos salen igual', async () => {
+    conSesion(CAJERA)
+    const tramos = () => [{ status: 200, body: { ok: true, ordenes: [orden(7824, 'unpacked', 'A', { estado_pago: 'pending' })], total_en_rango: 1 } }, { status: 200, body: { ok: true, ordenes: [], total_en_rango: 0 } }, { status: 200, body: { ok: true, ordenes: [], total_en_rango: 0 } }]
+    tn.tramos = tramos()
+    fueraDelEstante.mockResolvedValueOnce(new Map([[7824, { '1_2': 1 }]]))
+    const r = await correr(req('GET', { action: 'pedidos-web' }))
+    expect(fueraDelEstante).toHaveBeenLastCalledWith('Caja', 'zattia', 'zattia', [7824])
+    expect(r.body?.fuera).toEqual({ 7824: { '1_2': 1 } })
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    fueraDelEstante.mockRejectedValueOnce(new Error('sin base'))
+    const r2 = await correr(req('GET', { action: 'pedidos-web' }))
+    expect([r2.code, r2.body?.fuera, (r2.body?.pedidos as Fila[]).length]).toEqual([200, {}, 1])
   })
 
   it('🔴 el corte del audit (240 en el rango, 200 leídas) se CUENTA: ⛔ callado', async () => {
