@@ -11,7 +11,7 @@ vi.mock('@/lib/rollo80', async (orig) => ({
   abrirRollo: async () => ({ medir: (t: string) => [t], documento: (p: { ops: { k: string; txt?: string }[] }[]) => p[0].ops.filter((o) => o.k === 'txt').map((o) => o.txt) }),
 }))
 vi.mock('@/lib/etiquetas/pdf', () => ({ imprimirPdf: (textos: string[], marco?: string) => void impresos.push({ textos, marco }) }))
-const { imprimirSegun, imprimirTicket, ticketsDeRegalo, unidadesDeRegalo } = await import('@/lib/caja/ticket')
+const { imprimirDosTickets, imprimirSegun, imprimirTicket, ticketsDeRegalo, unidadesDeRegalo } = await import('@/lib/caja/ticket')
 const { VentanaImprimir } = await import('@/components/caja/TicketsRegalo')
 type T = Parameters<typeof ticketsDeRegalo>[0]
 
@@ -52,6 +52,31 @@ describe('imprimirTicket', () => {
     expect(impresos).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(impresos.slice(1).map((x) => prendas(x.textos))).toEqual([['1 x TOP - M'], ['1 x REMERA - M'], ['1 x REMERA - M']])
+    expect(new Set(impresos.map((x) => x.marco)).size).toBe(4)
+  })
+  it('🔑 Zattia y Stunned juntas (Bruno, 25-dic): salen los DOS tickets, el segundo recién cuando se cerró el cuadro del primero', async () => {
+    vi.useFakeTimers()
+    let foco = true
+    vi.spyOn(document, 'hasFocus').mockImplementation(() => foco)
+    const fin = imprimirDosTickets([ticket([r('TOP')]), { ...ticket([r('BUZO', 1, true)]), numero: 8 }], 0, false)
+    await vi.advanceTimersByTimeAsync(300)
+    foco = false
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(impresos).toHaveLength(1)
+    foco = true
+    await vi.advanceTimersByTimeAsync(1000)
+    await fin
+    expect(impresos.map((x) => x.textos.some((t) => t.includes('BUZO')))).toEqual([false, true])
+    expect(new Set(impresos.map((x) => x.marco)).size).toBe(2)
+  })
+  it('las dos con «Regalo»: ticket y ticket de cambio de cada una, cada papel en su orden de impresión', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const fin = imprimirDosTickets([ticket([r('TOP')]), ticket([r('BUZO', 2, true)])], 0, true)
+    await vi.advanceTimersByTimeAsync(20_000)
+    await fin
+    expect(impresos).toHaveLength(4)
+    expect([1, 3].map((i) => prendas(impresos[i].textos))).toEqual([['1 x TOP - M'], ['2 x BUZO - M']])
     expect(new Set(impresos.map((x) => x.marco)).size).toBe(4)
   })
   it('«Ticket de cambio» solo, sin reparto: uno con todo, como siempre', async () => {

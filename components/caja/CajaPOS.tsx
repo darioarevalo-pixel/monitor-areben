@@ -68,7 +68,7 @@ import { useLector } from '@/lib/caja/lector'
 import { bikiniDePartes, conjuntosConPieza, gruposDelPedido, parteDe, rebajaDeBikini, rebajaEnPartes, renglonesParaMostrar, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
 import { registrarRespuesta, repetida } from '@/lib/caja/repetida.core.js'
 import { puedeUsarPOS } from '@/lib/caja/cierre.core.js'
-import { imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
+import { imprimirDosTickets, imprimirSegun, imprimirTicket, numeroProvisorio, plata, ticketDeCambio, ticketDeVenta, unidadesDeRegalo, type ComprobanteCambio, type DatosTicket } from '@/lib/caja/ticket'
 import { claveMail, claveVista, leerMail, vistaParaCliente } from '@/lib/caja/pantalla-cliente'
 import { mailOk } from '@/lib/caja/mail'
 import { CampoMail } from '@/components/caja/CampoMail'
@@ -1406,10 +1406,7 @@ function POS() {
     }
   }
 
-  /** El reparto de «Regalo» de cada marca: el de las unidades de SUS productos. */
-  const regaloDe = (ticket: DatosTicket) => unidadesDeRegalo(ticket.renglones).map(() => 1)
-
-  /** Los tickets de las dos ventas, uno atrás del otro. */
+  /** Los tickets de las dos ventas, uno atrás del otro (`imprimirDosTickets`). En el celular ⛔ se imprime, como siempre. */
   async function imprimirLasDos(ventas: Venta[], conRegalo: boolean) {
     const [a, b] = ventas.map((venta) => ({ venta, ticket: ticketGuardado(venta), regalo: conRegalo }))
     setUltima({ ...a, otra: b })
@@ -1417,7 +1414,7 @@ function POS() {
     refrescarPendientes()
     refrescarTurno()
     try {
-      for (const x of [a, b]) await imprimir(x.ticket, ahora(), conRegalo ? 'regalo' : 'ticket', regaloDe(x.ticket))
+      if (!movil) await imprimirDosTickets([a.ticket, b.ticket], ahora(), conRegalo)
     } catch (e) {
       setAviso({ tono: 'danger', texto: `No se pudo imprimir el ticket: ${(e as Error).message}` })
     }

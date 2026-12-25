@@ -24,6 +24,8 @@ const COLUMNAS = 'id, store, espera_monto, total, creada_en, confirmacion, gn_nu
 export async function atarDeMarca(sb, store, { ahora, mailer, para }) {
   const desde = new Date(ahora - PENDIENTE_HASTA_MS).toISOString()
   const p = await sb.from('caja_venta').select(COLUMNAS).eq('store', store).eq('mp_cruce', 'comprobante').is('mp_pago_id', null)
+    // La segunda venta de Zattia y Stunned juntas ⛔ tiene monto que esperar: el pago lo busca la primera, por el total de las dos.
+    .not('espera_monto', 'is', null)
     .neq('estado', 'cancelada').gte('creada_en', desde)
   if (p.error) throw new Error(p.error.message)
   const ventas = p.data || []

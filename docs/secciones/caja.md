@@ -870,6 +870,27 @@ salen de la MISMA `sobreEsperado`.
   que se lleva una ⇒ 503. La bikini que se lleva queda en `detalle.conjuntos` del cambio. Sin ticket o de GN ⛔ se sabe con qué se
   vendió: toda parte que vuelve cuenta como suelta. Tests: `caja-conjuntos`, `caja-cambio-bikini`, `erp-cambio-bikini`.
 
+## Zattia y Stunned en un solo cobro (`d59f1f3e`, Bruno 25-dic-2026, rama `caja-dos-marcas`, SIN publicar)
+
+Se escanea todo y se cobra UNA vez, con una forma de pago; por detrás son DOS ventas y salen DOS tickets. Alcance elegido por Bruno: «Lo simple» ⇒
+con dos formas de pago, gift card, saldo a favor, descuento a la venta, publicidad o $0 se cobra por separado.
+
+- 🔑 **La llave es la base**: `caja_dos_marcas()` de `sql/migrate-caja-dos-marcas.sql` (sólo ZATTIA). Sin la migración, o en `false`, la
+  configuración manda `dos_marcas: false` y la Caja es la de siempre. ⇒ se puede publicar antes de prenderlo, y apagarlo sin publicar.
+- **Cada marca hace SU cuenta** (`lib/caja/dos-marcas.core.js`): sus promos, su % (`Reglas` puede tener uno distinto para Stunned) y su
+  redondeo; el total es la suma, ⛔ se reparte nada. El mínimo de las 6 cuotas mira el total de las dos (la tarjeta pasa una vez).
+- **Guardar** (`api/_caja-dos-marcas.js`): un insert de dos filas, las dos o ninguna. Cada una dice cuál es la otra en
+  `a_mano.junta = { id, primera, total }`. Después son dos ventas comunes: cambio, factura y anulación, cada una la suya. Si una ⛔ llega a
+  Areben Gestión, queda pendiente y se reintenta sola; la otra ⛔ se frena.
+- 🔑 **La transferencia es UNA, por el total**: la espera la PRIMERA (Zattia; `espera_monto` = el total) y toma el pago. La segunda la sigue en la
+  misma transacción con un trigger (`caja_junta_sigue`), así ⛔ hay un camino (cruce, varios cobros, otra cuenta, comprobante, PIN, admin,
+  cancelar) que deje una cobrada y la otra esperando. El N° de operación de la segunda va en `a_mano.junta.mp_pago_id`.
+- **El vuelto sale una vez**: `paga_con` de la primera es su total justo; el de la segunda, el resto.
+- 🔴 **Los dos tickets** (`imprimirDosTickets`): cada papel en su iframe y recién cuando terminó el anterior. Dos seguidos en el mismo iframe se
+  pisan y sale uno solo. Con «Regalo», además, un ticket de cambio por marca.
+- Pruebas: `tests/caja-handler.test.ts` (última sección), `tests/caja-dos-marcas.test.ts`, `tests/caja-tickets-regalo.test.tsx`, y la base en
+  `scripts/probar-caja-dos-marcas-pg.mjs` (Postgres local).
+
 ## Pendiente
 
 - 🏁 `sql/migrate-caja-anulada-en-gn.sql` CORRIDA en las dos bases (12-oct), verificada leyendo la columna, el check y las 7 de prueba (`por: sync`).
