@@ -12,7 +12,7 @@ el código no dice solo.
 
 ## El mapa
 
-73 secciones. `key → components/… + lib/…`. Cuando no figura `lib/`, la lógica está en un archivo
+74 secciones. `key → components/… + lib/…`. Cuando no figura `lib/`, la lógica está en un archivo
 suelto de `lib/` con el mismo nombre (`resumen.ts`, `variantes.ts`, …).
 
 **Análisis** — `resumen` · `productos` · `variantes` · `ventas-mensuales` · `margenes` · `talles` ·
@@ -27,7 +27,9 @@ lee. ⛔ No es `ingresos`, que es la importación que VIENE) ·
 que los clientes piden y no tenemos. **Se anota desde `atencion`**, que es la pantalla abierta
 mientras se atiende; acá se lee el ranking) ·
 `recorridas → components/recorridas + lib/prm` (los locales de proveedores que hay que visitar y el
-viaje a verlos. Es el HACER; ⛔ el dominio es `lib/prm/`, compartido con la sección `prm`)
+viaje a verlos. Es el HACER; ⛔ el dominio es `lib/prm/`, compartido con la sección `prm`) ·
+`compras-flores → components/compras-flores + lib/compras-flores` (lo que se compró en cada viaje y su
+factura, **sólo Zattia**)
 
 **Proveedores** — un grupo propio desde el 30-ago-2026, al mismo nivel que Clientes, porque
 *«no es lo mismo comprar o querer comprar que analizar al partner»* (Bruno) —

@@ -225,6 +225,8 @@ ya tienen ficha:
   `lib/manuales/`, `lib/markdown/`, `components/ui/Markdown.tsx` o `components/ui/BarraFormato.tsx`. ⛔ **El parser NO es de Manuales**:
   lo comparten Novedades, la Guía y la Agenda —incluidos los pasos de la promo bancaria que se leen
   con el cliente delante—, así que un cambio ahí se camina en cinco pantallas.
+- Compras en Flores → **leer `docs/secciones/compras-flores.md`** antes de tocar `components/compras-flores/`,
+  `lib/compras-flores/` o `api/_compras-flores.js`. 🔴 Es la PLATA de la compra: las unidades entran por Ingresos.
 - PRM y Recorridas → **leer `docs/secciones/prm.md`** (y `docs/secciones/recorridas.md`) antes de
   tocar `components/prm/`, `components/recorridas/`, `lib/prm/` o `api/_prm.js`. ⛔ **Son DOS
   secciones de dos áreas sobre las MISMAS tablas y el MISMO handler**, y el permiso se parte acción

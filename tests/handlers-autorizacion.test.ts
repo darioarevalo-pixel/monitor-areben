@@ -114,6 +114,8 @@ const PUERTAS = [
   // es el único lugar donde se decide cuál de las dos puede hacer qué. Su tabla vive en UNA sola
   // base para las dos marcas, así que `store` sin gate sería un filtro que elige el que llama.
   { archivo: '_prm', llave: 'prm', que: 'el padrón de proveedores' },
+  // Nació con gate (25-dic-2026): escribe, y guarda lo que se le paga a cada proveedor.
+  { archivo: '_compras-flores', llave: 'compras-flores', que: 'las compras de Flores' },
 ] as const
 
 /** El perfil que SÍ tiene una sección tildada en BDI. */

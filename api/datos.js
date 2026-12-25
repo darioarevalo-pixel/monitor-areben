@@ -51,6 +51,7 @@ import ventasDiarias from './_ventas-diarias.js';
 import clavados from './_clavados.js';
 import recepciones from './_recepciones.js';
 import prm from './_prm.js';
+import comprasFlores from './_compras-flores.js';
 import insumos from './_insumos.js';
 import modelos from './_modelos.js';
 import ocWebhook from './_oc-webhook.js';
@@ -205,6 +206,8 @@ const RECURSOS = {
   // secciones (`prm` lee la ficha, `recorridas` escribe lo de la calle) porque es el mismo dato;
   // el permiso se separa adentro, acción por acción.
   prm,
+  // Compras en Flores: lo que se compró en cada viaje, cuánto factura el proveedor y sus fotos.
+  'compras-flores': comprasFlores,
   // A quién le debemos: la cuenta corriente de los acreedores del dashboard, con la cuenta
   // bancaria de cada uno. Entra por acá y no por un archivo de ruta propio como todo el resto
   // (12 funciones de Hobby). ⛔ Sólo LEE, y ni siquiera de una base propia: se la pide al
