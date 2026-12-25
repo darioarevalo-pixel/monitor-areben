@@ -246,6 +246,18 @@ describe('caja · pedidos web sin armar', () => {
     expect(por['A-1']).toEqual([{ numero: 1, cantidad: 3, sinPagar: false, reserva: false }, { numero: 2, cantidad: 1, sinPagar: false, reserva: false }])
   })
 
+  it('🔴 la bikini vendida como conjunto («+») avisa en cada parte, y suma con la parte suelta del mismo pedido', () => {
+    const por = indicePorSku([{ numero: 7867, reserva: true, prendas: [{ sku: 'BKC-0024-S+BKB-0024-M', cantidad: 1 }, { sku: 'BKC-0024-S', cantidad: 1 }] }] as never)
+    expect(Object.fromEntries(Object.entries(por).map(([k, v]) => [k, v[0].cantidad]))).toEqual({ 'BKC-0024-S': 2, 'BKB-0024-M': 1 })
+    const aviso = (sku: string, vid: string, local: number, fuera = {}) => {
+      const porSku = faltaPreparar({ sku, vid, porSku: por, fuera })
+      return avisoDeRenglon({ sku, ...stockSinReservasWeb({ store: 'zattia', enEvento: false, stock: { local, deposito: 0, fuente: 'erp' }, sku, porSku }), enCarrito: 1, porSku })
+    }
+    expect(aviso('BKB-0024-M', '3_4', 1)?.texto).toBe('Reservada · Pedido #7867')
+    expect(aviso('BKB-0024-M', '3_4', 2)).toBeNull()
+    expect(aviso('BKB-0024-M', '3_4', 1, { 7867: { '3_4': 1 } })).toBeNull()
+  })
+
   it('sin la hora de ahora ⛔ calcula (⛔ Date.now() adentro)', () => {
     expect(() => pedidosSinArmar(todas, undefined as never)).toThrow(/ahoraMs/)
   })
