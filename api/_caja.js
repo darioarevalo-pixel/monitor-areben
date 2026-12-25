@@ -127,6 +127,7 @@ import { errorDelPuesto, faltaColumnaDeposito, puestoDe } from '../lib/caja/pues
 import { ANTES_MANUAL_MS, AVISO_SIN_PAGO_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce, intentoDeCruce, sumarIntento } from '../lib/caja/cruce.core.js'
 import { reglasDeHoy as reglasDeHoyDe } from './_caja-reglas.js'
 import { aplicarFormasDePago, cuentasDeReglas } from '../lib/caja/formas-pago.core.js'
+import { fueraDelEstante } from './_pedidos-fuera.js'
 import { indicePorSku, ordenesSinLeer, pedidosSinArmar } from '../lib/caja/pedidos-web.core.js'
 import { avisoDeCierre, diferencia, fotoDelCierre, puedeAnularMov, puedeMoverEfectivo, puedeUsarPOS, quienesSeEnteranDelCierre, usuarioDe } from '../lib/caja/cierre.core.js'
 import { billetesDe, limpiarConteo, totalDeConteo } from '../lib/caja/conteo.core.js'
@@ -722,7 +723,15 @@ export default async function handler(req, res) {
       }
       if (accion === 'pedidos-web') {
         try {
-          return res.status(200).json(await leerPedidosWeb(req.headers && req.headers['x-monitor-auth'], Date.now(), store))
+          const datos = await leerPedidosWeb(req.headers && req.headers['x-monitor-auth'], Date.now(), store)
+          // Lo ya escaneado en Logística (Camila 24-dic, #bc81d6b2). Si ⛔ se puede leer, la Caja avisa de más, ⛔ de menos.
+          let fuera = {}
+          try {
+            fuera = Object.fromEntries(await fueraDelEstante('Caja', store, store, datos.pedidos.filter((p) => p.reserva).map((p) => p.numero)))
+          } catch (e) {
+            console.error(`[caja] pedidos web, lo ya escaneado: ${sinSecretos(e && e.message)}`)
+          }
+          return res.status(200).json({ ...datos, fuera })
         } catch (e) {
           return res.status(502).json({ error: sinSecretos(e && e.message) })
         }
