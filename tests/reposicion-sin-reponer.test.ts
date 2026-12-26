@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { cfgVentas, decidir } from '@/lib/reposicion/porVentas'
-import { apagarProductos, prenderProductos } from '@/lib/reposicion/sinReponer'
+import { apagarProductos, pasarAExclusivoOnline, prenderProductos } from '@/lib/reposicion/sinReponer'
+import { grupoDe, paraPedidoFila } from '@/lib/reposicion/paraPedido'
 import { repoCfgDefault, type RepoCfg, type RepoItem } from '@/lib/reposicion/tipos'
 
 const HOY = '2026-10-26'
@@ -45,5 +46,29 @@ describe('lo confirmado en una devolución se apaga de la reposición (26-oct)',
     const c = prenderProductos(apagarProductos(repoCfgDefault(), ['1', '2']), ['1'])
     expect(c.apagados).toEqual(['2'])
     expect(d(item(), c).llevar).toBeGreaterThan(0)
+  })
+})
+
+describe('Zattia: lo que la devolución deja con el local en 0 pasa a Exclusivo online (Bruno 25-dic-2026)', () => {
+  it('no se repone, y con un pedido online va a Pedidos', () => {
+    const c = pasarAExclusivoOnline(repoCfgDefault(), ['1'])
+    expect(d(item(), c).llevar).toBe(0)
+    const it1 = item({ local: -1 })
+    const f = { it: it1, d: d(it1, c) }
+    expect(f.d.llevar).toBe(1)
+    expect(grupoDe(paraPedidoFila(f, { '1_1': 1 }, 1))).toBe('pedidos')
+  })
+
+  it('sale de «Sin reponer», le gana a otra marca y no toca el resto', () => {
+    const base = { ...repoCfgDefault(), apagados: ['1', '9'], ventas: { minimo: 5, modosProd: { '1': { modo: 'fija', n: 3 }, '2': { modo: 'exhibido' } } } } as RepoCfg
+    const c = pasarAExclusivoOnline(base, ['1'])
+    expect(c.apagados).toEqual(['9'])
+    expect(c.ventas).toEqual({ minimo: 5, modosProd: { '1': { modo: 'online' }, '2': { modo: 'exhibido' } } })
+    expect(c.ventasStunned).toEqual(base.ventasStunned)
+  })
+
+  it('sin productos devuelve la misma config', () => {
+    const c = repoCfgDefault()
+    expect(pasarAExclusivoOnline(c, [])).toBe(c)
   })
 })
