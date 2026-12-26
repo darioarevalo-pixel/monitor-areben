@@ -42,7 +42,7 @@ export type Rebaja = { tipo: 'pct' | 'pesos'; valor: number }
 /** `versiones`: las de las listas que se guardan ENTERAS (promos, productos de feria): se mandan al guardar para ⛔ pisar a otro admin. */
 /** `campaniasLiq`: sólo a un admin, para elegir cuáles son de feria. */
 export type CampaniaLiq = { id: string; nombre: string; estado: string }
-export type Config = { /** 🩱 Las bikinis (Bruno 22-nov): cada una con sus partes y lo que vale cada parte; null si no se pudieron leer. */ conjuntos?: ConjuntoCaja[] | null; conjuntos_error?: string; /** El depósito Evento del ERP está PRENDIDO: se ofrece la «Caja del evento» (29-oct). */ evento_activo?: boolean; /** Las líneas de esta Caja que ya venden por el ERP (`erp_corte`: Stunned 28-oct, BDI 15/16-nov, Zattia 23-nov); `null` si no se pudieron leer. */ erp_lineas?: string[] | null; /** Stunned ya vende por el ERP (`erp_lineas` la tiene): un ticket es de UNA marca. */ stunned_erp?: boolean; /** Stunned todavía ⛔ cortó: el cambio suelto va en prueba. */ stunned_prueba?: boolean; /** El precio LOCAL de Stunned CARGADO en el ERP (Bruno 28-oct), product_id → precio; null si no se pudo leer. */ stunned_local?: Record<string, number> | null; /** Por qué no se pudo leer el precio local del ERP (la Caja cobra el de TN y lo avisa). */ stunned_local_error?: string; reglas: Reglas; politica_cambio: string | null; ticket_logo?: LogoTicket | null; /** El de Stunned (Bruno, 12-oct): sale si el ticket lleva prendas de Stunned. */ ticket_logo_stunned?: LogoTicket | null; versiones?: { promos: string; feriaProductos: string }; campaniasLiq?: CampaniaLiq[]; /** V4: la marca de la Caja (`tienda` = su Tienda Nube, de donde sale el logo). */ marca?: { store: string; nombre: string; tienda: string | null; /** La Tienda Nube de Stunned (sólo Zattia): de ahí sale el logo de Stunned. */ tiendaStunned?: string | null } }
+export type Config = { /** Zattia y Stunned en un solo cobro (Bruno 25-dic): sólo si el servidor lo sabe guardar. */ dos_marcas?: boolean; /** 🩱 Las bikinis (Bruno 22-nov): cada una con sus partes y lo que vale cada parte; null si no se pudieron leer. */ conjuntos?: ConjuntoCaja[] | null; conjuntos_error?: string; /** El depósito Evento del ERP está PRENDIDO: se ofrece la «Caja del evento» (29-oct). */ evento_activo?: boolean; /** Las líneas de esta Caja que ya venden por el ERP (`erp_corte`: Stunned 28-oct, BDI 15/16-nov, Zattia 23-nov); `null` si no se pudieron leer. */ erp_lineas?: string[] | null; /** Stunned ya vende por el ERP (`erp_lineas` la tiene): un ticket es de UNA marca. */ stunned_erp?: boolean; /** Stunned todavía ⛔ cortó: el cambio suelto va en prueba. */ stunned_prueba?: boolean; /** El precio LOCAL de Stunned CARGADO en el ERP (Bruno 28-oct), product_id → precio; null si no se pudo leer. */ stunned_local?: Record<string, number> | null; /** Por qué no se pudo leer el precio local del ERP (la Caja cobra el de TN y lo avisa). */ stunned_local_error?: string; reglas: Reglas; politica_cambio: string | null; ticket_logo?: LogoTicket | null; /** El de Stunned (Bruno, 12-oct): sale si el ticket lleva prendas de Stunned. */ ticket_logo_stunned?: LogoTicket | null; versiones?: { promos: string; feriaProductos: string }; campaniasLiq?: CampaniaLiq[]; /** V4: la marca de la Caja (`tienda` = su Tienda Nube, de donde sale el logo). */ marca?: { store: string; nombre: string; tienda: string | null; /** La Tienda Nube de Stunned (sólo Zattia): de ahí sale el logo de Stunned. */ tiendaStunned?: string | null } }
 
 /** Una cuenta de cobro de GN. `regla` en null ⇒ la Caja ⛔ la cobra (sin %, o con recargo). */
 export type CuentaGN = { id: number; nombre: string; regla: ReglaCuenta | null }
@@ -75,6 +75,8 @@ export type PagoGuardado = { cuenta: number; base: number; rebaja?: number; porc
 /** Una gift card de la venta, para el ticket. `saldo`: el que le quedó. */
 export type GiftDeVenta = { fin: string; que: 'cargada' | 'usada'; monto: number; saldo: number; vence: string | null }
 export type Venta = {
+  /** Zattia y Stunned en un solo cobro: las dos ventas, mientras se espera (y cuando llega) la transferencia. */
+  juntas?: Venta[]
   gift_tarjetas?: GiftDeVenta[]
   id: string
   estado: EstadoVenta
@@ -325,6 +327,10 @@ export const leerSaldoCaja = (doc: string) =>
 
 export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; monto: number }[]; saldoPago?: { doc: string; monto: number }; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number; descuentoVenta: Rebaja | null; email: string | null; nota?: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string }; /** `motivo` y `bonificados` (los índices de los renglones): lo que autoriza la encargada con su PIN (Bruno, 22-dic). */ publicidad?: (({ persona: string; aFavor: number } | { canjeId: number }) & { motivo?: string; bonificados?: number[] }) | null }) =>
   post<Resultado & { avisoCanje?: string }>({ action: 'confirmar', ...v }, 'No se pudo confirmar la venta.')
+
+/** Zattia y Stunned en un solo cobro: las dos ventas entran juntas o no entra ninguna. `espera`: falta la transferencia, por el total. */
+export const confirmarDosMarcas = (v: { id: string; ventas: { linea: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number }[]; total: number; email: string | null; nota: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string } }) =>
+  post<{ ventas: Venta[]; espera?: Venta | null }>({ action: 'confirmar-dos-marcas', ...v }, 'No se pudo confirmar la venta.')
 
 /** ✉️ Cómo queda la venta después de enviar el ticket por mail. */
 export type TicketEnviado = { email: string; ticket_mail: string }

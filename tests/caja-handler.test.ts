@@ -47,6 +47,8 @@ const base = {
   oficina: [] as Fila[],
   sinRevision: false,
   antesDeInsertar: null as null | (() => void),
+  // sql/migrate-caja-dos-marcas.sql: Zattia y Stunned en un solo cobro. false = la migración ⛔ corrió.
+  dosMarcas: false,
 }
 const gn = {
   posts: [] as Fila[],
@@ -154,6 +156,14 @@ function consulta(tabla: string) {
       base.movs.push(m)
       return { data: [m], error: null }
     }
+    // Zattia y Stunned juntas: un insert de DOS filas, todo o nada, y ⛔ entra en un turno cerrado.
+    if (accion.tipo === 'insert' && tabla === 'caja_venta' && Array.isArray(accion.fila)) {
+      const nuevas = accion.fila as Fila[]
+      if (nuevas.some((n) => base.turnos.find((t) => t.id === n.turno_id)?.cerrado_en != null)) return { data: null, error: { code: 'P0001', message: 'caja_turno_cerrado: el turno ya está cerrado' } }
+      if (nuevas.some((n) => base.ventas.has(String(n.id)))) return { data: null, error: { code: '23505', message: 'duplicate key' } }
+      for (const n of nuevas) base.ventas.set(String(n.id), { intentos: 0, creada_en: new Date().toISOString(), ...n })
+      return { data: nuevas.map((n) => base.ventas.get(String(n.id))!), error: null }
+    }
     if (accion.tipo === 'insert') {
       const f = accion.fila
       if (f.gift && base.giftError) return { data: null, error: { code: 'P0001', message: base.giftError } }
@@ -165,7 +175,19 @@ function consulta(tabla: string) {
       // El índice único de `mp_pago_id` (sql/migrate-caja-transferencia.sql).
       const pid = accion.cambios.mp_pago_id
       if (pid != null && [...base.ventas.values()].some((f) => f.mp_pago_id === pid)) return { data: null, error: { code: '23505', message: 'duplicate key' } }
-      const out = filas().map((f) => Object.assign(f, accion.tipo === 'update' ? accion.cambios : {}))
+      const cambios = accion.cambios
+      const out = filas().map((f) => {
+        const antes = f.estado
+        Object.assign(f, cambios)
+        // El trigger `caja_junta_sigue` (sql/migrate-caja-dos-marcas.sql; probado contra Postgres en scripts/probar-caja-dos-marcas-pg.mjs).
+        const j = (f.a_mano as { junta?: { id: string; primera: boolean } } | null)?.junta
+        if (tabla === 'caja_venta' && j?.primera && antes === 'esperando_pago' && f.estado !== antes) {
+          const otra = base.ventas.get(j.id)!
+          const { pagos_junta, ...conf } = (f.confirmacion ?? {}) as Fila
+          Object.assign(otra, { estado: f.estado, mp_cruce: f.mp_cruce, confirmacion: f.confirmacion ? conf : null, ...(pagos_junta ? { pagos: pagos_junta } : {}), a_mano: { ...(otra.a_mano as Fila), junta: { ...((otra.a_mano as Fila).junta as Fila), ...(f.mp_pago_id ? { mp_pago_id: f.mp_pago_id } : {}) } }, cancelada_motivo: f.cancelada_motivo })
+        }
+        return f
+      })
       // A7: lo que pasa «mientras se cierra» (una venta que se guardó justo antes del cierre).
       if (tabla === 'caja_turno' && accion.cambios.cerrado_en && out.length && base.alCerrar) { const h = base.alCerrar; base.alCerrar = null; h() }
       return { data: out, error: null }
@@ -249,7 +271,7 @@ const entregarCanjeEnPos = vi.fn(async (_a: Fila) => true)
 const { fueraDelEstante } = vi.hoisted(() => ({ fueraDelEstante: vi.fn(async (..._a: unknown[]) => new Map<number, Record<string, number>>()) }))
 vi.mock('../api/_pedidos-fuera.js', () => ({ fueraDelEstante }))
 vi.mock('../api/_caja-canje.js', () => ({ canjeParaCobrar, entregarCanjeEnPos, canjesParaElPos: async () => [] }))
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => consulta(t) }) }))
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => consulta(t), rpc: async () => (base.dosMarcas ? { data: true, error: null } : { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }) }) }))
 
 function resFalso() {
   const r = {
@@ -335,7 +357,7 @@ const ID = '3f1c2b9e-6a4d-4c1e-9b7a-2d5e8f0a1b3c'
 const VENTA = { action: 'confirmar', id: ID, items: [{ product_id: 7, size_id: 8, cantidad: 1, precio: 25490 }], pagos: [{ cuenta: 12921 }], total: 21700, pagaCon: 22000 }
 
 beforeEach(async () => {
-  base.ventas = new Map(); base.config = null; base.inventario = []; base.productos = []
+  base.dosMarcas = false; base.ventas = new Map(); base.config = null; base.inventario = []; base.productos = []
   corte.cortes = {}; corte.falla = false; kits.conjuntos = []; canjePos.canje = null; registrarEnErp.mockClear(); stockDelLibro.mockClear(); faltanEnElLibro.mockClear(); autorizarPinDeVenta.mockClear()
   base.usos = [{ store: 'zattia', cuenta_id: CUENTA_MP, desde: '2026-10-01T12:00:00.000Z' }]
   base.llaves = [{ store: 'zattia', cuenta_id: CUENTA_MP, nombre: 'BDIACCESORIOS', token: 'APP_USR-llave' }]
@@ -3042,5 +3064,149 @@ describe('caja · gift card', () => {
     expect((await correr(req('POST', {}, tipeada))).body?.gift).toMatchObject({ saldo: 12000 })
     autorizarPinDeVenta.mockResolvedValueOnce({ status: 403, error: 'PIN incorrecto.' })
     expect((await correr(req('POST', {}, tipeada))).body).toEqual({ error: 'PIN incorrecto.' })
+  })
+})
+
+describe('caja · Zattia y Stunned en un solo cobro (`d59f1f3e`, Bruno 25-dic)', () => {
+  const ADMIN_ = { name: 'admin', admin: true, cuenta: null, acceso: {}, funcion: [] }
+  // Zattia $25.490 y Stunned $22.090 ⇒ efectivo (−15 %) $21.700 + $18.800; transferencia (−10 %) $22.900 + $19.900.
+  const parte = (linea: string, product_id: number, precio: number, cuenta: number, total: number) => ({ linea, items: [{ product_id, size_id: 8, cantidad: 1, precio, nombre: `PRENDA ${linea}`, talle: 'M' }], pagos: [{ cuenta }], total })
+  const DOS = { action: 'confirmar-dos-marcas', id: ID, ventas: [parte('zattia', 7, 25490, 12921, 21700), parte('stunned', 9, 22090, 12921, 18800)], total: 40500, email: null, nota: null, pagaCon: 50000 }
+  const DOS_TRANSF = { ...DOS, ventas: [parte('zattia', 7, 25490, 13015, 22900), parte('stunned', 9, 22090, 13015, 19900)], total: 42800, pagaCon: null }
+  const guardadas = () => { const a = base.ventas.get(ID)!; return [a, base.ventas.get(((a.a_mano as Fila).junta as Fila).id as string)!] }
+  const registradas = () => registrarEnErp.mock.calls.map((c) => ((c[1].renglones as Fila[])[0].linea))
+  beforeEach(() => {
+    conSesion(CAJERA); base.dosMarcas = true
+    base.productos = [{ id: 7, sku: 'RFA-0022', proveedor: null }, { id: 9, sku: 'STU-REM-0001', proveedor: null }]
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z', zattia: '2026-11-22T18:10:00Z' }
+  })
+  const promoStunned = async () => {
+    conSesion(ADMIN_)
+    await correr(req('POST', {}, { action: 'promos', promos: [{ id: 'p1', nombre: '20% Stunned', tipo: 'pct', pct: 20, desde: '2026-01-01', alcance: { tipo: 'productos', productos: [{ id: 9, nombre: 'REMERA' }] } }] }))
+    conSesion(CAJERA)
+  }
+
+  it('se ofrece sólo con la migración corrida y las dos en Areben Gestión', async () => {
+    expect((await correr(req('GET', { action: 'config' }))).body?.dos_marcas).toBe(true)
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z' }
+    expect((await correr(req('GET', { action: 'config' }))).body?.dos_marcas).toBe(false)
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z', zattia: '2026-11-22T18:10:00Z' }; base.dosMarcas = false
+    expect((await correr(req('GET', { action: 'config' }))).body?.dos_marcas).toBe(false)
+    expect((await correr(req('POST', {}, DOS))).code).toBe(409)
+    expect(base.ventas.size).toBe(0)
+  })
+
+  it('🔑 efectivo: un cobro, DOS ventas en Areben Gestión, cada una con lo suyo; el vuelto sale una vez', async () => {
+    const r = await correr(req('POST', {}, DOS))
+    expect(r.code).toBe(200)
+    expect((r.body?.ventas as Fila[]).map((v) => [v.estado, v.total])).toEqual([['en_erp', 21700], ['en_erp', 18800]])
+    expect(r.body).not.toHaveProperty('espera')
+    expect(JSON.stringify(r.body)).not.toContain('payload')
+    const [a, b] = guardadas()
+    expect([a, b].map((v) => [v.destino, v.total, v.paga_con, (v.renglones as Fila[]).map((x) => x.linea)])).toEqual([['erp', 21700, 21700, ['zattia']], ['erp', 18800, 28300, ['stunned']]])
+    expect(registradas().sort()).toEqual(['stunned', 'zattia'])
+    expect(gn.posts).toHaveLength(0)
+  })
+
+  it('🔑 si una marca tiene otro descuento, cambian SU ticket y el total; el de la otra ⛔', async () => {
+    await promoStunned()
+    expect((await correr(req('POST', {}, DOS))).body).toMatchObject({ total: 36700 })
+    expect(base.ventas.size).toBe(0)
+    // Stunned: $22.090 − 20 % = $17.672 × 0,85 ⇒ $15.000.
+    const r = await correr(req('POST', {}, { ...DOS, ventas: [DOS.ventas[0], { ...DOS.ventas[1], total: 15000 }], total: 36700 }))
+    expect(r.code).toBe(200)
+    const [a, b] = guardadas()
+    expect([a.total, b.total]).toEqual([21700, 15000])
+    expect((b.renglones as Fila[])[0]).toMatchObject({ promos: ['20% Stunned'], rebaja: 4418 })
+    expect((a.renglones as Fila[])[0]).not.toHaveProperty('promos')
+  })
+
+  it('el mismo cobro dos veces (doble click, respuesta perdida) ⛔ vende de nuevo; con otro pedido, 409', async () => {
+    await correr(req('POST', {}, DOS))
+    const r = await correr(req('POST', {}, DOS))
+    expect(r.code).toBe(200)
+    expect((r.body?.ventas as Fila[]).map((v) => v.total)).toEqual([21700, 18800])
+    expect(base.ventas.size).toBe(2); expect(registrarEnErp).toHaveBeenCalledTimes(2)
+    const otro = await correr(req('POST', {}, { ...DOS, ventas: [DOS.ventas[0], { ...DOS.ventas[1], items: [{ ...DOS.ventas[1].items[0], cantidad: 2 }] }] }))
+    expect(otro.code).toBe(409); expect(otro.body).toMatchObject({ yaCobrada: true })
+  })
+
+  it('una que ⛔ llega a Areben Gestión ⛔ frena a la otra: queda pendiente', async () => {
+    registrarEnErp.mockImplementationOnce(async () => ({ ok: false, error: 'sin conexión', reintentable: true }))
+    const r = await correr(req('POST', {}, DOS))
+    expect(r.code).toBe(200)
+    expect((r.body?.ventas as Fila[]).map((v) => v.estado).sort()).toEqual(['en_erp', 'error'])
+    expect((await correr(req('GET', { action: 'pendientes' }))).body?.ventas).toHaveLength(1)
+  })
+
+  it('⛔ guarda nada: dos formas de pago, una marca mal puesta, un monto que ⛔ cierra, gift card o caja cerrada', async () => {
+    const mal = async (b: Fila) => { const r = await correr(req('POST', {}, b)); expect(base.ventas.size).toBe(0); return r.code }
+    expect(await mal({ ...DOS, ventas: [DOS.ventas[0], DOS_TRANSF.ventas[1]], total: 41600 })).toBe(400)
+    expect(await mal({ ...DOS, ventas: [parte('zattia', 9, 22090, 12921, 18800), DOS.ventas[1]], total: 37600 })).toBe(400)
+    expect(await mal({ ...DOS, total: 40000 })).toBe(409)
+    expect(await mal({ ...DOS, giftPagos: [{ codigo: 'x', monto: 1 }] })).toBe(400)
+    expect(await mal({ ...DOS, ventas: [DOS.ventas[0]] })).toBe(400)
+    base.antesDeInsertar = () => { base.turnos[0].cerrado_en = new Date().toISOString() }
+    expect(await mal(DOS)).toBe(409)
+  })
+
+  it('sin stock en las dos: UN PIN, y queda en cada venta', async () => {
+    const falta = (product_id: number) => [{ product_id, size_id: 8, nombre: 'x', talle: 'M', hay: 0, pide: 1 }]
+    faltanEnElLibro.mockResolvedValueOnce(falta(7)).mockResolvedValueOnce(falta(9))
+    const r = await correr(req('POST', {}, DOS))
+    expect(r.code).toBe(409); expect(r.body?.faltan).toHaveLength(2); expect(base.ventas.size).toBe(0)
+    faltanEnElLibro.mockResolvedValueOnce(falta(7)).mockResolvedValueOnce(falta(9))
+    expect((await correr(req('POST', {}, { ...DOS, encargada: { persona: 'encargada', pin: '1234' } }))).code).toBe(200)
+    expect(autorizarPinDeVenta).toHaveBeenCalledTimes(1)
+    expect(guardadas().map((v) => ((v.payload as Fila).autoriza as Fila).usuario)).toEqual(['encargada', 'encargada'])
+  })
+
+  describe('por transferencia: UNA, por el total', () => {
+    it('🔑 se ve un solo cartel, ⛔ sale nada hasta que llega, y el pago cierra las dos', async () => {
+      const r = await correr(req('POST', {}, DOS_TRANSF))
+      expect(r.body?.espera).toMatchObject({ id: ID, total: 42800, espera_monto: 42800 })
+      expect(registrarEnErp).not.toHaveBeenCalled()
+      const p = (await correr(req('GET', { action: 'pendientes' }))).body?.ventas as Fila[]
+      expect(p).toHaveLength(1); expect(p[0].juntas).toHaveLength(2)
+      // Un pago por el monto de UNA ⛔ alcanza.
+      base.mpPagos = [pagoMP(1, 22900), pagoMP(2, 19900)]
+      expect((await correr(req('POST', {}, { action: 'cruzar', id: ID }))).body?.cruce).toEqual({ estado: 'esperando' })
+      base.mpPagos = [pagoMP(77, 42800)]
+      const c = await correr(req('POST', {}, { action: 'cruzar', id: ID }))
+      expect(c.body?.cruce).toMatchObject({ estado: 'llego', por: 'solo' })
+      expect(((c.body?.venta as Fila).juntas as Fila[]).map((v) => [v.estado, v.total])).toEqual([['en_erp', 22900], ['en_erp', 19900]])
+      expect(JSON.stringify(c.body)).not.toContain('payload')
+      expect(registradas().sort()).toEqual(['stunned', 'zattia'])
+      expect((await correr(req('GET', { action: 'pendientes' }))).body?.ventas).toEqual([])
+    })
+    it('dos clientas con el mismo total: ⛔ se cruza solo', async () => {
+      await correr(req('POST', {}, DOS_TRANSF))
+      await correr(req('POST', {}, { ...DOS_TRANSF, id: '4f1c2b9e-6a4d-4c1e-9b7a-2d5e8f0a1b3c' }))
+      base.mpPagos = [pagoMP(77, 42800)]
+      expect((await correr(req('POST', {}, { action: 'cruzar', id: ID }))).body?.cruce).not.toMatchObject({ estado: 'llego' })
+      expect(registrarEnErp).not.toHaveBeenCalled()
+    })
+    it('«Cambiar cuenta»: las dos quedan con la cuenta a la que fue la plata, y sale un mail por el total', async () => {
+      process.env.MAILER_URL = 'https://mailer.test'; process.env.MAILER_TICKET_KEY = 'llave'
+      await correr(req('POST', {}, DOS_TRANSF))
+      for (const v of guardadas()) v.creada_en = new Date(Date.now() - 60_000).toISOString()
+      const r = await correr(req('POST', {}, { action: 'confirmar-otra-cuenta', id: ID, titular: 'terceros', encargada: { persona: 'encargada', pin: '1234' } }))
+      expect(r.code).toBe(200)
+      expect((r.body?.venta as Fila).juntas).toHaveLength(2)
+      expect(guardadas().map((v) => (v.pagos as Fila[])[0].cuenta_real)).toEqual(['real-terceros', 'real-terceros'])
+      expect(mailer.posts.filter((m) => m.url.endsWith('/aviso'))).toHaveLength(1)
+      expect(JSON.stringify(mailer.posts.map((m) => m.body))).toContain('42.800')
+    })
+    it('«Comprobante verificado» y cancelar: también son las dos', async () => {
+      await correr(req('POST', {}, DOS_TRANSF))
+      for (const v of guardadas()) v.creada_en = new Date(Date.now() - 60_000).toISOString()
+      const r = await correr(req('POST', {}, { action: 'confirmar-comprobante', id: ID, encargada: { persona: 'encargada', pin: '1234' } }))
+      expect(r.code).toBe(200)
+      expect(guardadas().map((v) => v.estado)).toEqual(['en_erp', 'en_erp'])
+      const otro = '4f1c2b9e-6a4d-4c1e-9b7a-2d5e8f0a1b3c'
+      await correr(req('POST', {}, { ...DOS_TRANSF, id: otro }))
+      expect((await correr(req('POST', {}, { action: 'cancelar', id: otro, motivo: 'cambio_pago' }))).code).toBe(200)
+      expect([...base.ventas.values()].map((v) => v.estado).sort()).toEqual(['cancelada', 'cancelada', 'en_erp', 'en_erp'])
+    })
   })
 })

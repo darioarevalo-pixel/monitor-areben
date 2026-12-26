@@ -445,6 +445,23 @@ export async function imprimirTicket(t: DatosTicket, ahoraMs: number, que: 'tick
   })()
 }
 
+/**
+ * Zattia y Stunned en un solo cobro (Bruno, 25-dic: «tiene que imprimirse los dos tickets»): el ticket de cada venta y, con
+ * «Regalo», su ticket de cambio atrás. 🔴 Cada papel en SU iframe y recién cuando TERMINÓ el anterior (`finDeImpresion`): dos
+ * seguidos en el mismo iframe se pisan y sale uno solo, y uno pedido con el cuadro de impresión abierto el navegador lo descarta.
+ */
+export async function imprimirDosTickets(tickets: DatosTicket[], ahoraMs: number, conRegalo: boolean) {
+  const rollo = await abrirRollo()
+  const papeles = tickets.flatMap((t) => [
+    armarTicket(t, ahoraMs, rollo.medir),
+    ...(conRegalo ? ticketsDeRegalo(t, unidadesDeRegalo(t.renglones).map(() => 1)).map((x) => armarTicketCambio(x, ahoraMs, rollo.medir)) : []),
+  ])
+  for (const [i, papel] of papeles.entries()) {
+    if (i) await finDeImpresion(() => document.hasFocus())
+    imprimirPdf(rollo.documento<OpImagen>([papel], pintarImagen), `caja-print-dos${i}`)
+  }
+}
+
 /** Lo elegido en la ventana «Imprimir»: PDF, ticket, o un ticket de cambio por regalo. */
 export const imprimirSegun = (que: 'pdf' | 'ticket' | 'regalo', t: DatosTicket, reparto: number[], archivo: string) =>
   que === 'pdf' ? bajarTicketPdf(t, Date.now(), archivo) : que === 'ticket' ? imprimirTicket(t, Date.now()) : imprimirTicket(t, Date.now(), 'cambio', reparto)

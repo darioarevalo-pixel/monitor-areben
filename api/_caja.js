@@ -25,6 +25,7 @@
 //   GET  ?recurso=caja&action=turno[&fresco=1]   → el turno abierto (o null) con su resumen y salidas, y
 //        los últimos cerrados (v2, W3), con el efectivo cobrado EN GN durante el turno (W3b) — ver lib/caja/cierre.core.js
 //   POST ?recurso=caja  { action: 'confirmar', id, items, pagos, total, descuentoVenta, email?, pagaCon? }
+//   POST ?recurso=caja  { action: 'confirmar-dos-marcas', … } → Zattia y Stunned en un solo cobro: ver `api/_caja-dos-marcas.js`
 //   POST ?recurso=caja  { action: 'reintentar', id }
 //   POST ?recurso=caja  { action: 'reintentar-pendientes' } → el POS, cada 3 min: manda las cobradas sin llegar a GN (auditoría E)
 //   POST ?recurso=caja  { action: 'cruzar', id, pago? }    → ¿llegó la transferencia? (F5) — `pago` lo elige la cajera
@@ -99,7 +100,9 @@ import { mandarGastoAlDashboard } from '../lib/caja/gasto-puente.js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { GN_BASE, gnFetch } from './_gn.js'
 import { filasVivas } from '../lib/gn/inventario-vivo.core.js'
-import { limpiarRepetida } from '../lib/caja/repetida.core.js'
+import { aTexto, rebajasAMano, renglonGuardado } from '../lib/caja/guardar.core.js'
+import { armarDosMarcas, dosMarcasPrendido, leerPedido } from './_caja-dos-marcas.js'
+import { comoUnCobro, esSegunda, idDeLaOtra, pendientesJuntas } from '../lib/caja/dos-marcas.core.js'
 import { armarVentaGN, cobro, exigirCuentas, exigirFeria, cuentaDeOferta, idsDeFeria, medioDeCuenta, mismaVenta, montoAEsperar, nombreParaTicket, normalizarOferta, normalizarPctCampanias, normalizarPreciosFijos, reglaDeCuenta, renglones } from '../lib/caja/core.core.js'
 import { promosDeCreditoEnMostrador } from '../lib/agenda/promos.core.js'
 import { TOLERANCIA_TRANSFERENCIA, cruzarTransferencia, pagoParaAtar, pagosRecientes, sumarCobros } from '../lib/pagos-recibidos/core.core.js'
@@ -450,6 +453,26 @@ export default async function handler(req, res) {
     const [venta] = await conGift([limpia]).catch(() => [limpia])
     return { ...out, venta }
   }
+  /** La otra venta del mismo cobro (Zattia y Stunned juntas), o null: casi siempre null y ⛔ se consulta. */
+  const laOtra = async (fila) => {
+    if (!idDeLaOtra(fila) || esSegunda(fila)) return null
+    const r = await sb.from('caja_venta').select(COLUMNAS_ENVIO).eq('id', idDeLaOtra(fila)).eq('store', store).maybeSingle()
+    if (r.error) throw new Error(r.error.message)
+    return r.data
+  }
+  /**
+   * La venta que dejó de esperar, a Areben Gestión, y si se cobró junto con otra, las DOS (la base ya la pasó: `caja_junta_sigue`).
+   * 🔑 Una que falla ⛔ frena a la otra: queda pendiente y se reintenta sola, como cualquiera.
+   */
+  const enviarConLaOtra = async (fila) => {
+    const otra = await laOtra(fila)
+    if (!otra) return enviar(fila)
+    const ventas = await enviarJuntas([fila, otra])
+    return { venta: comoUnCobro(...ventas), reintentable: ventas.some((v) => v.estado === 'error' && v.reintentable !== false) }
+  }
+  const enviarJuntas = (filas) => Promise.all(filas.map((f) => (SIN_LLEGAR.includes(f.estado)
+    ? enviar(f).then((o) => o.venta, (e) => { console.error('[caja] una de las dos ventas quedó pendiente:', sinSecretos(e && e.message)); return sinPayload(f) })
+    : sinPayload(f))))
   const mandar = async (fila) => {
     // 🔑 Stunned (26-oct): su ticket va al ERP, ⛔ a GN. `destino` queda en la fila, así un reintento no lo manda a GN.
     if (fila.destino === 'erp') return enviarVentaErp(fila, { sb, mailer, enCola: waitUntil, registrar: async (v) => registrarEnErp(store, { ...v, deposito: await depositoDeVenta(v) }, { reglas: await leerConfig().then((c) => c.reglas, () => null) }) })
@@ -535,12 +558,14 @@ export default async function handler(req, res) {
         const erpLineas = await cortesDeCaja(store).then((c) => lineasErpDeStore(c, store)).catch((e) => { console.error('[caja] erp_corte:', e && e.message); return null })
         // ¿Se ofrece la «Caja del evento»? Sólo con el depósito Evento PRENDIDO en el ERP. Si el ERP ⛔ contesta, ⛔ se ofrece.
         const ev = erpLineas && erpLineas.includes('stunned') ? await eventoActivo(store).catch(() => ({ activo: false })) : { activo: false }
+        // Zattia y Stunned en un solo cobro (25-dic): con la migración corrida, las dos en Areben Gestión, y en el local (el evento vende sólo Stunned).
+        const dosMarcas = puesto === 'local' && !!erpLineas && ['zattia', 'stunned'].every((l) => erpLineas.includes(l)) && await dosMarcasPrendido(sb, store)
         // 🩱 Las bikinis (Bruno 21/22-nov): cada una con sus partes y lo que vale cada parte. Si ⛔ se pueden leer, la Caja carga igual
         // y una parte escaneada ⛔ se cobra (la pantalla lo dice): ⛔ se vende suelta.
         const kits = await conjuntosDeCaja(store).catch((e) => ({ error: e && e.message }))
         if (!kits.conjuntos) console.error('[caja] conjuntos:', kits.error || 'sin conexión al motor')
         const conjuntos = kits.conjuntos ? { conjuntos: kits.conjuntos } : { conjuntos: null, conjuntos_error: 'No se pudieron leer las bikinis de Areben Gestión: recargá la Caja antes de cobrar una.' }
-        return res.status(200).json({ ...conf, versiones, ...conjuntos, evento_activo: ev.activo === true, ...logosDeFila(logo.error ? null : logo.data && logo.data.ticket_logo), ...stunnedLocal, erp_lineas: erpLineas, stunned_erp: !!erpLineas && erpLineas.includes('stunned'), stunned_prueba: !(erpLineas && erpLineas.includes('stunned')), marca: { store, nombre: marca.nombre, tienda: marca.tienda, ...(marca.tiendaStunned ? { tiendaStunned: marca.tiendaStunned } : {}) } })
+        return res.status(200).json({ ...conf, versiones, ...conjuntos, evento_activo: ev.activo === true, dos_marcas: dosMarcas, ...logosDeFila(logo.error ? null : logo.data && logo.data.ticket_logo), ...stunnedLocal, erp_lineas: erpLineas, stunned_erp: !!erpLineas && erpLineas.includes('stunned'), stunned_prueba: !(erpLineas && erpLineas.includes('stunned')), marca: { store, nombre: marca.nombre, tienda: marca.tienda, ...(marca.tiendaStunned ? { tiendaStunned: marca.tiendaStunned } : {}) } })
       }
 
       if (accion === 'logo-tn') {
@@ -692,7 +717,7 @@ export default async function handler(req, res) {
         const { data, error } = await sb.from('caja_venta').select(COLUMNAS)
           .eq('store', store).in('estado', [...SIN_LLEGAR, 'esperando_pago']).order('creada_en', { ascending: true }).limit(100)
         if (error) throw new Error(error.message)
-        return res.status(200).json({ ventas: data || [] })
+        return res.status(200).json({ ventas: pendientesJuntas(data || []) })
       }
       if (accion === 'ventas') {
         // B1 (auditoría, 11-oct): las ventas del turno, para reimprimir. Sin `turno`, el abierto.
@@ -1436,24 +1461,12 @@ export default async function handler(req, res) {
         // Lo que el ticket por mail necesita y la plata ⛔: el nombre de la prenda, el talle y la foto
         // (los manda la pantalla), y la forma de pago de cada cuenta («Tarjeta de crédito»: la cuenta de
         // GN es interna, Bruno 4-oct). Van a la fila, ⛔ al payload de GN.
-        const aTexto = (x, max) => (typeof x === 'string' ? x.trim().slice(0, max) : '') || null
-        const conNombre = filas.map((f, i) => {
-          const it = b.items[i] || {}
-          const promos = conPromo.items[i].promos
-          // B5: el precio de la etiqueta cuando la cajera lo cambió (lo manda la pantalla: es para mostrar).
-          const lista = Number(it.precioLista)
-          // La prenda repetida (14-oct): qué contestó la cajera al escanearla de nuevo. Queda para revisar después.
-          const repetida = limpiarRepetida(it.repetida)
-          const cambiado = Number.isFinite(lista) && lista > 0 && Math.round(lista * 100) !== Math.round(f.precio * 100)
-          if (it.gift) return { ...f, nombre: 'Gift card', talle: enmascarado(it.gift), sku: 'GIFTCARD', foto: null, gift: enmascarado(it.gift) }
-          return { ...f, nombre: aTexto(it.nombre, 120), talle: aTexto(it.talle, 60), sku: aTexto(it.sku, 80), foto: /^https:\/\//.test(String(it.foto || '')) ? aTexto(it.foto, 500) : null, ...(promos ? { promos } : {}), ...(cambiado ? { precio_lista: lista } : {}), ...(repetida ? { repetida } : {}) }
-        })
+        const conNombre = filas.map((f, i) => renglonGuardado(f, b.items[i], conPromo.items[i].promos))
         // 🔑 B5 (Bruno, 11-oct): el descuento a mano y el cambio de precio son LIBRES, pero A LA VISTA: la
         // fila guarda cuánto se rebajó a mano (a la venta, a las prendas, bajando el precio) y el turno lo suma.
         const aMano = {
           venta: b.descuentoVenta == null || publicidad ? 0 : c.aVenta,
-          prendas: centavosJs(filas.reduce((s, f, i) => s + (conPromo.items[i].promos ? 0 : f.cantidad * f.precio - f.importe), 0)),
-          precios: centavosJs(conNombre.reduce((s, f) => s + (f.precio_lista ? Math.max(0, f.precio_lista - f.precio) * f.cantidad : 0), 0)),
+          ...rebajasAMano(filas, conPromo.items, conNombre),
           // Publicidad (25-nov): ⛔ es descuento a mano (el turno ⛔ lo suma así); la persona, lo que tenía, lo que usó y lo que sobra.
           ...(publicidad ? { publicidad: resumenDePublicidad(publicidad, c.aVenta) } : {}),
           // La nota de la venta (Bruno 7-dic): la escribe la cajera; al entrar al ERP queda como nota de la venta.
@@ -1564,6 +1577,49 @@ export default async function handler(req, res) {
         return res.status(200).json(avisoCanje ? { ...out, avisoCanje } : out)
       }
 
+      if (accion === 'confirmar-dos-marcas') {
+        const id = String(b.id || '')
+        if (!UUID.test(id)) return res.status(400).json({ error: 'id inválido: lo genera la pantalla (uuid).' })
+        const email = b.email == null || b.email === '' ? null : String(b.email).trim().toLowerCase()
+        if (email && !MAIL.test(email)) return res.status(400).json({ error: 'El mail no es válido.' })
+        const pedido = leerPedido(b)
+        if (pedido.error) return res.status(400).json({ error: pedido.error })
+        const respuesta = (ventas) => {
+          const limpias = ventas.map(sinPayload)
+          return res.status(200).json({ ventas: limpias, ...(limpias[0].estado === 'esperando_pago' ? { espera: comoUnCobro(...limpias) } : {}) })
+        }
+        // Idempotente, como «confirmar»: el mismo cobro devuelve las dos que ya están; con otro pedido, 409.
+        const previa = await sb.from('caja_venta').select(COLUMNAS_ENVIO).eq('id', id).maybeSingle()
+        if (previa.error) throw new Error(previa.error.message)
+        if (previa.data) {
+          const otra = await laOtra(previa.data)
+          const guardadas = [previa.data, otra]
+          if (!otra || !guardadas.every((v, i) => mismaVenta(v, pedido.ventas[i]))) return res.status(409).json({ error: `Con este número ya se cobró otro pedido, por ${pesos(previa.data.a_mano?.junta?.total ?? previa.data.total)}. Si el de ahora es otro, cobralo como venta nueva.`, yaCobrada: true, venta: sinPayload(previa.data) })
+          return respuesta(await enviarJuntas(guardadas))
+        }
+        if (!(await dosMarcasPrendido(sb, store))) return res.status(409).json({ error: 'La venta mixta (Zattia - Stunned) todavía no está disponible: cobralas por separado.' })
+        const pagaCon = b.pagaCon == null || b.pagaCon === '' ? null : Number(b.pagaCon)
+        if (pagaCon != null && !(Number.isFinite(pagaCon) && pagaCon >= 0 && pagaCon <= MAX_MOVIMIENTO)) return res.status(400).json({ error: 'El monto con que paga no es válido.' })
+        const turno = await turnoAbierto()
+        if (!turno) return res.status(409).json({ error: 'No hay una caja abierta: abrí la caja para cobrar.', sinTurno: true })
+        if (!puedeUsarPOS(turno, perfil)) return res.status(403).json({ error: `La caja la abrió ${turno.abierto_por || 'otra cuenta'}: sólo esa cuenta puede cobrar.`, otraCuenta: true })
+        const { filas, status, ...mal } = await armarDosMarcas({
+          id, ventas: pedido.ventas, b, email, store, marca, turno, perfil, reglas: await reglasDeHoy((await leerConfig()).reglas),
+          deps: {
+            conjuntos: () => conjuntosDeCaja(store), promoCreditoHoy, cortes: () => cortesDeCaja(store), lineasDelTicket,
+            deposito: () => depositoDeVenta({ turno_id: turno.id }), faltan: (linea, deposito, rs) => faltanEnElLibro(store, linea, deposito, rs),
+            autorizar: (persona, pin) => autorizarPinDeVenta(store, persona, pin),
+          },
+        })
+        if (!filas) return res.status(status).json(mal)
+        // 🔑 UN insert: las dos o ninguna.
+        const ins = await sb.from('caja_venta').insert(filas).select(COLUMNAS_ENVIO)
+        if (ins.error && ins.error.code === '23505') return res.status(409).json({ error: 'La venta ya se está mandando. Mirá Pendientes en unos segundos.' })
+        if (ins.error && turnoCerrado(ins.error)) return res.status(409).json({ error: 'La caja se cerró mientras se cobraba: la venta NO se guardó. Abrí la caja y cobrala de nuevo.', sinTurno: true })
+        if (ins.error) throw new Error(ins.error.message)
+        return respuesta(await enviarJuntas(filas.map((f) => ins.data.find((x) => x.id === f.id))))
+      }
+
       if (accion === 'enviar-ticket') {
         // ✉️ «Enviar» / «Reenviar» el ticket de una venta ya cobrada (Bruno 24-dic, #ded54b58). ⛔ pide la caja abierta: ⛔ mueve plata.
         const id = String(b.id || '')
@@ -1661,7 +1717,7 @@ export default async function handler(req, res) {
           if (ya.error) throw new Error(ya.error.message)
           return res.status(200).json({ venta: ya.data, cruce: { estado: 'ya' } })
         }
-        return res.status(200).json({ ...(await enviar(tom.data)), cruce: { estado: 'llego', por: d.por, pago: d.pago } })
+        return res.status(200).json({ ...(await enviarConLaOtra(tom.data)), cruce: { estado: 'llego', por: d.por, pago: d.pago } })
       }
 
       if (accion === 'confirmar-varios') {
@@ -1693,7 +1749,7 @@ export default async function handler(req, res) {
           if (tom.error) throw new Error(tom.error.message)
           return res.status(409).json({ error: 'La venta ya no espera la transferencia.' })
         }
-        return res.status(200).json({ ...(await enviar(tom.data)), cruce: { estado: 'llego', por: 'varios' } })
+        return res.status(200).json({ ...(await enviarConLaOtra(tom.data)), cruce: { estado: 'llego', por: 'varios' } })
       }
 
       if (accion === 'confirmar-otra-cuenta') {
@@ -1727,9 +1783,12 @@ export default async function handler(req, res) {
         if (reales.error) return res.status(503).json({ error: 'No se pudo: volvé a intentar.' })
         const cuentaReal = cuentaRealDe(titular.id, reales.cuentas)
         if (!cuentaReal) return res.status(409).json({ error: `Todavía no disponible: falta la cuenta ${titular.nombre} en Areben Gestión.` })
-        let cambio
+        let cambio, pagosJunta = null
         try {
           cambio = aOtraCuenta({ pagos: v.data.pagos || [], payload: v.data.payload, titular, cuentaReal, reglas: reglasOtra })
+          // Zattia y Stunned juntas: la misma transferencia pagó las dos. Los de la segunda los pone la base al pasarla (`pagos_junta`).
+          const otra = await laOtra(v.data)
+          if (otra) pagosJunta = aOtraCuenta({ pagos: otra.pagos || [], payload: null, titular, cuentaReal, reglas: reglasOtra }).pagos
         } catch (e) {
           return res.status(409).json({ error: e.message })
         }
@@ -1739,17 +1798,17 @@ export default async function handler(req, res) {
         const ahora = new Date().toISOString()
         const confirmacion = { por: perfil.name || null, en: ahora, titular: titular.nombre, cuenta_real: cuentaReal, autoriza: a.autoriza.usuario, ...(banco ? { banco } : {}), ...(nota ? { nota } : {}) }
         const tom = await sb.from('caja_venta')
-          .update({ estado: 'borrador', mp_cruce: 'otra_cuenta', pagos: cambio.pagos, payload: cambio.payload, confirmacion, actualizada_en: ahora })
+          .update({ estado: 'borrador', mp_cruce: 'otra_cuenta', pagos: cambio.pagos, payload: cambio.payload, confirmacion: pagosJunta ? { ...confirmacion, pagos_junta: pagosJunta } : confirmacion, actualizada_en: ahora })
           .eq('id', id).eq('store', store).eq('estado', 'esperando_pago').select(COLUMNAS_ENVIO).maybeSingle()
         if (tom.error) throw new Error(tom.error.message)
         if (!tom.data) return res.status(409).json({ error: 'La venta ya no espera la transferencia.' })
-        const out = await enviar(tom.data)
+        const out = await enviarConLaOtra(tom.data)
         const venta = out.venta || tom.data
         let configurada = null
         try { configurada = (await cuentasDe(sb, store)).enUso?.nombre ?? null } catch { /* el nombre es una ayuda */ }
         const mail = await mandarAlerta(mailAlerta({ que: 'cuenta', marca: store.toUpperCase(), venta: { ...tom.data, ...venta }, configurada, titular, banco, autoriza: a.autoriza.usuario, por: perfil.name || null, nota }))
         const conMail = await sb.from('caja_venta').update({ confirmacion: { ...confirmacion, mail } }).eq('id', id).select(COLUMNAS).maybeSingle()
-        return res.status(200).json({ ...out, venta: conMail.data || venta, mail })
+        return res.status(200).json({ ...out, venta: { ...(conMail.data || venta), ...(venta.juntas ? venta : {}) }, mail })
       }
 
       if (accion === 'confirmar-comprobante') {
@@ -1787,13 +1846,13 @@ export default async function handler(req, res) {
         if (tom.error && tom.error.code === '23514') return res.status(503).json({ error: 'Falta preparar la base para cobrar con comprobante: avisale a un admin. La venta sigue esperando.' })
         if (tom.error) throw new Error(tom.error.message)
         if (!tom.data) return res.status(409).json({ error: 'La venta ya no espera la transferencia.' })
-        const out = await enviar(tom.data)
+        const out = await enviarConLaOtra(tom.data)
         const venta = out.venta || tom.data
         let configurada = null
         try { configurada = (await cuentasDe(sb, store)).enUso?.nombre ?? null } catch { /* el nombre es una ayuda */ }
         const mail = await mandarAlerta(mailAlerta({ que: 'comprobante', marca: store.toUpperCase(), venta: { ...tom.data, ...venta }, configurada, autoriza: a.autoriza.usuario, por: perfil.name || null, nota, operacion, pago: pago ? { id: String(pago.id), monto: Number(pago.monto), cuando: pago.cuando } : null }))
         const conMail = await sb.from('caja_venta').update({ confirmacion: { ...confirmacion, mail } }).eq('id', id).select(COLUMNAS).maybeSingle()
-        return res.status(200).json({ ...out, venta: conMail.data || venta, mail })
+        return res.status(200).json({ ...out, venta: { ...(conMail.data || venta), ...(venta.juntas ? venta : {}) }, mail })
       }
 
       if (accion === 'confirmar-con-pin') {
@@ -1833,7 +1892,7 @@ export default async function handler(req, res) {
         if (tom.error && tom.error.code === '23514') return res.status(503).json({ error: 'Falta preparar la base para aceptar con PIN: avisale a un admin. La venta sigue esperando.' })
         if (tom.error) throw new Error(tom.error.message)
         if (!tom.data) return res.status(409).json({ error: 'La venta ya no espera la transferencia.' })
-        return res.status(200).json(await enviar(tom.data))
+        return res.status(200).json(await enviarConLaOtra(tom.data))
       }
 
       if (accion === 'resolver') {
@@ -1904,7 +1963,7 @@ export default async function handler(req, res) {
           if (!ya.data) return res.status(404).json({ error: 'La venta no existe.' })
           return res.status(409).json({ error: ya.data.estado === 'cancelada' ? 'La venta está cancelada.' : 'La venta ya no espera la transferencia.', venta: ya.data })
         }
-        return res.status(200).json(await enviar(tom.data))
+        return res.status(200).json(await enviarConLaOtra(tom.data))
       }
 
       if (accion === 'cancelar') {
