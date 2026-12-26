@@ -90,9 +90,9 @@ export type VentaOriginal = { origen: Origen; vendidas: Vendida[]; /** 🩱 Las 
  * dice el escaneado»): `sizeId`/`talle` son los que VOLVIERON (entran al stock) y `vendida`/`sizeVendido`, la línea y el talle del ticket (la
  * plata, lo ya cambiado y qué bikini se completa). Cada talle que vuelve de una misma línea es un renglón aparte.
  */
-export type Devuelta = { clave: string; /** La `clave` de la línea vendida (la propia, sin venta). */ vendida: string; sizeVendido: number; /** El talle del ticket, cuando ⛔ es el que volvió. */ ticket?: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string; /** Con varias ventas: la de este producto. */ ventaNumero?: number }
+export type Devuelta = { /** El precio ⛔ salió de la lista de la Caja: cuando llega, manda ella. */ precioProvisorio?: boolean; clave: string; /** La `clave` de la línea vendida (la propia, sin venta). */ vendida: string; sizeVendido: number; /** El talle del ticket, cuando ⛔ es el que volvió. */ ticket?: string; productId: number; sizeId: number; sku: string | null; nombre: string; talle: string; cantidad: number; precio: number | ''; lineaId?: string; /** La marca (cambio suelto). */ linea?: string; /** Con varias ventas: la de este producto. */ ventaNumero?: number }
 /** `conjunto`: la parte de una bikini que se lleva entera; `parte`: la parte que sale SOLA en otro talle. En las dos, el precio es el de la bikini. */
-export type Nueva = { variante: Variante; cantidad: number; precio: number | ''; conjunto?: { variant_id: number; n: number; nombre: string } | null; parte?: boolean; /** El stock del local al escanearla, para el «ÚLTIMA» del renglón (como en la venta, Bruno 30-nov). Sin él, el renglón ⛔ dice nada. */ stock?: Stock }
+export type Nueva = { variante: Variante; cantidad: number; precio: number | ''; /** Como en `Devuelta`. */ precioProvisorio?: boolean; conjunto?: { variant_id: number; n: number; nombre: string } | null; parte?: boolean; /** El stock del local al escanearla, para el «ÚLTIMA» del renglón (como en la venta, Bruno 30-nov). Sin él, el renglón ⛔ dice nada. */ stock?: Stock }
 /** 🩱 Lo que la pantalla pregunta de una bikini: qué cambia de la que devuelve, o con qué otra parte se lleva una. */
 export type PreguntaBikini =
   | { tipo: 'devuelve'; indice: number; nombre: string; clave: string; parte: string }
@@ -305,6 +305,28 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       setTrabajando(false)
     }
   }
+
+  /**
+   * El precio de lo escaneado: el de la lista de esta compu y, si ⛔ está, el que trajo el escaneo (#cd9acd08, como la venta).
+   * 🔴 26-dic: sin esto quedaba vacío y «Continuar al cobro» apagado. Lo que ⛔ salió de la lista es PROVISORIO: cuando la lista
+   * llega, manda ella (puede traer la oferta). Lo que escribe la cajera ⛔ se pisa.
+   */
+  const precioInicial = (v: Variante, stock?: Stock): { precio: number | ''; precioProvisorio?: boolean } => {
+    const deLista = precioDe(v)
+    return deLista != null ? { precio: deLista } : { precio: stock?.precio && stock.precio > 0 ? stock.precio : '', precioProvisorio: true }
+  }
+  const varianteDevuelta = (d: Devuelta): Variante => ({ product_id: d.productId, size_id: d.sizeId, product_name: d.nombre, size_name: d.talle, sku: d.sku, barcode: null })
+  useEffect(() => {
+    const hayDevueltas = devueltas.some((d) => d.precioProvisorio && precioDe(varianteDevuelta(d)) != null)
+    const hayNuevas = nuevas.some((n) => n.precioProvisorio && precioDe(n.variante) != null)
+    // Esperando la transferencia ⛔ se toca: el monto que se pidió es ése.
+    if (espera || trabajando || (!hayDevueltas && !hayNuevas)) return
+    const t = setTimeout(() => {
+      if (hayDevueltas) setDevueltas((xs) => xs.map((d) => { const p = d.precioProvisorio ? precioDe(varianteDevuelta(d)) : null; return p != null ? { ...d, precio: p, precioProvisorio: false } : d }))
+      if (hayNuevas) setNuevas((xs) => xs.map((n) => { const p = n.precioProvisorio ? precioDe(n.variante) : null; return p != null ? { ...n, precio: p, precioProvisorio: false } : n }))
+    }, 0)
+    return () => clearTimeout(t)
+  })
 
   function empezarDeNuevo() {
     limpiarCB()
@@ -533,7 +555,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   }
 
   /** Una prenda escaneada o tocada en el paso 1: de la venta elegida, o suelta (sin venta). */
-  function devolverPrenda(v: Variante, conLector = true) {
+  function devolverPrenda(v: Variante, conLector = true, stock?: Stock) {
     if (retiro) {
       const pedidas = porEscanear.map((d) => `${d.nombre} · ${d.talle}`).join(', ')
       const pedido = porEscanear.some((d) => d.productId === v.product_id && d.sizeId === v.size_id)
@@ -557,7 +579,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     setDevueltas((xs) => {
       const i = xs.findIndex((x) => x.clave === clave)
       if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x))
-      return [...xs, { clave, vendida: clave, sizeVendido: v.size_id, productId: v.product_id, sizeId: v.size_id, sku: v.sku, nombre: v.product_name, talle: v.size_name, cantidad: 1, precio: precioDe(v) ?? '', linea }]
+      return [...xs, { clave, vendida: clave, sizeVendido: v.size_id, productId: v.product_id, sizeId: v.size_id, sku: v.sku, nombre: v.product_name, talle: v.size_name, cantidad: 1, ...precioInicial(v, stock), linea }]
     })
   }
 
@@ -575,7 +597,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     if (!lista.length && venta?.origen.tipo === 'suelto') setVenta(null)
   }
 
-  const ponerPrecioDevuelta = (clave: string, p: number | '') => setDevueltas((xs) => xs.map((x) => (x.clave === clave ? { ...x, precio: p } : x)))
+  const ponerPrecioDevuelta = (clave: string, p: number | '') => setDevueltas((xs) => xs.map((x) => (x.clave === clave ? { ...x, precio: p, precioProvisorio: false } : x)))
 
   /** Devuelve qué pasó, para el sonido del POS: entró y deja el local en 0 (`ultima`), entró (`ok`) o se abrió la pregunta de la bikini. */
   function sumarNueva(v: Variante, stock?: Stock, conLector = true): 'ultima' | 'ok' | 'pregunta' {
@@ -586,7 +608,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
       if (!conLector && !llevaEscaneada(v)) setElegidas((xs) => [...xs, claveLleva(v)])
       // Se había eliminado y al final se lo lleva: vuelve a entrar, ya escaneado.
       if (!nuevas.some((x) => claveLleva(x.variante) === claveLleva(v))) {
-        setNuevas((xs) => [...xs, { variante: pedida.variante, cantidad: pedida.cantidad, precio: precioDe(pedida.variante) ?? '', stock: stock ?? pedida.stock }])
+        setNuevas((xs) => [...xs, { variante: pedida.variante, cantidad: pedida.cantidad, ...precioInicial(pedida.variante, stock ?? pedida.stock), stock: stock ?? pedida.stock }])
         setLlevaLeido((m) => ({ ...m, [claveLleva(v)]: 1 }))
         return 'ok'
       }
@@ -620,7 +642,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
     setNuevas((xs) => {
       const i = xs.findIndex(esta)
       if (i >= 0) return xs.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1, stock: stock ?? x.stock } : x))
-      return [...xs, { variante: v, cantidad: 1, precio: precioDe(v) ?? '', stock }]
+      return [...xs, { variante: v, cantidad: 1, ...precioInicial(v, stock), stock }]
     })
     return esUltima(stock, cant) ? 'ultima' : 'ok'
   }
@@ -659,7 +681,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   }
 
   // El precio de una parte es el de la bikini (el servidor lo exige): ⛔ se cambia a mano.
-  const cambiarNueva = (i: number, cambio: Partial<Nueva>) => setNuevas((xs) => xs.map((x, j) => (j === i && !(cambio.precio !== undefined && (x.conjunto || x.parte)) ? { ...x, ...cambio } : x)))
+  const cambiarNueva = (i: number, cambio: Partial<Nueva>) => setNuevas((xs) => xs.map((x, j) => (j === i && !(cambio.precio !== undefined && (x.conjunto || x.parte)) ? { ...x, ...cambio, ...(cambio.precio !== undefined ? { precioProvisorio: false } : {}) } : x)))
   // Las partes de una bikini van juntas: la cantidad se cambia en todas y se sacan todas.
   const cambiarCantidadNueva = (i: number, c: number) => setNuevas((xs) => {
     const el = xs[i]

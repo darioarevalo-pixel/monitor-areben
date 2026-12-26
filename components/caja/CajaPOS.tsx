@@ -736,7 +736,7 @@ function POS() {
           const parte = c.llegoOtraParte(variante, stock)
           if (parte) return parte
           if (pasoCambio === 2) return c.sumarNueva(variante, stock, conLector)
-          c.devolverPrenda(variante, conLector)
+          c.devolverPrenda(variante, conLector, stock)
           return 'ok'
         })
         cambio.setError(null)

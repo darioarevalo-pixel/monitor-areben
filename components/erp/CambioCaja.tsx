@@ -141,7 +141,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
     const r = await buscarProducto(codigoDev.trim())
     setCodigoDev('')
     if (!('variante' in r)) throw new Error('Ese código es de varios productos: marcá lo devuelto en la lista.')
-    c.devolverPrenda(r.variante)
+    c.devolverPrenda(r.variante, true, r.stock)
   }, 'No se pudo buscar el producto.')
 
   const escanearParte = () => c.correr(async () => {
@@ -155,14 +155,14 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
   const escanearNueva = () => c.correr(async () => {
     const r = await buscarProducto(codigoNueva.trim())
     setCodigoNueva('')
-    if ('variante' in r) { setCandidatos(null); c.sumarNueva(r.variante) }
+    if ('variante' in r) { setCandidatos(null); c.sumarNueva(r.variante, r.stock) }
     else if (r.candidatos.length) setCandidatos(r.candidatos)
     else throw new Error('No se encontró el producto.')
   }, 'No se pudo buscar el producto.')
 
   const elegir = (cand: Candidato) => c.correr(async () => {
     const r = await elegirVariante(cand)
-    if ('variante' in r) { setCandidatos(null); c.sumarNueva(r.variante) }
+    if ('variante' in r) { setCandidatos(null); c.sumarNueva(r.variante, r.stock) }
   }, 'No se pudo traer el producto.')
 
   const { diferencia, resto, saldoUsado, cobrado, aFavor, reglas, espera } = c

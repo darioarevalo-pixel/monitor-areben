@@ -243,12 +243,13 @@ export function ModalEncargada({ c, porque = 'Un cambio sin venta lo autoriza la
       <form onSubmit={(ev) => { ev.preventDefault(); if (c.pinCompleto) void c.probarPin().then((ok) => { if (ok) onListo() }) }} style={{ display: 'grid', gap: space[3] }}>
         <span style={{ color: color.mut }}>{porque}</span>
         <Field label="Encargada">
-          {personas && personas.length > 0
-            ? <Select value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })}><option value="">Elegir…</option>{personas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nombre}</option>)}</Select>
-            : <Input value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })} placeholder="Su usuario del monitor" autoComplete="off" />}
+          {/* 🔴 26-dic: mientras carga ya es el desplegable. Antes era un campo de texto que se cambiaba al llegar la lista y perdía el cursor. */}
+          {!personas || personas.length > 0
+            ? <Select value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })}><option value="">{personas ? 'Elegir…' : 'Cargando…'}</option>{(personas ?? []).map((p) => <option key={p.usuario} value={p.usuario}>{p.nombre}</option>)}</Select>
+            : <Input value={e.persona} onChange={(ev) => c.setEncargada({ ...e, persona: ev.target.value })} placeholder="Su usuario del monitor" autoComplete="off" autoFocus />}
         </Field>
         <Field label="PIN de 4 dígitos">
-          <Input type="password" inputMode="numeric" maxLength={4} value={e.pin} onChange={(ev) => c.setEncargada({ ...e, pin: ev.target.value.replace(/\D/g, '').slice(0, 4) })} autoComplete="off" autoFocus style={{ letterSpacing: '0.4em', width: 120 }} />
+          <Input type="password" inputMode="numeric" maxLength={4} value={e.pin} onChange={(ev) => c.setEncargada({ ...e, pin: ev.target.value.replace(/\D/g, '').slice(0, 4) })} autoComplete="off" style={{ letterSpacing: '0.4em', width: 120 }} />
         </Field>
         {c.error && <Notice tone="danger">{c.error}</Notice>}
       </form>
