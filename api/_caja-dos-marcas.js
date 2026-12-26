@@ -35,11 +35,11 @@ export async function dosMarcasPrendido(sb, store) {
 export function leerPedido(b) {
   const ventas = Array.isArray(b.ventas) ? b.ventas : []
   if (ventas.length !== 2 || ventas.some((v, i) => !v || v.linea !== LINEAS[i] || !Array.isArray(v.items) || !v.items.length || !Array.isArray(v.pagos) || !v.pagos.length)) {
-    return { error: 'Recargá la Caja: el pedido de Zattia y Stunned llegó incompleto.' }
+    return { error: 'Recargá la Caja: la venta mixta (Zattia - Stunned) llegó incompleta.' }
   }
   // Lo que ⛔ se reparte entre dos ventas se cobra por separado (Bruno, 25-dic).
   if (ventas.some((v) => v.items.some((it) => it && it.gift)) || b.giftPagos != null || b.saldoPago != null || b.publicidad != null || b.descuentoVenta != null || b.cero != null) {
-    return { error: 'Zattia y Stunned juntas van sólo con productos y una forma de pago: cobrá una y después la otra.' }
+    return { error: 'Forma de pago no válida para venta mixta (Zattia - Stunned): cobralas por separado.' }
   }
   return { ventas }
 }
@@ -71,8 +71,8 @@ export async function armarDosMarcas({ id, ventas, b, email, store, marca, regla
       }
       return { linea: v.linea, items: v.items, pagos: v.pagos, pide: Number(v.total), conPromo, filas, descuentoVenta, aPagar: aPagarDe(filas, reglas, descuentoVenta) }
     })
-    if (medios.size !== 1) throw new Error('Zattia y Stunned juntas se cobran con una sola forma de pago.')
-    if (partes.some((p) => !(p.aPagar > 0))) throw new Error('Una de las dos marcas queda en $0: cobrá una y después la otra.')
+    if (medios.size !== 1) throw new Error('La venta mixta (Zattia - Stunned) va con una sola forma de pago.')
+    if (partes.some((p) => !(p.aPagar > 0))) throw new Error('Una marca queda en $0 en la venta mixta (Zattia - Stunned): cobralas por separado.')
     const aPagar = centavos(partes.reduce((s, p) => s + p.aPagar, 0))
     const usaPromo = partes.some((p) => p.pagos.some((x) => Number(x.cuenta) === reglas.medios.credito.promo))
     const promoCreditoHoy = usaPromo ? await deps.promoCreditoHoy() : false
@@ -103,7 +103,7 @@ export async function armarDosMarcas({ id, ventas, b, email, store, marca, regla
   }
   for (const p of partes) {
     if (p.aDonde.error || p.lineas.some((l) => l !== p.linea)) return { status: 400, error: 'Recargá la Caja: un producto quedó en la otra marca.' }
-    if (p.aDonde.destino !== 'erp') return { status: 400, error: 'Zattia y Stunned se cobran juntas sólo si las dos venden por Areben Gestión.' }
+    if (p.aDonde.destino !== 'erp') return { status: 400, error: 'La venta mixta (Zattia - Stunned) todavía no está disponible: cobralas por separado.' }
     const malPuesto = errorDelPuesto(turno, p.aDonde.destino)
     if (malPuesto) return { status: 400, error: malPuesto }
   }

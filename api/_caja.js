@@ -1597,7 +1597,7 @@ export default async function handler(req, res) {
           if (!otra || !guardadas.every((v, i) => mismaVenta(v, pedido.ventas[i]))) return res.status(409).json({ error: `Con este número ya se cobró otro pedido, por ${pesos(previa.data.a_mano?.junta?.total ?? previa.data.total)}. Si el de ahora es otro, cobralo como venta nueva.`, yaCobrada: true, venta: sinPayload(previa.data) })
           return respuesta(await enviarJuntas(guardadas))
         }
-        if (!(await dosMarcasPrendido(sb, store))) return res.status(409).json({ error: 'Zattia y Stunned se cobran por separado: cobrá una y después la otra.' })
+        if (!(await dosMarcasPrendido(sb, store))) return res.status(409).json({ error: 'La venta mixta (Zattia - Stunned) todavía no está disponible: cobralas por separado.' })
         const pagaCon = b.pagaCon == null || b.pagaCon === '' ? null : Number(b.pagaCon)
         if (pagaCon != null && !(Number.isFinite(pagaCon) && pagaCon >= 0 && pagaCon <= MAX_MOVIMIENTO)) return res.status(400).json({ error: 'El monto con que paga no es válido.' })
         const turno = await turnoAbierto()

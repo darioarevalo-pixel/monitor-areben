@@ -25,7 +25,8 @@ describe('Zattia y Stunned en un solo cobro', () => {
   })
   it('dice qué impide cobrarlas juntas', () => {
     expect(porQueSeparadas({})).toBeNull()
-    expect(porQueSeparadas({ giftCard: true })).toContain('gift card')
+    expect(porQueSeparadas({ giftCard: true })).toBe('Gift card no válida para venta mixta (Zattia - Stunned): cobralas por separado.')
+    expect(porQueSeparadas({ saldo: true })).toBe('Forma de pago no válida para venta mixta (Zattia - Stunned): cobralas por separado.')
   })
 })
 

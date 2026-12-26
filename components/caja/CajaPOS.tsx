@@ -1878,7 +1878,7 @@ pendientes
           {giftLeida && (
             <ModalGiftCard
               gift={giftLeida.gift}
-              cargarBloqueado={dosMarcas ? 'La gift card no va con Zattia y Stunned juntas.' : bor.gift?.some((g) => !g.doc) ? 'Una gift card no se paga con otra gift card.' : bor.gift?.length ? 'Una gift card no se paga con saldo a favor.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
+              cargarBloqueado={dosMarcas ? 'Gift card no válida para venta mixta (Zattia - Stunned): cobralas por separado.' : bor.gift?.some((g) => !g.doc) ? 'Una gift card no se paga con otra gift card.' : bor.gift?.length ? 'Una gift card no se paga con saldo a favor.' : descuentoManual ? 'La venta tiene un descuento a mano: sacalo para cargar la gift card.' : bor.renglones.some((r) => esStunnedVariante(r.variante)) ? 'Los productos de Stunned se cobran aparte.' : null}
               onCargar={cargarGift}
               onCerrar={() => {
                 setGiftLeida(null)
@@ -2390,7 +2390,7 @@ pendientes
               ) : (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                 <span style={{ color: color.mut }}>Descuento</span>
-                {dosMarcas ? <span style={{ color: color.mut, fontSize: font.sm }}>No va con Zattia y Stunned juntas</span> : <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />}
+                {dosMarcas ? <span style={{ color: color.mut, fontSize: font.sm }}>No válido para venta mixta (Zattia - Stunned)</span> : <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />}
               </div>
               )}
               {!enPublicidad && !descuentoManual && conPromo.venta && (
@@ -2635,7 +2635,7 @@ pendientes
                 ) : (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
                   <span style={{ color: color.mut }}>Descuento</span>
-                  {dosMarcas ? <span style={{ color: color.mut, fontSize: font.sm }}>No va con Zattia y Stunned juntas</span> : <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />}
+                  {dosMarcas ? <span style={{ color: color.mut, fontSize: font.sm }}>No válido para venta mixta (Zattia - Stunned)</span> : <CampoRebaja valor={descuentoManual} onCambio={(rb) => setBor((b) => ({ ...b, descuentoVenta: rb }))} />}
                 </div>
                 )}
                 {!enPublicidad && !descuentoManual && conPromo.venta && (
