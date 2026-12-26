@@ -84,7 +84,9 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
 - **Devolución = Reposición al revés**: la lista sale sola (`pedidoDevolucion`: todo lo que sobra + lo agregado) y `abrir`
   acepta `sentido: 'devolver'`. En bolsa / Libre igual que antes (`conBolsa`). La solicitud (`confirmados`/`enviar`,
   `SolicitudDevolucion.tsx`) **se sacó en el PR 2**: el servidor contesta 400 a esas dos acciones.
-- **«Sin reponer» se prende solo** (`quedanEnCero` + `apagarProductos`): si la devolución deja el local en 0 de un producto,
+- 🔑 **Zattia, desde el 25-dic-2026: lo que la devolución deja con el local en 0 pasa a Exclusivo online** (`pasarAExclusivoOnline`, Bruno),
+  ⛔ a «Sin reponer»: ahí su pedido online salía en Reposición, sin número ni bolsa. Lo que llega a 0 por VENTA se sigue reponiendo.
+- **Stunned: «Sin reponer» se prende solo** (`quedanEnCero` + `apagarProductos`): si la devolución deja el local en 0 de un producto,
   ⛔ se vuelve a mandar; se prende en Configurar. Lo aplica la pantalla al transferir (como antes al confirmar).
 - **Escaneo: Origen / Destino** (`escaneo.ts`, `cfg.escaneo`, viaja en `leerRepoConfig`), por línea y sentido. Por defecto
   Origen, salvo la Devolución de BDI (Destino: la escanea Lorena en el depósito). Botón: Preparar / Seguir preparando ·

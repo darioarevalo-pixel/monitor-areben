@@ -8,7 +8,7 @@
  *   Exclusivo online, cantidad fija) y **Reposición** — y «Agregar productos» arma el 3er grupo, **Manual** (sólo en la lista).
  * - **Devolución** (local → depósito) = la Reposición al revés (Bruno 12-dic: ⛔ solicitud): la lista sale sola con lo que
  *   supera el stock ideal en el local (`propuesta`), más «Agregar productos». Cada producto va En bolsa o Libre (Bruno 12-dic: «tiene que ser en bolsa»; era Empaquetado).
- *   🔑 Si una devolución deja un producto con el local en 0, pasa solo a «Sin reponer» (`quedanEnCero`).
+ *   🔑 Si una devolución deja un producto con el local en 0, pasa solo a Exclusivo online en Zattia, a «Sin reponer» en Stunned (`quedanEnCero`).
  * - 🔑 **Enviar a preparar** (Bruno 12-dic-2026: «administracion define la reposicion»): la lista queda fija en un pedido
  *   «Para preparar» (uno por línea y sentido; uno nuevo reemplaza al que no se empezó). En la pestaña **Para preparar** (el
  *   espacio de todos, las tres marcas) quien prepara aprieta **Preparar / Recibir** (Configurar › Escaneo: Origen o Destino) y
@@ -33,7 +33,7 @@ import { normNombre } from '@/lib/caducados'
 import { aplicarCats } from '@/lib/reposicion/core'
 import { CAMPO_LINEA, cfgVentas, decidirTodo, hoyAR, listaLlevar, type FilaVentas, type LineaZ } from '@/lib/reposicion/porVentas'
 import { esStunned, ETIQUETA_LINEA } from '@/lib/lineas'
-import { apagarProductos, localPorProducto, quedanEnCero } from '@/lib/reposicion/sinReponer'
+import { apagarProductos, localPorProducto, pasarAExclusivoOnline, quedanEnCero } from '@/lib/reposicion/sinReponer'
 import { conIngresos, DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, porProveedor, type FilaPreparacion } from '@/lib/reposicion/enPreparacion'
 import { filasDevolucionBdi, grupoBdi } from '@/lib/reposicion/devolucionBdi'
 import { reposicionPDFFilas } from '@/lib/reposicion/pdf'
@@ -511,13 +511,18 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     }
   }
 
-  /** 🔑 Devolución que deja el local en 0 ⇒ el producto pasa solo a «Sin reponer» (Bruno 12-dic-2026). */
-  const sinReponerAlTransferir = (fin: Armado) => {
+  /** 🔑 Devolución que deja el local en 0 ⇒ el producto pasa solo a Exclusivo online (Zattia, Bruno 25-dic-2026) o a «Sin reponer» (Stunned, 12-dic). */
+  const alQuedarEnCero = async (fin: Armado) => {
     if (fin.sentido !== 'devolver') return
-    const pids = quedanEnCero(fin.pedido, transferidoDe(fin.transfer), localPorProducto(inv)).filter((pid) => !cfg.apagados.includes(pid))
+    const aOnline = linea === 'zattia'
+    const pids = quedanEnCero(fin.pedido, transferidoDe(fin.transfer), localPorProducto(inv)).filter((pid) => (aOnline ? cv.modosProd[pid]?.modo !== 'online' : !cfg.apagados.includes(pid)))
     if (!pids.length) return
-    void rep.cambiarCfg((c) => apagarProductos(c, pids))
-    toast.ok(pids.length === 1 ? 'El local quedó en 0: el producto pasó a «Sin reponer».' : `El local quedó en 0: ${pids.length} productos pasaron a «Sin reponer».`)
+    const destino = aOnline ? 'Exclusivo online' : '«Sin reponer»'
+    if (!(await rep.cambiarCfg((c) => (aOnline ? pasarAExclusivoOnline(c, pids) : apagarProductos(c, pids))))) {
+      toast.error(`El local quedó en 0, pero no se pudo pasar a ${destino}. Hacelo en Configurar.`)
+      return
+    }
+    toast.ok(pids.length === 1 ? `El local quedó en 0: el producto pasó a ${destino}.` : `El local quedó en 0: ${pids.length} productos pasaron a ${destino}.`)
   }
 
   // ── Imprimir ───────────────────────────────────────────────────────────────────────────────
@@ -594,7 +599,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
           setPreparando(null)
           setVuelta((v) => v + 1)
           void traerArmados()
-          if (transferido && fin) sinReponerAlTransferir(fin)
+          if (transferido && fin) void alQuedarEnCero(fin)
           // La transferencia ya está en Areben Gestión: el stock se lee de nuevo.
           if (transferido) void actualizar()
         }}

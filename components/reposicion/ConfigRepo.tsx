@@ -103,8 +103,8 @@ export function ConfigRepo({ abierto, onClose, linea, cfg, guardarCfg, filas, in
           {seccion === 'escaneo' && <SeccionEscaneo linea={linea} cfg={cfg} guardarCfg={guardarCfg} puede={puede} />}
           {seccion === 'campania' && <Campania cfg={cfg} guardarCfg={guardarCfg} puede={puede} abierto={abierto} />}
           {seccion === 'excepciones' && <Excepciones {...props} bdi={bdi} />}
-          {seccion === 'online' && <ExclusivoOnline {...props} exclusivos={exclusivos} />}
-          {seccion === 'sinReponer' && <SinReponer apagados={cfg.apagados.map(String)} nombreDe={nombreDe} puede={puede} prender={(pid) => guardarCfg(prenderProductos(cfg, [pid]))} />}
+          {seccion === 'online' && <ExclusivoOnline {...props} exclusivos={exclusivos} solo={linea === 'zattia'} />}
+          {seccion === 'sinReponer' && <SinReponer solo={linea === 'stunned'} apagados={cfg.apagados.map(String)} nombreDe={nombreDe} puede={puede} prender={(pid) => guardarCfg(prenderProductos(cfg, [pid]))} />}
           {seccion === 'sinPrecio' && <SinPrecio {...props} />}
           {seccion === 'productos' && <ProductosBdi inv={inv} cfg={cfg} guardarCfg={guardarCfg} puede={puede} hoy={hoy} />}
         </div>
@@ -359,7 +359,7 @@ function Excepciones({ cv, guardar, puede, productos, nombreDe, filas, bdi }: Pr
 }
 
 /** Bruno, 1-nov-2026: lo que se decide no exhibir en el local pero se vende por la tienda. */
-function ExclusivoOnline({ cv, guardar, puede, productos, nombreDe, filas, exclusivos }: PropsSec & { exclusivos: string[] }) {
+function ExclusivoOnline({ cv, guardar, puede, productos, nombreDe, filas, exclusivos, solo }: PropsSec & { exclusivos: string[]; /** Zattia: entran solos al quedar el local en 0. */ solo: boolean }) {
   const [buscar, setBuscar] = useState('')
   // Los que ya tienen otra marca a mano no se pisan con el botón: se cambian de a uno.
   const candidatos = soloEnDeposito(filas).filter((pid) => !cv.modosProd[pid])
@@ -377,7 +377,7 @@ function ExclusivoOnline({ cv, guardar, puede, productos, nombreDe, filas, exclu
   return (
     <>
       <Titulo>Exclusivo online</Titulo>
-      <Ayuda>No se exhiben en el local. Sólo se lleva lo vendido, y lo que quede en el local se devuelve.</Ayuda>
+      <Ayuda>No se exhiben en el local. Sólo se lleva lo vendido, y lo que quede en el local se devuelve.{solo && ' Se suman solos cuando una devolución deja el local en 0.'}</Ayuda>
       {!exclusivos.length && <div style={{ fontSize: 12, color: color.mut2, marginBottom: 6 }}>Ninguno.</div>}
       {exclusivos.map((pid) => (
         <div key={pid} style={FILA}>
@@ -420,12 +420,12 @@ function ExclusivoOnline({ cv, guardar, puede, productos, nombreDe, filas, exclu
   )
 }
 
-/** Los apagados de la reposición: se apagan solos cuando una devolución deja el local en 0 (12-dic-2026). */
-function SinReponer({ apagados, nombreDe, puede, prender }: { apagados: string[]; nombreDe: (pid: string) => string; puede: boolean; prender: (pid: string) => void }) {
+/** Los apagados de la reposición: en Stunned se apagan solos cuando una devolución deja el local en 0 (12-dic-2026). */
+function SinReponer({ solo, apagados, nombreDe, puede, prender }: { solo: boolean; apagados: string[]; nombreDe: (pid: string) => string; puede: boolean; prender: (pid: string) => void }) {
   return (
     <>
       <Titulo>Sin reponer</Titulo>
-      <Ayuda>Se apagan solos cuando una devolución deja el local en 0, y no se piden al depósito hasta que los vuelvas a reponer.</Ayuda>
+      <Ayuda>{solo ? 'Se apagan solos cuando una devolución deja el local en 0, y no' : 'No'} se piden al depósito hasta que los vuelvas a reponer.</Ayuda>
       {!apagados.length && <div style={{ fontSize: 12, color: color.mut2, marginBottom: 6 }}>Ninguno.</div>}
       {apagados.map((pid) => (
         <div key={pid} style={FILA}>
