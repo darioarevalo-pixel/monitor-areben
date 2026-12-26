@@ -66,7 +66,7 @@ import { ConfirmDetalle, useConfirmar } from '@/components/ui/Confirm'
 
 
 /** Un renglón del pedido. `precioLista`: el de la etiqueta al escanear (B5: si la cajera lo cambia, queda a la vista). */
-export type Renglon = { variante: Variante; stock: Stock; cantidad: number; precio: number | null; fueraDeTn: boolean; foto: string | null; rebaja?: Rebaja | null; precioLista?: number | null; /** Qué contestó la cajera cuando se escaneó de nuevo (14-oct, `repetida.core.js`). */ repetida?: { si: number; no: number; en: string[] } | null; /** Falla del POS (25-nov): ya está en el ledger de Post-venta y falta descontar ⇒ el reintento ⛔ la carga de nuevo. */ fallaId?: number | null; fallaBarcode?: string | null; /** La parte de una bikini (Bruno 22-nov, `lib/caja/conjuntos.core.js`): las partes van juntas y su precio es el de TN. */ conjunto?: { variant_id: number; n: number; nombre: string } | null; /** 🎁 El código de la gift card que se carga con este renglón (`precio` = el monto). */ gift?: string; /** En un canje de BDI (22-dic): lo que ⛔ es funda sale en $0, con PIN y motivo (`canje-fundas.core.js`). */ bonificar?: boolean }
+export type Renglon = { variante: Variante; stock: Stock; cantidad: number; precio: number | null; fueraDeTn: boolean; foto: string | null; rebaja?: Rebaja | null; precioLista?: number | null; /** Qué contestó la cajera cuando se escaneó de nuevo (14-oct, `repetida.core.js`). */ repetida?: { si: number; no: number; en: string[] } | null; /** Se vende el exhibido (26-dic): al cobrar queda pendiente de exhibición. */ exhibido?: boolean; /** Falla del POS (25-nov): ya está en el ledger de Post-venta y falta descontar ⇒ el reintento ⛔ la carga de nuevo. */ fallaId?: number | null; fallaBarcode?: string | null; /** La parte de una bikini (Bruno 22-nov, `lib/caja/conjuntos.core.js`): las partes van juntas y su precio es el de TN. */ conjunto?: { variant_id: number; n: number; nombre: string } | null; /** 🎁 El código de la gift card que se carga con este renglón (`precio` = el monto). */ gift?: string; /** En un canje de BDI (22-dic): lo que ⛔ es funda sale en $0, con PIN y motivo (`canje-fundas.core.js`). */ bonificar?: boolean }
 /** La cajera elige la FORMA de pago; la cuenta de GN la resuelve `cuentaDeMedio` (Bruno, 4-oct). `base`: con «Varios pagos», lo que PAGA con ella (texto). */
 /** `oferta`: el pago es del reparto de la OFERTA (varios pagos con productos en oferta, 13-oct); van primero. */
 export type PagoUI = { medio: Medio | null; base: string; oferta?: boolean }
@@ -494,8 +494,11 @@ export function FilaRenglon({
   cantidadFija = false,
   precioFijo = false,
   trabajando = false,
+  exhibido = null,
 }: {
   r: Renglon
+  /** El botón «Exhibido» (26-dic), debajo del precio. Sólo en la venta. */
+  exhibido?: React.ReactNode
   /**
    * El MISMO renglón en todos los estados del POS (Bruno 24-dic: «todo igual que una venta comun, con la foto del producto, el stock»):
    * `lleva` = lo que se lleva en un cambio (sin descuento a mano: el cambio ⛔ lo tiene) · `devuelve` = lo que vuelve (resta, sin stock) ·
@@ -553,6 +556,7 @@ export function FilaRenglon({
       <div style={{ gridRow: 'span 2', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
         {conRebaja && <s style={{ display: 'block', color: color.mut2, fontSize: font.xs }}>{plata(lista as number)}</s>}
         <b style={{ fontSize: font.md, color: modo === 'devuelve' ? color.danger : conRebaja ? color.successInk : color.ink }}>{modo === 'devuelve' ? '−' : ''}{importe != null ? plata(importe) : lista != null ? plata(lista) : '—'}</b>
+        {exhibido}
       </div>
       {!onSacar ? <span style={{ gridRow: 'span 2' }} /> : <button
         type="button"

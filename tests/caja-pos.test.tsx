@@ -724,3 +724,81 @@ describe('POS · la oferta en varios pagos (Bruno, 13-oct)', () => {
     expect(fin()).toMatch(/^Finalizar venta \$ ?80\.900$/)
   })
 })
+
+describe('POS · «Exhibido» y «Pendiente de exhibición» (Bruno, 26-dic)', () => {
+  const P = { product_id: 1, size_id: 1, sku: 'RFA-1', barcode: '779001', nombre: 'PRENDA 1', talle: 'M', local: 2 }
+  const pedidos: { action: string; [k: string]: unknown }[] = []
+  let habilitado = true, pendientes = [P]
+  const antes = globalThis.fetch
+  beforeEach(() => {
+    pedidos.length = 0; habilitado = true; pendientes = [P]
+    vi.stubGlobal('fetch', vi.fn(async (url: string, o?: RequestInit) => {
+      const u = new URL(String(url), 'https://x.test'), b = o?.body ? JSON.parse(String(o.body)) : null
+      const action = String(b?.action ?? u.searchParams.get('action') ?? '')
+      if (action.startsWith('exhibicion')) pedidos.push({ action, q: u.searchParams.get('q'), ...b })
+      const cuerpo = action === 'exhibicion-buscar' ? { exacto: true, productos: [{ ...P, product_id: 2, nombre: 'PRENDA 2' }] }
+        : action === 'exhibicion-cerrar' ? { habilitado, pendientes: [], exhibido: { nombre: P.nombre, talle: P.talle } }
+        : action === 'exhibicion-agregar' ? { habilitado, pendientes: [P, { ...P, product_id: 2, nombre: 'PRENDA 2' }] }
+        : action === 'exhibicion' ? { habilitado, pendientes } : {}
+      return { ok: true, status: 200, json: async () => cuerpo, headers: new Headers() } as unknown as Response
+    }))
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-exh', renglones: [PRENDA], email: '' }))
+  })
+  afterEach(() => { vi.stubGlobal('fetch', antes) })
+  const escribir = (el: HTMLInputElement, v: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const linea = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Pendiente de exhibición'))
+  const enter = async (label: string, texto: string) => {
+    const c = document.querySelector(`[role="dialog"] input[aria-label="${label}"]`) as HTMLInputElement
+    await act(async () => escribir(c, texto))
+    await act(async () => { c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await act(async () => {})
+  }
+
+  it('el botón marca el renglón y queda en el pedido; otra vez, se desmarca', async () => {
+    await montar(<CajaPOS />)
+    await act(async () => boton('Exhibido').click())
+    expect(boton('Exhibido').getAttribute('aria-pressed')).toBe('true')
+    expect(borrador().renglones[0]).toMatchObject({ exhibido: true })
+    await act(async () => boton('Exhibido').click())
+    expect(boton('Exhibido').getAttribute('aria-pressed')).toBe('false')
+  })
+  it('🔴 sin la migración ⛔ se ve nada', async () => {
+    habilitado = false
+    await montar(<CajaPOS />)
+    expect(boton('Exhibido')).toBeFalsy(); expect(linea()).toBeFalsy()
+  })
+  it('⛔ en Stunned ni en una bikini', async () => {
+    disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-exh', renglones: [{ ...PRENDA, variante: { ...PRENDA.variante, sku: 'STU-REM-1' } }], email: '' }))
+    await montar(<CajaPOS />)
+    expect(linea()).toBeTruthy(); expect(boton('Exhibido')).toBeFalsy()
+  })
+  it('🔑 en la ventana el lector cierra el pendiente y ⛔ suma a la venta', async () => {
+    await montar(<CajaPOS />)
+    expect(linea()!.textContent).toContain('1')
+    await act(async () => linea()!.click())
+    await enter('Escanear el que se exhibe', '779001')
+    expect(pedidos.at(-1)).toMatchObject({ action: 'exhibicion-cerrar', codigo: '779001' })
+    expect(document.body.textContent).toContain('Exhibido: PRENDA 1 · M')
+    expect(document.body.textContent).toContain('Sin productos pendientes de exhibición.')
+    expect(borrador().renglones).toHaveLength(1)
+  })
+  it('«Agregar productos»: el código de uno solo se agrega solo', async () => {
+    await montar(<CajaPOS />)
+    await act(async () => linea()!.click())
+    await act(async () => boton('Agregar productos').click())
+    await enter('Código de barras, SKU o nombre y talle', '779002')
+    await act(async () => { await vi.waitFor(() => expect(pedidos.at(-1)).toMatchObject({ action: 'exhibicion-agregar', product_id: 2, size_id: 1 })) })
+    await act(async () => {})
+    expect(document.body.textContent).toContain('Agregado: PRENDA 2 · M')
+  })
+  it('🔴 si ⛔ se pudo leer la campaña de las etiquetas, ⛔ se imprime y lo dice', async () => {
+    await montar(<CajaPOS />)
+    await act(async () => linea()!.click())
+    await act(async () => {})
+    await act(async () => (document.querySelector('button[title="Imprimir etiqueta de precio"]') as HTMLButtonElement).click())
+    expect(document.body.textContent).toContain('No se imprime hasta resolverlo.')
+  })
+})
