@@ -3,7 +3,7 @@ import { apiFetch } from '@/lib/api-fetch'
 import { subirBlob } from '@/lib/imagenes'
 import { imagenesDe } from '@/lib/tn'
 import { asegurarIndices } from '@/lib/tn-audit'
-import type { DatosSugerida, RespuestaNueva } from '@/lib/compra-sugerida/tipos'
+import type { DatosSugerida, Reglas, RespuestaNueva } from '@/lib/compra-sugerida/tipos'
 import type { Compra, ProveedorDeCompra } from './tipos'
 
 const API = '/api/datos?recurso=compras-flores'
@@ -37,15 +37,17 @@ export async function leerProveedores(marca: 'zattia'): Promise<ProveedorDeCompr
 
 /** Compra sugerida, con la foto de Tienda Nube. */
 export async function leerSugerida(marca: 'zattia'): Promise<DatosSugerida> {
-  const [{ ritmos, respuestas }, { fotos }] = await Promise.all([
+  const [{ ritmos, respuestas, reglas }, { fotos }] = await Promise.all([
     pedir<DatosSugerida>(marca, `&action=sugerida&nc=${Date.now()}`),
     asegurarIndices(marca),
   ])
   const conFoto = Object.entries(ritmos).map(([p, l]) => [p, l.map((g) => ({ ...g, foto: imagenesDe({ name: g.nombre, sku: g.sku }, fotos)[0] ?? null }))] as const)
-  return { ritmos: Object.fromEntries(conFoto), respuestas }
+  return { ritmos: Object.fromEntries(conFoto), respuestas, reglas }
 }
 
 export const guardarRespuesta = (marca: string, respuesta: RespuestaNueva) => escribir<{ id: string }>(marca, 'respuesta.guardar', { respuesta })
+
+export const guardarReglas = (marca: string, x: { id: string; proveedor_erp_id: string; proveedor: string; reglas: Reglas }) => escribir<{ id: string }>(marca, 'reglas.guardar', x)
 
 const esLocal = (foto: string) => foto.startsWith('data:')
 

@@ -50,7 +50,19 @@ export type RespuestaDeProveedor = {
 /** Con lo que hace falta para guardarla. */
 export type RespuestaNueva = RespuestaDeProveedor & { proveedor: string; proveedor_erp_id: string | null; proveedor_local_id: string | null; producto: string }
 
-export type DatosSugerida = { ritmos: Record<string, ProductoConRitmo[]>; respuestas: RespuestaDeProveedor[] }
+/** Las de un proveedor: se editan en su ficha. Qué es cada una, en `reglas.core.js`. */
+export type Reglas = {
+  cantidad: 'con' | 'sin' | 'no'
+  reponeSiempre: boolean
+  curva: Record<string, number> | null
+  minimo: number
+  nuevas: { nombre: string; minimo: number; modelo: string }[]
+  noSePide: string[]
+}
+/** Las guardadas, por nombre de proveedor normalizado. */
+export type ReglasGuardadas = Record<string, Reglas>
+
+export type DatosSugerida = { reglas?: ReglasGuardadas; ritmos: Record<string, ProductoConRitmo[]>; respuestas: RespuestaDeProveedor[] }
 
 /** Lo que se va eligiendo en la calle, por proveedor. Queda en el celular. */
 export type PlanDeCompra = {

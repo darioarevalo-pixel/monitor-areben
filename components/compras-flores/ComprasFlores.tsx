@@ -20,6 +20,7 @@ import { nuevoId } from '@/lib/prm/core'
 import { DetalleDeCompra, Pendientes, Reclamar, Viaje } from './Compras'
 import { Formulario } from './Formulario'
 import { FichaDeProducto, FichaDeProveedor, ListaDeProveedores, NuevoProveedor } from './Proveedores'
+import { ReglasDeProveedor } from './Reglas'
 import { Repartir, TarjetaCurva } from './Repartir'
 import { Sugerida, TarjetaSugerida, type Acciones } from './Sugerida'
 import { useComprasFlores } from './useComprasFlores'
@@ -29,7 +30,7 @@ type Solapa = 'viaje' | 'pendientes' | 'proveedores'
 type Pantalla =
   | { v: 'elegir' | 'form' }
   | { v: 'nuevo-proveedor'; nombre: string }
-  | { v: 'proveedor' | 'sugerida' | 'repartir'; clave: string }
+  | { v: 'proveedor' | 'sugerida' | 'repartir' | 'reglas'; clave: string }
   | { v: 'producto'; clave: string; id: string }
   | { v: 'compra' | 'reclamar'; id: string }
 /** `pasados`: los productos que vinieron de Compra sugerida. Si ahí se dejan de llevar, salen de la compra. */
@@ -53,10 +54,10 @@ export function ComprasFlores() {
   const { perfil } = useSesion()
   const persona = perfil?.name ?? ''
   // Los datos van aparte por persona: al cambiar de sesión se arranca de cero.
-  return persona ? <Seccion key={persona} persona={persona} /> : null
+  return persona ? <Seccion key={persona} persona={persona} admin={!!perfil?.admin} /> : null
 }
 
-function Seccion({ persona }: { persona: string }) {
+function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
   const d = useComprasFlores(persona)
   const toast = useToast()
   const { confirmar } = useConfirmar()
@@ -97,11 +98,12 @@ function Seccion({ persona }: { persona: string }) {
   }
   const porId = useMemo(() => new Map(Object.values(d.ritmos ?? {}).flat().map((g) => [g.id, g])), [d.ritmos])
   const buscar = useCallback((id: string): ProductoConRitmo | undefined => porId.get(id), [porId])
+  const reglas = (p: ProveedorDeCompra) => reglasDe(d.reglas, p.nombre)
   /** `null` si ese proveedor ⛔ tiene Compra sugerida. */
   const listaDe = (p: ProveedorDeCompra) => {
-    const productos = productosDe(d.ritmos, p.nombre)
+    const productos = productosDe(d.ritmos, reglas(p), p.nombre)
     // La compra que se está editando ⛔ cuenta como en camino: es la que se está armando.
-    return productos && armarLista({ productos, proveedor: p.nombre, plan: planDe(p), respuestas: d.respuestas, compras: d.compras.filter((c) => c.id !== enCurso?.f.id) })
+    return productos && armarLista({ productos, reglas: reglas(p), plan: planDe(p), respuestas: d.respuestas, compras: d.compras.filter((c) => c.id !== enCurso?.f.id) })
   }
 
   // ── Ir y volver ──
@@ -281,7 +283,7 @@ function Seccion({ persona }: { persona: string }) {
         <>{cabecera(enCurso.editando ? 'Editar compra' : 'Nueva compra')}
           <Formulario f={enCurso.f} proveedor={p} error={error} guardando={guardando} onCambiar={(f) => cambiarEnCurso({ ...enCurso, f })} onMarcar={marcar}
             onAbrirProducto={(x) => irAProducto(p, x)} onVerProductos={() => p && ir({ v: 'proveedor', clave: p.clave })}
-            onCambiarProveedor={() => ir({ v: 'elegir' })} onSugerida={p && productosDe(d.ritmos, p.nombre) ? () => ir({ v: 'sugerida', clave: p.clave }) : undefined}
+            onCambiarProveedor={() => ir({ v: 'elegir' })} onSugerida={p && productosDe(d.ritmos, reglas(p), p.nombre) ? () => ir({ v: 'sugerida', clave: p.clave }) : undefined}
             onRepartir={p ? () => ir({ v: 'repartir', clave: p.clave }) : undefined} onGuardar={() => void guardarEnCurso()} />
         </>
       )
@@ -294,8 +296,9 @@ function Seccion({ persona }: { persona: string }) {
         return (
           <>{cabecera(p.nombre)}
             <FichaDeProveedor p={p} compras={d.compras} sinSubir={d.sinSubir} marcados={cargando ? marcados : null} onMarcar={marcar} onProducto={(x) => irAProducto(p, x)} onCompra={(c) => ir({ v: 'compra', id: c.id })}>
-              {listaP && <TarjetaSugerida lista={listaP} sinCantidad={!!reglasDe(p.nombre)?.sinCantidad} onAbrir={() => ir({ v: 'sugerida', clave: p.clave })} />}
-              <TarjetaCurva proveedor={p.nombre} onRepartir={() => ir({ v: 'repartir', clave: p.clave })} />
+              {listaP && <TarjetaSugerida lista={listaP} sinCantidad={reglas(p).cantidad === 'sin'} onAbrir={() => ir({ v: 'sugerida', clave: p.clave })} />}
+              <TarjetaCurva proveedor={p.nombre} reglas={reglas(p)} onRepartir={() => ir({ v: 'repartir', clave: p.clave })}
+                onReglas={admin && p.erp_id && d.ritmos ? () => ir({ v: 'reglas', clave: p.clave }) : undefined} />
             </FichaDeProveedor>
             {cargando ? pie(`Volver a la compra${marcados.size ? ` · ${marcados.size}` : ''}`, () => volver()) : !enForm && pie('+ Nueva compra', () => void empezar(p))}
           </>
@@ -312,8 +315,8 @@ function Seccion({ persona }: { persona: string }) {
         const enLaCompra = enForm && !!enCurso && esDelProveedor(enCurso.f, p)
         return (
           <>{cabecera('Compra sugerida')}
-            <Sugerida proveedor={p.nombre} lista={l} plan={planDe(p)} onDias={(dias) => cambiarPlan(p.clave, { dias })} acciones={accionesDe(p)} />
-            {!reglasDe(p.nombre)?.sinCantidad && (
+            <Sugerida proveedor={p.nombre} reglas={reglas(p)} lista={l} plan={planDe(p)} onDias={(dias) => cambiarPlan(p.clave, { dias })} acciones={accionesDe(p)} />
+            {reglas(p).cantidad !== 'sin' && (
               <div className="cf-pie">
                 {llevar.length > 0 && <div className="cf-fila cf-num" style={{ marginBottom: 8 }}><span className="cf-crece">Para llevar: <b>{llevar.length}</b> {llevar.length === 1 ? 'producto' : 'productos'} · <b>{unidades}</b> u.</span>{costo > 0 && <b>{pesos(costo)}</b>}</div>}
                 <Button variant="solid" tone="brand" fullWidth disabled={!llevar.length && !(enLaCompra && enCurso?.pasados?.length)} onClick={() => void pasar(p, llevar, true)}>{enLaCompra ? 'Volver a la compra' : '+ Nueva compra'}</Button>
@@ -325,7 +328,22 @@ function Seccion({ persona }: { persona: string }) {
     }
     if (arriba.v === 'repartir') {
       const p = porClave(arriba.clave)
-      if (p) return <>{cabecera('Repartir por variante')}<Repartir proveedor={p.nombre} conCompra={enForm && !!enCurso && esDelProveedor(enCurso.f, p)} onPasar={(x) => void pasar(p, [x], false)} /></>
+      if (p) return <>{cabecera('Repartir por variante')}<Repartir proveedor={p.nombre} reglas={reglas(p)} conCompra={enForm && !!enCurso && esDelProveedor(enCurso.f, p)} onPasar={(x) => void pasar(p, [x], false)} /></>
+    }
+    if (arriba.v === 'reglas') {
+      const p = porClave(arriba.clave)
+      const erp_id = p?.erp_id
+      if (p && erp_id) {
+        return (
+          <>{cabecera('Reglas de compra')}
+            <ReglasDeProveedor proveedor={p.nombre} iniciales={reglas(p)} onGuardar={async (r) => {
+              await d.cambiarReglas({ erp_id, nombre: p.nombre }, r)
+              toast.ok('Reglas guardadas')
+              volver()
+            }} />
+          </>
+        )
+      }
     }
     if (arriba.v === 'producto') {
       const p = porClave(arriba.clave)

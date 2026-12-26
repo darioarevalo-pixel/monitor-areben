@@ -130,6 +130,17 @@ describe('compras-flores', () => {
     expect(tablas.compra_flores_respuesta.map((x) => [x.respuesta, x.marca, x.creado_por])).toEqual([['sin_stock', 'zattia', 'Bruno'], ['repone', 'zattia', 'Bruno']])
     expect((await mandar({ action: 'respuesta.guardar', respuesta: { ...r, id: 'cr3', respuesta: 'otra' } })).code).toBe(400)
   })
+  it('🔴 las reglas del proveedor las guarda sólo un admin, limpias, y vuelven por el nombre de hoy', async () => {
+    const reglas = { cantidad: 'con', reponeSiempre: false, curva: { 36: 0.5, 38: 0.5 }, minimo: 2, nuevas: [], noSePide: [' foxy ', 'FOXY'], otro: 1 }
+    const pedir = (x: Fila = {}) => mandar({ action: 'reglas.guardar', id: 'rg1', proveedor_erp_id: '7', proveedor: 'NOMBRE VIEJO', reglas, ...x })
+    expect((await pedir({ reglas: { ...reglas, curva: { 36: 0.5 } } })).code).toBe(400)
+    expect((await pedir()).code).toBe(200)
+    tablas.compra_flores_reglas[0].creado_en = '2026-12-25'
+    expect((await leer('sugerida')).body.reglas).toEqual({ PLAC: { cantidad: 'con', reponeSiempre: false, curva: { 36: 0.5, 38: 0.5 }, minimo: 2, nuevas: [], noSePide: ['FOXY'] } })
+    perfil = con({ 'compras-flores': true })
+    expect((await pedir({ id: 'rg2' })).code).toBe(403)
+    expect(tablas.compra_flores_reglas).toHaveLength(1)
+  })
   it('🔴 Compra sugerida: sin permiso de costos ⛔ se lee el costo', async () => {
     expect((await leer('sugerida')).body).toMatchObject({ respuestas: [] })
     expect(consultas.join()).toContain('costo_vigente')

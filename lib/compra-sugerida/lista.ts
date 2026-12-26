@@ -1,8 +1,8 @@
 /** Compra sugerida de un proveedor, con lo que se va eligiendo en el celular. Sin red: se recalcula en cada toque. */
 import { hoyEnArgentina, normal } from '@/lib/compras-flores/core'
 import type { Compra, ProductoMarcado } from '@/lib/compras-flores/tipos'
-import { DIAS_POR_DEFECTO, enCaminoDe, reglasDe, respuestasDe, sugerir } from './core'
-import type { Lista, PlanDeCompra, ProductoConRitmo, RespuestaDeProveedor, Sugerido } from './tipos'
+import { DIAS_POR_DEFECTO, enCaminoDe, respuestasDe, sugerir } from './core'
+import type { Lista, PlanDeCompra, ProductoConRitmo, Reglas, RespuestaDeProveedor, Sugerido } from './tipos'
 
 export const planVacio = (): PlanDeCompra => ({ dias: DIAS_POR_DEFECTO, llevar: [], cantidades: {}, largos: [] })
 
@@ -26,20 +26,20 @@ const ORDEN: Record<Lista, (a: EnLista, b: EnLista) => number> = {
 }
 
 /** Los productos de un proveedor, por su nombre en el ERP. `null` si ese proveedor ⛔ tiene Compra sugerida. */
-export function productosDe(ritmos: Record<string, ProductoConRitmo[]> | null, proveedor: string): ProductoConRitmo[] | null {
-  if (!ritmos || !reglasDe(proveedor)) return null
+export function productosDe(ritmos: Record<string, ProductoConRitmo[]> | null, reglas: Reglas, proveedor: string): ProductoConRitmo[] | null {
+  if (!ritmos || reglas.cantidad === 'no') return null
   const k = Object.keys(ritmos).find((n) => normal(n) === normal(proveedor))
   return k ? ritmos[k] : null
 }
 
-export function armarLista({ productos, proveedor, plan, respuestas, compras, hoy = hoyEnArgentina() }: {
-  productos: ProductoConRitmo[]; proveedor: string; plan: PlanDeCompra; respuestas: RespuestaDeProveedor[]
+export function armarLista({ productos, reglas, plan, respuestas, compras, hoy = hoyEnArgentina() }: {
+  productos: ProductoConRitmo[]; reglas: Reglas; plan: PlanDeCompra; respuestas: RespuestaDeProveedor[]
   /** Las guardadas, sin la que se está cargando: lo que ya se compró cuenta como en camino. */
   compras: Compra[]; hoy?: string
 }): EnLista[] {
   return productos.map((g) => {
     const largo = plan.largos.includes(g.id)
-    const s = sugerir(g, proveedor, plan.dias, { largo, camino: enCaminoDe(g, compras, hoy), respuestas: respuestasDe(g, respuestas) })
+    const s = sugerir(g, reglas, plan.dias, { largo, camino: enCaminoDe(g, compras, hoy), respuestas: respuestasDe(g, respuestas) })
     const mias = plan.cantidades[g.id]
     const cantidades = Object.fromEntries(s.variantes.map((v) => [v.n, v.respuesta ? 0 : mias?.[v.n] ?? v.falta]))
     const elegidas = Object.values(cantidades).reduce((a, n) => a + n, 0)
