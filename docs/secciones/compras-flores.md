@@ -20,7 +20,7 @@ falta subir) · `api/_compras-flores.js`, por `?recurso=compras-flores` · tabla
 ## Reglas que el código no dice
 
 - 🔴 **La compra de acá es la PLATA; los artículos y las unidades entran por Ingresos.** Marcar un producto dice «compré de
-  éste», ⛔ cuántos, y ⛔ mueve stock. Por eso es optativo: Bruno no sabía si iba a ser molesto y lo decide usándolo.
+  éste»; las cantidades viajan sólo si salió de Compra sugerida o de Repartir, y ⛔ mueven stock. Por eso es optativo: Bruno no sabía si iba a ser molesto y lo decide usándolo.
 - 🔑 **El porcentaje de factura es sobre el total que se paga** (Bruno), y se guarda como se cargó (pesos o porcentaje).
 - 🔑 **Las vendidas van sin sale** (25% o más de descuento contra el precio de lista de ESE día), la regla de Bruno para
   comprar. Medido el 25-dic contra la planilla de reposición: 516 productos, 0 diferencias en vendidas y en stock.
@@ -33,10 +33,37 @@ falta subir) · `api/_compras-flores.js`, por `?recurso=compras-flores` · tabla
 - El costo lo ve sólo quien tiene `costos` en el ERP: lo corta el servidor.
 - La carpeta `compras` del Blob ⛔ está en `_blob-refs.js` a propósito: así Archivos nunca ofrece eliminar una factura.
 
+## Compra sugerida
+
+Qué y cuánto pedirle a cada proveedor. Maqueta aprobada por Bruno el 25-dic-2026. Vive en `lib/compra-sugerida/`
+(`core.core.js` es la cuenta; `reglas.core.js`, las decisiones de Bruno como dato; `lista.ts`, lo que se va eligiendo),
+`api/_compra-sugerida.js` (lo que lee del ERP), `Sugerida.tsx` y `Repartir.tsx`; tabla `compra_flores_respuesta` en la base de
+**BDI** (`sql/migrate-compra-sugerida.sql`, `scripts/apply-compra-sugerida.mjs`); test `compra-sugerida`.
+
+- 🔴 **Es la cuenta de `/reposicion`** (`visita.mjs`, en la Mac de Bruno), que la define. Medido el 25-dic: 367 productos a 7,
+  15 y 20 días, las mismas unidades; un solo nivel distinto, en un producto agotado que ⛔ se sugiere (TOP ARIES: su fecha de
+  alta vive sólo en Gestión Nube).
+- 🔑 El servidor manda el **ritmo** y el celular saca la cantidad: cambiar los días ⛔ pide señal.
+- 🔑 **Se pide lo que se sugiere; si el proveedor ⛔ tiene, ⛔ se pide** (Bruno). ⛔ Pasar esa cantidad a otro modelo. Repartir por
+  variante es sólo para un modelo nuevo o un proveedor nuevo.
+- 🔑 Sin ventas en 30 días ⛔ se sugiere, salvo el ganador agotado.
+- 🔑 El súper ganador se elige entre 35 y 45 días: Bruno teme que el proveedor se quede sin stock.
+- 🔑 Una **semana fuerte** (Navidad) y un día cerrado se agregan en `reglas.core.js`. Sin agregarla, sus ventas cuentan como
+  demanda de todos los días y todo parece ganador.
+- 🔑 Lo que contestó el proveedor **sólo suma filas**. «Proveedor sin stock» se cae solo cuando esa variante vuelve a entrar;
+  «Discontinuado», ⛔.
+- 🔑 **En camino** = una compra con cantidades de la que ⛔ entró nada, hasta 45 días. Al entrar algo del producto, el resto es
+  faltante. Lo pedido por fuera de esta pantalla ⛔ se ve y se vuelve a sugerir.
+- La web de Natural y de Contamina ⛔ se lee: a veces muestra stock que no hay.
+
 ## Pendiente
+
+- ¿? Dónde quedan las reglas por proveedor: hoy en `reglas.core.js`, y cambiarlas es publicar. Propuesta: en la base, editables en la ficha del proveedor.
+- Palabras de Compra sugerida a confirmar con Darío: Compra sugerida · Días a cubrir · Poco stock · No se sugieren · Llevar ·
+  Sugerido · Faltan · Proveedor sin stock · Discontinuado · Volver a sugerir · Compradas / Ingresadas · Lanzamiento · Último
+  reingreso · Súper ganador · Repartir por variante · Variante nueva · Curva general.
 
 - Ningún proveedor tenía WhatsApp cargado al 25-dic (0 de 46 en el PRM): sin número, WhatsApp deja elegir el contacto.
 - Palabras a confirmar con Darío: Reclamar · Factura entregada / pendiente · Productos comprados · Captura del WhatsApp ·
   Sin subir.
-- ¿? Pasarle novedades a la reposición («pedí y no les queda más»): Bruno lo pidió el 25-dic, va en un registro aparte.
 - Sin el encabezado común (título, descripción y ⓘ): lo pidió Bruno el 25-dic. Se corta en `components/layout/SeccionHeader.tsx`.

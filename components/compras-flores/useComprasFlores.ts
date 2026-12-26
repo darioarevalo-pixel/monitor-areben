@@ -8,14 +8,15 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { almacenActivo } from '@/lib/almacen'
-import { crearProveedor, eliminarCompra, leerCompras, leerProveedores, subirCompra } from '@/lib/compras-flores/cliente'
+import { crearProveedor, eliminarCompra, guardarRespuesta, leerCompras, leerProveedores, leerSugerida, subirCompra } from '@/lib/compras-flores/cliente'
 import { conLoDelCelular, encolar, leerCola, sacarDeCola, vaciarCola, type EnCola, type ProveedorNuevo, type Subidores } from '@/lib/compras-flores/cola'
+import type { DatosSugerida, RespuestaNueva } from '@/lib/compra-sugerida/tipos'
 import type { Compra, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
 import { borrarDeBlob } from '@/lib/imagenes'
 
 const MARCA = 'zattia' as const
 const REINTENTO_MS = 30_000
-type Copia = { compras: Compra[]; proveedores: ProveedorDeCompra[] }
+type Copia = { compras: Compra[]; proveedores: ProveedorDeCompra[]; sugerida?: DatosSugerida | null }
 
 /** `fetch` sin señal tira TypeError; cualquier otra cosa la contestó el servidor. */
 const esRechazo = (e: unknown) => !(e instanceof TypeError)
@@ -24,6 +25,7 @@ const mensaje = (e: unknown) => (esRechazo(e) && e instanceof Error ? e.message 
 export function useComprasFlores(persona: string) {
   const [compras, setCompras] = useState<Compra[] | null>(null)
   const [proveedores, setProveedores] = useState<ProveedorDeCompra[] | null>(null)
+  const [sugerida, setSugerida] = useState<DatosSugerida | null>(null)
   const [cola, setCola] = useState<EnCola[]>([])
   const [error, setError] = useState<string | null>(null)
   const clave = `compras-flores:copia:${persona}`
@@ -33,21 +35,28 @@ export function useComprasFlores(persona: string) {
     copia.current = { ...copia.current, ...x }
     if (x.compras) setCompras(x.compras)
     if (x.proveedores) setProveedores(x.proveedores)
+    if (x.sugerida) setSugerida(x.sugerida)
     // Es sólo una copia: si ⛔ entra en el celular, la pantalla sigue andando con lo del servidor.
     void almacenActivo().guardar(clave, copia.current).catch(() => {})
   }, [clave])
 
   const recargar = useCallback(async () => {
-    const [c, p] = await Promise.allSettled([leerCompras(MARCA), leerProveedores(MARCA)])
+    const [c, p, s] = await Promise.allSettled([leerCompras(MARCA), leerProveedores(MARCA), leerSugerida(MARCA)])
     if (c.status === 'fulfilled') anotar({ compras: c.value })
     if (p.status === 'fulfilled') anotar({ proveedores: p.value })
-    const falla = [c, p].find((x) => x.status === 'rejected')
+    if (s.status === 'fulfilled') anotar({ sugerida: s.value })
+    const falla = [c, p, s].find((x) => x.status === 'rejected')
     setError(falla ? mensaje(falla.reason) : null)
   }, [anotar])
 
   const subidores = useMemo<Subidores>(() => ({
     esRechazo,
     proveedor: (marca, p) => crearProveedor(marca, p),
+    respuesta: async (marca, r) => {
+      await guardarRespuesta(marca, r)
+      const s = copia.current.sugerida
+      if (s) anotar({ sugerida: { ...s, respuestas: [...s.respuestas.filter((x) => x.id !== r.id), r] } })
+    },
     compra: async (c, alSubir) => {
       const subida = await subirCompra(c, alSubir)
       // Pasa a la lista antes de salir de la cola: así ⛔ desaparece un instante de la pantalla.
@@ -74,6 +83,7 @@ export function useComprasFlores(persona: string) {
         copia.current = guardada
         setCompras(guardada.compras)
         setProveedores(guardada.proveedores)
+        setSugerida(guardada.sugerida ?? null)
       }
       setCola(pendiente)
       await recargar()
@@ -108,6 +118,12 @@ export function useComprasFlores(persona: string) {
     void subir()
   }, [subir])
 
+  const responder = useCallback(async (rs: RespuestaNueva[]) => {
+    for (const respuesta of rs) await encolar({ tipo: 'respuesta', marca: MARCA, respuesta })
+    setCola(await leerCola())
+    void subir()
+  }, [subir])
+
   const eliminar = useCallback(async (c: Compra) => {
     // Primero termina lo que se esté subiendo: si no, la compra volvería a aparecer.
     await vaciarCola(subidores)
@@ -127,10 +143,16 @@ export function useComprasFlores(persona: string) {
       ? [{ clave: `prm:${x.proveedor.id}`, nombre: x.proveedor.nombre, erp_id: null, local_id: x.proveedor.id, whatsapp: x.proveedor.whatsapp || null, v30: 0, stock: 0, productos: [] }] : []))
     return [...nuevos, ...(proveedores ?? [])]
   }, [proveedores, cola])
+  /** Lo que contestaron los proveedores, con lo que todavía ⛔ subió. */
+  const respuestas = useMemo(() => {
+    const mias = cola.flatMap((x) => (x.tipo === 'respuesta' ? [x.respuesta] : []))
+    const ids = new Set(mias.map((r) => r.id))
+    return [...(sugerida?.respuestas ?? []).filter((r) => !ids.has(r.id)), ...mias]
+  }, [sugerida, cola])
   /** Por compra sin subir: `''` si espera señal, o por qué la rechazó el servidor. */
   const sinSubir = useMemo(() => new Map(cola.flatMap((x) => (x.tipo === 'compra' ? [[x.compra.id, x.error ?? ''] as const] : []))), [cola])
 
-  return { compras: todas, proveedores: lista, sinSubir, cargando: compras === null && !error, sinProveedores: proveedores === null, error, recargar, guardar, guardarProveedor, eliminar }
+  return { compras: todas, proveedores: lista, sinSubir, ritmos: sugerida?.ritmos ?? null, respuestas, cargando: compras === null && !error, sinProveedores: proveedores === null, error, recargar, guardar, guardarProveedor, responder, eliminar }
 }
 
 export type DatosDeFlores = ReturnType<typeof useComprasFlores>

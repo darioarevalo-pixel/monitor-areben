@@ -125,8 +125,8 @@ describe('los proveedores', () => {
 describe('lo que se carga sin señal', () => {
   beforeEach(() => usarAlmacen(almacenMemoria()))
   const poner = (x: Partial<Compra> = {}) => encolar({ tipo: 'compra', marca: 'zattia', compra: compra(x) })
-  const s = (x: Partial<Subidores> = {}): Subidores => ({ compra: async (c) => c, proveedor: async () => {}, esRechazo: (e) => !(e instanceof TypeError), ...x })
-  const ids = async () => (await leerCola()).map((x) => (x.tipo === 'compra' ? x.compra.id : x.proveedor.id))
+  const s = (x: Partial<Subidores> = {}): Subidores => ({ compra: async (c) => c, proveedor: async () => {}, respuesta: async () => {}, esRechazo: (e) => !(e instanceof TypeError), ...x })
+  const ids = async () => (await leerCola()).map((x) => (x.tipo === 'compra' ? x.compra.id : x.tipo === 'proveedor' ? x.proveedor.id : x.respuesta.id))
 
   it('sube en orden: el proveedor nuevo antes que su compra', async () => {
     await encolar({ tipo: 'proveedor', marca: 'zattia', proveedor: { id: 'pl1', nombre: 'Nuevo', whatsapp: '' } })

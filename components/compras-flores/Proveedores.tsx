@@ -35,7 +35,9 @@ export function ListaDeProveedores({ proveedores, compras, sinDatos, onElegir, o
   )
 }
 
-export function FichaDeProveedor({ p, compras, sinSubir, marcados, onMarcar, onProducto, onCompra }: {
+export function FichaDeProveedor({ p, compras, sinSubir, marcados, onMarcar, onProducto, onCompra, children }: {
+  /** Compra sugerida y la curva. */
+  children?: React.ReactNode
   p: ProveedorDeCompra; compras: Compra[]; sinSubir: Map<string, string>
   /** Con una compra a medio cargar, los productos se marcan desde acá. */
   marcados: Set<string> | null
@@ -52,6 +54,7 @@ export function FichaDeProveedor({ p, compras, sinSubir, marcados, onMarcar, onP
         <div><b>{hay ? p.stock : '—'}</b><span className="cf-mut">Stock</span></div>
         <div><b>{suyas.length ? `${repartoDe(suyas).entregada.pct}%` : '—'}</b><span className="cf-mut">Facturado</span></div>
       </div>
+      {children}
       {suyas.length > 0 && (
         <div className="mo-card">
           <h2>Compras</h2>

@@ -7,24 +7,27 @@
  * 🔑 En orden: el proveedor nuevo sube antes que su compra.
  */
 import { almacenActivo } from '@/lib/almacen'
+import type { RespuestaNueva } from '@/lib/compra-sugerida/tipos'
 import type { Compra } from './tipos'
 
 export type ProveedorNuevo = { id: string; nombre: string; whatsapp: string }
 export type EnCola = { sello: string; error?: string } & (
   | { tipo: 'compra'; marca: string; compra: Compra }
   | { tipo: 'proveedor'; marca: string; proveedor: ProveedorNuevo }
+  | { tipo: 'respuesta'; marca: string; respuesta: RespuestaNueva }
 )
-type Nuevo = { tipo: 'compra'; marca: string; compra: Compra } | { tipo: 'proveedor'; marca: string; proveedor: ProveedorNuevo }
+type Nuevo = { tipo: 'compra'; marca: string; compra: Compra } | { tipo: 'proveedor'; marca: string; proveedor: ProveedorNuevo } | { tipo: 'respuesta'; marca: string; respuesta: RespuestaNueva }
 
 export type Subidores = {
   compra: (c: Compra, alSubir: (c: Compra) => Promise<void>) => Promise<Compra>
   proveedor: (marca: string, p: ProveedorNuevo) => Promise<unknown>
+  respuesta: (marca: string, r: RespuestaNueva) => Promise<unknown>
   /** ¿El servidor contestó que no? (⛔ es falta de señal: se muestra). */
   esRechazo: (e: unknown) => boolean
 }
 
 const CLAVE = 'compras-flores:cola'
-const idDe = (x: Nuevo) => (x.tipo === 'compra' ? `c:${x.compra.id}` : `p:${x.proveedor.id}`)
+const idDe = (x: Nuevo) => (x.tipo === 'compra' ? `c:${x.compra.id}` : x.tipo === 'proveedor' ? `p:${x.proveedor.id}` : `r:${x.respuesta.id}`)
 
 export const leerCola = async (): Promise<EnCola[]> => (await almacenActivo().leer<EnCola[]>(CLAVE)) ?? []
 
@@ -69,6 +72,7 @@ async function subirTodo(s: Subidores): Promise<number> {
     const mia = (y: EnCola) => y.sello === x.sello
     try {
       if (x.tipo === 'proveedor') await s.proveedor(x.marca, x.proveedor)
+      else if (x.tipo === 'respuesta') await s.respuesta(x.marca, x.respuesta)
       else await s.compra(x.compra, (c) => cambiar((cola) => cola.map((y) => (mia(y) ? { ...x, compra: c } : y))))
       await cambiar((cola) => cola.filter((y) => !mia(y)))
       subidas++

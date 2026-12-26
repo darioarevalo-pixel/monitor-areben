@@ -118,6 +118,26 @@ describe('compras-flores', () => {
     expect(costo(await leer('proveedores'))).not.toHaveProperty('costo')
     expect(consultas.join()).not.toContain('costo_vigente')
   })
+  it('las cantidades por variante se guardan limpias, y el costo escrito en el celular ⛔', async () => {
+    await mandar({ action: 'compra.guardar', compra: compra({ productos: [{ id: 'a', nombre: 'TOP', foto: null, costo: 900, cantidades: { NEGRO: '4', BLANCO: 0, GRIS: -2, X: 'no' } }, { id: 'n1', nombre: 'NUEVO', foto: null, nuevo: true, cantidades: {} }] }) })
+    expect(tablas.compra_flores[0].productos).toEqual([{ id: 'a', nombre: 'TOP', foto: null, cantidades: { NEGRO: 4 } }, { id: 'n1', nombre: 'NUEVO', foto: null, nuevo: true }])
+  })
+  it('lo que contestó el proveedor sólo suma filas, y reintentar ⛔ duplica', async () => {
+    const r = { id: 'cr1', proveedor: 'PLAC', producto_id: 'a', producto: 'TOP', variante: null, respuesta: 'sin_stock', fecha: '2026-12-25' }
+    expect((await mandar({ action: 'respuesta.guardar', respuesta: r })).code).toBe(200)
+    expect((await mandar({ action: 'respuesta.guardar', respuesta: r })).code).toBe(200)
+    await mandar({ action: 'respuesta.guardar', respuesta: { ...r, id: 'cr2', respuesta: 'repone' } })
+    expect(tablas.compra_flores_respuesta.map((x) => [x.respuesta, x.marca, x.creado_por])).toEqual([['sin_stock', 'zattia', 'Bruno'], ['repone', 'zattia', 'Bruno']])
+    expect((await mandar({ action: 'respuesta.guardar', respuesta: { ...r, id: 'cr3', respuesta: 'otra' } })).code).toBe(400)
+  })
+  it('🔴 Compra sugerida: sin permiso de costos ⛔ se lee el costo', async () => {
+    expect((await leer('sugerida')).body).toMatchObject({ respuestas: [] })
+    expect(consultas.join()).toContain('costo_vigente')
+    consultas = []
+    perfil = con({ 'compras-flores': true })
+    expect((await leer('sugerida')).code).toBe(200)
+    expect(consultas.join()).not.toContain('costo_vigente')
+  })
   it('sin la sección, 403; en BDI todavía ⛔ está', async () => {
     perfil = con({ recorridas: true })
     expect((await leer('compras')).code).toBe(403)

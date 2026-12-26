@@ -6,8 +6,11 @@ import { Badge, Button, ButtonLink, Notice, useToast } from '@/components/ui'
 import {
   diaCorto, facturasPendientes, hoyEnArgentina, linkDeWhatsapp, mensajeDeReclamo, montoFactura, pesos, porcentajeFactura, repartoDe, vencimientoDe,
 } from '@/lib/compras-flores/core'
+import { ingresadoDe, ingresoDe } from '@/lib/compra-sugerida/core'
+import { unidadesDe } from '@/lib/compra-sugerida/lista'
+import type { ProductoConRitmo } from '@/lib/compra-sugerida/tipos'
 import type { Compra, ProductoDeProveedor, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
-import { Cuatro, EstadoFactura, Foto, Producto, TiraDeFotos, useElegirFotos } from './partes'
+import { ConCantidades, Cuatro, EstadoFactura, Foto, Producto, TiraDeFotos, useElegirFotos } from './partes'
 
 const PARTES = [
   { k: 'entregada', t: 'Factura entregada', color: 'var(--mo-success)' },
@@ -15,7 +18,7 @@ const PARTES = [
   { k: 'sin', t: 'Sin factura', color: 'var(--mo-mut2)' },
 ] as const
 
-export function Viaje({ compras, dia, sinSubir, onDia, onAbrir }: { compras: Compra[]; dia: string; sinSubir: Map<string, string>; onDia: (d: string) => void; onAbrir: (c: Compra) => void }) {
+export function Viaje({ compras, dia, sinSubir, buscar, onDia, onAbrir }: { buscar: Buscar; compras: Compra[]; dia: string; sinSubir: Map<string, string>; onDia: (d: string) => void; onAbrir: (c: Compra) => void }) {
   const hoy = hoyEnArgentina()
   const dias = [...new Set([hoy, dia, ...compras.map((c) => c.fecha)])].sort().reverse()
   const suyas = compras.filter((c) => c.fecha === dia)
@@ -45,6 +48,7 @@ export function Viaje({ compras, dia, sinSubir, onDia, onAbrir }: { compras: Com
               <strong>{c.proveedor}</strong>
               <span className="cf-mut cf-num">{pesos(c.total)}{c.factura_valor ? ` · factura ${porcentajeFactura(c)}%` : ''}</span>
               <EstadoFactura c={c} sinSubir={sinSubir.get(c.id)} />
+              <span><EstadoIngreso c={c} buscar={buscar} /></span>
             </span>
             <span className="cf-mut" aria-hidden>›</span>
           </span>
@@ -90,11 +94,45 @@ export function Pendientes({ compras, onReclamar, onFactura, onAbrir }: { compra
   )
 }
 
-export function DetalleDeCompra({ c, proveedor, sinSubir, onReclamar, onFactura, onEditar, onEliminar, onProducto }: {
+type Buscar = (id: string) => ProductoConRitmo | undefined
+
+function EstadoIngreso({ c, buscar }: { c: Compra; buscar: Buscar }) {
+  const e = ingresoDe(c, buscar, hoyEnArgentina())
+  if (!e) return null
+  return e.estado === 'camino' ? <Badge tone="brand">En camino</Badge> : e.estado === 'faltan' ? <Badge tone="danger">Faltan {e.faltan} u.</Badge> : <Badge tone="success">Ingresada</Badge>
+}
+
+/** Lo comprado contra lo que entró. De lo que falta se anota si el proveedor se quedó sin stock. */
+function Ingreso({ c, p, g, sinStock, onSinStock }: { c: Compra; p: Compra['productos'][number]; g?: ProductoConRitmo; sinStock: (id: string, variante: string) => string | null; onSinStock: (id: string, nombre: string, variante: string) => void }) {
+  const entro = p.nuevo ? null : ingresadoDe(c, p, g)
+  if (!entro) return <ConCantidades p={p} />
+  return (
+    <ConCantidades p={p}>
+      <table className="cf-num">
+        <thead><tr><th>Variante</th><th>Compradas</th><th>Ingresadas</th></tr></thead>
+        <tbody>
+          {Object.entries(p.cantidades ?? {}).map(([n, u]) => {
+            const e = entro[n] ?? 0
+            const dia = sinStock(p.id, n)
+            return [
+              <tr key={n}><td>{n}</td><td>{u}</td><td className={e < u ? 'cf-cero' : undefined}>{e}</td></tr>,
+              e < u && <tr key={`${n}-falta`}><td colSpan={3}>{dia ? <Badge tone="danger">Proveedor sin stock · {diaCorto(dia)}</Badge> : <Button variant="outline" fullWidth onClick={() => onSinStock(p.id, p.nombre, n)}>{n}: Proveedor sin stock</Button>}</td></tr>,
+            ]
+          })}
+        </tbody>
+      </table>
+    </ConCantidades>
+  )
+}
+
+export function DetalleDeCompra({ c, proveedor, sinSubir, buscar, sinStock, onSinStock, onReclamar, onFactura, onEditar, onEliminar, onProducto }: {
+  buscar: Buscar; sinStock: (id: string, variante: string) => string | null; onSinStock: (id: string, nombre: string, variante: string) => void
   c: Compra; proveedor: ProveedorDeCompra | null; sinSubir?: string
   onReclamar: () => void; onFactura: (fotos: string[]) => void; onEditar: () => void; onEliminar: () => void; onProducto: (x: ProductoDeProveedor) => void
 }) {
   const v = vencimientoDe(c.factura_para, hoyEnArgentina())
+  const conCantidades = c.productos.filter((p) => unidadesDe(p) > 0)
+  const marcados = c.productos.filter((p) => !unidadesDe(p))
   return (
     <>
       {sinSubir !== undefined && (sinSubir
@@ -110,11 +148,17 @@ export function DetalleDeCompra({ c, proveedor, sinSubir, onReclamar, onFactura,
         </dl>
       </div>
       {c.factura_estado === 'pendiente' && <><Notice tone={v.tono}>{v.texto}</Notice><Acciones onReclamar={onReclamar} onFactura={onFactura} /></>}
-      {c.productos.length > 0 && (
+      {conCantidades.length > 0 && (
         <div className="mo-card">
-          <h2>Productos comprados</h2>
+          <div className="cf-fila" style={{ marginBottom: 8 }}><h2 className="cf-crece" style={{ margin: 0 }}>Productos comprados</h2><EstadoIngreso c={c} buscar={buscar} /></div>
+          {conCantidades.map((p) => <Ingreso key={p.id} c={c} p={p} g={buscar(p.id)} sinStock={sinStock} onSinStock={onSinStock} />)}
+        </div>
+      )}
+      {marcados.length > 0 && (
+        <div className="mo-card">
+          <h2>{conCantidades.length ? 'Otros productos' : 'Productos comprados'}</h2>
           <div className="cf-tira">
-            {c.productos.map((m) => {
+            {marcados.map((m) => {
               const hoy = proveedor?.productos.find((x) => x.id === m.id)
               // El que salió del catálogo se ve con el nombre y la foto de ese día.
               return hoy ? <Producto key={m.id} p={hoy} onAbrir={() => onProducto(hoy)} /> : <div key={m.id} className="cf-prod"><Foto src={m.foto} alt={m.nombre} /><strong>{m.nombre}</strong></div>
