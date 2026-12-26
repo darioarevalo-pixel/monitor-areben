@@ -162,6 +162,19 @@ export async function stockDelProductoLibro(store, linea, productId, sizeIds) {
 }
 
 /**
+ * El stock del LOCAL en el libro de muchas variantes de una línea, en UNA consulta: Map `product_id_size_id` → unidades. ⛔ Lanza: `{ error }`.
+ * @returns {Promise<Map<string, number> | { error: string }>}
+ */
+export async function stockLocalDelLibro(store, linea, variantes) {
+  const r = await conMotor(store, async (db) => ({ filas: (await db.query(
+    `select product_id::text as p, size_id::text as s, sum(cantidad)::integer as n from stock_movimiento
+      where linea = $1 and deposito = 'local' and (product_id, size_id) in (select * from unnest($2::bigint[], $3::bigint[])) group by 1, 2`,
+    [String(linea), variantes.map((v) => String(v.product_id)), variantes.map((v) => String(v.size_id))])).rows }))
+  if (r.sinConexion) return { error: 'Areben Gestión no está conectado (falta DATABASE_URL en Vercel)' }
+  return r.filas ? new Map(r.filas.map((f) => [`${f.p}_${f.s}`, Number(f.n)])) : { error: String(r.error || 'sin respuesta') }
+}
+
+/**
  * Las prendas del ticket que el libro ⛔ cubre en `deposito` (`lib/caja/pin-venta.core.js`). Sin poder leerlo devuelve `{ error }`.
  * @returns {Promise<any[] | { error: string }>} ⛔ Lanza.
  */

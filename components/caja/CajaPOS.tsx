@@ -49,6 +49,7 @@ import { useTnPromo } from '@/components/productos/useTnImages'
 import { esDeStunned, precioDeCaja, precioSinEspejo } from '@/lib/caja/precio'
 import { traerAudit } from '@/lib/tn-audit'
 import type { MarcaErp } from '@/lib/erp/cliente'
+import type { Producto } from '@/lib/etl/tipos'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
 import { avisar as avisarSiempre, prepararSonido, type Aviso } from '@/lib/sonido'
 import { cobroDosMarcas, partesPorMarca, porQueSeparadas } from '@/lib/caja/dos-marcas.core.js'
@@ -121,6 +122,7 @@ import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
 import { numeroDeOrigen, useCambio } from '@/components/caja/useCambio'
+import { BotonExhibido, PendienteDeExhibicion, useExhibicion } from '@/components/caja/PendienteDeExhibicion'
 import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
 import { ModalPinEncargada, ModalSinStock } from '@/components/caja/ModalSinStock'
 import { FacturarVenta } from '@/components/caja/FacturarVenta'
@@ -222,6 +224,9 @@ function guardarBorrador(b: Borrador) {
     /* modo privado o cuota: sigue en memoria */
   }
 }
+
+/** Estable: con un `[]` nuevo en cada render se rearman los precios de las etiquetas. */
+const SIN_PRODUCTOS: Producto[] = []
 
 /** La última lista de pedidos web (W1), para mostrarla al cargar mientras llega la nueva. */
 const clavePedidos = () => `caja:pedidos-web:${storeCaja()}`
@@ -626,6 +631,9 @@ function POS() {
     (v: Variante) => (v.sku && fotoSku[v.sku.toLowerCase().trim()]) || precioYFoto(v.product_id, v.sku).foto,
     [fotoSku, precioYFoto],
   )
+  // «Exhibido» (Bruno, 26-dic): sólo el local de Zattia. Se vuelve a leer con cada venta y cuando una deja de esperar la transferencia.
+  const exhibicion = useExhibicion(storeCaja() === 'zattia' && puestoCaja() === 'local', `${ultima?.venta.id ?? ''}:${ultima?.venta.estado ?? ''}:${pendientes.length}`)
+  const llevaExhibido = (r: Renglon) => exhibicion.habilitado && !enCambio && !enFalla && bor.publicidad == null && !r.conjunto && !r.gift && !esStunnedVariante(r.variante)
   const colorDe = useCallback((v: Variante) => (v.sku && colorSku[v.sku.toLowerCase().trim()]) || null, [colorSku])
   // Robustez (auditoría, 11-oct): una prenda escaneada ANTES de que cargaran los precios quedaba sin
   // precio para siempre. Cuando llegan, se completa la que nunca tuvo uno (⛔ la que la cajera borró).
@@ -1321,7 +1329,7 @@ function POS() {
       const r = await confirmarVenta({
         id,
         // El nombre, el talle y la foto van para el ticket por mail; la plata ⛔ los mira.
-        items: bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name, sku: r.variante.sku ?? null, linea: esStunnedVariante(r.variante) ? 'stunned' : 'zattia', foto: r.foto, precioLista: r.precioLista ?? null, repetida: r.repetida ?? null })),
+        items: bor.renglones.map((r, i) => ({ ...items[i], nombre: r.variante.product_name, talle: r.variante.size_name, sku: r.variante.sku ?? null, linea: esStunnedVariante(r.variante) ? 'stunned' : 'zattia', foto: r.foto, precioLista: r.precioLista ?? null, repetida: r.repetida ?? null, ...(llevaExhibido(r) && r.exhibido ? { exhibido: true } : {}) })),
         pagos: publicidadCubre || enCero ? [] : pedidos,
         ...(giftPagos.length ? { giftPagos } : {}),
         ...(saldoPago ? { saldoPago } : {}),
@@ -1433,7 +1441,7 @@ function POS() {
         id: bor.id,
         ventas: partesCobro.map((p) => ({
           linea: p.linea,
-          items: p.indices.map((i) => { const x = bor.renglones[i]; return { ...items[i], nombre: x.variante.product_name, talle: x.variante.size_name, sku: x.variante.sku ?? null, linea: p.linea as 'zattia' | 'stunned', foto: x.foto, precioLista: x.precioLista ?? null, repetida: x.repetida ?? null } }),
+          items: p.indices.map((i) => { const x = bor.renglones[i]; return { ...items[i], nombre: x.variante.product_name, talle: x.variante.size_name, sku: x.variante.sku ?? null, linea: p.linea as 'zattia' | 'stunned', foto: x.foto, precioLista: x.precioLista ?? null, repetida: x.repetida ?? null, ...(llevaExhibido(x) && x.exhibido ? { exhibido: true } : {}) } }),
           pagos: p.pedidos,
           total: p.c.total,
         })),
@@ -2223,6 +2231,7 @@ pendientes
                   onElegir={elegirCandidato}
                 />
               )}
+              {!enCambio && !enFalla && !enPublicidad && <PendienteDeExhibicion ex={exhibicion} productos={datos?.allProductos ?? SIN_PRODUCTOS} fotoDe={fotoDe} onCerrar={enfocar} />}
     </>
   )
   const renglonesJSX = (
@@ -2264,6 +2273,7 @@ pendientes
                     onCantidad={(n) => (n <= 0 ? sacarRenglon(i) : cambiarRenglon(i, { cantidad: n }))}
                     onPrecio={(p) => cambiarRenglon(i, { precio: p })}
                     onRebaja={(rb) => cambiarRenglon(i, { rebaja: rb })}
+                    exhibido={llevaExhibido(r) ? <BotonExhibido marcado={!!r.exhibido} tactil={movil} onCambio={(si) => cambiarRenglon(i, { exhibido: si })} /> : null}
                     importe={filas?.[i]?.importe ?? null}
                     promos={(conPromo.items[i] as { promos?: string[] } | undefined)?.promos ?? null}
                     onSacar={() => sacarRenglon(i)}

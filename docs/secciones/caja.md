@@ -891,6 +891,25 @@ con dos formas de pago, gift card, saldo a favor, descuento a la venta, publicid
 - Pruebas: `tests/caja-handler.test.ts` (última sección), `tests/caja-dos-marcas.test.ts`, `tests/caja-tickets-regalo.test.tsx`, y la base en
   `scripts/probar-caja-dos-marcas-pg.mjs` (Postgres local).
 
+## «Exhibido» y «Pendiente de exhibición» (Bruno, 26-dic-2026, rama `caja-exhibido`, SIN publicar)
+
+Se marca en el renglón que se vende el exhibido, y queda anotado para exhibir otro. Sólo el local de Zattia: ⛔ Stunned, bikinis, gift cards, BDI ni
+el evento; ⛔ en cambio, falla o publicidad.
+
+- 🔑 **La llave es la tabla** `caja_exhibicion` (`sql/migrate-caja-exhibicion.sql`, sólo ZATTIA). Sin ella ⛔ se ve el botón ni la lista ⇒ se puede
+  publicar antes de correrla.
+- **Guardar** (`anotarExhibidos`, `api/_caja-exhibicion.js`): una fila por variante después de guardar la venta. 🔴 Si falla ⛔ frena la venta: queda en
+  el log, y el renglón guarda `exhibido: true` igual.
+- 🔑 **Qué se muestra se decide al LEER** (`lib/caja/exhibicion.core.js`), mirando la venta: esperando la transferencia, cancelada o anulada ⛔ aparece.
+  Sin otro en el local tampoco, pero sigue abierta y aparece cuando llega de Reposición.
+- El stock es el del LIBRO (`stockLocalDelLibro`), ⛔ el espejo: el de anoche todavía cuenta el que se acaba de vender. El espejo es el respaldo.
+- Dos ventas del mismo son dos filas y UNA línea; al cerrar se cierran las que se muestran. `cierre` dice si fue `lector` o `tilde` (⛔ se ve en pantalla).
+- **La etiqueta** es la de «para exhibir» de Reposición (`useEtiquetasArmado`). 🔴 Si ⛔ se pudo leer qué campaña está elegida en Configurar, ⛔ se
+  imprime. Los precios de una campaña piden permiso de Etiquetas o Reposición.
+- **«Imprimir lista»** (`lib/caja/listaExhibicion.ts`, 80 mm) es para el LOCAL (Bruno): ⛔ posición, ⛔ orden, ⛔ stock.
+- Palabras por confirmar con Darío: «Imprimir lista» y «Escanear el que se exhibe».
+- Pruebas: última sección de `tests/caja-handler.test.ts` y de `tests/caja-pos.test.tsx`, y `tests/caja-lista-exhibicion.test.ts`.
+
 ## Pendiente
 
 - 🏁 `sql/migrate-caja-anulada-en-gn.sql` CORRIDA en las dos bases (12-oct), verificada leyendo la columna, el check y las 7 de prueba (`por: sync`).

@@ -49,6 +49,8 @@ const base = {
   antesDeInsertar: null as null | (() => void),
   // sql/migrate-caja-dos-marcas.sql: Zattia y Stunned en un solo cobro. false = la migración ⛔ corrió.
   dosMarcas: false,
+  // sql/migrate-caja-exhibicion.sql (`null` = la migración ⛔ corrió).
+  exhibicion: null as Fila[] | null,
 }
 const gn = {
   posts: [] as Fila[],
@@ -83,7 +85,9 @@ function consulta(tabla: string) {
       // `caja_turno.deposito` tiene default 'local' en la base (sql/migrate-caja-turno-deposito.sql): el mock lo pone igual.
       : tabla === 'caja_turno' ? (base.turnos.forEach((t) => { t.deposito ??= 'local' }), base.turnos) : tabla === 'caja_turno_mov' ? base.movs
       : tabla === 'agenda_promos' ? base.agenda : tabla === 'liquidacion_items' ? base.liqItems : tabla === 'liquidaciones' ? base.liqCampanias
-      : tabla === 'caja_gift_lote' ? base.giftLotes ?? [] : tabla === 'caja_venta_mp' ? base.ventaMp : tabla === 'caja_gift_card' ? base.giftCards : tabla === 'caja_gift_mov' ? base.giftMovs : tabla === 'venta' ? base.erpVentas ?? [] : tabla === 'venta_pago_vigente' ? base.erpPagos ?? [] : tabla === 'cuenta_cobro' ? base.erpCuentas ?? [] : tabla === 'gasto_oficina' ? base.oficina : tabla === 'productos' ? base.productos : base.inventario
+      : tabla === 'caja_gift_lote' ? base.giftLotes ?? [] : tabla === 'caja_venta_mp' ? base.ventaMp : tabla === 'caja_gift_card' ? base.giftCards : tabla === 'caja_gift_mov' ? base.giftMovs : tabla === 'venta' ? base.erpVentas ?? [] : tabla === 'venta_pago_vigente' ? base.erpPagos ?? [] : tabla === 'cuenta_cobro' ? base.erpCuentas ?? [] : tabla === 'gasto_oficina' ? base.oficina : tabla === 'productos' ? base.productos
+      // `venta:caja_venta(estado, anulada)`: la fila embebida por la clave foránea.
+      : tabla === 'caja_exhibicion' ? (base.exhibicion ?? []).map((f) => Object.assign(f, { venta: base.ventas.get(String(f.venta_id)) ?? null })) : base.inventario
     return todas.filter((f) => filtros.every((p) => p(f)))
   }
   const ejecutar = () => {
@@ -103,6 +107,12 @@ function consulta(tabla: string) {
       const g = { id: `0000000${base.oficina.length + 1}-aaaa-4000-8000-000000000000`.slice(-36), creado_en: new Date().toISOString(), revision: null, ...accion.fila }
       base.oficina.push(g)
       return { data: [g], error: null }
+    }
+    if (tabla === 'caja_exhibicion' && base.exhibicion === null) return { data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.caja_exhibicion' in the schema cache" } }
+    if (accion.tipo === 'insert' && tabla === 'caja_exhibicion') {
+      const nuevas = (accion.fila as unknown as Fila[]).map((n, i) => ({ id: `ex${base.exhibicion!.length + i + 1}`, creado_en: new Date().toISOString(), cerrado_en: null, venta_id: null, ...n }))
+      base.exhibicion!.push(...nuevas)
+      return { data: nuevas, error: null }
     }
     if (tabla.startsWith('caja_gift') && base.giftLotes === null) return { data: null, error: { code: 'PGRST205', message: `Could not find the table 'public.${tabla}' in the schema cache` } }
     if (accion.tipo === 'delete') {
@@ -243,6 +253,8 @@ function consulta(tabla: string) {
 const avisar = vi.fn(async () => ({ enviados: 1, fallas: 0, telefonos: 1 }))
 vi.mock('../api/_push.js', () => ({ avisar }))
 // El stock de Stunned del LIBRO (prueba del corte, 28-oct): ⛔ hay base en los tests.
+// El stock del LOCAL de muchas variantes («Pendiente de exhibición»); un error = Areben Gestión ⛔ contesta.
+const stockLocalDelLibro = vi.fn(async (..._a: unknown[]) => new Map<string, number>() as Map<string, number> | { error: string })
 const stockDelLibro = vi.fn(async (..._a: unknown[]) => ({ local: 0, deposito: 14 }) as { local: number; deposito: number } | { error: string })
 // La venta de una línea cortada, al motor: ⛔ hay base en los tests.
 const registrarEnErp = vi.fn(async (_s: string, _v: Fila) => ({ ok: true, numero: 41 }) as { ok: true; numero: number } | { ok: false; error: string; reintentable: boolean })
@@ -263,7 +275,7 @@ const cuentasRealesDeCaja = vi.fn(async (..._a: unknown[]) => ({ cuentas: [
   { id: 'real-dario', titular: 'dario', nombre: 'Caja de Ahorro', banco: 'Mercado Pago', activa: true },
   { id: 'real-terceros', titular: 'tercero', nombre: 'Terceros', banco: null, activa: true },
 ] }) as { cuentas: Fila[] } | { error: string })
-vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja, cuentasRealesDeCaja, productoGift: async () => ({ product_id: 900, size_id: 901 }) }))
+vi.mock('../api/_caja-motor.js', async (orig) => ({ ...(await orig<object>()), stockDelLibro, stockLocalDelLibro, registrarEnErp, eventoActivo, faltanEnElLibro, autorizarPinDeVenta, conjuntosDeCaja, cuentasRealesDeCaja, productoGift: async () => ({ product_id: 900, size_id: 901 }) }))
 // El canje de bikinis (2-dic): Canjes vive en la base maestra; acá, el canje que pone el test y quién lo entregó.
 const canjePos = { canje: null as null | { persona: string; bikinis: number } | { error: string } }
 const canjeParaCobrar = vi.fn(async (..._a: unknown[]) => canjePos.canje)
@@ -357,6 +369,7 @@ const ID = '3f1c2b9e-6a4d-4c1e-9b7a-2d5e8f0a1b3c'
 const VENTA = { action: 'confirmar', id: ID, items: [{ product_id: 7, size_id: 8, cantidad: 1, precio: 25490 }], pagos: [{ cuenta: 12921 }], total: 21700, pagaCon: 22000 }
 
 beforeEach(async () => {
+  base.exhibicion = null; stockLocalDelLibro.mockReset(); stockLocalDelLibro.mockImplementation(async () => new Map())
   base.dosMarcas = false; base.ventas = new Map(); base.config = null; base.inventario = []; base.productos = []
   corte.cortes = {}; corte.falla = false; kits.conjuntos = []; canjePos.canje = null; registrarEnErp.mockClear(); stockDelLibro.mockClear(); faltanEnElLibro.mockClear(); autorizarPinDeVenta.mockClear()
   base.usos = [{ store: 'zattia', cuenta_id: CUENTA_MP, desde: '2026-10-01T12:00:00.000Z' }]
@@ -3208,5 +3221,99 @@ describe('caja · Zattia y Stunned en un solo cobro (`d59f1f3e`, Bruno 25-dic)',
       expect((await correr(req('POST', {}, { action: 'cancelar', id: otro, motivo: 'cambio_pago' }))).code).toBe(200)
       expect([...base.ventas.values()].map((v) => v.estado).sort()).toEqual(['cancelada', 'cancelada', 'en_erp', 'en_erp'])
     })
+  })
+})
+
+describe('caja · «Exhibido» y «Pendiente de exhibición» (Bruno, 26-dic)', () => {
+  const inv = (product_id: number, sku: string, barcode: string, n: number, store_name = 'Local') => ({ product_id, product_name: `PRENDA ${product_id}`, size_id: 8, size_name: 'M', sku, barcode, available_quantity: n, store_name })
+  const item = { ...VENTA.items[0], nombre: 'PRENDA 7', talle: 'M', sku: 'RFA-0022', linea: 'zattia', exhibido: true }
+  const lista = async () => (await correr(req('GET', { action: 'exhibicion' }))).body as { habilitado: boolean; pendientes: Fila[] }
+  const cerrar = (b: Fila) => correr(req('POST', {}, { action: 'exhibicion-cerrar', ...b }))
+  const agregar = (product_id: number) => correr(req('POST', {}, { action: 'exhibicion-agregar', product_id, size_id: 8 }))
+  beforeEach(() => {
+    conSesion(CAJERA); base.exhibicion = []
+    base.inventario = [inv(7, 'RFA-0022', '779007', 5), inv(9, 'STU-REM-0001', '779009', 5), inv(11, 'RFA-0050', '779011', 5)]
+    base.productos = [{ id: 7, sku: 'RFA-0022', proveedor: null }, { id: 9, sku: 'STU-REM-0001', proveedor: null }]
+    corte.cortes = { stunned: '2026-10-28T23:40:27Z', zattia: '2026-11-22T18:10:00Z' }
+    stockLocalDelLibro.mockImplementation(async () => new Map([['7_8', 2], ['9_8', 3], ['11_8', 1]]))
+  })
+
+  it('🔑 la venta con el exhibido queda pendiente, con el stock de AHORA (⛔ el de anoche) y el código de barras', async () => {
+    expect((await correr(req('POST', {}, { ...VENTA, items: [item] }))).code).toBe(200)
+    expect((base.ventas.get(ID)!.renglones as Fila[])[0]).toMatchObject({ exhibido: true })
+    expect(base.exhibicion).toMatchObject([{ origen: 'venta', venta_id: ID, product_id: 7, size_id: 8, store: 'zattia', creado_por: 'cajera' }])
+    expect(await lista()).toEqual({ habilitado: true, pendientes: [{ product_id: 7, size_id: 8, sku: 'RFA-0022', barcode: '779007', nombre: 'PRENDA 7', talle: 'M', local: 2 }] })
+  })
+  it('sin marcar ⛔ queda nada', async () => {
+    await correr(req('POST', {}, { ...VENTA, items: [{ ...item, exhibido: undefined }] }))
+    expect(base.exhibicion).toEqual([])
+    expect((base.ventas.get(ID)!.renglones as Fila[])[0]).not.toHaveProperty('exhibido')
+  })
+  it('🔴 sin la migración la venta se cobra igual, y la Caja ⛔ lo ofrece', async () => {
+    base.exhibicion = null
+    expect((await correr(req('POST', {}, { ...VENTA, items: [item] }))).code).toBe(200)
+    expect(await lista()).toEqual({ habilitado: false, pendientes: [] })
+  })
+  it('🔴 esperando la transferencia, cancelada o anulada ⛔ se muestra; cobrada, sí', async () => {
+    await correr(req('POST', {}, { ...VENTA, items: [item] }))
+    const v = base.ventas.get(ID)!, cuantas = async (x: Fila) => { Object.assign(v, x); return (await lista()).pendientes.length }
+    expect(await cuantas({ estado: 'esperando_pago' })).toBe(0)
+    expect(await cuantas({ estado: 'cancelada' })).toBe(0)
+    expect(await cuantas({ estado: 'error' })).toBe(1)
+    expect(await cuantas({ estado: 'en_erp', anulada: { por: 'x' } })).toBe(0)
+    expect(await cuantas({ anulada: null })).toBe(1)
+  })
+  it('si no queda otro en el local ⛔ se muestra, y aparece cuando llega', async () => {
+    await correr(req('POST', {}, { ...VENTA, items: [item] }))
+    stockLocalDelLibro.mockImplementation(async () => new Map([['7_8', 0]]))
+    expect((await lista()).pendientes).toEqual([])
+    stockLocalDelLibro.mockImplementation(async () => new Map([['7_8', 1]]))
+    expect((await lista()).pendientes).toHaveLength(1)
+    // Areben Gestión ⛔ contesta: el stock de anoche, ⛔ una lista vacía.
+    stockLocalDelLibro.mockImplementation(async () => ({ error: 'sin conexión' }))
+    expect((await lista()).pendientes).toMatchObject([{ local: 5 }])
+  })
+  it('🔑 el lector y la tilde lo cierran, y queda guardado cuál fue', async () => {
+    await agregar(7); await agregar(11)
+    expect((await cerrar({ codigo: '0000' })).code).toBe(404)
+    expect((await cerrar({ codigo: '779007' })).body).toMatchObject({ exhibido: { nombre: 'PRENDA 7', talle: 'M' }, pendientes: [{ product_id: 11 }] })
+    expect((await cerrar({ product_id: 11, size_id: 8 })).body).toMatchObject({ pendientes: [] })
+    expect(base.exhibicion!.map((f) => [f.product_id, f.cierre, f.cerrado_por])).toEqual([[7, 'lector', 'cajera'], [11, 'tilde', 'cajera']])
+    // Ya cerrado desde otra computadora: la lista al día, ⛔ un error.
+    expect((await cerrar({ product_id: 11, size_id: 8 })).code).toBe(200)
+  })
+  it('dos ventas del mismo son una línea y se cierran juntas; la que espera la transferencia sigue abierta', async () => {
+    await correr(req('POST', {}, { ...VENTA, items: [item] }))
+    await correr(req('POST', {}, { ...VENTA, id: ID.replace('3f', '4f'), items: [item] }))
+    await correr(req('POST', {}, { ...VENTA, id: ID.replace('3f', '5f'), items: [item] }))
+    base.ventas.get(ID.replace('3f', '5f'))!.estado = 'esperando_pago'
+    expect((await lista()).pendientes).toHaveLength(1)
+    await cerrar({ product_id: 7, size_id: 8 })
+    expect(base.exhibicion!.map((f) => f.cerrado_en != null)).toEqual([true, true, false])
+  })
+  it('agregar a mano: una vez, con stock en el local y ⛔ Stunned', async () => {
+    expect((await agregar(7)).body).toMatchObject({ pendientes: [{ product_id: 7 }] })
+    await agregar(7)
+    expect(base.exhibicion).toHaveLength(1)
+    expect((await agregar(9)).code).toBe(400)
+    expect((await agregar(99)).code).toBe(404)
+    stockLocalDelLibro.mockImplementation(async () => new Map())
+    expect((await agregar(11)).body).toMatchObject({ error: 'Sin stock en el local.' })
+  })
+  it('buscar: por código es exacto; por nombre, ⛔ trae Stunned', async () => {
+    const buscar = async (q: string) => (await correr(req('GET', { action: 'exhibicion-buscar', q }))).body as { exacto: boolean; productos: Fila[] }
+    expect(await buscar('779007')).toMatchObject({ exacto: true, productos: [{ product_id: 7, local: 2 }] })
+    const r = await buscar('prenda')
+    expect([r.exacto, r.productos.map((p) => p.product_id)]).toEqual([false, [11, 7]])
+  })
+  it('el evento y BDI ⛔ lo tienen', async () => {
+    expect((await correr(req('GET', { action: 'exhibicion', deposito: 'evento' }))).body).toEqual({ habilitado: false, pendientes: [] })
+  })
+  it('🔑 Zattia y Stunned en un solo cobro: queda el de Zattia, ⛔ el de Stunned', async () => {
+    base.dosMarcas = true
+    const parte = (linea: string, product_id: number, precio: number, total: number) => ({ linea, items: [{ product_id, size_id: 8, cantidad: 1, precio, nombre: `PRENDA ${product_id}`, talle: 'M', exhibido: true }], pagos: [{ cuenta: 12921 }], total })
+    const r = await correr(req('POST', {}, { action: 'confirmar-dos-marcas', id: ID, ventas: [parte('zattia', 7, 25490, 21700), parte('stunned', 9, 22090, 18800)], total: 40500, email: null, nota: null, pagaCon: 50000 }))
+    expect(r.code).toBe(200)
+    expect(base.exhibicion).toMatchObject([{ product_id: 7, venta_id: ID }])
   })
 })

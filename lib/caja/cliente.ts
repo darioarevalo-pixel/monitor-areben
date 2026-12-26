@@ -70,7 +70,7 @@ export type Resolucion = { tipo: 'a_mano' | 'descartada'; por: string | null; en
 export type PublicidadGuardada = { persona: string; a_favor: number; usado: number; sobra: number; canje_id?: number; bikinis?: number | null; lleva?: number | null }
 export type AMano = { venta: number; prendas: number; precios: number; publicidad?: PublicidadGuardada }
 /** Un renglón como quedó guardado: con lo que necesita el ticket. */
-export type RenglonGuardado = { product_id: number; size_id: number; cantidad: number; precio: number; importe?: number; nombre: string | null; talle: string | null; /** Para el logo de la marca (12-oct); las ventas anteriores ⛔ lo tienen. */ sku?: string | null; promos?: string[]; /** B5: el de la etiqueta, si la cajera lo cambió. */ precio_lista?: number; /** 14-oct: qué contestó la cajera al escanearla de nuevo. */ repetida?: { si: number; no: number; en: string[] }; /** 🎁 La gift card que se vendió en este renglón: «····9ABC». */ gift?: string }
+export type RenglonGuardado = { product_id: number; size_id: number; cantidad: number; precio: number; importe?: number; nombre: string | null; talle: string | null; /** Para el logo de la marca (12-oct); las ventas anteriores ⛔ lo tienen. */ sku?: string | null; promos?: string[]; /** B5: el de la etiqueta, si la cajera lo cambió. */ precio_lista?: number; /** 14-oct: qué contestó la cajera al escanearla de nuevo. */ repetida?: { si: number; no: number; en: string[] }; /** Se vendió el exhibido (26-dic). */ exhibido?: boolean; /** 🎁 La gift card que se vendió en este renglón: «····9ABC». */ gift?: string }
 export type PagoGuardado = { cuenta: number; base: number; rebaja?: number; porcentaje: number; descuento: number; redondeo: number; monto: number; /** 🎁 Con qué gift card: «····9ABC». */ gift?: string }
 /** Una gift card de la venta, para el ticket. `saldo`: el que le quedó. */
 export type GiftDeVenta = { fin: string; que: 'cargada' | 'usada'; monto: number; saldo: number; vence: string | null }
@@ -306,7 +306,7 @@ export type PedidosWeb = { pedidos: PedidoWeb[]; porSku: Record<string, Array<{ 
 export const leerPedidosWeb = () => get<PedidosWeb>('action=pedidos-web', 'No se pudieron leer los pedidos web.')
 
 /** `rebaja` es SÓLO la de la cajera: la promo la aplica el servidor (con `categorias`, las de Tienda Nube). */
-export type ItemConfirmar = { product_id: number; size_id: number; cantidad: number; precio: number; rebaja?: Rebaja | null; categorias?: string[]; nombre?: string; talle?: string; foto?: string | null; /** 🎁 El código de la gift card que se vende en este renglón. */ gift?: string; /** B5: el de la etiqueta (para mostrar si la cajera lo cambió). */ precioLista?: number | null }
+export type ItemConfirmar = { product_id: number; size_id: number; cantidad: number; precio: number; rebaja?: Rebaja | null; categorias?: string[]; nombre?: string; talle?: string; foto?: string | null; /** 🎁 El código de la gift card que se vende en este renglón. */ gift?: string; /** B5: el de la etiqueta (para mostrar si la cajera lo cambió). */ precioLista?: number | null; /** Se vende el exhibido (26-dic). */ exhibido?: boolean }
 export type PagoConfirmar = { cuenta: number; base?: number }
 
 /** `reintentable` sólo importa si la venta quedó en `error`. */
@@ -331,6 +331,17 @@ export const confirmarVenta = (v: { id: string; giftPagos?: { codigo: string; mo
 /** Zattia y Stunned en un solo cobro: las dos ventas entran juntas o no entra ninguna. `espera`: falta la transferencia, por el total. */
 export const confirmarDosMarcas = (v: { id: string; ventas: { linea: string; items: ItemConfirmar[]; pagos: PagoConfirmar[]; total: number }[]; total: number; email: string | null; nota: string | null; pagaCon: number | null; encargada?: { persona: string; pin: string } }) =>
   post<{ ventas: Venta[]; espera?: Venta | null }>({ action: 'confirmar-dos-marcas', ...v }, 'No se pudo confirmar la venta.')
+
+/** «Pendiente de exhibición» (Bruno, 26-dic): se vendió el exhibido, o se agregó a mano. `habilitado` false = falta la migración, o ⛔ es Zattia. */
+export type PendienteExhibicion = { product_id: number; size_id: number; sku: string | null; barcode: string | null; nombre: string; talle: string; local: number }
+export type Exhibicion = { habilitado: boolean; pendientes: PendienteExhibicion[] }
+export const leerExhibicion = () => get<Exhibicion>('action=exhibicion', 'No se pudo leer lo pendiente de exhibición.')
+export const buscarExhibicion = (q: string) => get<{ productos: PendienteExhibicion[]; exacto: boolean }>(`action=exhibicion-buscar&q=${encodeURIComponent(q)}`, 'No se pudo buscar el producto.')
+export const agregarExhibicion = (v: { product_id: number; size_id: number }) =>
+  post<Exhibicion>({ action: 'exhibicion-agregar', product_id: v.product_id, size_id: v.size_id }, 'No se pudo agregar el producto.')
+/** Con `codigo` lo cerró el lector; con la variante, la tilde. */
+export const cerrarExhibicion = (que: { codigo: string } | { product_id: number; size_id: number }) =>
+  post<Exhibicion & { exhibido?: { nombre: string; talle: string } }>({ action: 'exhibicion-cerrar', ...que }, 'No se pudo marcar como exhibido.')
 
 /** ✉️ Cómo queda la venta después de enviar el ticket por mail. */
 export type TicketEnviado = { email: string; ticket_mail: string }

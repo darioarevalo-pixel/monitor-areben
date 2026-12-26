@@ -101,6 +101,7 @@ import { cfgDeMarca } from './_recepciones-base.js'
 import { GN_BASE, gnFetch } from './_gn.js'
 import { filasVivas } from '../lib/gn/inventario-vivo.core.js'
 import { aTexto, rebajasAMano, renglonGuardado } from '../lib/caja/guardar.core.js'
+import { anotarExhibidos, exhibicion } from './_caja-exhibicion.js'
 import { armarDosMarcas, dosMarcasPrendido, leerPedido } from './_caja-dos-marcas.js'
 import { comoUnCobro, esSegunda, idDeLaOtra, pendientesJuntas } from '../lib/caja/dos-marcas.core.js'
 import { armarVentaGN, cobro, exigirCuentas, exigirFeria, cuentaDeOferta, idsDeFeria, medioDeCuenta, mismaVenta, montoAEsperar, nombreParaTicket, normalizarOferta, normalizarPctCampanias, normalizarPreciosFijos, reglaDeCuenta, renglones } from '../lib/caja/core.core.js'
@@ -124,7 +125,7 @@ import { COLS_MOV, COLS_TURNO, cabeceras, leerJson, lecturaDelCierre, olvidarLec
 import { claveDe } from '../lib/ubicaciones-local/core.core.js'
 import { MARCA_POR_DEFECTO, ladoDelEspejo, marcaDeCaja, tokenDe } from '../lib/caja/marcas.core.js'
 import { exigirConjuntos, marcaDe as marcaDeConjunto } from '../lib/caja/conjuntos.core.js'
-import { productoGift, anotarEnMotor, autorizarPinDeVenta, avisoDelMotor, conjuntosDeCaja, cuentasRealesDeCaja, eventoActivo, faltanEnElLibro, precioLocalDelErp, preciosLocalStunned, registrarEnErp, repasarMotor, stockDelProductoLibro, stockDelLibro } from './_caja-motor.js'
+import { productoGift, anotarEnMotor, autorizarPinDeVenta, avisoDelMotor, conjuntosDeCaja, cuentasRealesDeCaja, eventoActivo, faltanEnElLibro, precioLocalDelErp, preciosLocalStunned, registrarEnErp, repasarMotor, stockDelProductoLibro, stockLocalDelLibro, stockDelLibro } from './_caja-motor.js'
 import { pidePinDeVenta } from '../lib/caja/pin-venta.core.js'
 import { errorDelPuesto, faltaColumnaDeposito, puestoDe } from '../lib/caja/puesto.core.js'
 import { ANTES_MANUAL_MS, AVISO_SIN_PAGO_MS, COMPETIDORAS_MS, RECIENTES_CAJA, RECIENTES_SUMAR, diasDelCruce, intentoDeCruce, sumarIntento } from '../lib/caja/cruce.core.js'
@@ -447,6 +448,20 @@ export default async function handler(req, res) {
     return res.status(200).json({ gift: { fin: enmascarado(codigo), estado: estadoGift(data, fechaLocal(new Date())), saldo: Number(data.saldo) || 0, vence: data.vence_en }, producto })
   }
 
+  /** «Pendiente de exhibición» (Bruno, 26-dic): `api/_caja-exhibicion.js`. */
+  const responderExhibicion = async () => {
+    const r = await exhibicion({
+      accion, metodo: req.method, sb, store, puesto, q: req.query, b: req.body || {}, quien: perfil.name || null,
+      deps: {
+        porCodigo: (codigo) => variantesDelCodigo(sb, marca, codigo),
+        porNombre: async (palabras) => (await variantesDelNombre(sb, marca, palabras)).grupos,
+        exactas: (ids) => variantesDeProductos(sb, marca, ids),
+        stockLocal: (variantes) => stockLocalDelLibro(store, 'zattia', variantes),
+      },
+    })
+    return res.status(r.status).json(r.body)
+  }
+
   const enviar = async (fila) => {
     const out = await mandar(fila)
     const limpia = out.venta ? sinPayload(out.venta) : out.venta
@@ -540,6 +555,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    if (accion.startsWith('exhibicion')) return await responderExhibicion()
     if (req.method === 'GET') {
       if (accion === 'config') {
         // El logo del ticket va aparte y tolerante: sin la columna (falta `sql/migrate-caja-logo.sql`)
@@ -1552,6 +1568,7 @@ export default async function handler(req, res) {
         // La base revisa la tarjeta en la misma transacción (saldo, vencimiento, estado): ⛔ quedó nada guardado.
         if (ins.error && errorDeGift(ins.error)) return res.status(409).json({ error: errorDeGift(ins.error), gift: true })
         if (ins.error) throw new Error(ins.error.message)
+        await anotarExhibidos(sb, [ins.data])
         // El canje de bikinis (2-dic): con la venta guardada, el canje queda entregado. Si ⛔ se pudo, la venta sigue y se avisa.
         const entregarCanje = async (numero) => {
           if (!(publicidad && publicidad.canjeId)) return null
@@ -1617,6 +1634,7 @@ export default async function handler(req, res) {
         if (ins.error && ins.error.code === '23505') return res.status(409).json({ error: 'La venta ya se está mandando. Mirá Pendientes en unos segundos.' })
         if (ins.error && turnoCerrado(ins.error)) return res.status(409).json({ error: 'La caja se cerró mientras se cobraba: la venta NO se guardó. Abrí la caja y cobrala de nuevo.', sinTurno: true })
         if (ins.error) throw new Error(ins.error.message)
+        await anotarExhibidos(sb, ins.data)
         return respuesta(await enviarJuntas(filas.map((f) => ins.data.find((x) => x.id === f.id))))
       }
 
@@ -2051,6 +2069,18 @@ async function variantesDelCodigo(sb, marca, codigo) {
     if (data && data.length) return agrupar(data, marca)
   }
   return []
+}
+
+/** Todas las variantes de varios productos. De a 40: PostgREST corta en 1.000 filas sin avisar. */
+async function variantesDeProductos(sb, marca, ids) {
+  const COLS = 'product_id, product_name, size_id, size_name, sku, barcode, available_quantity, store_name'
+  const filas = []
+  for (let i = 0; i < ids.length; i += 40) {
+    const { data, error } = await sb.from('inventario').select(COLS).in('product_id', ids.slice(i, i + 40)).limit(1000)
+    if (error) throw new Error(error.message)
+    filas.push(...(data || []))
+  }
+  return agrupar(filas, marca)
 }
 
 async function variantesExactas(sb, marca, productId, sizeId) {
