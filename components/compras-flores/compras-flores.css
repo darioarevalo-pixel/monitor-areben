@@ -77,3 +77,57 @@
 .cf .cf-pie { position: sticky; bottom: 0; z-index: 2; margin: 0 -4px; padding: 10px 4px; background: linear-gradient(transparent, var(--mo-canvas) 22%); }
 /* En el celular el botón fijo de reportar un problema queda abajo a la derecha: ⛔ tapa el de guardar. */
 @media (max-width: 900px) { .cf .cf-pie { padding-right: 60px; } }
+
+/* Compra sugerida: un renglón por producto, para mirar rápido en la calle. */
+.cf .cf-cero { color: var(--mo-danger-ink); font-weight: 700; }
+.cf .cf-aviso { color: var(--mo-warning-ink); }
+.cf .cf-nivel { color: var(--mo-success-ink); font-weight: 600; font-style: normal; }
+.cf i.cf-nivel { font-size: 12px; white-space: nowrap; }
+.cf .cf-nota { display: block; font-size: 13px; line-height: 1.35; white-space: normal; }
+.cf .cf-chapas { display: flex; flex-wrap: wrap; gap: 6px; }
+.cf .cf-chapas:empty { display: none; }
+.cf button.cf-sugerida { background: var(--mo-brand-bg); border-color: var(--mo-brand-border); }
+.cf .cf-resumen b { display: block; font-size: 20px; }
+.cf .cf-saltos { position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; overflow-x: auto; padding: 6px 0; background: var(--mo-canvas); }
+.cf .cf-saltos > * { flex: none; }
+.cf .cf-lista { scroll-margin-top: 56px; }
+.cf .cf-lista > h2 { margin: 4px 0 8px; }
+.cf .cf-lista > .mo-card { padding: 0 12px; }
+.cf .cf-sug { border-top: 1px solid var(--mo-line); padding: 6px 0; }
+.cf .cf-sug:first-child { border-top: 0; }
+.cf .cf-va { margin: 0 -12px; padding: 6px 12px; background: var(--mo-brand-bg); }
+.cf .cf-apagado .cf-foto { filter: grayscale(1); opacity: .6; }
+.cf .cf-mini { flex: 0 0 42px; width: 42px; }
+.cf .cf-mini .cf-foto { border-radius: 7px; font-size: 11px; }
+.cf button.cf-mini { padding: 0; border: 0; background: none; }
+.cf button.cf-abre { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; text-align: left; white-space: normal; font-size: 15px; font-weight: 400; }
+.cf .cf-cuanto { display: grid; justify-items: end; font-size: 12px; color: var(--mo-mut); white-space: nowrap; }
+.cf .cf-cuanto b { font-size: 18px; line-height: 1.2; color: var(--mo-ink); }
+.cf .cf-cuanto.cf-nivel, .cf .cf-cuanto.cf-nivel b { color: var(--mo-brand); }
+.cf .cf-detalle { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 8px 0 12px; }
+.cf .cf-cuatro-datos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: 13px; color: var(--mo-mut); }
+.cf .cf-cuatro-datos b { display: block; font-size: 19px; line-height: 1.2; }
+.cf .cf-cuatro-datos b:not(.cf-cero) { color: var(--mo-ink); }
+.cf .cf-detalle dl { font-size: 14px; gap: 4px 16px; }
+.cf .cf-detalle .mo-btn { white-space: normal; line-height: 1.2; }
+.cf button.cf-opcion { height: auto; min-height: 48px; padding: 6px; display: grid; justify-items: center; font-size: 13px; font-weight: 500; }
+.cf .cf-opcion b { font-size: 16px; }
+.cf button.cf-opcion[aria-pressed='true'] { background: var(--mo-brand-bg); border-color: var(--mo-brand-solid); color: var(--mo-brand); }
+.cf .cf-pasos { display: inline-flex; align-items: center; }
+.cf .cf-pasos b { width: 34px; text-align: center; font-size: 18px; }
+.cf .cf-pasos button { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+.cf .cf-calculo, .cf .cf-contesto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; border: 1px solid var(--mo-line); border-radius: var(--mo-r-lg); background: var(--mo-bg2); overflow-x: auto; }
+.cf .cf-calculo ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--mo-ink2); }
+.cf .cf-curva { display: flex; margin: 4px 0 12px; }
+.cf .cf-curva span { flex: 1; font-size: 13px; color: var(--mo-mut); }
+.cf .cf-curva b { display: block; font-size: 18px; color: var(--mo-ink); }
+.cf .cf-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0; border-top: 1px solid var(--mo-line); }
+.cf button.cf-x { width: 36px; height: 44px; padding: 0; border: 0; background: none; font-size: 22px; color: var(--mo-mut); }
+.cf .cf-resumen.cf-tres { grid-template-columns: 1.5fr 1fr 1fr; }
+.cf .cf-resumen b { white-space: nowrap; }
+.cf :is(.cf-detalle, .cf-item, .cf-reparto) :is(th, td) { padding: 6px 4px; }
+.cf :is(.cf-detalle, .cf-item, .cf-reparto) :is(th, td):first-child { padding-left: 0; overflow-wrap: anywhere; }
+.cf :is(.cf-detalle, .cf-item, .cf-reparto) th { white-space: normal; background: none; }
+.cf :is(.cf-detalle, .cf-reparto) > table :is(th, td):last-child { text-align: right; padding-right: 0; }
+.cf .cf-calculo { background: var(--mo-bg); }
+.cf .cf-calculo table { font-size: 13px; }

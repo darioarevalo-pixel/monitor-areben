@@ -2,9 +2,11 @@
 //
 //   GET  ?recurso=compras-flores&store=zattia&action=compras       → las compras cargadas
 //   GET  ?recurso=compras-flores&store=zattia&action=proveedores   → los proveedores, con sus productos, ventas y stock
+//   GET  ?recurso=compras-flores&store=zattia&action=sugerida      → Compra sugerida: cuánto vende cada variante, y lo que contestó el proveedor
 //   POST ?recurso=compras-flores  { action: 'compra.guardar', compra }        → alta o edición, por id
 //   POST ?recurso=compras-flores  { action: 'compra.eliminar', id }
 //   POST ?recurso=compras-flores  { action: 'proveedor.crear', proveedor: { id, nombre, whatsapp } }
+//   POST ?recurso=compras-flores  { action: 'respuesta.guardar', respuesta }  → «Proveedor sin stock» · «Discontinuado» · volver a sugerir
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js`.
 //
@@ -17,6 +19,8 @@ import { exigirUsuario } from './_auth.js'
 import { conMotor } from './_motor-pg.js'
 import { rolesGuardadosDeMarcas } from './_erp-permisos-rol.js'
 import { cfgDelMonitor } from './_recepciones-base.js'
+import { leerRitmos } from './_compra-sugerida.js'
+import { errorDeRespuesta } from '../lib/compra-sugerida/core.core.js'
 import { esAdmin, puedeErp, puedeVerAlguna } from '../lib/permisos.core.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import {
@@ -28,8 +32,11 @@ const LLAVE = ['compras-flores']
 const MARCAS = ['zattia']
 const TABLA = 'compra_flores'
 const COLUMNAS = 'id, marca, proveedor, proveedor_erp_id, proveedor_local_id, fecha, total, pagos, factura_modo, factura_valor, factura_estado, factura_para, fotos, facturas, capturas, productos'
+const RESPUESTAS = 'compra_flores_respuesta'
+const COLUMNAS_RESPUESTA = 'id, producto_id, variante, respuesta, fecha, compra_id, creado_en'
 const TOPE_FOTOS = 40
 const TOPE_PRODUCTOS = 300
+const TOPE_VARIANTES = 60
 
 function sb() {
   const cfg = cfgDelMonitor()
@@ -99,6 +106,46 @@ async function leerProveedores(marca, perfil) {
   }
 }
 
+/** Compra sugerida. El costo, con la misma regla que en la lista: sin el permiso ⛔ se lee. */
+async function leerSugerida(marca, perfil) {
+  const guardados = esAdmin(perfil) ? undefined : await rolesGuardadosDeMarcas([marca], { conMotor })
+  const costos = puedeErp(perfil, marca, 'costos', undefined, guardados)
+  const [erp, respuestas] = await Promise.all([
+    conMotor(marca, 'La compra sugerida', async (pg) => {
+      const ritmos = await leerRitmos(pg, hoyEnArgentina())
+      if (!costos) return { ritmos }
+      const costo = new Map((await pg.query('select product_id::text as producto, costo from costo_vigente')).rows.map((c) => [c.producto, Number(c.costo)]))
+      return { ritmos: Object.fromEntries(Object.entries(ritmos).map(([p, l]) => [p, l.map((g) => ({ ...g, costo: costo.get(g.id) ?? null }))])) }
+    }),
+    leerTodo(sb(), RESPUESTAS, (t) => t.select(COLUMNAS_RESPUESTA).eq('marca', marca).order('creado_en').order('id')),
+  ])
+  if (erp.status) return erp
+  return { ritmos: erp.ritmos, respuestas }
+}
+
+/** Sólo suma filas: la misma respuesta mandada dos veces (un reintento) es una. */
+async function guardarRespuesta(marca, r, quien) {
+  const fila = {
+    id: texto(r?.id, 60), marca, proveedor: texto(r?.proveedor, 120), proveedor_erp_id: texto(r?.proveedor_erp_id, 40),
+    proveedor_local_id: texto(r?.proveedor_local_id, 60), producto_id: texto(r?.producto_id, 40), producto: texto(r?.producto) || '',
+    variante: texto(r?.variante, 60), respuesta: r?.respuesta, fecha: r?.fecha, compra_id: texto(r?.compra_id, 60), creado_por: quien,
+  }
+  if (!fila.id) return { status: 400, error: 'Falta el id de la respuesta.' }
+  const motivo = errorDeRespuesta(fila)
+  if (motivo) return { status: 400, error: motivo }
+  const { error } = await sb().from(RESPUESTAS).insert(fila)
+  if (error && error.code !== '23505') throw error
+  return { ok: true, id: fila.id }
+}
+
+/** Cuántas de cada variante. Lo que ⛔ es un número mayor a cero ⛔ entra; sin ninguna, el producto queda sólo marcado. */
+function cantidadesDe(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null
+  const l = Object.entries(x).slice(0, TOPE_VARIANTES).map(([n, u]) => [String(n).trim().slice(0, 60), Math.round(Number(u))])
+    .filter(([n, u]) => n && u > 0 && u <= 9999)
+  return l.length ? Object.fromEntries(l) : null
+}
+
 async function guardarCompra(marca, crudo, quien) {
   const c = {
     id: texto(crudo?.id, 60),
@@ -117,7 +164,10 @@ async function guardarCompra(marca, crudo, quien) {
     facturas: urls(crudo?.facturas),
     capturas: urls(crudo?.capturas),
     productos: (Array.isArray(crudo?.productos) ? crudo.productos : []).slice(0, TOPE_PRODUCTOS)
-      .map((p) => ({ id: texto(p?.id, 40), nombre: texto(p?.nombre) || '', foto: texto(p?.foto, 600) })).filter((p) => p.id),
+      .map((p) => {
+        const cantidades = cantidadesDe(p?.cantidades)
+        return { id: texto(p?.id, 40), nombre: texto(p?.nombre) || '', foto: texto(p?.foto, 600), ...(cantidades ? { cantidades } : {}), ...(p?.nuevo ? { nuevo: true } : {}) }
+      }).filter((p) => p.id),
   }
   if (!c.id) return { status: 400, error: 'Falta el id de la compra.' }
   const motivo = errorDeCompra(c)
@@ -175,6 +225,7 @@ export default async function handler(req, res) {
   const contestar = (r) => (r.status ? res.status(r.status).json({ ok: false, error: r.error }) : res.status(200).json({ ok: true, ...r }))
   try {
     if (req.method === 'GET') {
+      if (req.query.action === 'sugerida') return contestar(await leerSugerida(marca, perfil))
       if (req.query.action === 'proveedores') return contestar(await leerProveedores(marca, perfil))
       if (req.query.action === 'compras') {
         return contestar({ compras: await leerTodo(sb(), TABLA, (t) => t.select(COLUMNAS).eq('marca', marca).order('fecha', { ascending: false }).order('id', { ascending: false })) })
@@ -192,6 +243,7 @@ export default async function handler(req, res) {
       if (error) throw error
       return contestar({ id })
     }
+    if (body.action === 'respuesta.guardar') return contestar(await guardarRespuesta(marca, body.respuesta, quien))
     if (body.action === 'proveedor.crear') return contestar(await crearProveedor(body.proveedor, quien))
     return res.status(400).json({ ok: false, error: 'Acción inválida.' })
   } catch (e) {

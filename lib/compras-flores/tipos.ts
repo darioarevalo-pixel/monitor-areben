@@ -4,7 +4,15 @@ export type ModoFactura = 'pesos' | 'porcentaje'
 export type EstadoFactura = 'entregada' | 'pendiente' | 'sin'
 
 /** Lo que se marcó como comprado, con su nombre y su foto de ese día: el producto puede salir del catálogo. */
-export type ProductoMarcado = { id: string; nombre: string; foto: string | null }
+export type ProductoMarcado = {
+  id: string; nombre: string; foto: string | null
+  /** Cuántas de cada variante: sólo si salió de Compra sugerida o de Repartir por variante. */
+  cantidades?: Record<string, number>
+  /** Un modelo que todavía ⛔ está en el ERP. */
+  nuevo?: boolean
+  /** El de un modelo nuevo, escrito en el celular. ⛔ Se guarda en el servidor. */
+  costo?: number | null
+}
 
 export type Compra = {
   id: string

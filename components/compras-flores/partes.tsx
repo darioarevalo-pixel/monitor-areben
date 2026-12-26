@@ -6,7 +6,8 @@ import { Badge, Lightbox, useToast } from '@/components/ui'
 import { achicarADataUrl } from '@/lib/imagenes'
 import { thumbTN } from '@/lib/tncat/thumb'
 import { hoyEnArgentina, vencimientoDe } from '@/lib/compras-flores/core'
-import type { Compra, ProductoDeProveedor, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
+import { unidadesDe } from '@/lib/compra-sugerida/lista'
+import type { Compra, ProductoMarcado, ProductoDeProveedor, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
 
 export const vendidas = (p: ProveedorDeCompra | null) => (p?.productos.length ? `${p.v30} vendidas en 30 días` : 'Sin ventas')
 
@@ -48,6 +49,24 @@ export function Producto({ p, onAbrir, marcado, onMarcar }: { p: ProductoDeProve
           <i>✓</i>
         </button>
       )}
+    </div>
+  )
+}
+
+/** Un producto de una compra, con cuántas de cada variante. */
+export function ConCantidades({ p, onSacar, children }: { p: ProductoMarcado; onSacar?: () => void; children?: React.ReactNode }) {
+  return (
+    <div className="cf-item">
+      <div className="cf-fila">
+        <span className="cf-mini"><Foto src={p.foto} alt={p.nombre} ancho={160} /></span>
+        <div className="cf-crece">
+          <strong>{p.nombre}</strong>
+          {!children && <div className="cf-mut cf-num">{Object.entries(p.cantidades ?? {}).map(([n, u]) => `${n} ${u}`).join(' · ')}</div>}
+        </div>
+        <b className="cf-num">{unidadesDe(p)} u.</b>
+        {onSacar && <button type="button" className="cf-x" style={{ height: 44 }} aria-label={`Sacar ${p.nombre} de la compra`} onClick={onSacar}>×</button>}
+      </div>
+      {children}
     </div>
   )
 }

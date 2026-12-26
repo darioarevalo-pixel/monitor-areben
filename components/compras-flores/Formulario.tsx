@@ -4,8 +4,9 @@
 import { useState } from 'react'
 import { Badge, Button, Input, Notice } from '@/components/ui'
 import { cambiarModo, hoyEnArgentina, masDias, MEDIOS, montoFactura, pesos, porcentajeFactura, repartirPago } from '@/lib/compras-flores/core'
+import { unidadesDe } from '@/lib/compra-sugerida/lista'
 import type { Compra, Medio, ProductoDeProveedor, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
-import { CargarFotos, Producto, vendidas } from './partes'
+import { CargarFotos, ConCantidades, Producto, vendidas } from './partes'
 
 /** Cuántos productos se ofrecen en la tira: los más vendidos. El resto, en «Ver productos». */
 const EN_LA_TIRA = 12
@@ -24,10 +25,13 @@ type Props = {
   onAbrirProducto: (p: ProductoDeProveedor) => void
   onVerProductos: () => void
   onCambiarProveedor: () => void
+  /** Sólo si el proveedor tiene Compra sugerida. */
+  onSugerida?: () => void
+  onRepartir?: () => void
   onGuardar: () => void
 }
 
-export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar, onAbrirProducto, onVerProductos, onCambiarProveedor, onGuardar }: Props) {
+export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar, onAbrirProducto, onVerProductos, onCambiarProveedor, onSugerida, onRepartir, onGuardar }: Props) {
   const hoy = hoyEnArgentina()
   // El porcentaje se escribe con coma: mientras se tipea manda el texto, ⛔ el número.
   const [texto, setTexto] = useState<string | null>(null)
@@ -35,6 +39,7 @@ export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar
   const enPesos = f.factura_modo === 'pesos'
   const marcados = new Set(f.productos.map((p) => p.id))
   const suyos = proveedor?.productos ?? []
+  const conCantidades = f.productos.filter((p) => unidadesDe(p) > 0)
   const tira = suyos.filter((p, i) => i < EN_LA_TIRA || marcados.has(p.id))
 
   function tocarMedio(medio: Medio) {
@@ -69,16 +74,21 @@ export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar
           </div>
           <Button variant="outline" onClick={onCambiarProveedor}>Cambiar proveedor</Button>
         </div>
-        {suyos.length > 0 && (
+        <div className="cf-pila" style={{ gap: 8, marginTop: 12 }}>
+          {onSugerida && <Button variant="outline" fullWidth onClick={onSugerida}>Compra sugerida</Button>}
+          {onRepartir && <Button variant="outline" fullWidth onClick={onRepartir}>Repartir por variante</Button>}
+        </div>
+        {(suyos.length > 0 || f.productos.length > 0) && (
           <>
             <div className="cf-fila" style={{ margin: '16px 0 10px' }}>
               <strong className="cf-crece">Productos comprados</strong>
               {marcados.size > 0 && <Badge tone="brand">{marcados.size}</Badge>}
             </div>
-            <div className="cf-tira">
+            {conCantidades.map((p) => <ConCantidades key={p.id} p={p} onSacar={() => poner({ productos: f.productos.filter((x) => x.id !== p.id) })} />)}
+            {!conCantidades.length && <div className="cf-tira">
               {tira.map((p) => <Producto key={p.id} p={p} marcado={marcados.has(p.id)} onMarcar={() => onMarcar(p)} onAbrir={() => onAbrirProducto(p)} />)}
-            </div>
-            <Button variant="outline" fullWidth style={{ marginTop: 10 }} onClick={onVerProductos}>Ver productos</Button>
+            </div>}
+            {suyos.length > 0 && <Button variant="outline" fullWidth style={{ marginTop: 10 }} onClick={onVerProductos}>Ver productos</Button>}
           </>
         )}
       </div>
