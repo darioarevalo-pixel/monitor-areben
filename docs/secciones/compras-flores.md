@@ -48,6 +48,10 @@ Qué y cuánto pedirle a cada proveedor. Maqueta aprobada por Bruno el 25-dic-20
   variante es sólo para un modelo nuevo o un proveedor nuevo.
 - 🔑 Sin ventas en 30 días ⛔ se sugiere, salvo el ganador agotado.
 - 🔑 El súper ganador se elige entre 35 y 45 días: Bruno teme que el proveedor se quede sin stock.
+- 🔑 **Las reglas de cada proveedor se editan en su ficha** (Reglas de compra: con o sin cantidad, repone siempre, curva,
+  mínimo, variantes nuevas, no se pide), sólo admin y con señal: el ritmo se calcula de nuevo en el servidor. Tabla
+  `compra_flores_reglas`, sólo suma filas y manda la última; van por el id del ERP. Sin nada guardado valen las `INICIALES`
+  de `reglas.core.js`: cambiarlas ahí ⛔ mueve al que ya guardó.
 - 🔑 Una **semana fuerte** (Navidad) y un día cerrado se agregan en `reglas.core.js`. Sin agregarla, sus ventas cuentan como
   demanda de todos los días y todo parece ganador.
 - 🔑 Lo que contestó el proveedor **sólo suma filas**. «Proveedor sin stock» se cae solo cuando esa variante vuelve a entrar;
@@ -58,10 +62,10 @@ Qué y cuánto pedirle a cada proveedor. Maqueta aprobada por Bruno el 25-dic-20
 
 ## Pendiente
 
-- ¿? Dónde quedan las reglas por proveedor: hoy en `reglas.core.js`, y cambiarlas es publicar. Propuesta: en la base, editables en la ficha del proveedor.
+- Lo que ⛔ se pide a ningún proveedor, la curva general y las semanas fuertes siguen en `reglas.core.js`.
 - Palabras de Compra sugerida a confirmar con Darío: Compra sugerida · Días a cubrir · Poco stock · No se sugieren · Llevar ·
   Sugerido · Faltan · Proveedor sin stock · Discontinuado · Volver a sugerir · Compradas / Ingresadas · Lanzamiento · Último
-  reingreso · Súper ganador · Repartir por variante · Variante nueva · Curva general.
+  reingreso · Súper ganador · Repartir por variante · Variante nueva · Curva general · Reglas de compra · Repone siempre · No se pide · Desactivada.
 
 - Ningún proveedor tenía WhatsApp cargado al 25-dic (0 de 46 en el PRM): sin número, WhatsApp deja elegir el contacto.
 - Palabras a confirmar con Darío: Reclamar · Factura entregada / pendiente · Productos comprados · Captura del WhatsApp ·

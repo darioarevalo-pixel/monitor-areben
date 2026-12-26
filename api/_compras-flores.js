@@ -7,6 +7,7 @@
 //   POST ?recurso=compras-flores  { action: 'compra.eliminar', id }
 //   POST ?recurso=compras-flores  { action: 'proveedor.crear', proveedor: { id, nombre, whatsapp } }
 //   POST ?recurso=compras-flores  { action: 'respuesta.guardar', respuesta }  → «Proveedor sin stock» · «Discontinuado» · volver a sugerir
+//   POST ?recurso=compras-flores  { action: 'reglas.guardar', id, proveedor_erp_id, proveedor, reglas }  → las del proveedor. Sólo admin
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js`.
 //
@@ -20,7 +21,7 @@ import { conMotor } from './_motor-pg.js'
 import { rolesGuardadosDeMarcas } from './_erp-permisos-rol.js'
 import { cfgDelMonitor } from './_recepciones-base.js'
 import { leerRitmos } from './_compra-sugerida.js'
-import { errorDeRespuesta } from '../lib/compra-sugerida/core.core.js'
+import { errorDeReglas, errorDeRespuesta, limpiarReglas } from '../lib/compra-sugerida/core.core.js'
 import { esAdmin, puedeErp, puedeVerAlguna } from '../lib/permisos.core.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import {
@@ -33,6 +34,7 @@ const MARCAS = ['zattia']
 const TABLA = 'compra_flores'
 const COLUMNAS = 'id, marca, proveedor, proveedor_erp_id, proveedor_local_id, fecha, total, pagos, factura_modo, factura_valor, factura_estado, factura_para, fotos, facturas, capturas, productos'
 const RESPUESTAS = 'compra_flores_respuesta'
+const REGLAS = 'compra_flores_reglas'
 const COLUMNAS_RESPUESTA = 'id, producto_id, variante, respuesta, fecha, compra_id, creado_en'
 const TOPE_FOTOS = 40
 const TOPE_PRODUCTOS = 300
@@ -110,17 +112,20 @@ async function leerProveedores(marca, perfil) {
 async function leerSugerida(marca, perfil) {
   const guardados = esAdmin(perfil) ? undefined : await rolesGuardadosDeMarcas([marca], { conMotor })
   const costos = puedeErp(perfil, marca, 'costos', undefined, guardados)
+  const guardadas = leerTodo(sb(), REGLAS, (t) => t.select('proveedor_erp_id, proveedor, reglas, creado_en').eq('marca', marca).order('creado_en').order('id'))
   const [erp, respuestas] = await Promise.all([
     conMotor(marca, 'La compra sugerida', async (pg) => {
-      const ritmos = await leerRitmos(pg, hoyEnArgentina())
-      if (!costos) return { ritmos }
+      const { ritmos, reglas } = await leerRitmos(pg, hoyEnArgentina(), guardadas)
+      if (!costos) return { ritmos, reglas }
       const costo = new Map((await pg.query('select product_id::text as producto, costo from costo_vigente')).rows.map((c) => [c.producto, Number(c.costo)]))
-      return { ritmos: Object.fromEntries(Object.entries(ritmos).map(([p, l]) => [p, l.map((g) => ({ ...g, costo: costo.get(g.id) ?? null }))])) }
+      return { reglas, ritmos: Object.fromEntries(Object.entries(ritmos).map(([p, l]) => [p, l.map((g) => ({ ...g, costo: costo.get(g.id) ?? null }))])) }
     }),
     leerTodo(sb(), RESPUESTAS, (t) => t.select(COLUMNAS_RESPUESTA).eq('marca', marca).order('creado_en').order('id')),
+    // Si falla, falla acá: adentro se espera recién al final.
+    guardadas,
   ])
   if (erp.status) return erp
-  return { ritmos: erp.ritmos, respuestas }
+  return { ritmos: erp.ritmos, reglas: erp.reglas, respuestas }
 }
 
 /** Sólo suma filas: la misma respuesta mandada dos veces (un reintento) es una. */
@@ -134,6 +139,18 @@ async function guardarRespuesta(marca, r, quien) {
   const motivo = errorDeRespuesta(fila)
   if (motivo) return { status: 400, error: motivo }
   const { error } = await sb().from(RESPUESTAS).insert(fila)
+  if (error && error.code !== '23505') throw error
+  return { ok: true, id: fila.id }
+}
+
+/** Las reglas de un proveedor. Cambian lo que se compra: sólo admin. Suma una fila; manda la última. */
+async function guardarReglas(marca, body, perfil) {
+  if (!esAdmin(perfil)) return { status: 403, error: 'Sin permiso.' }
+  const fila = { id: texto(body.id, 60), marca, proveedor_erp_id: texto(body.proveedor_erp_id, 40), proveedor: texto(body.proveedor, 120), reglas: limpiarReglas(body.reglas), creado_por: perfil.name || null }
+  if (!fila.id || !fila.proveedor_erp_id || !fila.proveedor) return { status: 400, error: 'Falta el proveedor.' }
+  const motivo = errorDeReglas(fila.reglas)
+  if (motivo) return { status: 400, error: motivo }
+  const { error } = await sb().from(REGLAS).insert(fila)
   if (error && error.code !== '23505') throw error
   return { ok: true, id: fila.id }
 }
@@ -244,6 +261,7 @@ export default async function handler(req, res) {
       return contestar({ id })
     }
     if (body.action === 'respuesta.guardar') return contestar(await guardarRespuesta(marca, body.respuesta, quien))
+    if (body.action === 'reglas.guardar') return contestar(await guardarReglas(marca, body, perfil))
     if (body.action === 'proveedor.crear') return contestar(await crearProveedor(body.proveedor, quien))
     return res.status(400).json({ ok: false, error: 'Acción inválida.' })
   } catch (e) {

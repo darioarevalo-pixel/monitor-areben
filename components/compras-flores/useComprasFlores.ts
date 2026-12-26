@@ -8,9 +8,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { almacenActivo } from '@/lib/almacen'
-import { crearProveedor, eliminarCompra, guardarRespuesta, leerCompras, leerProveedores, leerSugerida, subirCompra } from '@/lib/compras-flores/cliente'
+import { crearProveedor, eliminarCompra, guardarReglas, guardarRespuesta, leerCompras, leerProveedores, leerSugerida, subirCompra } from '@/lib/compras-flores/cliente'
 import { conLoDelCelular, encolar, leerCola, sacarDeCola, vaciarCola, type EnCola, type ProveedorNuevo, type Subidores } from '@/lib/compras-flores/cola'
-import type { DatosSugerida, RespuestaNueva } from '@/lib/compra-sugerida/tipos'
+import { nuevoId } from '@/lib/prm/core'
+import type { DatosSugerida, Reglas, RespuestaNueva } from '@/lib/compra-sugerida/tipos'
 import type { Compra, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
 import { borrarDeBlob } from '@/lib/imagenes'
 
@@ -124,6 +125,12 @@ export function useComprasFlores(persona: string) {
     void subir()
   }, [subir])
 
+  /** Pide señal: el ritmo se calcula de nuevo en el servidor. Tira con el motivo si ⛔ se guardó. */
+  const cambiarReglas = useCallback(async (p: { erp_id: string; nombre: string }, reglas: Reglas) => {
+    try { await guardarReglas(MARCA, { id: nuevoId('rg'), proveedor_erp_id: p.erp_id, proveedor: p.nombre, reglas }) } catch (e) { throw new Error(mensaje(e)) }
+    try { anotar({ sugerida: await leerSugerida(MARCA) }) } catch (e) { setError(mensaje(e)) }
+  }, [anotar])
+
   const eliminar = useCallback(async (c: Compra) => {
     // Primero termina lo que se esté subiendo: si no, la compra volvería a aparecer.
     await vaciarCola(subidores)
@@ -152,7 +159,7 @@ export function useComprasFlores(persona: string) {
   /** Por compra sin subir: `''` si espera señal, o por qué la rechazó el servidor. */
   const sinSubir = useMemo(() => new Map(cola.flatMap((x) => (x.tipo === 'compra' ? [[x.compra.id, x.error ?? ''] as const] : []))), [cola])
 
-  return { compras: todas, proveedores: lista, sinSubir, ritmos: sugerida?.ritmos ?? null, respuestas, cargando: compras === null && !error, sinProveedores: proveedores === null, error, recargar, guardar, guardarProveedor, responder, eliminar }
+  return { compras: todas, proveedores: lista, sinSubir, ritmos: sugerida?.ritmos ?? null, reglas: sugerida?.reglas, respuestas, cargando: compras === null && !error, sinProveedores: proveedores === null, error, recargar, guardar, guardarProveedor, responder, cambiarReglas, eliminar }
 }
 
 export type DatosDeFlores = ReturnType<typeof useComprasFlores>

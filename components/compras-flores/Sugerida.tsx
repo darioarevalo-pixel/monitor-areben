@@ -4,9 +4,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Lightbox } from '@/components/ui'
 import { diaCorto, pesos } from '@/lib/compras-flores/core'
-import { DIAS_A_CUBRIR, reglasDe, tieneCurvaPropia } from '@/lib/compra-sugerida/core'
+import { DIAS_A_CUBRIR, DIAS_SI_REPONE } from '@/lib/compra-sugerida/core'
 import { deLaLista, LISTAS, resumenDe, type EnLista } from '@/lib/compra-sugerida/lista'
-import type { Lista, PlanDeCompra, Respuesta, VarianteSugerida } from '@/lib/compra-sugerida/tipos'
+import type { Lista, PlanDeCompra, Reglas, Respuesta, VarianteSugerida } from '@/lib/compra-sugerida/tipos'
 import { Foto } from './partes'
 
 type Contesto = Exclude<Respuesta, 'repone'>
@@ -46,14 +46,14 @@ export function Pasos({ n, nombre, onCambiar }: { n: number; nombre: string; onC
   )
 }
 
-function Calculo({ g, proveedor }: { g: EnLista; proveedor: string }) {
+function Calculo({ g, proveedor, reglas }: { g: EnLista; proveedor: string; reglas: Reglas }) {
   const camino = g.variantes.some((v) => v.camino)
   const ultimo = (n: string) => [...g.ingresos].reverse().find((i) => i.variantes[n] > 0)
   const de = { 30: 'Ventas de los últimos 30 días, sólo los días con stock', historia: 'Casi sin stock en los últimos 30 días: todas sus ventas, sólo los días con stock', agotado: 'Sin stock hace rato: ventas de cuando había' }[g.base]
   const notas = [
     de, g.evento && 'Más de la mitad se vendió en evento: cuenta sólo lo vendido a lista', g.oferta > 0 && `${g.oferta} vendidas en oferta, no cuentan`,
-    g.jean ? (tieneCurvaPropia(proveedor) ? `Según la curva de ${proveedor}` : 'Según la curva general') : 'Mínimo 3 por color',
-    ...g.variantes.filter((v) => v.nueva).map((v) => `${v.n}: mínimo 3 por modelo`),
+    g.jean ? (reglas.curva ? `Según la curva de ${proveedor}` : 'Según la curva general') : 'Mínimo 3 por color',
+    ...reglas.nuevas.filter((n) => g.variantes.some((v) => v.nueva && v.n === n.nombre)).map((n) => `${n.nombre}: mínimo ${n.minimo} por modelo`),
   ].filter(Boolean) as string[]
   return (
     <div className="cf-calculo">
@@ -106,10 +106,10 @@ export type Acciones = {
   onContestar: (g: EnLista, respuesta: Respuesta, variantes: (string | null)[]) => void
 }
 
-function Detalle({ g, proveedor, dias, acciones }: { g: EnLista; proveedor: string; dias: number; acciones: Acciones }) {
+function Detalle({ g, proveedor, reglas, dias, acciones }: { g: EnLista; proveedor: string; reglas: Reglas; dias: number; acciones: Acciones }) {
   const [calculo, setCalculo] = useState(false)
   const [que, setQue] = useState<Contesto | null>(null)
-  const sin = !!reglasDe(proveedor)?.sinCantidad
+  const sin = reglas.cantidad === 'sin'
   const tiene = g.lista !== 'proveedor'
   const largos = g.variantes.filter((v) => v.nivel === 'super')
   const dato = (n: number, t: string, rojo = false) => <span><b className={rojo && !n ? 'cf-cero' : undefined}>{n}</b>{t}</span>
@@ -155,7 +155,7 @@ function Detalle({ g, proveedor, dias, acciones }: { g: EnLista; proveedor: stri
       {!sin && (
         <>
           <Button variant="ghost" aria-expanded={calculo} onClick={() => setCalculo(!calculo)}>{calculo ? 'Ocultar cálculo' : `${tiene ? `Sugerido ${g.unidades}` : `Faltan ${g.falta}`} · Ver cálculo`}</Button>
-          {calculo && <Calculo g={g} proveedor={proveedor} />}
+          {calculo && <Calculo g={g} proveedor={proveedor} reglas={reglas} />}
           {que && <Contestar key={que} g={g} que={que} onCerrar={() => setQue(null)} onGuardar={(vs) => { setQue(null); acciones.onContestar(g, que, vs) }} />}
           {tiene ? (
             <>
@@ -172,7 +172,7 @@ function Detalle({ g, proveedor, dias, acciones }: { g: EnLista; proveedor: stri
           )}
         </>
       )}
-      {!sin && dias > (reglasDe(proveedor)?.diasMax ?? dias) && <div className="cf-mut">Repone siempre: hasta {reglasDe(proveedor)?.diasMax} días.</div>}
+      {!sin && reglas.reponeSiempre && dias > DIAS_SI_REPONE && <div className="cf-mut">Repone siempre: hasta {DIAS_SI_REPONE} días.</div>}
     </div>
   )
 }
@@ -204,10 +204,10 @@ function Renglon({ g, k, sin, abierto, onTocar, onFoto, children }: { g: EnLista
   )
 }
 
-export function Sugerida({ proveedor, lista, plan, onDias, acciones }: { proveedor: string; lista: EnLista[]; plan: PlanDeCompra; onDias: (d: number) => void; acciones: Acciones }) {
+export function Sugerida({ proveedor, reglas, lista, plan, onDias, acciones }: { proveedor: string; reglas: Reglas; lista: EnLista[]; plan: PlanDeCompra; onDias: (d: number) => void; acciones: Acciones }) {
   const [abierto, setAbierto] = useState<string | null>(null)
   const [foto, setFoto] = useState<EnLista | null>(null)
-  const sin = !!reglasDe(proveedor)?.sinCantidad
+  const sin = reglas.cantidad === 'sin'
   const r = resumenDe(lista)
   const grupos = useMemo(() => LISTAS.map((l) => ({ ...l, productos: deLaLista(lista, l.key) })).filter((l) => l.productos.length), [lista])
 
@@ -256,7 +256,7 @@ export function Sugerida({ proveedor, lista, plan, onDias, acciones }: { proveed
             {l.productos.map((g) => (
               <Renglon key={g.id} g={g} k={l.key} sin={sin} abierto={abierto === g.id} onFoto={() => setFoto(g)} onTocar={() => { sostener(g.id); setAbierto(abierto === g.id ? null : g.id) }}>
                 {abierto === g.id && (
-                  <Detalle g={g} proveedor={proveedor} dias={plan.dias} acciones={{
+                  <Detalle g={g} proveedor={proveedor} reglas={reglas} dias={plan.dias} acciones={{
                     ...acciones,
                     onLlevar: (x) => { sostener(x.id); if (!x.llevar) setAbierto(null); acciones.onLlevar(x) },
                   }} />

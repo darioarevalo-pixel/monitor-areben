@@ -131,3 +131,5 @@
 .cf :is(.cf-detalle, .cf-reparto) > table :is(th, td):last-child { text-align: right; padding-right: 0; }
 .cf .cf-calculo { background: var(--mo-bg); }
 .cf .cf-calculo table { font-size: 13px; }
+.cf .cf-nueva { padding-bottom: 12px; border-bottom: 1px solid var(--mo-line); }
+.cf .cf-pie .mo-notice { margin-bottom: 8px; }
