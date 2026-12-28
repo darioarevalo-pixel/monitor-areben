@@ -5,17 +5,22 @@ import reloj from '../api/_erp-mayorista-vencer.js'
 
 const ar = (s: string) => new Date(`${s}:00-03:00`)
 // 28-dic-2026 es lunes; 1-ene-2027, viernes.
-describe('48 horas sin sábado ni domingo', () => {
+describe('48 horas sin sábado, domingo ni feriados', () => {
   it.each([
     ['lunes a la mañana', '2026-12-28T10:00', '2026-12-30T10:00'],
-    ['miércoles a última hora', '2026-12-30T23:59', '2027-01-01T23:59'],
-    ['jueves ⇒ lunes', '2026-12-31T15:00', '2027-01-04T15:00'],
-    ['viernes a última hora ⇒ martes', '2027-01-01T22:00', '2027-01-05T22:00'],
+    ['miércoles antes de Año Nuevo ⇒ lunes', '2026-12-30T17:00', '2027-01-04T17:00'],
+    ['jueves a última hora, viernes feriado ⇒ martes', '2026-12-31T23:59', '2027-01-05T23:59'],
+    ['Navidad (viernes 2026)', '2026-12-24T10:00', '2026-12-29T10:00'],
+    ['Semana Santa: jueves y viernes', '2027-03-24T12:00', '2027-03-31T00:00'],
+    ['un feriado que se corre al lunes (Güemes)', '2027-06-18T10:00', '2027-06-23T10:00'],
+    ['miércoles a última hora', '2027-01-13T23:59', '2027-01-15T23:59'],
+    ['jueves ⇒ lunes', '2027-01-14T15:00', '2027-01-18T15:00'],
+    ['viernes a última hora ⇒ martes', '2027-01-15T22:00', '2027-01-19T22:00'],
     ['sábado ⇒ arranca el lunes a las 0', '2027-01-02T11:00', '2027-01-06T00:00'],
     ['domingo a la noche, igual', '2027-01-03T23:30', '2027-01-06T00:00'],
   ])('%s', (_n, desde, hasta) => expect(sumarHorasHabiles(ar(desde), 48).toISOString()).toBe(ar(hasta).toISOString()))
   it('el día es el argentino, ⛔ el de Londres: viernes 22 h todavía es viernes', () => {
-    expect(sumarHorasHabiles(ar('2027-01-01T22:00'), 2).toISOString()).toBe(ar('2027-01-02T00:00').toISOString())
+    expect(sumarHorasHabiles(ar('2027-01-15T22:00'), 2).toISOString()).toBe(ar('2027-01-16T00:00').toISOString())
   })
 })
 
@@ -40,7 +45,7 @@ describe('qué toca', () => {
   })
   it('si el aviso salió tarde, vence más tarde', () => {
     expect(fijarVencimiento(ar('2026-12-28T10:00'), ar('2026-12-29T10:25')).toISOString()).toBe(ar('2026-12-30T10:00').toISOString())
-    expect(fijarVencimiento(ar('2026-12-28T10:00'), ar('2027-01-01T12:00')).toISOString()).toBe(ar('2027-01-04T08:00').toISOString())
+    expect(fijarVencimiento(ar('2026-12-28T10:00'), ar('2027-01-15T12:00')).toISOString()).toBe(ar('2027-01-18T08:00').toISOString())
   })
 })
 
