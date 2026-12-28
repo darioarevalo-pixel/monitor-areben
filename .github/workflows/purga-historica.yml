@@ -62,6 +62,8 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      # 🔴 Lo borrado se respalda en un bucket PRIVADO, tanda por tanda y antes de borrar
+      # (scripts/lib/respaldo-privado.mjs). ⛔ Subirlo como artefacto: el repo es público.
       - name: Purga histórica
         env:
           SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
@@ -84,15 +86,3 @@ jobs:
             ${{ inputs.hasta && format('--hasta={0}', inputs.hasta) || '' }} \
             --tope=${{ inputs.tope }} \
             --aplicar=${{ inputs.aplicar }}
-
-      # Lo borrado ya no existe en Gestión Nube: este archivo es la única vuelta atrás.
-      # Se guarda 90 días. `if: always()` para que quede incluso si la corrida se cae
-      # a mitad de camino, que es justo cuando más se necesita.
-      - name: Guardar el respaldo de lo borrado
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: respaldo-purga-${{ inputs.marca }}
-          path: respaldo-purga-*.jsonl
-          if-no-files-found: ignore
-          retention-days: 90
