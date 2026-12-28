@@ -162,5 +162,44 @@ const red = await bien('guardar', { clave: randomUUID(), clienteId: CLI, lineas:
 assert.equal(red.ficha.pedido.total, 5050)
 assert.equal((await bien('cambiar', { pedidoId: red.ficha.pedido.id, lineas: [L(3, 2)], descuento: 0, entrega: 'Envío', envio: 50, total: 10050 })).ficha.pedido.total, 10050)
 await reglas('con redondeo')
-console.log('✓ mayorista de Stunned, la pantalla')
+// ── La reserva del catálogo que nadie paga: avisa, y al otro día anula (`api/_erp-mayorista-vencer.js`) ──
+const { vencerReservas } = await import('../api/_erp-mayorista-vencer.js')
+const { sumarHorasHabiles } = await import('../lib/erp/reserva-mayorista.core.js')
+await q(`insert into stock_movimiento (linea, product_id, size_id, sku, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta) values ('stunned', 3, 30, 'S3', 'deposito', 20, 'apertura', 't', 'mas3', 'mas3', '2026-10-29', true)`)
+const RECIBIDO = new Date('2026-12-28T13:00:00Z') // lunes 10 h
+const delCatalogo = async (numero, cliente = null) => {
+  const [{ id }] = await q(`insert into pedido_mayorista (empresa_id, marca, clave, numero, origen, total, unidades, lineas, contacto, recibido_en) values ('areben', 'stunned', $1, $2, 'catalogo', 4995, 1, $3::jsonb, '{"nombre":"Ana","telefono":"341"}', $4) returning id::text`,
+    [randomUUID(), numero, JSON.stringify([{ product_id: 3, size_id: 30, cantidad: 1, precio: 4995 }]), RECIBIDO])
+  const r = await entrarPedidoMayorista(db, { pedido_id: id, cliente_id: cliente ?? await fichaSinCliente(db, 'areben'), usuario: 'catálogo' }, cliente ? undefined : { sinCliente: true })
+  assert.equal(r.ok, true, JSON.stringify(r)); return id
+}
+await q(`update pedido_mayorista set anulado_en = now() where numero = 901`) // fuera de esta parte
+const antesDe = await hay(3)
+const SOLO = await delCatalogo(910), PAGA = await delCatalogo(911, otro), PREPARA = await delCatalogo(912, otro), CON_FACTURA = await delCatalogo(913)
+const ventaDe = async (id) => (await q('select venta_id::text v from pedido_mayorista where id = $1', [id]))[0].v
+const VF = await ventaDe(CON_FACTURA)
+let mails = [], mailAnda = true, reloj = 0
+const dv = { ...deps, ahora: () => reloj, facturacion: async (v) => (v === VF ? { entera: { numero: 1 }, partes: 0 } : null), avisar: async (m) => { mails.push(m); return mailAnda ? { ok: true } : { ok: false, motivo: 'caído' } } }
+const a = (h) => { reloj = sumarHorasHabiles(RECIBIDO, h).getTime() }
+const etapa = async (id) => (await pedidoMayorista({ id }, dv)).pedido.etapa
+a(23); assert.deepEqual(await vencerReservas(dv), { avisados: [], anulados: [], errores: [] }); assert.equal(mails.length, 0)
+mailAnda = false; a(24); assert.deepEqual(await vencerReservas(dv), { avisados: [], anulados: [], errores: ['mail'] })
+a(60); assert.deepEqual((await vencerReservas(dv)).anulados, [], '🔴 sin mail ⛔ se anula, por tarde que sea')
+mailAnda = true; mails = []; a(25); assert.deepEqual(await vencerReservas(dv), { avisados: [910, 911, 912], anulados: [], errores: [] })
+assert.equal(mails.length, 1); assert.match(mails[0].texto, /M-0910[\s\S]*M-0911[\s\S]*M-0912/); assert.doesNotMatch(mails[0].texto, /M-0913/, 'con factura ⛔ se avisa')
+a(26); assert.deepEqual((await vencerReservas(dv)).avisados, []); assert.equal(mails.length, 1, 'un solo mail por pedido')
+// Uno paga una seña y otro pasa a preparación antes de vencer.
+const sena = await cobrarCuentaErp({ marca: 'zattia', usuario: 'bruno', body: { clienteId: otro, linea: 'stunned', monto: 1000, cuenta: cat.cobro.cuentas.efectivo.id, ref: randomUUID(), prueba: false, canal: 'mayorista', imputar: [{ ventaId: await ventaDe(PAGA), monto: 1000 }] } }, { db, cuenta: cuentaMotor })
+assert.equal(sena.ok, true, JSON.stringify(sena))
+await bien('paso', { pedidoId: PREPARA, paso: 'preparar' })
+a(47); assert.deepEqual((await vencerReservas(dv)).anulados, [])
+a(48); assert.deepEqual(await vencerReservas(dv), { avisados: [], anulados: [910], errores: [] })
+assert.deepEqual([await etapa(SOLO), await etapa(PAGA), await etapa(PREPARA), await etapa(CON_FACTURA)], ['anulado', 'pedido', 'a_preparar', 'pedido'])
+const f910 = await pedidoMayorista({ id: SOLO }, dv); assert.equal(f910.pedido.motivo, 'Venció la reserva de 48 horas')
+assert.equal((await q(`select usuario from pedido_mayorista_cambio where pedido_id = $1 and motivo = 'anulado'`, [SOLO]))[0].usuario, 'Vencimiento automático')
+assert.equal((await hay(3)).reduce((x, y) => x + y), antesDe.reduce((x, y) => x + y) - 3, 'vuelve sólo lo del vencido')
+assert.deepEqual((await q(`select contacto ? 'vencimiento' as v from pedido_mayorista where id = any($1)`, [[PAGA, PREPARA]])).map((x) => x.v), [false, false], 'al que pagó se le olvida lo fijado')
+a(200); assert.deepEqual(await vencerReservas(dv), { avisados: [], anulados: [], errores: [] })
+await reglas('al vencer')
+console.log('✓ mayorista de Stunned, la pantalla y el vencimiento')
 await db.end()

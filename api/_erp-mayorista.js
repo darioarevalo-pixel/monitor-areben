@@ -41,7 +41,7 @@ async function escribir(deps) {
 }
 
 /** En qué quedó la facturación de la venta del pedido. @returns {Promise<any>} */
-async function facturacionDe(deps, ventaId, total) {
+export async function facturacionDe(deps, ventaId, total) {
   if (deps.facturacion) return deps.facturacion(ventaId, total)
   const [{ facturacionDeVenta }, { ambienteSeguro }, { baseFacturacion }] = await Promise.all([import('./_erp-factura-mayorista.js'), import('./_erp.js'), import('./_facturacion.js')])
   const { ambiente, error } = ambienteSeguro()
