@@ -423,7 +423,7 @@ function leerTN(t) {
  * @param {import('pg').ClientBase} db
  * @param {{ venta_id: string, lineas: { product_id: number, size_id: number, cantidad: number, precio: number }[], total: number,
  *   detalle?: Record<string, any>|null, motivo: string, usuario: string, pedido_id?: string, pedido_numero?: number,
- *   faltante?: boolean, vuelven?: { product_id: number, size_id: number, cantidad: number }[], preparado?: boolean }} e
+ *   faltante?: boolean, vuelven?: { product_id: number, size_id: number, cantidad: number }[], preparado?: boolean, reparto?: boolean }} e
  * `preparado`: el pedido ya quedó preparado (su libro ya bajó). Sin eso, un pedido que APARTA (`stock_por_armado`, 9-dic) ⛔ mueve el libro.
  * `faltante` (el depósito ya lo está armando, Bruno 18-nov: «falta un producto ⇒ se edita y se descuenta»): lo que BAJA ⛔ vuelve
  * al estante —⛔ está— ⇒ además de la línea negativa, un ajuste «Faltante o robo» APLICADO en el acto que lo saca del libro (queda
@@ -528,11 +528,12 @@ export async function corregirPedidoDentro(db, e) {
   // apartado (`lib/pedido/apartado.mjs` lee las líneas). Preparado, el libro ya bajó ⇒ se mueve como siempre.
   // Un pedido de antes del 9-dic al que se le DEVOLVIÓ el libro (neto 0) también aparta: se trata como los nuevos.
   const [{ neto }] = porArmado(v) || e.preparado === true ? [{ neto: 0 }] : await q(db, 'select coalesce(sum(cantidad), 0)::int as neto from stock_movimiento where grupo = $1::text', [v.id])
-  const mueveLibro = e.preparado === true || (!porArmado(v) && (v.origen !== 'mayorista' || neto < 0))
+  // `reparto` (sql/136, Stunned): sale de más de una ubicación ⇒ el libro y el faltante los acomoda `cambiarReparto` (`lib/pedido/venta.mjs`), en esta transacción.
+  const mueveLibro = !e.reparto && (e.preparado === true || (!porArmado(v) && (v.origen !== 'mayorista' || neto < 0)))
   const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, { mueveLibro })
   // FALTA (pedido ya en manos del depósito): lo que baja ⛔ vuelve al estante ⇒ sale del libro con un ajuste, en esta transacción.
   let faltante = null
-  if (e.faltante && !v.prueba && bajas.length) {
+  if (e.faltante && !e.reparto && !v.prueba && bajas.length) {
     const vuelven = new Map()
     for (const x of Array.isArray(e.vuelven) ? e.vuelven : []) {
       const kk = kv(x?.product_id, x?.size_id)

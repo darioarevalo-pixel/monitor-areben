@@ -175,7 +175,7 @@ export async function conFacturacion(r, deps = {}) {
  * `body`: `{ pedidoId, incluirEnvio?, doc?, condicion?, razonSocial?, domicilio? }`. 🔑 Con envío en el pedido (sql/084 del motor),
  * `incluirEnvio: false` (casilla «Incluir el envío» destildada, Bruno 15-nov) factura el total SIN el envío; por defecto va.
  * @param {{ body: any, usuario: string|null, quien?: any }} p
- * @param {{ conMotor: Function, prendido?: boolean, escribir?: boolean, arca?: any, repo?: any, sb?: any, b?: any, leerPedido?: Function, buscarFactura?: Function, tienePartes?: Function }} deps
+ * @param {{ conMotor: Function, prendido?: boolean, escribir?: boolean, arca?: any, repo?: any, sb?: any, b?: any, leerPedido?: Function, buscarFactura?: Function, tienePartes?: Function, marca?: 'bdi'|'zattia' }} deps `marca`: la base de la venta (el mayorista de Stunned, `zattia`)
  */
 export async function facturarPedidoPanel({ body, usuario, quien = usuario }, deps) {
   if (!(deps.prendido ?? await panelAbierto(quien))) return { status: 409, error: 'La cuenta corriente del panel está inactiva.' }
@@ -203,7 +203,7 @@ export async function facturarPedidoPanel({ body, usuario, quien = usuario }, de
     }
     const ventaId = String(p.venta_id)
     const repo = deps.repo || repoFacturas(sb)
-    const hecha = await facturarVentaPropia({ marca: 'bdi', body: { ventaId }, usuario }, {
+    const hecha = await facturarVentaPropia({ marca: deps.marca || 'bdi', body: { ventaId }, usuario }, {
       sinEnvio: body?.incluirEnvio === false && Number(p.envio) > 0,
       db: pg, sb, arca: deps.arca, b: deps.b, buscarFactura: deps.buscarFactura, tienePartes: deps.tienePartes,
       repo: { ...repo, reservar: (filas) => repo.reservar(filas.map((f) => ({ ...f, clase: 'venta', cliente_id: ficha.id }))) },

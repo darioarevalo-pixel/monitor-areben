@@ -169,13 +169,14 @@ export const REGLAS = [
     // «A recibir»/«A desarmar»: acá sólo que ⛔ entre de más. `to_jsonb`: la base sin la sql/064 ⛔ tiene `venta_id` en el pedido.
     sql: `with v as (
             select v.id, v.numero, v.marca, v.deposito, v.estado, exists (select 1 from pedido_mayorista p
+                where to_jsonb(p) ->> 'venta_id' = v.id::text and jsonb_typeof(to_jsonb(p) -> 'reparto') = 'array') as repartido, exists (select 1 from pedido_mayorista p
                 where to_jsonb(p) ->> 'venta_id' = v.id::text and coalesce(to_jsonb(p) ->> 'preparado_en', to_jsonb(p) ->> 'despachado_en') is not null) as preparado
             from venta v where v.origen = 'mayorista' and not v.prueba and v.gn_sale_id is null
               and (v.detalle->>'stock_por_armado' = 'true' or exists (select 1 from stock_movimiento f where f.grupo = v.id::text and f.clave like v.id::text || ':fuera:%'))
           ), lleva as (
             select v.id, l.product_id, l.size_id, sum(l.cantidad)::int as n from v join venta_linea l on l.venta_id = v.id where l.size_id is not null group by 1, 2, 3
           ), bajo as (
-            select v.id, m.product_id, m.size_id, -sum(m.cantidad)::int as n, bool_or(m.deposito <> v.deposito or m.linea <> v.marca) as otro
+            select v.id, m.product_id, m.size_id, -sum(m.cantidad)::int as n, bool_or((m.deposito <> v.deposito and not v.repartido) or m.linea <> v.marca) as otro
             from v join stock_movimiento m on m.origen = 'motor' and m.grupo = v.id::text group by 1, 2, 3
           )
           select 'venta ' || v.numero || ' (' || v.marca || ') ' || x.product_id || '/' || x.size_id as ref,
@@ -183,6 +184,35 @@ export const REGLAS = [
           from (select id, product_id, size_id, coalesce(lleva.n, 0) as lleva, coalesce(bajo.n, 0) as bajo, coalesce(bajo.otro, false) as otro
                 from lleva full join bajo using (id, product_id, size_id)) x join v on v.id = x.id
           where x.otro or x.bajo < 0 or (v.estado = 'confirmada' and (x.bajo > x.lleva or (v.preparado and x.bajo <> x.lleva)))`,
+  },
+  {
+    id: 'mayorista_reparto',
+    titulo: 'Un pedido mayorista cuyo reparto por ubicación no coincide con lo que lleva o con lo que bajó del stock',
+    gravedad: 'falla',
+    necesita: [T.venta, T.linea, T.pedidoMayorista],
+    // Sólo la marca que sale de más de una ubicación (sql/136, Stunned). `to_jsonb`: en BDI ⛔ existe la columna.
+    sql: `with p as (
+            select v.id, v.numero, v.marca, to_jsonb(p) -> 'reparto' as reparto, coalesce(to_jsonb(p) ->> 'preparado_en', to_jsonb(p) ->> 'despachado_en') is not null as preparado
+            from pedido_mayorista p join venta v on v.id::text = to_jsonb(p) ->> 'venta_id'
+            where v.estado = 'confirmada' and not v.prueba and p.anulado_en is null and jsonb_typeof(to_jsonb(p) -> 'reparto') = 'array'
+          ), reparto as (
+            select p.id, r.product_id, r.size_id, r.deposito, sum(r.cantidad)::int as n
+            from p cross join lateral jsonb_to_recordset(p.reparto) as r(product_id bigint, size_id bigint, deposito text, cantidad int) group by 1, 2, 3, 4
+          ), total as (
+            select id, product_id, size_id, sum(n)::int as n from reparto group by 1, 2, 3
+          ), lleva as (
+            select p.id, l.product_id, l.size_id, sum(l.cantidad)::int as n from p join venta_linea l on l.venta_id = p.id group by 1, 2, 3
+          ), bajo as (
+            select p.id, m.product_id, m.size_id, m.deposito, -sum(m.cantidad)::int as n from p join stock_movimiento m on m.grupo = p.id::text group by 1, 2, 3, 4
+          )
+          select 'venta ' || p.numero || ' (' || p.marca || ') ' || x.product_id || '/' || x.size_id as ref, x.detalle from (
+            select id, product_id, size_id, 'reparte ' || coalesce(total.n, 0) || ' y lleva ' || coalesce(lleva.n, 0) as detalle
+              from total full join lleva using (id, product_id, size_id) where coalesce(total.n, 0) <> coalesce(lleva.n, 0)
+            union all
+            select id, product_id, size_id, deposito || ': bajó ' || coalesce(bajo.n, 0) || ' y le tocan ' || coalesce(reparto.n, 0)
+              from reparto full join bajo using (id, product_id, size_id, deposito) join p using (id)
+              where coalesce(bajo.n, 0) > coalesce(reparto.n, 0) or (p.preparado and coalesce(bajo.n, 0) <> coalesce(reparto.n, 0))
+          ) x join p on p.id = x.id`,
   },
   {
     id: 'cambio_recibido_sin_stock',

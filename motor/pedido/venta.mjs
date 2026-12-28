@@ -29,6 +29,8 @@ import { cambiarClienteDeCompra, creditoDe, cuentaBloqueada } from '../cuenta/li
 import { leerCortes, ventaMayoristaReal } from '../llave-corte.mjs'
 import { reservadoOnlineDe } from '../tn/armado.mjs'
 import { faltaBajar } from './apartado.mjs'
+import { bajasDeReparto, compensar, DEPOSITOS_REPARTO, porVariante, repartir, reparte } from './reparto.mjs'
+import { guardarAjuste } from '../stock/ajuste.mjs'
 import { clientePorWhatsapp, esFichaSinCliente, FICHA_SIN_CLIENTE, fichaSinCliente, NOMBRE_FICHA_SIN_CLIENTE } from '../venta/cliente.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -38,7 +40,8 @@ const texto = (x) => (typeof x === 'string' && x.trim() ? x.trim() : null)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Medido 15-oct (GN, 60 d): la mayorista sale del Depósito Minorista (216/217). El pedido trae el suyo si el catálogo lo mandó. */
-export const DEPOSITO_MAYORISTA = { bdi: 'deposito_minorista' }
+/** 🔑 Stunned sale de las DOS (Bruno 28-dic): el `local` es sólo el de la cabecera de la venta; de dónde sale cada unidad lo dice `pedido_mayorista.reparto`. */
+export const DEPOSITO_MAYORISTA = { bdi: 'deposito_minorista', stunned: 'local' }
 
 /** 🔑 La llave «el pedido mayorista del ERP es venta REAL»: el corte de la marca (`erp_corte`) o `VENTA_MAYORISTA_REAL` a mano
  * (`lib/llave-corte.mjs`, Bruno 1-nov). La variable sola se re-exporta por compatibilidad (tests y puertas viejas). */
@@ -211,11 +214,15 @@ export async function entrarPedidoMayorista(db, e, { env = process.env, sinClien
   const r = await registrarVenta(db, nueva)
   if (!r.ok) return r
   // La venta ya quedó (idempotente por `origen_ref`): si esto falla, repetir la toma igual.
+  let faltan = []
   const quedo = await enTransaccion(db, async () => {
     const [u] = await q(db, `update pedido_mayorista set venta_id = $2, cliente_id = $3, persona_id = $4 where id = $1 and venta_id is null returning id`,
       [p.id, r.venta.id, cli.id, e.persona_id ?? null])
+    if (u && reparte(p.marca)) faltan = (await ponerReparto(db, p, p.lineas)).faltan
     return !!u
   })
+  // El aviso de la venta mira UNA ubicación: con reparto, lo que falta es lo que ⛔ hay en ninguna.
+  if (reparte(p.marca)) r.avisos = [...(r.avisos ?? []).filter((a) => a.codigo !== 'SIN_STOCK_EN_LIBRO'), ...faltan.map((f) => ({ codigo: 'SIN_STOCK_EN_LIBRO', ...f }))]
   return { ok: true, ya: !quedo, pedido: { id: p.id, numero: p.numero }, venta_id: r.venta.id, venta: r.venta, avisos: r.avisos ?? [] }
 }
 
@@ -285,7 +292,7 @@ export async function entrarSiSeConoce(db, e, { env = process.env } = {}) {
 }
 
 /** El precio de la lista `mayorista` vigente de cada producto. */
-async function preciosMayoristas(db, marca, ids) {
+export async function preciosMayoristas(db, marca, ids) {
   if (!ids.length) return new Map()
   const filas = await q(db, `select product_id, precio from precio_lista where marca = $1 and lista = 'mayorista' and product_id = any($2::bigint[]) and precio is not null`, [marca, ids])
   return new Map(filas.map((f) => [Number(f.product_id), Number(f.precio)]))
@@ -317,6 +324,7 @@ export async function cambiarPedidoMayorista(db, e, { env = process.env } = {}) 
     const c = lineasCambiadas(p.lineas, e.lineas, await preciosMayoristas(db, p.marca, pedidasIds))
     if (!c.ok) return c
     if (mismasLineas(c.lineas, p.lineas)) return { ok: true, sin_cambios: true, pedido: { id: p.id, numero: p.numero }, venta_id: p.venta_id }
+    if (reparte(p.marca)) await candadoReparto(db, p.marca)
     const sinStock = await faltaStock(db, p, c.lineas)
     if (sinStock) return sinStock
     const totalCatalogo = pesos(c.lineas.reduce((s, l) => s + l.precio * l.cantidad, 0))
@@ -327,8 +335,9 @@ export async function cambiarPedidoMayorista(db, e, { env = process.env } = {}) 
     if (!llave.ok) return llave
     const r = await corregirPedidoDentro(db, { venta_id: p.venta_id, lineas: c.lineas, total, detalle: { ajuste: pesos(total - envioDe(p) - totalCatalogo) },
       motivo: `Pedido ${p.numero}: cambiado por ${usuario}`, usuario, pedido_id: p.id, pedido_numero: p.numero,
-      faltante: !!p.preparacion_en, vuelven: e.vuelven, preparado: !!p.preparado_en })
+      faltante: !!p.preparacion_en, vuelven: e.vuelven, preparado: !!p.preparado_en, reparto: reparte(p.marca) })
     if (!r.ok) return r
+    if (reparte(p.marca)) r.faltante = await cambiarReparto(db, p, c.lineas, { correccion: r.correccion?.id, vuelven: e.vuelven, usuario })
     const despues = { total, unidades, lineas: c.lineas }
     await q(db, `update pedido_mayorista set lineas = $2::jsonb, total = $3, unidades = $4, total_catalogo = $5, editado_en = now() where id = $1`,
       [p.id, JSON.stringify(c.lineas), total, unidades, totalCatalogo])
@@ -359,6 +368,36 @@ export async function faltaStock(db, p, nuevas) {
   const nombre = new Map(nombres.map((n) => [claveVar(n), `${n.nombre}${n.talle ? ` ${n.talle}` : ''}`]))
   const cuales = faltan.map((f) => `${nombre.get(f.k) ?? f.k}: ${f.hay ? `quedan ${f.hay}` : 'no hay'}`).join(' · ')
   return { ...falla('SIN_STOCK', `Sin stock en el depósito — ${cuales}`), sin_stock: faltan.map((f) => ({ product_id: Number(f.k.split(':')[0]), size_id: Number(f.k.split(':')[1]), pide: f.sube, hay: f.hay })) }
+}
+
+/**
+ * El pedido que llega de un catálogo ABIERTO (Stunned, 28-dic), contra el ERP y ANTES de guardarlo: cada talle existe, es de la marca y está
+ * activo; el PRECIO es el de la lista `mayorista` (⛔ el que mandó la página: se pisa en `fila`) y hay STOCK. El mismo pedido reintentado
+ * (su clave ya está) pasa derecho con lo guardado: su propia reserva ⛔ lo puede rechazar.
+ * @param {import('pg').ClientBase} db @param {object} fila la de `pedidoMayoristaDe`; se le corrigen `lineas`, `total_catalogo` y `total`
+ */
+export async function controlarPedidoCatalogo(db, fila) {
+  const precios = await preciosMayoristas(db, fila.marca, [...new Set(fila.lineas.map((l) => Number(l.product_id)))])
+  const [ya] = await q(db, 'select lineas from pedido_mayorista where marca = $1 and clave = $2', [fila.marca, fila.clave])
+  const guardado = new Map((ya?.lineas ?? []).map((l) => [claveVar(l), Number(l.precio)]))
+  const vistas = new Set()
+  for (const l of fila.lineas) {
+    if (l.size_id == null) return falla('SIN_TALLE', 'Falta el talle de un producto')
+    if (vistas.has(claveVar(l))) return falla('ENTRADA_INVALIDA', 'Un talle aparece dos veces')
+    vistas.add(claveVar(l))
+  }
+  if (!ya) {
+    const hay = new Set((await q(db, `select v.product_id, v.size_id from variante v join producto p on p.empresa_id = v.empresa_id and p.id = v.product_id
+      where p.marca = $1 and p.activo and v.activa and (v.product_id, v.size_id) in (select * from unnest($2::bigint[], $3::bigint[]))`,
+    [fila.marca, fila.lineas.map((l) => l.product_id), fila.lineas.map((l) => l.size_id)])).map(claveVar))
+    if (fila.lineas.some((l) => !hay.has(claveVar(l)))) return falla('NO_ENCONTRADO', 'Un producto del pedido ya no está en el catálogo')
+    if (fila.lineas.some((l) => !(precios.get(Number(l.product_id)) > 0))) return falla('SIN_PRECIO', 'Un producto del pedido no tiene precio mayorista')
+    const sinStock = await faltaStock(db, { marca: fila.marca, lineas: [] }, fila.lineas)
+    if (sinStock) return sinStock
+  }
+  fila.lineas = fila.lineas.map((l) => ({ ...l, precio: pesos(guardado.get(claveVar(l)) ?? precios.get(Number(l.product_id)) ?? l.precio) }))
+  fila.total_catalogo = fila.total = pesos(fila.lineas.reduce((s, l) => s + l.precio * l.cantidad, 0))
+  return { ok: true }
 }
 
 /** Un `throw` con `falla` adentro (lo que frena DESPUÉS de escribir, p. ej. el ajuste del faltante) ⇒ rollback y la falla, ⛔ un 500. */
@@ -467,6 +506,10 @@ export async function anularPedidoDelErp(db, e) {
  * 🔑 Darío 1-dic (M-138): sin la resta, el panel ofrecía la funda que TN ya tenía vendida.
  */
 async function nivelesDe(db, marca, deposito, lineas) {
+  if (reparte(marca)) {
+    const por = await nivelesPorUbicacion(db, marca, lineas)
+    return new Map([...por].map(([k, n]) => [k, Object.values(n).reduce((s, x) => s + x, 0)]))
+  }
   if (!lineas.length || !deposito) return new Map()
   const filas = await q(db, `select product_id, size_id, coalesce(sum(cantidad), 0)::int as nivel from stock_movimiento
     where deposito = $1 and (product_id, size_id) in (select * from unnest($2::bigint[], $3::bigint[])) group by 1, 2`,
@@ -479,6 +522,119 @@ async function nivelesDe(db, marca, deposito, lineas) {
     if (n) niveles.set(k, (niveles.get(k) ?? 0) - n)
   }
   return niveles
+}
+
+// ── El REPARTO: la marca que sale de más de una ubicación (`reparto.mjs`, sql/136). BDI ⛔ pasa por acá. ──────────────────────
+
+/** De a uno por marca hasta el commit: dos pedidos a la vez ⛔ se quedan con la misma última unidad de una ubicación. */
+const candadoReparto = (db, marca) => q(db, 'select pg_advisory_xact_lock(hashtext($1))', [`mayorista-reparto:${marca}`])
+
+/** Lo que se puede tomar de cada ubicación, por variante: el libro menos lo apartado, con lo que falta en una descontado de la otra. */
+async function nivelesPorUbicacion(db, marca, lineas) {
+  const depositos = DEPOSITOS_REPARTO[marca]
+  const pedidas = lineas.filter((l) => l.size_id != null)
+  if (!pedidas.length) return new Map()
+  const filas = await q(db, `select product_id, size_id, deposito, sum(cantidad)::int as nivel from stock_movimiento
+    where linea = $1 and deposito = any($2) and (product_id, size_id) in (select * from unnest($3::bigint[], $4::bigint[])) group by 1, 2, 3`,
+  [marca, depositos, pedidas.map((l) => Number(l.product_id)), pedidas.map((l) => Number(l.size_id))])
+  const crudos = new Map(pedidas.map((l) => [claveVar(l), {}]))
+  for (const f of filas) crudos.get(claveVar(f))[f.deposito] = f.nivel
+  for (const d of depositos) {
+    for (const [k, n] of await reservadoOnlineDe(db, marca, d)) if (crudos.has(k)) crudos.get(k)[d] = (crudos.get(k)[d] ?? 0) - n
+  }
+  return new Map([...crudos].map(([k, n]) => [k, compensar(n, depositos)]))
+}
+
+/** Lo que la venta del pedido ya sacó del libro, 'pid:sid:deposito' → unidades (neto). */
+async function salioDe(db, ventaId) {
+  const filas = await q(db, `select product_id, size_id, deposito, -sum(cantidad)::int as n from stock_movimiento where grupo = $1::text group by 1, 2, 3`, [ventaId])
+  return new Map(filas.map((f) => [`${claveVar(f)}:${f.deposito}`, f.n]))
+}
+
+/** Decide de dónde sale cada unidad y lo guarda. Dentro de la transacción; `lineas` = cómo QUEDA el pedido. */
+async function ponerReparto(db, p, lineas) {
+  await candadoReparto(db, p.marca)
+  const r = repartir({ lineas, previo: p.reparto, disponible: await nivelesPorUbicacion(db, p.marca, lineas), salio: p.reparto ? await salioDe(db, p.venta_id) : new Map(),
+    depositos: DEPOSITOS_REPARTO[p.marca] })
+  await q(db, 'update pedido_mayorista set reparto = $2::jsonb where id = $1', [p.id, JSON.stringify(r.reparto)])
+  return r
+}
+
+/** El renglón, por ubicación: `[{ deposito, cantidad }]`. */
+const saleDe = (p, l) => [...(porVariante(p.reparto).get(claveVar(l)) ?? [])].map(([deposito, cantidad]) => ({ deposito, cantidad }))
+
+/** Escribe en el libro, por ubicación, `movs` = [{ product_id, size_id, deposito, cantidad (con signo), ref }]. Idempotente por `ref`. */
+async function moverReparto(db, p, v, movs, detalle, en) {
+  if (!movs.length) return 0
+  const vars = await q(db, `select product_id::text || ':' || size_id::text as k, sku, barcode from variante where (product_id, size_id) in (select * from unnest($1::bigint[], $2::bigint[]))`,
+    [movs.map((m) => m.product_id), movs.map((m) => m.size_id)])
+  const porVar = new Map(vars.map((x) => [x.k, x]))
+  const ocurrido = new Date(en).toISOString()
+  const filas = movs.map((m) => ({ linea: v.marca, product_id: m.product_id, size_id: m.size_id, sku: porVar.get(claveVar(m))?.sku ?? null, barcode: porVar.get(claveVar(m))?.barcode ?? null,
+    deposito: m.deposito, cantidad: m.cantidad, tipo: 'venta', origen: 'motor', clave: m.ref, origen_ref: m.ref, ocurrido_en: ocurrido, hora_exacta: true, grupo: v.id,
+    detalle: { venta_numero: Number(v.numero), pedido_numero: Number(p.numero), ...detalle } }))
+  const r = await q(db, `insert into stock_movimiento (linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle)
+    select linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle
+    from jsonb_populate_recordset(null::stock_movimiento, $1::jsonb) on conflict (origen, origen_ref) do nothing returning id`, [JSON.stringify(filas)])
+  return r.length
+}
+
+/** `bajarDelEstante` de la marca que reparte: lo escaneado se imputa a las ubicaciones del reparto, en su orden; ⛔ devuelve nunca. */
+async function bajarConReparto(db, p, v, { objetivo, en }) {
+  const salio = await salioDe(db, v.id)
+  const movs = []
+  for (const [k, m] of porVariante(p.reparto)) {
+    const [product_id, size_id] = k.split(':').map(Number)
+    let resta = objetivo ? Math.max(0, Number(objetivo.get(k) ?? 0)) : Infinity
+    for (const [deposito, n] of m) {
+      const fuera = Math.min(n, resta)
+      resta -= fuera
+      const baja = fuera - (salio.get(`${k}:${deposito}`) ?? 0)
+      if (baja > 0) movs.push({ product_id, size_id, deposito, cantidad: -baja, ref: `${v.id}:fuera:${k}:${deposito}:${fuera}` })
+    }
+  }
+  return { movimientos: await moverReparto(db, p, v, movs, objetivo ? { escaneado: true } : { preparado: true }, en) }
+}
+
+/**
+ * El pedido CAMBIÓ (ya corregida su venta, dentro de la misma transacción): se acomoda el reparto y el libro queda con lo que le toca a cada
+ * ubicación — preparado, justo lo del pedido; sin preparar, ⛔ más de lo que lleva. Con el depósito armando, lo que baja y ⛔ vuelve al estante
+ * es un FALTANTE de la ubicación de donde salía (un ajuste por ubicación).
+ */
+async function cambiarReparto(db, p, lineas, { correccion, vuelven, usuario }) {
+  const { reparto } = await ponerReparto(db, p, lineas)
+  const [v] = await q(db, 'select id::text, numero, marca, prueba from venta where id = $1', [p.venta_id])
+  if (v.prueba) return null
+  const salio = await salioDe(db, v.id)
+  const quiero = porVariante(reparto)
+  const movs = []
+  for (const k of new Set([...quiero.keys(), ...porVariante(p.reparto).keys()])) {
+    const [product_id, size_id] = k.split(':').map(Number)
+    for (const deposito of DEPOSITOS_REPARTO[p.marca]) {
+      const lleva = quiero.get(k)?.get(deposito) ?? 0, fuera = salio.get(`${k}:${deposito}`) ?? 0
+      const objetivo = p.preparado_en ? lleva : Math.min(fuera, lleva)
+      if (objetivo !== fuera) movs.push({ product_id, size_id, deposito, cantidad: fuera - objetivo, ref: `${v.id}:cambio:${correccion}:${k}:${deposito}` })
+    }
+  }
+  await moverReparto(db, p, v, movs, { correccion }, new Date())
+  if (!p.preparacion_en) return null
+  const vuelve = new Map()
+  for (const x of Array.isArray(vuelven) ? vuelven : []) vuelve.set(claveVar(x), (vuelve.get(claveVar(x)) ?? 0) + Math.max(0, Math.trunc(Number(x?.cantidad) || 0)))
+  const porDeposito = new Map()
+  for (const b of bajasDeReparto(p.reparto, reparto)) {
+    const k = claveVar(b), alEstante = Math.min(b.cantidad, vuelve.get(k) ?? 0)
+    vuelve.set(k, (vuelve.get(k) ?? 0) - alEstante)
+    if (b.cantidad > alEstante) porDeposito.set(b.deposito, [...(porDeposito.get(b.deposito) ?? []), { product_id: b.product_id, size_id: b.size_id, cantidad: alEstante - b.cantidad }])
+  }
+  const ajustes = [], renglones = []
+  for (const [deposito, rs] of porDeposito) {
+    const a = await guardarAjuste(db, { linea: v.marca, deposito, motivo: 'faltante_robo', usuario, ref: `pedido-faltante:${correccion}:${deposito}`,
+      detalle: `Faltó al armar el pedido ${p.numero} (venta ${Number(v.numero)})`, renglones: rs }, { instantaneo: true })
+    if (!a.ok) throw Object.assign(new Error(a.error?.mensaje ?? 'No se pudo registrar el faltante'), { falla: a })
+    ajustes.push(Number(a.ajuste.numero))
+    renglones.push(...rs.map((r) => ({ ...r, deposito, cantidad: -r.cantidad })))
+  }
+  return ajustes.length ? { ajuste: ajustes[0], ajustes, renglones } : null
 }
 
 /** El estado del pago y la cuenta habilitada de varios pedidos con venta. */
@@ -551,6 +707,7 @@ export async function bajarDelEstante(db, p, { objetivo = null, en = new Date() 
   if (!p?.venta_id) return { movimientos: 0 }
   const [v] = await q(db, 'select id::text, numero, marca, deposito, prueba, estado from venta where id = $1', [p.venta_id])
   if (!v || v.prueba || v.estado !== 'confirmada') return { movimientos: 0 }
+  if (reparte(v.marca)) return bajarConReparto(db, p, v, { objetivo, en })
   const filas = await q(db, `with pedido as (
       select product_id, size_id, sum(cantidad)::int as n from venta_linea where venta_id = $1 and size_id is not null group by 1, 2
     ), libro as (
@@ -680,7 +837,8 @@ async function armarParaLogistica(db, crudas, marca, { sensibles = false } = {})
       total: p.total, pagado: pago?.pago.estado === 'pagado', falta: pago?.pago.falta ?? p.total, cuenta_corriente: pago?.cuenta_habilitada ?? false, zona: pago?.zona ?? 'pendiente_pago',
       renglones: p.lineas.map((l) => {
         const v = variante.get(claveVar(l))
-        return { product_id: Number(l.product_id), size_id: l.size_id == null ? null : Number(l.size_id), sku: v?.sku ?? null, barcode: v?.barcode ?? null, nombre: v?.nombre ?? null, talle: v?.talle ?? null, cantidad: Number(l.cantidad), ubicacion: ubicacion.get(`${deposito}:${claveVar(l)}`) ?? null, ...(sensibles ? { precio: l.precio ?? null } : {}) }
+        return { product_id: Number(l.product_id), size_id: l.size_id == null ? null : Number(l.size_id), sku: v?.sku ?? null, barcode: v?.barcode ?? null, nombre: v?.nombre ?? null, talle: v?.talle ?? null, cantidad: Number(l.cantidad), ubicacion: ubicacion.get(`${deposito}:${claveVar(l)}`) ?? null,
+          ...(p.reparto ? { sale_de: saleDe(p, l).map((s) => ({ ...s, ubicacion: ubicacion.get(`${s.deposito}:${claveVar(l)}`) ?? null })) } : {}), ...(sensibles ? { precio: l.precio ?? null } : {}) }
       }),
     }
   })
@@ -739,7 +897,7 @@ export async function fichaDePedidoMayorista(db, e) {
       preparacion_en: p.preparacion_en, preparado_en: p.preparado_en, despachado_en: p.despachado_en, anulado_en: p.anulado_en,
       ...(pago ?? {}),
     },
-    lineas: p.lineas.map((l) => ({ ...l, stock: l.size_id == null ? null : niveles.get(claveVar(l)) ?? 0 })),
+    lineas: p.lineas.map((l) => ({ ...l, stock: l.size_id == null ? null : niveles.get(claveVar(l)) ?? 0, ...(p.reparto ? { sale_de: saleDe(p, l) } : {}) })),
     cambios,
   }
 }

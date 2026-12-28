@@ -58,6 +58,7 @@ import { CobrosErp } from './ventas/CobrosErp'
 import { ChequesErp } from './ventas/ChequesErp'
 import { GastosErp } from './ventas/GastosErp'
 import { CargarGasto } from './ventas/CargarGasto'
+import { MayoristaStunned } from './mayorista/MayoristaStunned'
 import { ClientesErp } from './clientes/ClientesErp'
 import { ProveedoresErp } from './clientes/ProveedoresErp'
 import { InicioErp } from './inicio/InicioErp'
@@ -74,6 +75,8 @@ type Item = {
   key: string; label: string; /** Existe (tiene dirección y se llega por un botón) pero ⛔ va en el menú ni en las pestañas. */ oculta?: boolean
   /** 🔑 Bruno 30-oct: lo que el rol ⛔ puede abrir ⛔ se muestra (antes estaba y daba error). Alcanza con UNO (`puedeErp`); sin él, `ver`. El servidor frena igual. */
   permiso?: string | string[]
+  /** Sólo existe en esta línea (el Mayorista, en Stunned): en las otras ⛔ está en el menú ni se abre por la dirección. */
+  linea?: 'stunned'
 }
 type Seccion = {
   key: string
@@ -106,6 +109,8 @@ export const SECCIONES_ERP: Seccion[] = [
       { key: 'gastos', label: 'Gastos', permiso: 'configurar' },
       { key: 'cargar-gasto', label: 'Cargar un gasto', permiso: 'cargar-gasto' },
       { key: 'cambio', label: 'Cambio', oculta: true },
+      // Los pedidos mayoristas de Stunned (Bruno 28-dic). Los de BDI siguen en el panel de WhatsApp.
+      { key: 'mayorista', label: 'Mayorista', linea: 'stunned', permiso: 'mayorista' },
     ],
   },
   {
@@ -278,7 +283,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
   const itemActual = seccion.pestanias.find((p) => p.key === pestania)
   // 🔑 Lo que el rol ⛔ puede abrir ⛔ se dibuja (menú, pestañas, vistas, «Más»); una sección que se queda sin ítems, tampoco.
   const puede = usePuedeErp(marca === 'bdi' ? 'bdi' : 'zattia')
-  const deja = (x: Item) => !x.permiso || [x.permiso].flat().some(puede)
+  const deja = (x: Item) => (!x.linea || x.linea === lineaVista) && (!x.permiso || [x.permiso].flat().some(puede))
   const paraVer = <T extends Item>(xs: T[] | undefined) => visibles(xs).filter(deja)
   const seccionVisible = (s: Seccion) => !s.pestanias.length || paraVer(s.pestanias).length > 0
   // Una dirección a algo que el rol ⛔ abre (el menú la llevaba a la primera vista: Facturas, Con Tienda Nube…) ⇒ la primera que SÍ
@@ -501,6 +506,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
             {vista === 'factura' && <FacturaCaja key={aFacturar ?? 'buscar'} ventaInicial={aFacturar} />}
             {pestania === 'cambio' && <CambioCaja key={`${cambioDe ?? 'buscar'}/${fallaDe?.id ?? ''}`} ventaInicial={cambioDe} falla={fallaDe} />}
             {pestania === 'cajas' && <CajasErp key={marca} />}
+            {pestania === 'mayorista' && !bloqueada && <MayoristaStunned puede={puede} />}
             {vista === 'stock' && <StockErp key={`${marca}/${aRecibirN}`} ajustar={ajustarPrenda} irA={(p, v) => ir('stock', p, v)} abrirARecibir={aRecibirN > 0} />}
             {vista === 'movimientos' && <MovimientosStock key={marca} ajustar={ajustarPrenda} />}
             {/* 🔑 Línea con la transferencia en el ERP (Bruno, 30-oct): una sola lista, la de los documentos, con «Mover» adentro. */}
@@ -569,7 +575,7 @@ function ErpAdentro({ ruta = [] }: { ruta?: string[] }) {
           </Link>
         </div>
       </Modal>
-      {panel === 'buscar' && <BusquedaGlobal marca={marca} marcas={marcas} secciones={SECCIONES_BUSCABLES} onElegir={elegirDeLaBusqueda} onCerrar={() => setPanel(null)} />}
+      {panel === 'buscar' && <BusquedaGlobal marca={marca} marcas={marcas} secciones={SECCIONES_BUSCABLES.map((s) => ({ ...s, pestanias: s.pestanias.filter((p) => !p.linea || (p.linea === lineaVista && deja(p))) }))} onElegir={elegirDeLaBusqueda} onCerrar={() => setPanel(null)} />}
       {panel === 'atajos' && <HojaDeAtajos onCerrar={() => setPanel(null)} />}
       {prendaGlobal && <HistorialPrenda key={`${prendaGlobal.marca}/${prendaGlobal.producto}/${prendaGlobal.talle}`} marca={prendaGlobal.marca} producto={prendaGlobal.producto} talle={prendaGlobal.talle} onCerrar={() => setPrendaGlobal(null)} />}
     </div>

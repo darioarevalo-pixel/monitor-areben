@@ -180,6 +180,7 @@ import { comparacionConTiendas, listaDeMovimientos, listaDeStock, listaDeTransfe
 import { listaDeProductos } from './_erp-productos.js'
 import { anotarWhatsappPanel, bcraDelPanel, clienteNuevoPanel, clientesDelPanel, cuentaDeCliente, cuentaDelPanel, cuentasDeLaMarca, libroDePruebaDelPanel, sacarWhatsappPanel, fichaDeCliente, listaDeClientes, ponerContactoCliente, ponerCreditoCliente, sqlClienteDeGn, sqlClienteDeLinea } from './_erp-clientes.js'
 import { conFacturacion, enviarFacturaPanel, facturaLibrePanel, facturarPedidoPanel, facturasDeClientePanel, padronDelPanel, partePedidoPanel, repoConExtras } from './_erp-factura-mayorista.js'
+import { accionMayorista, catalogoMayorista, clientesMayorista, pedidoMayorista, pedidosMayorista } from './_erp-mayorista.js'
 import { puedeAnularPedido } from '../lib/crm/anular-pedido.core.js'
 import { ACCIONES_PEDIDO, accionDePedido, estadoDePedidosDelPanel, pedidoDelPanel, pedidosAbiertosDelPanel, pedidosDelPanel, pedidosSinClienteDelPanel, preparadosSinPagarDelPanel, productosParaElPanel } from './_erp-pedido.js'
 import { resultadoDelMes } from './_erp-inicio.js'
@@ -3003,6 +3004,33 @@ export default async function handler(req, res) {
         prueba: req.query.prueba === '1', desde: String(req.query.desde || ''), hasta: String(req.query.hasta || ''),
       }, { conMotor })
       return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json(r)
+    }
+    // El MAYORISTA de Stunned (Ventas › Mayorista, Bruno 28-dic): `api/_erp-mayorista.js`. Vive en la base de Zattia: con otra marca se frena,
+    // si no el permiso de BDI abriría los pedidos de Stunned.
+    if (/^mayorista-/.test(String((req.method === 'GET' ? req.query.vista : body.accion) || ''))) {
+      if (String((req.method === 'GET' ? req.query.marca : body.marca) || '') !== 'zattia') return res.status(400).json({ error: 'El mayorista es de Stunned.' })
+      const usuario = perfil.name || perfil.user || null
+      // La factura es la misma puerta que la del pedido de BDI, con la base de Zattia y sin la llave del panel de WhatsApp.
+      const enZattia = { conMotor: (_marca, que, fn) => conMotor('zattia', que, fn), prendido: true, marca: 'zattia' }
+      const esDeStunned = async (sql, id) => {
+        if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) return false
+        const r = await conMotor('zattia', 'El pedido mayorista', async (pg) => (await pg.query(sql, [String(id)])).rows.length > 0)
+        return r === true
+      }
+      let r
+      if (req.method === 'GET' && req.query.vista === 'mayorista-catalogo') r = await catalogoMayorista({ conMotor })
+      else if (req.method === 'GET' && req.query.vista === 'mayorista-pedidos') r = await pedidosMayorista({ conMotor })
+      else if (req.method === 'GET' && req.query.vista === 'mayorista-pedido') r = await pedidoMayorista({ id: String(req.query.id || '') }, { conMotor })
+      else if (req.method === 'GET' && req.query.vista === 'mayorista-clientes') r = await clientesMayorista({ q: String(req.query.q || '') }, { conMotor })
+      else if (req.method === 'GET' && req.query.vista === 'mayorista-fiscal') {
+        r = (await esDeStunned(`select 1 from pedido_mayorista where marca = 'stunned' and cliente_id = $1 limit 1`, req.query.cliente))
+          ? await facturasDeClientePanel({ clienteId: String(req.query.cliente) }, enZattia) : { status: 404, error: 'No está ese cliente.' }
+      } else if (body.accion === 'mayorista-facturar') {
+        r = (await esDeStunned(`select 1 from pedido_mayorista where marca = 'stunned' and id = $1`, body.pedidoId))
+          ? await facturarPedidoPanel({ body, usuario }, { ...enZattia, escribir: true }) : { status: 404, error: 'No está ese pedido.' }
+      } else r = await accionMayorista({ accion: body.accion, body, usuario }, { conMotor })
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo, falta: r.falta } : r)
     }
     // El pedido mayorista en el panel (plan «BDI directo al ERP» paso 3, `api/_erp-pedido.js`): leer detrás del panel,
     // escribir además detrás de VENTA_MAYORISTA_REAL (409 hasta el corte de BDI).

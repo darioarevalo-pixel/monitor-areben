@@ -25,6 +25,7 @@ const plata = (n: number) => `$${n.toLocaleString('es-AR', { maximumFractionDigi
 export const LETRA: Record<number, string> = { 1: 'A', 6: 'B' }
 const ROTULO = { fontSize: 11, fontWeight: 700, color: color.mut2, textTransform: 'uppercase' as const, letterSpacing: 0.4 }
 const CONDICIONES: Array<[string, string]> = [['ri', 'Responsable inscripto'], ['monotributo', 'Monotributo'], ['exento', 'Exento'], ['consumidor', 'Consumidor final']]
+type LeerFiscal = (clienteId: string) => Promise<{ prendido: false } | { prendido: true; fiscal: FiscalDelPanel }>
 type Renglon = { descripcion: string; cantidad: string; unitario: string }
 const VACIO: Renglon = { descripcion: '', cantidad: '1', unitario: '' }
 
@@ -247,28 +248,31 @@ function CamposFiscales({ fiscal, f }: { fiscal: FiscalDelPanel; f: ReturnType<t
  * «Facturar» desde la HOJA DEL PEDIDO (Darío §5): la factura ENTERA de su venta, por el total del pedido como está ahora,
  * a la ficha del pedido. Si faltan datos fiscales se piden acá mismo. Al salir, baja el PDF.
  */
-export function FacturarPedido({ pedidoId, clienteId, total, envio = null, preparado, onCerrar, onHecha }: {
+export function FacturarPedido({ pedidoId, clienteId, total, envio = null, preparado, onCerrar, onHecha, leer = leerFacturasClientePanel, facturar = facturarPedidoPanel }: {
+  /** De dónde sale la ficha fiscal y quién factura: el panel de BDI, o el mayorista de Stunned con los suyos. */
+  leer?: LeerFiscal; facturar?: typeof facturarPedidoPanel
   pedidoId: string; /** El envío del pedido (sql/084), dentro de `total`. */ envio?: number | null; clienteId: string; total: number; preparado: boolean; onCerrar: () => void; onHecha: (f: FacturaDelPanel, yaEstaba: boolean) => void | Promise<void>
 }) {
   const [fiscal, setFiscal] = useState<FiscalDelPanel | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let vivo = true
-    leerFacturasClientePanel(clienteId)
+    leer(clienteId)
       .then((r) => { if (vivo) { if (r.prendido) setFiscal(r.fiscal); else setError('La cuenta corriente del panel está apagada.') } })
       .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : 'No se pudo leer la ficha del cliente.') })
     return () => { vivo = false }
-  }, [clienteId])
+  }, [clienteId, leer])
   return (
     <Modal abierto onCerrar={onCerrar} titulo="Facturar el pedido" pie={!fiscal ? <Button variant="outline" onClick={onCerrar}>Cancelar</Button> : undefined}>
       {!fiscal && !error && <div style={{ fontSize: font.sm, color: color.mut2 }}>Cargando…</div>}
       {!fiscal && error && <Notice tone="danger">{error}</Notice>}
-      {fiscal && <FormFacturarPedido pedidoId={pedidoId} fiscal={fiscal} total={total} envio={envio} preparado={preparado} onCerrar={onCerrar} onHecha={onHecha} />}
+      {fiscal && <FormFacturarPedido pedidoId={pedidoId} fiscal={fiscal} total={total} envio={envio} preparado={preparado} onCerrar={onCerrar} onHecha={onHecha} facturar={facturar} />}
     </Modal>
   )
 }
 
-function FormFacturarPedido({ pedidoId, fiscal, total, envio = null, preparado, onCerrar, onHecha }: {
+function FormFacturarPedido({ pedidoId, fiscal, total, envio = null, preparado, onCerrar, onHecha, facturar }: {
+  facturar: typeof facturarPedidoPanel
   pedidoId: string; fiscal: FiscalDelPanel; total: number; envio?: number | null; preparado: boolean; onCerrar: () => void; onHecha: (f: FacturaDelPanel, yaEstaba: boolean) => void | Promise<void>
 }) {
   const fis = useDatosFiscales(fiscal)
@@ -281,7 +285,7 @@ function FormFacturarPedido({ pedidoId, fiscal, total, envio = null, preparado, 
   async function hacer() {
     setEnviando(true); setError('')
     try {
-      const r = await facturarPedidoPanel({ pedidoId, ...(conEnvio ? { incluirEnvio } : {}), ...fis.cuerpo() })
+      const r = await facturar({ pedidoId, ...(conEnvio ? { incluirEnvio } : {}), ...fis.cuerpo() })
       await onHecha(r.factura, r.yaEstaba)
     } catch (e) {
       if ((e as { datos?: { falta?: boolean } }).datos?.falta) fis.setPedirDatos(true)

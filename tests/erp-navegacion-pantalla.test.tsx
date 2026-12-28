@@ -153,3 +153,11 @@ describe('Areben Gestión › el armazón propio', () => {
     expect(dialogo()).toBe('Atajos de teclado')
   })
 })
+
+describe('Mayorista: sólo en Stunned', () => {
+  it('en BDI ⛔ está en el menú y su dirección manda al Inicio', async () => {
+    await montar(['ventas', 'mayorista'])
+    expect([...div.querySelectorAll('nav.erp-menu a')].map((a) => a.textContent)).not.toContain('Mayorista')
+    expect(replace).toHaveBeenCalledWith('/erp')
+  })
+})

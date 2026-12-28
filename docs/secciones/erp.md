@@ -653,6 +653,19 @@ largo de Tienda Nube por `action=ecommerce` (sólo si Envío Nube vinculó el HC
 abrir la pantalla, de a 6 y a lo sumo 24, si pasaron 2 h (`HORAS_LECTURA`); «Demorado» = 7 días sin un paso nuevo.
 🔴 **⛔ Mueve stock ni plata**: «Recibir», «Entregado», «No volvió» sólo cierran la incidencia. Permiso `posventa` (cargar, código, cerrar y ver
 la lista): VACÍO = sólo Admin, hasta que Darío verifique las palabras (las A de la maqueta). Test `erp-posventa`.
+- 🎯 **Mayorista, sólo en Stunned (Bruno 28-dic: «armar todo como si fuese un punto de venta»; maqueta https://claude.ai/artifact/BHScHovkjTyZdyxkCJoq3C)**:
+`components/erp/mayorista/` (`MayoristaStunned` arma; `PuntoDeVenta`, `Cobro`, `ListaPedidos`, `FichaPedido`), puerta `api/_erp-mayorista.js`, núcleo
+`lib/erp/mayorista.core.js`; guarda el motor (`motor/pedido/`, sql/136 en la base de Zattia). El ítem del menú lleva `linea: 'stunned'`.
+🔑 ⛔ Es la mayorista de BDI (`api/_erp-pedido.js`, panel de WhatsApp): sin packs, ofertas ni escala; el precio es el de la lista `mayorista` y lo pone el
+SERVIDOR. Sin precio cargado, el producto se ve y ⛔ se vende.
+🔑 El pedido sale de las DOS ubicaciones, primero Depósito: «de dónde sale» viene por renglón (`sale_de`), ⛔ de la cabecera de la venta (dice `local` siempre).
+🔑 **El descuento ⛔ existe en el motor**: baja el precio de cada renglón, y el % con los precios de antes queda en `contacto.descuento`. Al leerlo se verifica
+renglón por renglón (`descuentoDe`); si no cierra, vale el precio del renglón y el % ⛔ se muestra.
+🔴 Guardar y cobrar son DOS pasos: si el pago falla, el pedido ya está y se abre su ficha diciéndolo. Un pago sin respuesta se busca por su `ref` antes de decir que no
+entró (`cobrarPedidoMayorista`). Guardar es idempotente por `clave`; si el total que se ve ⛔ es el del servidor, 409 `PRECIOS`.
+🔴 Con factura ⛔ se cambia ni se anula. Despachar frena sin pagar, salvo cliente con cuenta corriente (se habilita por CLIENTE, vale también en Zattia).
+Configuración, ⛔ código: a qué cuenta va el cobro (`ruta_cobro`, canal `mayorista`) y el redondeo. Permiso `mayorista`: VACÍO = sólo Admin, hasta definir quién lo atiende y
+que Darío vea las palabras. Tests `erp-mayorista-stunned*`; de punta a punta contra un Postgres local, `scripts/probar-mayorista-stunned-pg.mjs`.
 
 ## Pendiente
 
