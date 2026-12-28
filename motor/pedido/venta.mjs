@@ -29,7 +29,8 @@ import { cambiarClienteDeCompra, creditoDe, cuentaBloqueada } from '../cuenta/li
 import { leerCortes, ventaMayoristaReal } from '../llave-corte.mjs'
 import { reservadoOnlineDe } from '../tn/armado.mjs'
 import { faltaBajar } from './apartado.mjs'
-import { bajasDeReparto, compensar, DEPOSITOS_REPARTO, porVariante, repartir, reparte } from './reparto.mjs'
+import { publicarSiEstaCompleto, estaCompleto } from './camino.mjs'
+import { bajasDeReparto, compensar, DEPOSITO_PREPARA, DEPOSITOS_REPARTO, EN_CAMINO, moverEnReparto, porVariante, repartir, reparte } from './reparto.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { clientePorWhatsapp, esFichaSinCliente, FICHA_SIN_CLIENTE, fichaSinCliente, NOMBRE_FICHA_SIN_CLIENTE } from '../venta/cliente.mjs'
 
@@ -341,6 +342,7 @@ export async function cambiarPedidoMayorista(db, e, { env = process.env } = {}) 
     const despues = { total, unidades, lineas: c.lineas }
     await q(db, `update pedido_mayorista set lineas = $2::jsonb, total = $3, unidades = $4, total_catalogo = $5, editado_en = now() where id = $1`,
       [p.id, JSON.stringify(c.lineas), total, unidades, totalCatalogo])
+    if (reparte(p.marca)) await publicarSiEstaCompleto(db, p.id)
     await cambio(db, p, 'cambio', usuario, foto(p), despues)
     return { ok: true, sin_cambios: false, pedido: { id: p.id, numero: p.numero, total, unidades }, venta_id: p.venta_id, avisar_deposito: !!(p.a_preparar_en || p.preparacion_en),
       avisos: r.avisos ?? [], ...(r.faltante ? { faltante: r.faltante } : {}) }
@@ -469,6 +471,7 @@ export async function mandarAPreparar(db, e) {
     if (p.a_preparar_en) return { ok: true, ya: true, pedido: { id: p.id, numero: p.numero }, a_preparar_en: p.a_preparar_en }
     if (esFichaSinCliente(p.cliente_id)) return falla('FALTA_CLIENTE', `Falta el cliente: el pedido ${p.numero} está en «${NOMBRE_FICHA_SIN_CLIENTE}». Pasalo a su cliente antes de mandarlo a preparar`)
     const [u] = await q(db, `update pedido_mayorista set a_preparar_en = now(), a_preparar_por = $2 where id = $1 returning a_preparar_en`, [p.id, usuario])
+    if (reparte(p.marca)) await publicarSiEstaCompleto(db, p.id)
     await cambio(db, p, 'a_preparar', usuario, foto(p))
     return { ok: true, ya: false, pedido: { id: p.id, numero: p.numero }, a_preparar_en: u.a_preparar_en }
   })
@@ -527,10 +530,10 @@ async function nivelesDe(db, marca, deposito, lineas) {
 // ── El REPARTO: la marca que sale de más de una ubicación (`reparto.mjs`, sql/136). BDI ⛔ pasa por acá. ──────────────────────
 
 /** De a uno por marca hasta el commit: dos pedidos a la vez ⛔ se quedan con la misma última unidad de una ubicación. */
-const candadoReparto = (db, marca) => q(db, 'select pg_advisory_xact_lock(hashtext($1))', [`mayorista-reparto:${marca}`])
+export const candadoReparto = (db, marca) => q(db, 'select pg_advisory_xact_lock(hashtext($1))', [`mayorista-reparto:${marca}`])
 
 /** Lo que se puede tomar de cada ubicación, por variante: el libro menos lo apartado, con lo que falta en una descontado de la otra. */
-async function nivelesPorUbicacion(db, marca, lineas) {
+export async function nivelesPorUbicacion(db, marca, lineas, { suelto = new Map() } = {}) {
   const depositos = DEPOSITOS_REPARTO[marca]
   const pedidas = lineas.filter((l) => l.size_id != null)
   if (!pedidas.length) return new Map()
@@ -542,11 +545,13 @@ async function nivelesPorUbicacion(db, marca, lineas) {
   for (const d of depositos) {
     for (const [k, n] of await reservadoOnlineDe(db, marca, d)) if (crudos.has(k)) crudos.get(k)[d] = (crudos.get(k)[d] ?? 0) - n
   }
+  // `suelto`: 'pid:sid' → { ubicación: unidades } que se cuentan como ⛔ apartadas (las del propio pedido que se está acomodando).
+  for (const [k, por] of suelto) for (const [d, n] of Object.entries(por)) if (crudos.has(k)) crudos.get(k)[d] = (crudos.get(k)[d] ?? 0) + n
   return new Map([...crudos].map(([k, n]) => [k, compensar(n, depositos)]))
 }
 
 /** Lo que la venta del pedido ya sacó del libro, 'pid:sid:deposito' → unidades (neto). */
-async function salioDe(db, ventaId) {
+export async function salioDe(db, ventaId) {
   const filas = await q(db, `select product_id, size_id, deposito, -sum(cantidad)::int as n from stock_movimiento where grupo = $1::text group by 1, 2, 3`, [ventaId])
   return new Map(filas.map((f) => [`${claveVar(f)}:${f.deposito}`, f.n]))
 }
@@ -581,6 +586,12 @@ async function moverReparto(db, p, v, movs, detalle, en) {
 
 /** `bajarDelEstante` de la marca que reparte: lo escaneado se imputa a las ubicaciones del reparto, en su orden; ⛔ devuelve nunca. */
 async function bajarConReparto(db, p, v, { objetivo, en }) {
+  // Lo que figuraba en camino y ya se escanea o se prepara, llegó aunque ⛔ se haya tocado «Recibir»: sale del Depósito.
+  if (p.reparto?.some((r) => r.deposito === EN_CAMINO)) {
+    const reparto = p.reparto.filter((r) => r.deposito === EN_CAMINO).reduce((x, r) => moverEnReparto(x, r, EN_CAMINO, DEPOSITO_PREPARA, r.cantidad), p.reparto)
+    await q(db, 'update pedido_mayorista set reparto = $2::jsonb where id = $1', [p.id, JSON.stringify(reparto)])
+    p = { ...p, reparto }
+  }
   const salio = await salioDe(db, v.id)
   const movs = []
   for (const [k, m] of porVariante(p.reparto)) {
@@ -779,7 +790,7 @@ export async function bajarLoEscaneado(db, { marca, numero, lineas, en = new Dat
  * `actualizado_en` y un reintento trae la de antes. Lo no mandado a preparar ⛔ se publica ⇒ `NO_ENCONTRADO`, como otro negocio.
  * @param {import('pg').ClientBase} db
  * @param {{ marca: string, numero: number, esperado: Date, usuario: string }} e
- * @returns {Promise<{ ok: true, ya: boolean } | { ok: false, error: { codigo: 'NO_ENCONTRADO'|'ANULADO'|'DESPACHADO'|'VERSION', mensaje: string } }>}
+ * @returns {Promise<{ ok: true, ya: boolean } | { ok: false, error: { codigo: 'NO_ENCONTRADO'|'ANULADO'|'DESPACHADO'|'FALTA_RECIBIR'|'VERSION', mensaje: string } }>}
  */
 export async function empezarPreparacion(db, e) {
   const usuario = texto(e?.usuario)
@@ -791,6 +802,7 @@ export async function empezarPreparacion(db, e) {
     if (p.anulado_en) return falla('ANULADO', `El pedido ${p.numero} está anulado`)
     if (p.despachado_en) return falla('DESPACHADO', `El pedido ${p.numero} ya se despachó`)
     if (p.preparacion_en) return { ok: true, ya: true }
+    if (reparte(p.marca) && !estaCompleto(p.reparto)) return falla('FALTA_RECIBIR', `Al pedido ${p.numero} le falta recibir productos del Local: todavía no se prepara`)
     if (new Date(p.actualizado_en).getTime() !== e.esperado.getTime()) return falla('VERSION', `El pedido ${p.numero} cambió desde que se leyó: mirá cómo quedó antes de empezar`)
     const r = await marcarEsteMomento(db, p, { evento: 'empezo' }, usuario, MOMENTOS.empezo)
     return r.ok ? { ok: true, ya: false } : r
@@ -817,9 +829,12 @@ export async function colaDeLogistica(db, { marca }) {
 // (Ger 19-nov: M-0112 salía sin teléfono aunque lo había escrito).
 const limpioContacto = (x) => (typeof x === 'string' && x.trim() ? x.trim() : null)
 
+/** De dónde sale para el que lo prepara: la marca que reparte junta todo en el Depósito (Bruno 28-dic). */
+const preparaEn = (p, marca) => (reparte(marca) ? DEPOSITO_PREPARA : p.deposito ?? DEPOSITO_MAYORISTA[marca])
+
 async function armarParaLogistica(db, crudas, marca, { sensibles = false } = {}) {
   const filas = crudas.map((p) => ({ ...p, lineas: p.lineas ?? [], numero: Number(p.numero), total: Number(p.total) }))
-  const lineas = filas.flatMap((p) => p.lineas.filter((l) => l.size_id != null).map((l) => ({ ...l, deposito: p.deposito ?? DEPOSITO_MAYORISTA[marca] })))
+  const lineas = filas.flatMap((p) => p.lineas.filter((l) => l.size_id != null).map((l) => ({ ...l, deposito: preparaEn(p, marca) })))
   const ids = [...new Set(lineas.map((l) => Number(l.product_id)))]
   const variantes = ids.length ? await q(db, `select v.product_id, v.size_id, v.talle, v.sku, v.barcode, p.nombre from variante v join producto p on p.empresa_id = v.empresa_id and p.id = v.product_id where v.product_id = any($1::bigint[])`, [ids]) : []
   const ubicaciones = ids.length ? await q(db, 'select deposito, product_id, size_id, texto from ubicacion where linea = $1 and product_id = any($2::bigint[])', [marca, ids]) : []
@@ -827,7 +842,7 @@ async function armarParaLogistica(db, crudas, marca, { sensibles = false } = {})
   const ubicacion = new Map(ubicaciones.map((u) => [`${u.deposito}:${claveVar(u)}`, u.texto]))
   const pagos = await pagosDe(db, filas)
   return filas.map((p) => {
-    const deposito = p.deposito ?? DEPOSITO_MAYORISTA[marca]
+    const deposito = preparaEn(p, marca)
     const pago = pagos.get(p.id)
     return {
       numero: p.numero, venta_numero: p.venta_numero == null ? null : Number(p.venta_numero), etapa: etapaDe(p), prueba: p.venta_prueba === true, deposito, cliente: p.cliente ?? null, persona: p.persona ?? null, entrega: p.contacto?.entrega ?? null, notas: p.contacto?.obs ?? null,
@@ -849,13 +864,14 @@ const ETAPA_SQL = `case when p.anulado_en is not null then 'anulado' when p.desp
 
 /**
  * Lo que Logística puede leer por la API externa: TODO lo mandado a preparar, también lo despachado y lo anulado, porque un consumidor
- * que se atrasó tiene que poder enterarse (Ger §4.1). Lo no mandado ⛔ sale: el pedido todavía es de Darío.
+ * que se atrasó tiene que poder enterarse (Ger §4.1). Lo no mandado ⛔ sale: el pedido todavía es de Darío. La marca que reparte (Stunned)
+ * sale recién cuando está todo en el Depósito (`a_logistica_en`, sql/137): nadie prepara un pedido por la mitad.
  * @param {import('pg').ClientBase} db
  * @param {{ marca: string, numero?: number, etapa?: string|null, desde?: Date|null, limit: number, offset: number }} e
  * @returns {Promise<{ total: number, pedidos: any[] }>}
  */
 export async function pedidosDeLogistica(db, { marca, numero = null, etapa = null, desde = null, limit, offset, sensibles = false }) {
-  const where = `p.marca = $1 and p.a_preparar_en is not null and ($2::bigint is null or p.numero = $2) and ($3::text is null or (${ETAPA_SQL}) = $3) and ($4::timestamptz is null or p.actualizado_en >= $4)`
+  const where = `p.marca = $1 and p.a_preparar_en is not null and ($2::bigint is null or p.numero = $2) and ($3::text is null or (${ETAPA_SQL}) = $3) and ($4::timestamptz is null or p.actualizado_en >= $4)${reparte(marca) ? ' and p.a_logistica_en is not null' : ''}`
   const filtros = [marca, numero, etapa, desde]
   const [{ total }] = await q(db, `select count(*)::int as total from pedido_mayorista p where ${where}`, filtros)
   const filas = await q(db, `select p.*, c.nombre as cliente, w.nombre as persona, vta.prueba as venta_prueba, vta.numero as venta_numero, c.gn_client_id as cliente_gn_id, c.id_espejo as cliente_numero, c.whatsapp as cliente_whatsapp, c.email as cliente_email, w.whatsapp as persona_whatsapp from pedido_mayorista p

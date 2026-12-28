@@ -8,7 +8,7 @@
 export const NEGOCIOS = Object.freeze({
   bdi: Object.freeze({ id: 1, name: 'BDI Accesorios', slug: 'bdi', base: 'bdi' }),
   zattia: Object.freeze({ id: 2, name: 'Zattia', slug: 'zattia', base: 'zattia' }),
-  // Bruno, 3-nov: Stunned pasa por Logística. Vive en la base de Zattia; sus ubicaciones se filtran por su línea y no tiene mayoristas (0 y 404).
+  // Bruno, 3-nov: Stunned pasa por Logística. Vive en la base de Zattia; sus ubicaciones se filtran por su línea. Bruno, 28-dic: tiene mayoristas.
   stunned: Object.freeze({ id: 3, name: 'Stunned', slug: 'stunned', base: 'zattia' }),
 })
 
@@ -272,9 +272,9 @@ export const ESQUEMAS = Object.freeze({
     number: s('integer', 'El número del pedido. Puede coincidir con un número de Tienda Nube: para imprimir y escanear, `code`.'),
     code: s('string', 'El código del pedido, el que usa la gente: `M-` y el número con 4 cifras (`M-0075`). Único en el negocio; es el mismo que muestra el ERP.', { pattern: '^M-\\d{4,}$', examples: ['M-0075'] }),
     sale_number: n('integer', 'El número de la venta del ERP (`#1934` en Ventas), cuando el pedido ya se confirmó como venta. Sirve para cruzar con Ventas; para la comanda, `code`.'),
-    status: s('string', '`preparing` lo pone `start-picking`. `prepared` y `dispatched` los actualiza el ERP leyendo `GET /orders` de Logística, desde el corte de BDI; antes de eso no avanzan solos.', { enum: STATUS }),
+    status: s('string', '`preparing` lo pone `start-picking`. `prepared` y `dispatched` los actualiza el ERP leyendo `GET /orders` de Logística.', { enum: STATUS }),
     is_test: s('boolean', '`true`: pedido de prueba. No mueve stock y no hay que prepararlo físicamente.'),
-    warehouse: s('string', 'Depósito del que sale.'),
+    warehouse: s('string', 'Depósito del que sale el pedido entero: `retail_warehouse` en BDI y `warehouse` en Stunned. Los de Stunned se publican recién cuando está todo ahí.'),
     customer_name: n('string', 'El cliente.'),
     customer: { allOf: [{ $ref: '#/components/schemas/ExtWholesaleOrderCustomer' }], nullable: true, description: 'Viene en `null` sin `wholesale_orders:sensitive`.' },
     contact_name: n('string', 'Quién lo pidió.'),

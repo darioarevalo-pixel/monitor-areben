@@ -17,6 +17,7 @@
  * AVISO (`SIN_STOCK_EN_LIBRO`), ⛔ un freno: la prenda está en la estantería y hay que moverla.
  */
 import { nivelesDe } from './ajuste.mjs'
+import { llegoAlDeposito, salioAlDeposito } from '../pedido/camino.mjs'
 
 export const ESTADOS = ['borrador', 'armada', 'en_transito', 'recibida', 'cancelada']
 export const ORIGENES = ['libre', 'reposicion']
@@ -234,6 +235,7 @@ export async function enviarTransferencia(db, e, { ahora = new Date() } = {}) {
       select linea, product_id, size_id, sku, barcode, deposito, cantidad, tipo, origen, clave, origen_ref, ocurrido_en, hora_exacta, grupo, detalle
       from jsonb_populate_recordset(null::stock_movimiento, $1::jsonb)`, [JSON.stringify(movimientos)])
     await db.query('update stock_transferencia_renglon set enviada = armada where transferencia_id = $1', [t.id])
+    await salioAlDeposito(db, t, sale) // lo de un pedido mayorista (`origen_ref`); las demás, nada
     const gn = e?.gn_transfer_id == null || e.gn_transfer_id === '' ? null : String(e.gn_transfer_id)
     await db.query(`update stock_transferencia set estado = 'en_transito', enviada_por = $2, enviada_en = $3, gn_transfer_id = coalesce($4, gn_transfer_id) where id = $1`,
       [t.id, usuario, ahora.toISOString(), gn])
@@ -277,6 +279,7 @@ export async function recibirTransferencia(db, e, { ahora = new Date() } = {}) {
         from jsonb_populate_recordset(null::stock_movimiento, $1::jsonb)`, [JSON.stringify(movimientos)])
     }
     await db.query(`update stock_transferencia set estado = 'recibida', recibida_por = $2, recibida_en = $3 where id = $1`, [t.id, usuario, ahora.toISOString()])
+    await llegoAlDeposito(db, t, renglones.filter((r) => r.enviada > 0))
     const diferencias = diferenciasDe(renglones.filter((r) => r.enviada > 0))
     return {
       ok: true, transferencia: { id: t.id, numero: t.numero, estado: 'recibida', enviada_por: t.enviada_por, recibida_por: usuario },
