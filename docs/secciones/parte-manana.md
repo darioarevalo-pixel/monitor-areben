@@ -34,7 +34,8 @@ en la Feria.
   renglones. Un test exige que pese menos de 90 KB.
 - 🔴 **El ⛔ de los comentarios ⛔ va al texto del mail**: en el mail se lee como un cartel rojo. Un
   test lo exige.
-- **Para mirarlo**: `--html archivo`. En Actions, el simulacro lo sube como artefacto `parte-html`.
+- **Para mirarlo**: `--html archivo`. 🔴 En Actions ⛔ se sube como artefacto
+  desde el 28-dic-2026: el repo es público y el mail trae ventas y stock.
   ⚠️ **Chrome headless ⛔ baja de 500 px de ancho**: para ver el mail a 390 px hay que meterlo en un
   `<iframe>` de ese ancho, porque si no el «desborde» es del medidor.
 

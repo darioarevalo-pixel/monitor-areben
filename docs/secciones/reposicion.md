@@ -462,8 +462,8 @@ completos**, con «ya faltó N veces en 14 días».
 - Stunned aparece sólo si tuvo un armado ese día: no tiene rutina propia todavía.
 - 🔴 **El reloj es de Maketa** (`/api/cron/reposicion-monitor`, 13:00 UTC de lunes a sábado), igual que el parte de la
   mañana: los crons de GitHub de este repo llegan horas tarde.
-- Para mirarlo sin mandarlo: `gh workflow run reposicion-correo.yml -f simulacro=true` (deja el HTML
-  como artefacto `correo-html`). Desde la Mac ⛔ se puede: el `.env` tiene sólo la clave anon de Zattia.
+- Para mirarlo sin mandarlo: `gh workflow run reposicion-correo.yml -f simulacro=true` (sólo el asunto,
+  en el registro). 🔴 El HTML ⛔ se sube como artefacto desde el 28-dic-2026: el repo es público. Desde la Mac ⛔ se puede: el `.env` tiene sólo la clave anon de Zattia.
 
 ## La foto guardada (12-oct → 25-nov-2026, ya ⛔)
 
