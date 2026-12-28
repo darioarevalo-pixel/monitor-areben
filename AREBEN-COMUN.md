@@ -1,6 +1,6 @@
 # AREBEN — LO COMÚN: las palabras y la forma de trabajo de todos los sistemas
 
-Versión: 2026-12-16 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
+Versión: 2026-12-26 (en el repo `monitor-areben` desde el 23-nov; reemplaza a `VOCABULARIO.md`)
 Dueño: **Areben Gestión** (el ERP; repo `monitor-areben`). Decidido por Bruno el 23-nov-2026: *«ordenar todo desde ERP para
 el resto de los sistemas, y que sea uniforme la forma de trabajo»*.
 
@@ -574,6 +574,10 @@ bien […] el resto lo confirmo yo, y mas adelante dario»*). Ya estaban en la C
 encargada` · `PIN` · `Motivo`. Nuevas: `N de más · PIN de la encargada` · `Aparte` (lo que lleva y no es funda) · `Se cobra $ X` /
 `Bonificado` · `Escaneá las fundas acordadas.` · `Autorizar`. ⚠️ Para ver con Darío: «de más» (en Validar transferencia se eligió `+ $ 80`
 y en Facturación se sacó «se facturó de más»). `components/caja/partesPublicidad.tsx` · `components/caja/CajaPOS.tsx`.
+
+✅ **Caja › Pendiente de exhibición** (Zattia; Bruno, 26-dic-2026, con la maqueta · Darío ✅): `Exhibido` (el botón del renglón y la tilde) ·
+`Pendiente de exhibición` · `Agregar productos` ya eran del vocabulario. Nuevas: `Escanear el que se exhibe` (el campo de la ventana) ·
+`Imprimir lista` (la lista de 80 mm). `components/caja/PendienteDeExhibicion.tsx`.
 
 | se dice | ⛔ no se dice | app | dónde | por qué / desde |
 |---|---|---|---|---|

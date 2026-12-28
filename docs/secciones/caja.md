@@ -891,7 +891,7 @@ con dos formas de pago, gift card, saldo a favor, descuento a la venta, publicid
 - Pruebas: `tests/caja-handler.test.ts` (última sección), `tests/caja-dos-marcas.test.ts`, `tests/caja-tickets-regalo.test.tsx`, y la base en
   `scripts/probar-caja-dos-marcas-pg.mjs` (Postgres local).
 
-## «Exhibido» y «Pendiente de exhibición» (Bruno, 26-dic-2026, rama `caja-exhibido`, SIN publicar)
+## «Exhibido» y «Pendiente de exhibición» (Bruno, 26-dic-2026, publicado, #280)
 
 Se marca en el renglón que se vende el exhibido, y queda anotado para exhibir otro. Sólo el local de Zattia: ⛔ Stunned, bikinis, gift cards, BDI ni
 el evento; ⛔ en cambio, falla o publicidad.
@@ -907,7 +907,7 @@ el evento; ⛔ en cambio, falla o publicidad.
 - **La etiqueta** es la de «para exhibir» de Reposición (`useEtiquetasArmado`). 🔴 Si ⛔ se pudo leer qué campaña está elegida en Configurar, ⛔ se
   imprime. Los precios de una campaña piden permiso de Etiquetas o Reposición.
 - **«Imprimir lista»** (`lib/caja/listaExhibicion.ts`, 80 mm) es para el LOCAL (Bruno): ⛔ posición, ⛔ orden, ⛔ stock.
-- Palabras por confirmar con Darío: «Imprimir lista» y «Escanear el que se exhibe».
+- Palabras: Darío ✅ «Imprimir lista» y «Escanear el que se exhibe» (`AREBEN-COMUN.md` §5).
 - Pruebas: última sección de `tests/caja-handler.test.ts` y de `tests/caja-pos.test.tsx`, y `tests/caja-lista-exhibicion.test.ts`.
 
 ## Pendiente
