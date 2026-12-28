@@ -37,7 +37,7 @@ describe('los cortes', () => {
     expect(juzgar(serie(1), 4500).accion).toBe('APAGAR') // 222%: pierde
   })
   it('un día sin compras y con poco gasto no alcanza para apagar', () => {
-    const f = serie(0, (k) => (k === 8 ? { compras: 1 } : {}))
+    const f = serie(0, (k) => ({ compras: k === 8 ? 1 : 0 }))
     expect(juzgar(f, 25000)).toMatchObject({ accion: 'BAJAR', incompleto: true })
   })
   it('no propone un presupuesto menor al mínimo de Meta', () => {
