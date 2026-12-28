@@ -36,7 +36,7 @@ await db.query(`
 await correr('007-saldo', '009-precio-costo', '010-cliente', '011-precio-tn', '012-catalogo', '015b-pedido-estado', '019-cuentas-reales', '020-cobro-cuenta', '025-cuenta-corriente',
   '017-pedido-mayorista', '029-mayorista-sigue-gn', '033-pedido-propio', '066-ubicacion', '039-entrega', '096-entrega-partida', '022-alerta', '023-evento', '073-logistica-lectura',
   '026-ajuste', '047-ajuste-motivos', '050-ajuste-ref', '028-devolucion', '032-contraentrega', '027-venta-ficha', '036-correccion-precio', '042-pago-correccion', '081-cuenta-apertura',
-  '088-correccion-productos', '090-correccion-pedido', '086-armado-tn', '078-producto-foto', '136-mayorista-stunned')
+  '088-correccion-productos', '090-correccion-pedido', '086-armado-tn', '078-producto-foto', '136-mayorista-stunned', '137-mayorista-camino')
 await db.query(`
   insert into producto (empresa_id, id, marca, nombre, activo, fuente, usuario) values ('areben', 1, 'stunned', 'REMERA BOX', true, 'gn', 't'), ('areben', 2, 'stunned', 'BUZO VIEJO', true, 'gn', 't'),
     ('areben', 3, 'stunned', 'REMERA DOS', true, 'gn', 't'), ('areben', 4, 'stunned', 'SIN PRECIO', true, 'gn', 't'), ('areben', 9, 'zattia', 'VESTIDO', true, 'gn', 't');

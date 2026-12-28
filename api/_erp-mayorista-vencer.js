@@ -1,5 +1,6 @@
 /**
  * El RELOJ de la reserva mayorista de Stunned: `GET ?recurso=erp-mayorista-vencer&tarea=vencer` (cron de `vercel.json`, cada hora).
+ * Con `tarea=avisos` (cada 10 minutos): la tarea del Local y el mail de lo preparado (`api/_mayorista-local.js`).
  * ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js`. Sin sesión: lo llama el cron de Vercel y se defiende con `CRON_SECRET`.
  * Qué vence y cuándo: `lib/erp/reserva-mayorista.core.js`.
  *
@@ -76,15 +77,28 @@ export async function vencerReservas(deps) {
 }
 
 export default async function relojMayorista(req, res) {
-  if (req.method !== 'GET' || String((req.query || {}).tarea || '') !== 'vencer') return res.status(400).json({ error: 'Sólo GET con tarea=vencer (lo llama el cron).' })
+  const tarea = String((req.query || {}).tarea || '')
+  if (req.method !== 'GET' || !['vencer', 'avisos'].includes(tarea)) return res.status(400).json({ error: 'Sólo GET con tarea=vencer o tarea=avisos (lo llama el cron).' })
   const esperado = process.env.CRON_SECRET || ''
   if (!esperado) return res.status(503).json({ error: 'No está configurado (CRON_SECRET).' })
   if (String(req.headers.authorization || '') !== `Bearer ${esperado}`) return res.status(401).json({ error: 'no autorizado' })
   const { conMotor } = await import('./_caja-atar.js')
   // Sólo a Bruno, «inicialmente» (28-dic). Sumar a otro es `MAIL_MAYORISTA_A` en Vercel, separado por coma.
   const para = String(process.env.MAIL_MAYORISTA_A || 'brunoarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
+  const avisar = (mail) => pedirAvisoInterno({ url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }, { para, ...mail })
+  if (tarea === 'avisos') {
+    // Cada 10 minutos: la tarea del Local y el mail de «preparado» (la etiqueta la hace Bruno, 28-dic).
+    const { avisarPreparados, ponerAlDiaAlLocal } = await import('./_mayorista-local.js')
+    await ponerAlDiaAlLocal({ conMotor })
+    try {
+      return res.status(200).json({ ok: true, preparados: await avisarPreparados({ conMotor, avisar }) })
+    } catch (e) {
+      console.error('[mayorista-avisos]', String(e?.message).slice(0, 200))
+      return res.status(502).json({ error: 'No se pudo avisar lo preparado.' })
+    }
+  }
   try {
-    const r = await vencerReservas({ conMotor, avisar: (mail) => pedirAvisoInterno({ url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }, { para, ...mail }) })
+    const r = await vencerReservas({ conMotor, avisar })
     // Con algo que falló contesta 502: queda en los logs de Vercel, y la hora que viene se reintenta.
     return res.status(r.errores.length ? 502 : 200).json({ ok: !r.errores.length, ...r })
   } catch (e) {

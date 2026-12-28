@@ -3028,7 +3028,11 @@ export default async function handler(req, res) {
       } else if (body.accion === 'mayorista-facturar') {
         r = (await esDeStunned(`select 1 from pedido_mayorista where marca = 'stunned' and id = $1`, body.pedidoId))
           ? await facturarPedidoPanel({ body, usuario }, { ...enZattia, escribir: true }) : { status: 404, error: 'No está ese pedido.' }
-      } else r = await accionMayorista({ accion: body.accion, body, usuario }, { conMotor })
+      } else {
+        r = await accionMayorista({ accion: body.accion, body, usuario }, { conMotor })
+        // Lo que el Local tiene que mandar cambió: su tarea en la Agenda, en el momento (el reloj lo repite). ⛔ frena la respuesta si falla.
+        if (r?.ok && ['mayorista-paso', 'mayorista-cambiar', 'mayorista-anular'].includes(body.accion)) await (await import('./_mayorista-local.js')).ponerAlDiaAlLocal({ conMotor })
+      }
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo, falta: r.falta } : r)
     }

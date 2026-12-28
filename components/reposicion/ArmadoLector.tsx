@@ -44,7 +44,10 @@ import {
   type MotivoFaltante,
   type Prenda,
   type Rechazado,
+  numeroMayorista,
+  vaAlDeposito,
 } from '@/lib/reposicion/armado'
+import { codigoPedido } from '@/lib/erp/mayorista.core.js'
 import { esLugar } from '@/lib/reposicion/exhibicion'
 import { conTitulos, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
 import { leerEncargadas } from '@/lib/erp/cliente'
@@ -150,7 +153,10 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   const [terminar, setTerminar] = useState<false | 'cerrar' | 'seguir'>(false)
   // Lo ya transferido en tandas anteriores: no se puede restar ni se vuelve a mandar.
   const [transferido, setTransferido] = useState<Record<string, number>>(() => transferidoDe(armado.transfer))
-  const devolucion = armado.sentido === 'devolver'
+  const devolucion = vaAlDeposito(armado.sentido)
+  // Lo de un pedido mayorista de Stunned: todo a una bolsa con su número (Bruno 28-dic-2026).
+  const mayorista = numeroMayorista(armado.sentido)
+  const codigoMayorista = mayorista != null ? codigoPedido(mayorista) : null
   const inputRef = useRef<HTMLInputElement>(null)
   // La Zebra está en la compu del depósito (tanda 4, Darío 12-oct-2026): etiquetas para exhibir e
   // impresión rápida, sólo en la reposición.
@@ -310,7 +316,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   const sumarLectura = (l: Extract<Lectura, { tipo: 'suma' }>) => {
     setUltima(l)
     // Devolución: a qué bolsa va (la primera de un producto abre su bolsa) o suelta al carro.
-    setBolsa(devolucion ? { va: bolsaDeLectura(pedido, { ...escaneos, [l.linea.vid]: l.n }, l.linea) } : null)
+    setBolsa(devolucion && !codigoMayorista ? { va: bolsaDeLectura(pedido, { ...escaneos, [l.linea.vid]: l.n }, l.linea) } : null)
     setEscaneos((e) => ({ ...e, [l.linea.vid]: l.n }))
     // Si estaba anotada como «no estaba», apareció: se saca la marca.
     if (faltantes[l.linea.vid]) setFaltantes(({ [l.linea.vid]: _, ...resto }) => resto)
@@ -405,7 +411,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   }
 
   const [verCompletas, setVerCompletas] = useState(false)
-  const titulo = devolucion ? 'Devolución' : escaneo === 'destino' ? 'Recibir' : 'Preparación'
+  const titulo = codigoMayorista ? `Mayorista ${codigoMayorista}` : devolucion ? 'Devolución' : escaneo === 'destino' ? 'Recibir' : 'Preparación'
   const camino = devolucion ? 'Local → Depósito' : conExhibicion ? 'Depósito → Local y Exhibición' : 'Depósito → Local'
   const finalizar = () => {
     // Sin su lugar o sin su etiqueta, la funda ⛔ sale del Depósito (Bruno 23-dic-2026).
@@ -588,7 +594,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                 />
               )}
 
-              <UltimaLectura l={ultima} pared={ultima?.linea.exhib ? pedido.find((x) => x.vid === ultima.linea.vid) ?? null : null} onUbicacion={imprimirUbicacion} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} sola={etiquetaPedido} />
+              <UltimaLectura l={ultima} mayorista={codigoMayorista} pared={ultima?.linea.exhib ? pedido.find((x) => x.vid === ultima.linea.vid) ?? null : null} onUbicacion={imprimirUbicacion} et={devolucion ? null : et} bolsa={bolsa} foto={ultima ? fotoDe(ultima.linea) : null} onEtiquetaPedido={imprimirPedido} sola={etiquetaPedido} />
 
               <section style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden' }}>
                 <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
@@ -708,9 +714,9 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
           {devolucion ? (
             <>
               <p style={{ margin: 0 }}>
-                <b>Retirar solo de la reserva, nunca la exhibida.</b>
+                {codigoMayorista ? <>Van todos en <b>una bolsa con el número {codigoMayorista}</b>, al Depósito.</> : <b>Retirar solo de la reserva, nunca la exhibida.</b>}
               </p>
-              {!bdi && (
+              {!bdi && !codigoMayorista && (
                 <p style={{ margin: 0 }}>
                   <b>En bolsa</b>: va en la bolsa de su producto, con la etiqueta de 10 × 15. <b>Libre</b>: al carro.
                 </p>
@@ -756,7 +762,7 @@ function numeroTransferencia(t: { tandas?: { erp?: number | string | null; trans
   return String(ultima?.transfer_id ?? t.transfer_id ?? '')
 }
 
-function UltimaLectura({ l, pared, onUbicacion, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; /** Una funda para la pared: su renglón de AHORA, con el lugar que tenga. */ pared: LineaPedido | null; onUbicacion: (l: LineaPedido) => void; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: NroPedido) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
+function UltimaLectura({ l, mayorista, pared, onUbicacion, et, bolsa, foto, onEtiquetaPedido, sola }: { l: Extract<Lectura, { tipo: 'suma' }> | null; /** El número de la bolsa de un pedido mayorista. */ mayorista: string | null; /** Una funda para la pared: su renglón de AHORA, con el lugar que tenga. */ pared: LineaPedido | null; onUbicacion: (l: LineaPedido) => void; et: EtiquetasArmado | null; bolsa: { va: ReturnType<typeof bolsaDeLectura> } | null; foto: string | null; onEtiquetaPedido: (l: LineaPedido, numero: NroPedido) => void; /** La etiqueta ya salió sola al escanear. */ sola: boolean }) {
   if (!l)
     return <div style={{ padding: space[4], border: `1px solid ${color.line}`, borderRadius: 'var(--mo-r-xl)', textAlign: 'center', color: color.mut, fontSize: font.md, background: color.surface }}>Escaneá el primer producto.</div>
   const ok = l.faltan === 0
@@ -769,6 +775,7 @@ function UltimaLectura({ l, pared, onUbicacion, et, bolsa, foto, onEtiquetaPedid
       <FotoProducto src={foto} nombre={l.linea.name} size={96} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: font.xs, fontWeight: 800, color: color.mut, letterSpacing: '.04em' }}>ÚLTIMO ESCANEADO</div>
+        {mayorista && <div style={{ fontSize: 28, fontWeight: 800, color: color.brand }}>A la bolsa {mayorista}</div>}
         {bolsa && (
           // Devolución (Darío, 15-oct-2026): lo que va en bolsa, a la bolsa de SU producto; el resto, libre al carro.
           <div style={{ fontSize: 28, fontWeight: 800, color: bolsa.va ? color.brand : color.ink2 }}>{bolsa.va ? `${bolsa.va.nueva ? 'Bolsa nueva' : 'A la bolsa'} ${bolsa.va.bolsa}` : 'Libre al carro'}</div>
