@@ -3,13 +3,17 @@
  *
  * Cada mañana anota qué HARÍA la regla con cada conjunto. 🔴 ⛔ Toca Meta: este script ⛔ tiene el token
  * ni importa nada que escriba. ⛔ Escribe en la base tampoco: una fila en `meta_ads_decision` se leería
- * como una decisión de Bruno y frenaría el objeto. Deja un JSON por día (artefacto de la corrida), que
- * al final se compara contra lo que decidió él.
+ * como una decisión de Bruno y frenaría el objeto. Deja un JSON por día en el bucket PRIVADO
+ * `pauta-prueba` de Storage, que al final se compara contra lo que decidió él.
  *
- *   node scripts/pauta-prueba.mjs [--salida pauta-prueba.json]
+ * 🔴 Este repo es PÚBLICO: sus registros y artefactos los ve cualquiera. ⛔ Imprimir acá nombres de
+ * avisos, presupuestos ni costos; en Actions sale sólo cuántos conjuntos miró.
+ *
+ *   node scripts/pauta-prueba.mjs                 anota el día
+ *   node scripts/pauta-prueba.mjs --ver a.json    no anota: imprime y guarda en un archivo (en la Mac)
  */
 import { createClient } from '@supabase/supabase-js'
-import { appendFileSync, readFileSync, writeFileSync } from 'fs'
+import { readFileSync, writeFileSync } from 'fs'
 import pg from 'pg'
 import { leerSnapshot } from '../lib/meta-ads/leer-snapshot.core.js'
 import { calcularRentabilidad, normalizar } from '../lib/meta-ads/rentabilidad.core.js'
@@ -26,7 +30,8 @@ const n = (x) => Number(x || 0), M = (x) => '$' + Math.round(n(x)).toLocaleStrin
 // 🔴 El día es el de Argentina: en Actions el reloj es UTC y a la noche ya es mañana.
 const HOY = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
 const AYER = restarDias(HOY, 1), DESDE = restarDias(HOY, diasDeAlmanaque(AYER, 10))
-const i = process.argv.indexOf('--salida'), SALIDA = i > 0 ? process.argv[i + 1] : 'pauta-prueba.json'
+const i = process.argv.indexOf('--ver'), VER = i > 0 ? process.argv[i + 1] || 'pauta-prueba.json' : null
+if (VER && process.env.GITHUB_ACTIONS) { console.error('🔴 --ver no se usa en Actions: el registro es público'); process.exit(1) }
 const cortar = (m) => { console.error(`🔴 ${m}`); process.exit(1) }
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { auth: { persistSession: false } })
@@ -77,12 +82,16 @@ const filas = juicios.map((o) => ({
   ventanas: o.ver ? Object.fromEntries(['7d', '3d', 'ayer'].map((k, j) => [k, verPct(o.ver.p[j])])) : null,
   presupuesto: o.pres, nuevo: o.ver?.nuevo ?? null, deja: o.ver?.deja ?? null, nota: o.ver?.nota ?? '',
 })).sort((a, b) => orden.indexOf(a.accion) - orden.indexOf(b.accion) || a.linea.localeCompare(b.linea))
-writeFileSync(SALIDA, JSON.stringify({ fecha: HOY, corrida: new Date().toISOString(), foto, ayerSeJuzga: seJuzga(AYER),
-  techos: { bdi: bdi?.costoMax ?? null, bdiFalla, zattia: TECHO_ZATTIA, bikinis: TECHO_BIKINIS, stunned: techoStunned }, filas }, null, 1))
+const dia = JSON.stringify({ fecha: HOY, corrida: new Date().toISOString(), foto, ayerSeJuzga: seJuzga(AYER),
+  techos: { bdi: bdi?.costoMax ?? null, bdiFalla, zattia: TECHO_ZATTIA, bikinis: TECHO_BIKINIS, stunned: techoStunned }, filas }, null, 1)
 
 const lineas = [`# Pauta, prueba del ${HOY} (no se tocó nada en Meta)`, '', `Techo de BDI: ${bdi ? M(bdi.costoMax) : `sin medir (${bdiFalla})`} · foto ${foto}`, '',
   '| Qué haría | Marca | Conjunto | 7d · 3d · ayer | Presupuesto | Nota |', '|---|---|---|---|---|---|',
   ...filas.map((f) => `| ${ICONO[f.accion] ?? f.accion} | ${f.linea} | ${f.nombre.replaceAll('|', '/')} | ${f.ventanas ? Object.values(f.ventanas).join(' · ') : '—'} | ${M(f.presupuesto)}${f.nuevo ? ` → ${M(f.nuevo)}` : ''} | ${f.nota} |`)]
-console.log(lineas.join('\n'))
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lineas.join('\n') + '\n')
+if (VER) { writeFileSync(VER, dia); console.log(lineas.join('\n')) } else {
+  // Una corrida, un archivo: si un día corre dos veces, al comparar vale la primera.
+  const { error } = await sb.storage.from('pauta-prueba').upload(`${HOY}/${Date.now()}.json`, dia, { contentType: 'application/json' })
+  if (error) cortar(`no se pudo guardar lo anotado: ${error.message}`)
+  console.log(`Anotado el ${HOY}: ${filas.length} conjuntos mirados. No se tocó nada en Meta.`)
+}
 if (bdiFalla) process.exitCode = 1

@@ -72,4 +72,8 @@ describe('la corrida de prueba', () => {
     expect(s).not.toMatch(/graph\.core|\.insert\(|\.update\(|\.upsert\(|\.delete\(|api\/meta-ads/)
     expect(y).not.toMatch(/secrets\.META_ADS_TOKEN/)
   })
+  it('no deja lo anotado a la vista: el repo es público', () => {
+    expect(readFileSync('.github/workflows/pauta-prueba.yml', 'utf8')).not.toMatch(/upload-artifact|--ver/)
+    expect(readFileSync('scripts/pauta-prueba.mjs', 'utf8')).not.toMatch(/STEP_SUMMARY/)
+  })
 })

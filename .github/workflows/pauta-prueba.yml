@@ -4,6 +4,7 @@ name: Pauta en prueba
 # 🔑 Corre cuando termina el parte de la mañana (06:40 ART, reloj puntual), que ya sacó la foto de Meta:
 # ⛔ `schedule`, que en este repo llega horas tarde.
 # 🔒 ⛔ `META_ADS_TOKEN` acá, a propósito: aunque alguien lo quisiera, esta corrida no puede escribir en Meta.
+# 🔴 Repo PÚBLICO: ⛔ subir lo anotado como artefacto ni imprimirlo. Va a un bucket privado.
 on:
   workflow_run:
     workflows: ['Parte de la mañana']
@@ -33,13 +34,4 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           DATABASE_URL_BDI: ${{ secrets.DATABASE_URL_BDI }}
-        run: node scripts/pauta-prueba.mjs --salida pauta-prueba.json
-
-      - name: Guardar lo anotado
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pauta-prueba
-          path: pauta-prueba.json
-          if-no-files-found: ignore
-          retention-days: 60
+        run: node scripts/pauta-prueba.mjs
