@@ -52,14 +52,5 @@ jobs:
           MAIL_REPOSICION_A: ${{ vars.MAIL_REPOSICION_A }}
           ENTRADA_SIMULACRO: ${{ inputs.simulacro }}
           ENTRADA_MENSUAL: ${{ inputs.mensual }}
-          CORREO_HTML: semanal.html
+          # 🔴 ⛔ Subir el HTML como artefacto: el repo es PÚBLICO (28-dic-2026).
         run: node scripts/reposicion-semanal.mjs
-
-      - name: Guardar el HTML del correo
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: semanal-html
-          path: semanal.html
-          if-no-files-found: ignore
-          retention-days: 7

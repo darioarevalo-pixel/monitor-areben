@@ -26,11 +26,12 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync, appendFileSync } from 'fs';
+import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { purgarVentas, purgarDetalles } from './lib/purga-ventas.mjs';
 import { guardarVentasBatch } from './lib/ventas-espejo.mjs';
 import { crearClienteGN } from './lib/gn-fetch.mjs';
+import { respaldoPrivado } from './lib/respaldo-privado.mjs';
 
 function loadEnv() {
   try {
@@ -123,14 +124,11 @@ function mesesEntre(desde, hasta) {
   return meses;
 }
 
-/**
- * Respaldo de todo lo que se borra, una fila JSON por línea. Lo borrado ya no existe en
- * GN: sin esto no hay vuelta atrás. El workflow lo guarda como artifact de la corrida.
- */
-const ARCHIVO_RESPALDO = `respaldo-purga-${MARCA}.jsonl`;
-function respaldo(tabla, filas) {
-  appendFileSync(ARCHIVO_RESPALDO, filas.map(f => JSON.stringify({ tabla, fila: f })).join('\n') + '\n');
-}
+// Respaldo de todo lo que se borra: ya no existe en GN, sin esto no hay vuelta atrás. Va siempre a la
+// base de BDI, la del monitor, sea cual sea la marca. Ver scripts/lib/respaldo-privado.mjs.
+const respaldo = APLICAR
+  ? respaldoPrivado(createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY), MARCA)
+  : null;
 
 /**
  * De las ventas que GN devolvió CON renglones, cuáles quedaron sin un solo renglón en el
@@ -198,7 +196,7 @@ async function main() {
     }
 
     // El respaldo solo tiene sentido cuando se borra de verdad.
-    const opciones = { topePorc: TOPE, simular: !APLICAR, respaldo: APLICAR ? respaldo : null };
+    const opciones = { topePorc: TOPE, simular: !APLICAR, respaldo };
     const borradas  = await purgarVentas(supabase, idsGN, ini, fin, opciones);
     const renglones = await purgarDetalles(supabase, detallesPorVenta, opciones);
 
@@ -235,7 +233,7 @@ async function main() {
   console.log(`Renglones ${APLICAR ? 'borrados' : 'a borrar'}:           ${total.renglones}`);
   if (cfg.completo) console.log(`Costo ${APLICAR ? 'completado' : 'a completar'}:              ${total.costoRellenado} ventas`);
   if (!APLICAR) console.log('\nNada de esto se aplicó. Para hacerlo: agregar --aplicar al comando.');
-  else if (total.borradas + total.renglones > 0) console.log(`\nRespaldo de lo borrado: ${ARCHIVO_RESPALDO}`);
+  else if (total.borradas + total.renglones > 0) console.log(`\nRespaldo de lo borrado: ${respaldo.carpeta} (Storage privado, base de BDI)`);
 }
 
 main().catch(e => { console.error('\nERROR:', e.message); process.exit(1); });
