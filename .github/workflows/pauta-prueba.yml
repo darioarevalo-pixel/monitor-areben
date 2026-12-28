@@ -1,0 +1,45 @@
+name: Pauta en prueba
+
+# Anota qué HARÍA la regla de la pauta, sin tocar nada. Cabecera de `scripts/pauta-prueba.mjs`.
+# 🔑 Corre cuando termina el parte de la mañana (06:40 ART, reloj puntual), que ya sacó la foto de Meta:
+# ⛔ `schedule`, que en este repo llega horas tarde.
+# 🔒 ⛔ `META_ADS_TOKEN` acá, a propósito: aunque alguien lo quisiera, esta corrida no puede escribir en Meta.
+on:
+  workflow_run:
+    workflows: ['Parte de la mañana']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  anotar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Anotar qué haría la regla
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          DATABASE_URL_BDI: ${{ secrets.DATABASE_URL_BDI }}
+        run: node scripts/pauta-prueba.mjs --salida pauta-prueba.json
+
+      - name: Guardar lo anotado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pauta-prueba
+          path: pauta-prueba.json
+          if-no-files-found: ignore
+          retention-days: 60
