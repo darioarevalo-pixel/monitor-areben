@@ -664,9 +664,9 @@ renglón por renglón (`descuentoDe`); si no cierra, vale el precio del renglón
 🔴 Guardar y cobrar son DOS pasos: si el pago falla, el pedido ya está y se abre su ficha diciéndolo. Un pago sin respuesta se busca por su `ref` antes de decir que no
 entró (`cobrarPedidoMayorista`). Guardar es idempotente por `clave`; si el total que se ve ⛔ es el del servidor, 409 `PRECIOS`.
 🔴 Con factura ⛔ se cambia ni se anula. Despachar frena sin pagar, salvo cliente con cuenta corriente (se habilita por CLIENTE, vale también en Zattia).
-🔑 **La reserva del catálogo vence a las 48 horas, sin contar sábado ni domingo** (Bruno 28-dic): `api/_erp-mayorista-vencer.js`, cron cada hora. Sólo pedidos `catalogo` sin
+🔑 **La reserva del catálogo vence a las 48 horas, sin contar sábado, domingo ni feriados** (Bruno 28-dic): `api/_erp-mayorista-vencer.js`, cron cada hora. Sólo pedidos `catalogo` sin
 ningún pago, sin preparar, sin cuenta corriente y sin factura. Un día antes sale un mail (a Bruno; `MAIL_MAYORISTA_A` lo cambia) y ahí se FIJA cuándo vence
-(`contacto.vencimiento`): 🔴 sin mail ⛔ se anula. Reglas en `lib/erp/reserva-mayorista.core.js`, tests `erp-mayorista-vencer`. Los feriados cuentan: `¿?`.
+(`contacto.vencimiento`): 🔴 sin mail ⛔ se anula. Reglas en `lib/erp/reserva-mayorista.core.js`, tests `erp-mayorista-vencer`. Los feriados salen de `lib/calendario/fechas.core.js` (más Navidad, que allá es comercial).
 Configuración, ⛔ código: a qué cuenta va el cobro (`ruta_cobro`, canal `mayorista`) y el redondeo. Permiso `mayorista`: VACÍO = sólo Admin, hasta definir quién lo atiende y
 que Darío vea las palabras. Tests `erp-mayorista-stunned*`; de punta a punta contra un Postgres local, `scripts/probar-mayorista-stunned-pg.mjs`.
 
