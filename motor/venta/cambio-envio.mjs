@@ -10,8 +10,8 @@
  * que la Caja ya cambió. Los dos bloquean la fila de la venta ⇒ dos a la vez se ordenan.
  */
 import { randomUUID } from 'node:crypto'
-import { hayCambioEnvio } from '../pedido/apartado.mjs'
-import { cargarEnBolsas, reservadoOnlineDe } from '../tn/armado.mjs'
+import { apartadoMayoristaDe, hayCambioEnvio } from '../pedido/apartado.mjs'
+import { cargarEnBolsas, otrasDelReparto, reservadoOnlineDe } from '../tn/armado.mjs'
 import { DEPOSITOS_TN } from '../tn/stock.mjs'
 import { DEPOSITO_ONLINE } from '../tn/venta.mjs'
 import { anotar, sobre, soltarPlata } from './cambio-envio-plata.mjs'
@@ -61,6 +61,7 @@ export async function disponibleParaEnviar(db, marca) {
   const out = new Map(niveles.map((r) => [`${Number(r.product_id)}:${Number(r.size_id)}`, r.n]))
   for (const [k, n] of bolsas) out.set(k, (out.get(k) ?? 0) + n)
   for (const [k, n] of apartado) out.set(k, (out.get(k) ?? 0) - n)
+  for (const d of otrasDelReparto(marca)) for (const [k, n] of await apartadoMayoristaDe(db, marca, d)) out.set(k, (out.get(k) ?? 0) - n)
   return out
 }
 

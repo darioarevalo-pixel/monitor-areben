@@ -1,0 +1,53 @@
+/* Ventas › Mayorista (Stunned): el punto de venta y la ficha del pedido (maqueta aprobada por Bruno el 28-dic). */
+.may-pos { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 16px; align-items: start; }
+.may-card { background: var(--mo-surface); border: 1px solid var(--mo-line); border-radius: 12px; min-width: 0; }
+.may-busca { padding: 14px 16px; display: grid; gap: 10px; }
+.may-filtros { display: flex; gap: 8px; flex-wrap: wrap; }
+.may-filtros button { height: 34px; border-radius: 99px; border: 1px solid var(--mo-line2); background: var(--mo-surface); padding: 0 14px; font-weight: 600; cursor: pointer; }
+.may-filtros button[aria-pressed='true'] { background: var(--mo-brand-bg); border-color: var(--mo-brand-solid); color: var(--mo-brand); }
+.may-prod { display: grid; grid-template-columns: 52px minmax(120px, 1fr) auto; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--mo-line); }
+.may-foto { width: 52px; height: 62px; object-fit: cover; border-radius: 7px; background: var(--mo-bg2); display: block; }
+.may-talles { display: grid; grid-template-columns: repeat(4, 104px); gap: 8px; }
+.may-talle { text-align: center; font-size: 12px; color: var(--mo-mut); }
+.may-talle b { display: block; font-size: 13px; color: var(--mo-ink); }
+.may-paso { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; height: 34px; border: 1px solid var(--mo-line2); border-radius: 8px; overflow: hidden; background: var(--mo-surface); margin: 3px 0; }
+.may-paso.on { border-color: var(--mo-brand-solid); background: var(--mo-brand-bg); }
+.may-paso button { height: 32px; border: 0; border-radius: 0; background: var(--mo-bg2); padding: 0; font-size: 17px; cursor: pointer; color: var(--mo-ink2); }
+.may-paso button:disabled { opacity: 0.4; cursor: not-allowed; }
+.may-paso input[type='text'] { height: 32px; width: 100%; min-width: 0; border: 0; border-radius: 0; background: transparent; padding: 0; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.may-pedido { position: sticky; top: 12px; }
+.may-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--mo-line); }
+.may-renglones { max-height: 270px; overflow: auto; }
+.may-renglon { display: flex; justify-content: space-between; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--mo-line); }
+.may-pie { padding: 14px 16px; display: grid; gap: 10px; }
+.may-li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.may-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.may-mut { color: var(--mo-mut); font-size: 13px; }
+.may-total { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--mo-brand); }
+.may-sug { border: 1px solid var(--mo-line2); border-radius: 8px; overflow: hidden; }
+.may-sug button { display: block; width: 100%; height: auto; text-align: left; border: 0; border-top: 1px solid var(--mo-line); border-radius: 0; background: var(--mo-surface); padding: 8px 12px; cursor: pointer; }
+.may-sug button:first-child { border-top: 0; }
+.may-sug button:hover { background: var(--mo-bg2); }
+/* Las ventanas van fuera de `.shell-content`: sin esto el botón crudo toma la letra del navegador. */
+.may-formas button, .may-sug button { font-family: inherit; font-size: 13px; color: var(--mo-ink); }
+.may-pasos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 16px; }
+.may-pasos div { border-top: 4px solid var(--mo-line2); padding-top: 6px; font-size: 13px; color: var(--mo-mut); }
+.may-pasos .hecho { border-color: var(--mo-success); color: var(--mo-success-ink); font-weight: 600; }
+.may-ficha { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 24px; }
+.may-ficha h3 { margin: 0 0 8px; font-size: 14px; }
+.may-formas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.may-formas button { height: auto; min-height: 54px; padding: 6px; border-radius: 10px; border: 1.5px solid var(--mo-line2); background: var(--mo-surface); font-weight: 600; cursor: pointer; white-space: normal; }
+.may-formas button[aria-pressed='true'] { border-color: var(--mo-brand-solid); background: var(--mo-brand-bg); color: var(--mo-brand); }
+.may-formas button:disabled { opacity: 0.45; cursor: not-allowed; }
+@media (max-width: 1240px) {
+  .may-prod { grid-template-columns: 52px minmax(0, 1fr); }
+  .may-talles { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .may-pos, .may-ficha { grid-template-columns: minmax(0, 1fr); }
+  .may-pedido { position: static; }
+}
+@media (max-width: 560px) {
+  .may-talles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .may-formas { grid-template-columns: minmax(0, 1fr); }
+}

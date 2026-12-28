@@ -11,6 +11,8 @@
  * nuevo aparta todo, y si a uno viejo se le devuelve el libro pasa solo a apartar.
  */
 
+import { reparte } from './reparto.mjs'
+
 const q = async (db, sql, p = []) => (db.q ? db.q(sql, p) : (await db.query(sql, p)).rows)
 
 /**
@@ -49,6 +51,23 @@ const SQL_VIVOS = `
     coalesce(p.n, 0) as pedido, coalesce(b.n, 0) as libro
   from pedido p full join libro b on b.venta_id = p.venta_id and b.product_id = p.product_id and b.size_id = p.size_id`
 
+// Con REPARTO (sql/136, Stunned): lo mismo, por ubicación — lo que sale de cada una lo dice el pedido, ⛔ la cabecera de la venta.
+const SQL_REPARTO = `
+  with vivos as (
+    select v.id, p.reparto from pedido_mayorista p join venta v on v.id = p.venta_id
+    where p.marca = $1 and p.reparto is not null and p.anulado_en is null and p.preparado_en is null and p.despachado_en is null
+      and v.estado = 'confirmada' and not v.prueba
+  ), pedido as (
+    select vivos.id as venta_id, r.product_id, r.size_id, r.deposito, sum(r.cantidad)::int as n
+    from vivos cross join lateral jsonb_to_recordset(vivos.reparto) as r(product_id bigint, size_id bigint, deposito text, cantidad int)
+    where $2::text is null or r.deposito = $2 group by 1, 2, 3, 4
+  ), libro as (
+    select vivos.id as venta_id, m.product_id, m.size_id, m.deposito, sum(m.cantidad)::int as n from stock_movimiento m
+    join vivos on m.grupo = vivos.id::text where $2::text is null or m.deposito = $2 group by 1, 2, 3, 4
+  )
+  select p.product_id, p.size_id, p.n as pedido, coalesce(b.n, 0) as libro
+  from pedido p left join libro b on b.venta_id = p.venta_id and b.product_id = p.product_id and b.size_id = p.size_id and b.deposito = p.deposito`
+
 /**
  * Lo apartado por los mayoristas sin preparar que salen de ESE depósito (`null`: de todos, para la pantalla de Stock), por 'pid:sid'.
  * Una base sin pedidos mayoristas: vacío.
@@ -57,8 +76,10 @@ const SQL_VIVOS = `
 export async function apartadoMayoristaDe(db, marca, deposito) {
   if (!marca || deposito === undefined) return new Map()
   // Una base sin pedidos mayoristas en el ERP (Zattia: `pedido_mayorista` sin `venta_id`) ⛔ aparta nada.
-  const [t] = await q(db, `select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pedido_mayorista' and column_name = 'venta_id') as hay`)
+  const [t] = await q(db, `select count(*) filter (where column_name = 'venta_id') > 0 as hay, count(*) filter (where column_name = 'reparto') > 0 as reparto
+    from information_schema.columns where table_schema = 'public' and table_name = 'pedido_mayorista'`)
   if (!t.hay) return new Map()
+  if (t.reparto && reparte(marca)) return apartadoDePedidos(await q(db, SQL_REPARTO, [marca, deposito]))
   return apartadoDePedidos(await q(db, SQL_VIVOS, [marca, deposito]))
 }
 

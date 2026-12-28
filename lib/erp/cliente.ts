@@ -1829,3 +1829,74 @@ export async function accionRedespacho(accion: AccionRedespacho, marca: MarcaErp
   const r = await pedir<{ cambio: CambioEnvio }>(post({ accion: DEL_CAMBIO[accion] ?? accion, marca, ...body }), '', 'No se pudo guardar.')
   return { redespacho: aRedespacho(r.cambio) as Redespacho, cambio: r.cambio }
 }
+
+// ── El MAYORISTA de Stunned (Ventas › Mayorista, Bruno 28-dic): `api/_erp-mayorista.js`. Vive en la base de Zattia. ──
+export type VarianteMayorista = { sizeId: number; talle: string | null; sku: string | null; barcode: string | null; local: number; deposito: number }
+export type ProductoMayorista = { id: number; nombre: string; foto: string | null; /** Sin precio mayorista cargado ⇒ se ve y ⛔ se vende. */ precio: number | null; variantes: VarianteMayorista[] }
+type CuentaMayorista = { id: string; nombre: string; medio: string } | null
+export type CobroMayorista = { cuentas: { efectivo: CuentaMayorista; transferencia: CuentaMayorista }; rutas: RutaDeCobroLeida[]; cuentasReales: CuentaRealDeCobro[] }
+export type CatalogoMayorista = { escribir: boolean; productos: ProductoMayorista[]; redondeo: { paso: number; modo: string } | null; cobro: CobroMayorista }
+export type EtapaMayorista = 'pedido' | 'a_preparar' | 'en_preparacion' | 'preparado' | 'despachado' | 'anulado'
+export type PedidoMayoristaLista = {
+  id: string; numero: number; origen: string; recibido_en: string; total: number; unidades: number; etapa: EtapaMayorista; sinCliente: boolean
+  cliente: string | null; pago: string | null; falta: number; cuenta: boolean; zona: string | null
+}
+export type ClienteMayorista = { id: string; nombre: string; telefono: string | null; cuenta: boolean }
+export type LineaMayorista = { productId: number; sizeId: number; nombre: string; talle: string | null; cantidad: number; precio: number; saleDe: Array<{ deposito: string; cantidad: number }> }
+export type FichaMayorista = {
+  pedido: {
+    id: string; numero: number; origen: string; recibido_en: string; etapa: EtapaMayorista; total: number; unidades: number; ventaId: string | null; prueba: boolean
+    sinCliente: boolean; cliente: ClienteMayorista | null; quien: string | null; entrega: string | null; envio: number; descuento: number
+    pago: string | null; falta: number; pagado: number; cuenta: boolean; zona: string | null; motivo: string | null
+  }
+  lineas: LineaMayorista[]
+  pagos: Array<{ ref: string; fecha: string; cuenta: string | null; usuario: string | null; monto: number }>
+  cobro: CobroMayorista
+  facturacion: { entera?: unknown; partes?: number } | null
+}
+/** Lo que se guarda de un pedido. `total` = el que se ve: si el servidor da otro (cambió un precio), contesta 409 `PRECIOS`. */
+export type PedidoParaGuardar = { lineas: Array<{ productId: number; sizeId: number; cantidad: number }>; descuento: number; entrega: string; envio: number; total: number }
+type PedidoGuardado = { ok: true; numero: number; avisos?: string[]; ficha: FichaMayorista }
+
+const vistaMayorista = <T,>(vista: string, extra: string, fallo: string) => pedir<T>(null, `&vista=mayorista-${vista}&marca=zattia${extra}&nc=${Date.now()}`, fallo)
+const accionMayorista = <T,>(accion: string, p: Record<string, unknown>, fallo: string) => pedir<T>(post({ accion: `mayorista-${accion}`, marca: 'zattia', ...p }), '', fallo)
+
+export const leerCatalogoMayorista = () => vistaMayorista<CatalogoMayorista>('catalogo', '', 'No se pudieron leer los productos.')
+export const leerPedidosMayorista = () => vistaMayorista<{ pedidos: PedidoMayoristaLista[]; tope: boolean }>('pedidos', '', 'No se pudieron leer los pedidos.')
+export const leerPedidoMayorista = (id: string) => vistaMayorista<FichaMayorista>('pedido', `&id=${encodeURIComponent(id)}`, 'No se pudo leer el pedido.')
+export const buscarClientesMayorista = (q: string) => vistaMayorista<{ clientes: ClienteMayorista[] }>('clientes', `&q=${encodeURIComponent(q)}`, 'No se pudieron buscar los clientes.')
+/** `clave`: una por pedido en pantalla — el doble clic y el reintento ⛔ guardan dos. */
+export const guardarPedidoMayorista = (p: PedidoParaGuardar & { clave: string; clienteId: string }) => accionMayorista<PedidoGuardado>('guardar', p, 'No se pudo guardar el pedido.')
+export const cambiarPedidoMayorista = (p: PedidoParaGuardar & { pedidoId: string }) => accionMayorista<PedidoGuardado>('cambiar', p, 'No se pudieron guardar los cambios.')
+export const clienteDePedidoMayorista = (p: { pedidoId: string; clienteId: string }) => accionMayorista<{ ok: true; ficha: FichaMayorista }>('cliente', p, 'No se pudo poner el cliente.')
+export const crearClienteMayorista = (p: { nombre: string; telefono: string }) => accionMayorista<{ ok: true; cliente: ClienteMayorista }>('cliente-nuevo', p, 'No se pudo crear el cliente.')
+export const pasoPedidoMayorista = (p: { pedidoId: string; paso: 'preparar' | 'preparado' | 'despachado' }) => accionMayorista<{ ok: true; ficha: FichaMayorista }>('paso', p, 'No se pudo mover el pedido.')
+export const anularPedidoMayorista = (p: { pedidoId: string; motivo: string }) => accionMayorista<{ ok: true; ficha: FichaMayorista }>('anular', p, 'No se pudo anular el pedido.')
+export const leerFiscalMayorista = (clienteId: string) =>
+  vistaMayorista<{ prendido: false } | { prendido: true; fiscal: FiscalDelPanel }>('fiscal', `&cliente=${encodeURIComponent(clienteId)}`, 'No se pudo leer la ficha del cliente.')
+export const facturarPedidoMayorista = (p: { pedidoId: string; incluirEnvio?: boolean; doc?: string; condicion?: string; razonSocial?: string; domicilio?: string }) =>
+  accionMayorista<{ ok: true; yaEstaba: boolean; factura: FacturaDelPanel }>('facturar', p, 'No se pudo hacer la factura.')
+
+/**
+ * Cobrar un pedido mayorista de Stunned: la parte que debe va a ESE pedido; lo que sobra queda en la cuenta del cliente.
+ * 🔴 Si la respuesta se pierde, el pago pudo haber entrado: antes de decir «no» se relee el pedido y se busca por su `ref`
+ * (reintentar con otra clave lo cobraría dos veces).
+ */
+export async function cobrarPedidoMayorista(f: FichaMayorista, p: { monto: number; cuenta: string; cuentaReal?: string; ref: string }): Promise<FichaMayorista> {
+  const { pedido } = f
+  if (!pedido.cliente || !pedido.ventaId) throw new Error('Falta el cliente.')
+  let fallo: unknown = null
+  try {
+    await pedir(post({
+      accion: 'cobrar-cuenta', marca: 'zattia', linea: 'stunned', canal: 'mayorista', clienteId: pedido.cliente.id, monto: p.monto, cuenta: p.cuenta, ref: p.ref, prueba: pedido.prueba,
+      ...(p.cuentaReal ? { cuentaReal: p.cuentaReal } : {}),
+      ...(pedido.falta > 0 ? { imputar: [{ ventaId: pedido.ventaId, monto: Math.min(p.monto, pedido.falta) }] } : {}),
+    }), '', 'No se pudo cargar el pago.')
+  } catch (e) { fallo = e }
+  let ficha: FichaMayorista | null = null
+  try { ficha = await leerPedidoMayorista(pedido.id) } catch { /* se decide abajo */ }
+  if (ficha?.pagos.some((x) => x.ref === `erp-cobro-cuenta:${p.ref}`)) return ficha
+  if (!fallo) return ficha ?? f
+  if (!ficha) throw new Error('No se pudo confirmar el pago. Abrí el pedido y mirá si está antes de volver a cargarlo.')
+  throw fallo
+}

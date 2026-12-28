@@ -21,9 +21,13 @@ import { cargarIndice } from '../cargar.mjs'
 import { existe } from '../db.mjs'
 import { cargarAbiertas } from './guardar.mjs'
 import { HORAS_RESERVA, reservasTN } from './reserva.mjs'
-import { apartadoFueraDeTN, sumarApartado } from '../pedido/apartado.mjs'
+import { apartadoFueraDeTN, apartadoMayoristaDe, sumarApartado } from '../pedido/apartado.mjs'
+import { DEPOSITOS_REPARTO } from '../pedido/reparto.mjs'
 
 export { grupoTN }
+
+/** Las ubicaciones de donde sale el mayorista de la marca, además de la de la tienda online (vacío si ⛔ reparte: BDI y Zattia). */
+export const otrasDelReparto = (marca) => (DEPOSITOS_REPARTO[marca] ?? []).filter((d) => d !== DEPOSITO_ONLINE[marca])
 
 /** Cuándo y quién desarmó, de `events` de Logística (el último `disassembled`) o de su estado. null si no se desarmó. Puro. */
 export function desarmeDe({ estado, eventos, actualizado_en }) {
@@ -319,7 +323,9 @@ export async function reservaParaEmpuje(db, tienda, { indice, ahora, horas = HOR
   // 🔑 Darío/Bruno 9-dic (ítem 847): el pedido mayorista APARTA hasta que sale del estante (escaneado o listo; ⛔ baja el libro al entrar)
   // 17-dic (2557): y la unidad separada por un cambio con envío.
   // ⇒ se resta igual que lo de la tienda: sin esto TN y Logística verían de más lo que el mayorista ya tiene pedido.
-  const mayorista = DEPOSITO_ONLINE[tienda] ? await apartadoFueraDeTN(db, tienda, DEPOSITO_ONLINE[tienda]) : new Map()
+  let mayorista = DEPOSITO_ONLINE[tienda] ? await apartadoFueraDeTN(db, tienda, DEPOSITO_ONLINE[tienda]) : new Map()
+  // 28-dic (Stunned): Tienda Nube ofrece Local + Depósito ⇒ se resta también lo que el mayorista aparta en las otras ubicaciones.
+  for (const d of otrasDelReparto(tienda)) mayorista = sumarApartado(mayorista, await apartadoMayoristaDe(db, tienda, d))
   const reservas = mayorista.size ? { ...tn, reservado: sumarApartado(tn.reservado, mayorista), mayorista } : { ...tn, mayorista }
   return { reservas, enBolsas: await cargarEnBolsas(db, tienda) }
 }
