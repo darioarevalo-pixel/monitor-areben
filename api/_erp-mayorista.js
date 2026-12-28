@@ -10,6 +10,7 @@
 import { claveVariante, conDescuento, cuentaDelPedido, descuentoDe, ENTREGAS, codigoPedido, leerDescuento } from '../lib/erp/mayorista.core.js'
 import { cortesDeCaja } from './_caja-corte.js'
 import { paramsBuscar, SQL_BUSCAR, waParaMotor } from './_erp-clientes.js'
+import { LINEA_MAYORISTA, resumenDelLocal } from '../lib/reposicion/mayorista-local.core.js'
 import { nombresDe, whatsappDesdeElPedido } from './_erp-pedido.js'
 import { destinosDeCobro } from './_erp-ventas.js'
 
@@ -174,8 +175,15 @@ async function ficha(pg, pedidoId, deps) {
       cantidad: Number(l.cantidad), precio: d.precios[claveVariante(l)], saleDe: l.sale_de ?? [],
     })),
     pagos: await pagosDelPedido(pg, p.venta_id ? String(p.venta_id) : null),
-    cobro: await cobroDe(pg), facturacion,
+    cobro: await cobroDe(pg), facturacion, delLocal: await delLocalDe(pg, Number(p.numero)),
   }
+}
+
+/** Qué falta para que el pedido esté entero en el Depósito, o null. */
+async function delLocalDe(pg, numero) {
+  const { loDelLocal } = await import('../motor/pedido/pase.mjs')
+  const p = (await loDelLocal(pg, LINEA_MAYORISTA)).find((x) => x.numero === numero)
+  return p ? resumenDelLocal(p) : null
 }
 
 /** @param {{ id: string }} p */

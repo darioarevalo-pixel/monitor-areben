@@ -9,6 +9,7 @@
  * **Preparar / Seguir preparando** en Origen, **Recibir / Seguir recibiendo** en Destino, como en Transferencias.
  */
 
+import type { SentidoArmado } from './armado'
 import type { LineaZ } from './porVentas'
 import type { RepoCfg } from './tipos'
 
@@ -17,9 +18,11 @@ export type SentidoEscaneo = 'llevar' | 'devolver'
 /** Lo que se guarda en la config: `{ [línea]: { llevar?, devolver? } }`. Lo que no está, va por defecto. */
 export type CfgEscaneo = Partial<Record<LineaZ, Partial<Record<SentidoEscaneo, Escaneo>>>>
 
-export const escaneoPorDefecto = (linea: LineaZ, sentido: SentidoEscaneo): Escaneo => (linea === 'bdi' && sentido === 'devolver' ? 'destino' : 'origen')
+export const escaneoPorDefecto = (linea: LineaZ, sentido: SentidoArmado): Escaneo => (linea === 'bdi' && sentido === 'devolver' ? 'destino' : 'origen')
 
-export function escaneoDe(cfg: Pick<RepoCfg, 'escaneo'>, linea: LineaZ, sentido: SentidoEscaneo): Escaneo {
+export function escaneoDe(cfg: Pick<RepoCfg, 'escaneo'>, linea: LineaZ, sentido: SentidoArmado): Escaneo {
+  // Lo de un pedido mayorista lo escanea siempre el Local, que es quien lo junta (Bruno 28-dic-2026).
+  if (sentido !== 'llevar' && sentido !== 'devolver') return 'origen'
   const v = cfg.escaneo?.[linea]?.[sentido]
   return v === 'origen' || v === 'destino' ? v : escaneoPorDefecto(linea, sentido)
 }

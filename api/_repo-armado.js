@@ -37,12 +37,16 @@ import { conMotor } from './_motor-pg.js'
 import { fueraDelEstante } from './_pedidos-fuera.js'
 import { marcarLlegados } from './_erp-retiro-local.js'
 import { enReposicion, sacarDeReposicion, soltarPreparadas, tomarPreparadas } from './_exhibicion-preparar.js'
+import { avisarAlLocal, leerDelLocal } from './_mayorista-local.js'
+import { frenoDeEnvio, LINEA_MAYORISTA, paraPrepararMayorista } from '../lib/reposicion/mayorista-local.core.js'
+import { codigoPedido } from '../lib/erp/mayorista.core.js'
 import { cambiosEnLogistica, MARCAS_RETIRO } from '../motor/venta/cambio-envio.core.mjs'
 
 import {
   PARA_PREPARAR,
   SIN_ENVIAR,
   SENTIDOS,
+  numeroMayorista,
   codigoArmado,
   trabado,
   fechaAR,
@@ -61,6 +65,7 @@ import {
   pendienteDeTransferir,
   sumar,
   transferidoDe,
+  vaAlDeposito,
 } from '../lib/reposicion/armado.core.js'
 
 /**
@@ -115,6 +120,16 @@ async function prendasDeCambios(marca) {
   } catch (e) {
     console.error(`[repo-armado] cambios con envío: ${e?.message ?? e}`)
     return { prendas: [], noLeidas: 1 }
+  }
+}
+
+/** Lo que ya salió apaga su tarea en la Agenda del Local. Mejor esfuerzo: el reloj lo repite. */
+async function avisarAlLocalAhora() {
+  try {
+    const c = cfgDeMarca('bdi')
+    if (c.url && c.key) await avisarAlLocal(createClient(c.url, c.key), await leerDelLocal({ conMotor }))
+  } catch (e) {
+    console.error(`[repo-armado] la tarea del Local: ${e?.message ?? e}`)
   }
 }
 
@@ -183,8 +198,18 @@ export default async function handler(req, res) {
         ])
         if (pend.error) throw new Error(pend.error.message)
         if (hoy.error) throw new Error(hoy.error.message)
-        const pedidos = [...(pend.data || []), ...(hoy.data || []).filter((a) => a.enviado)]
-        return res.status(200).json({ ok: true, pedidos })
+        const pedidos = [...(pend.data || []), ...(hoy.data || []).filter((a) => a.enviado || numeroMayorista(a.sentido))]
+        // Lo que el Local le manda al Depósito por los mayoristas de Stunned, arriba de todo. En vivo: ⛔ hay fila hasta que se empieza.
+        let sinMayorista = false
+        if (store === 'zattia') {
+          try {
+            pedidos.unshift(...paraPrepararMayorista(await leerDelLocal({ conMotor }), pedidos.filter((a) => a.estado !== 'transferido').map((a) => a.sentido)))
+          } catch (e) {
+            console.error(`[repo-armado] lo del Local para mayoristas: ${e?.message ?? e}`)
+            sinMayorista = true
+          }
+        }
+        return res.status(200).json({ ok: true, pedidos, ...(sinMayorista ? { sinMayorista } : {}) })
       }
       if (accion === 'exhibicion') {
         // El grupo Exhibición de BDI: lo que la pantalla Exhibición mandó y el Depósito todavía ⛔ preparó.
@@ -195,7 +220,7 @@ export default async function handler(req, res) {
       }
       if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, para-preparar, pedidos-web o exhibicion)' })
       const linea = LINEAS.includes(req.query.linea) ? req.query.linea : LINEAS[0]
-      const sentido = SENTIDOS.includes(req.query.sentido) ? req.query.sentido : 'llevar'
+      const sentido = SENTIDOS.includes(req.query.sentido) || numeroMayorista(req.query.sentido) ? req.query.sentido : 'llevar'
       // Primero uno abierto (de cualquier día: uno que quedó de ayer sin cerrar tiene que verse), y
       // si no hay, el último de hoy que no se canceló.
       const base = () => sb.from('repo_armado').select(COLUMNAS).eq('store', store).eq('linea', linea).eq('sentido', sentido)
@@ -275,6 +300,7 @@ export default async function handler(req, res) {
       // que lo vea cualquier compu, no sólo la pantalla donde se cambió. Desde el 12-dic-2026 también la Devolución (sin
       // solicitud, es la Reposición al revés): la cantidad, «Agregar productos» y Empaquetado / Libre.
       if (armado.estado !== 'en_curso') return res.status(409).json({ error: 'Esta preparación ya se cerró.', armado })
+      if (numeroMayorista(armado.sentido)) return res.status(400).json({ error: 'Las cantidades salen del pedido mayorista: se cambian en el pedido.' })
       const { pedido, topes } = cambiarCantidades(armado.pedido, b.cambios, armado.escaneos, transferidoDe(armado.transfer))
       if (!pedido.length) return res.status(400).json({ error: 'La lista no puede quedar vacía: si no va nada, descartá la preparación.' })
       // 🔴 Sólo si nadie lo cerró en el medio (el lector puede estar transfiriendo en la otra compu).
@@ -393,6 +419,7 @@ async function enviarAPreparar(sb, res, store, LINEAS, b, perfil) {
 async function tomarPedido(sb, res, store, b, perfil) {
   const id = String(b.id || '').trim()
   if (!id) return res.status(400).json({ error: 'falta el pedido' })
+  if (store === 'zattia' && numeroMayorista(id)) return await tomarMayorista(sb, res, id, perfil)
   const ahora = new Date().toISOString()
   const r = await sb
     .from('repo_armado')
@@ -411,6 +438,33 @@ async function tomarPedido(sb, res, store, b, perfil) {
   const { data } = await sb.from('repo_armado').select(COLUMNAS).eq('id', id).eq('store', store).maybeSingle()
   if (data && data.estado === 'en_curso') return res.status(200).json({ ok: true, armado: data, yaHabia: true })
   return res.status(409).json({ error: data && data.estado === 'cancelado' ? 'Ese pedido se reemplazó por uno nuevo: actualizá la pantalla.' : 'Ese pedido ya no está para preparar.' })
+}
+
+/** Preparar lo que el Local manda por un pedido mayorista: la fila nace acá, con lo que falta en ESTE momento. `sentido` = `mayorista:<número>`. */
+async function tomarMayorista(sb, res, sentido, perfil) {
+  const abierta = async () => {
+    const { data, error } = await sb.from('repo_armado').select(COLUMNAS).eq('store', 'zattia').eq('linea', LINEA_MAYORISTA).eq('sentido', sentido).in('estado', ABIERTOS).limit(1)
+    if (error) throw new Error(error.message)
+    return data && data[0]
+  }
+  const ya = await abierta()
+  if (ya) return res.status(200).json({ ok: true, armado: ya, yaHabia: true })
+  const [a] = paraPrepararMayorista(await leerDelLocal({ conMotor })).filter((x) => x.sentido === sentido)
+  if (!a) return res.status(409).json({ error: `El pedido ${codigoPedido(numeroMayorista(sentido))} ya no necesita productos del Local: actualizá la pantalla.` })
+  // 🔑 El id empieza con `mayorista:<número>:`: es el `origen_ref` del documento, y con eso el motor sabe de qué pedido es.
+  const id = `${sentido}:ra${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const { error } = await sb.from('repo_armado').insert({ id, store: 'zattia', linea: LINEA_MAYORISTA, sentido, fecha: fechaAR(), persona: perfil.name || null, estado: 'en_curso', pedido: sanearPedido(a.pedido) })
+  if (error && error.code !== '23505') throw new Error(error.message)
+  const armado = await abierta()
+  if (!armado) throw new Error('no se pudo abrir la preparación')
+  return res.status(200).json({ ok: true, armado, ...(armado.id === id ? {} : { yaHabia: true }) })
+}
+
+/** ¿El documento de esta tanda ya se creó? (un intento que quedó a medias): entonces se retoma y ⛔ se vuelve a mirar el pedido. */
+const documentoEmpezado = async (origenRef) => {
+  const r = await conMotor('zattia', 'Reposición › mayorista', async (pg) => ({ hay: (await pg.query(`select 1 from stock_transferencia where linea = $1 and origen_ref = $2 and estado <> 'borrador'`, [LINEA_MAYORISTA, origenRef])).rows.length > 0 }))
+  if (r.hay == null) throw new Error(r.error)
+  return r.hay
 }
 
 /**
@@ -459,7 +513,15 @@ async function transferir(sb, res, armado, b, perfil) {
     if (falta) return res.status(400).json({ error: falta })
   }
 
-  const devolucion = armado.sentido === 'devolver'
+  const mayorista = numeroMayorista(armado.sentido)
+  if (mayorista) {
+    if (!enErp) return res.status(409).json({ error: 'Lo de un pedido mayorista se transfiere sólo en Areben Gestión.' })
+    if (!(await documentoEmpezado(`${armado.id}:t${(previo.tandas || []).length + 1}`))) {
+      const freno = frenoDeEnvio(await leerDelLocal({ conMotor }), armado.sentido, pendiente)
+      if (freno) return res.status(409).json({ error: freno })
+    }
+  }
+  const devolucion = vaAlDeposito(armado.sentido)
   const [desde, hacia] = depositosDelArmado(armado.sentido, dep)
   // Lo que va al documento EN SOMBRA, mientras sirve GN (`documentarTanda`). 🔴 En BDI el motor ⛔ conoce `deposito` y ese documento
   // sale con error, callado (0 documentos de BDI, medido 1-nov): el libro la cuenta por el armado. Por eso ⛔ se corrige acá; la línea
@@ -524,7 +586,8 @@ async function transferir(sb, res, armado, b, perfil) {
     let tanda = null
     for (const envio of envios) {
       const tandaN = (transfer.tandas || []).length + 1
-      const doc = await transferirEnErp({ store: armado.store, linea: armado.linea, armadoId: armado.id, tanda: tandaN, prendas: envio.prendas, desde: enMotor[0], hacia: envio.hacia, recibir: recibirDe(armado.linea), usuario: quien })
+      const doc = await transferirEnErp({ store: armado.store, linea: armado.linea, armadoId: armado.id, tanda: tandaN, prendas: envio.prendas, desde: enMotor[0], hacia: envio.hacia, // Lo de un mayorista queda «En camino» hasta que el Depósito toca Recibir (Bruno 28-dic).
+        recibir: mayorista ? 'en_destino' : recibirDe(armado.linea), usuario: quien })
       if (!doc.ok) {
         // Exhibición va última: si algo falla, sus cambios vuelven a esperar al Depósito.
         if (tomadas) await conMotor('bdi', 'Reposición › Exhibición', (pg) => soltarPreparadas(pg, tomadas)).catch((e) => console.error(`[repo-exhibicion] soltar ${armado.id}: ${e?.message ?? e}`))
@@ -538,6 +601,7 @@ async function transferir(sb, res, armado, b, perfil) {
       transfer = { tandas: [...(transfer.tandas || []), tanda], transferido: nuevoTransferido, transfer_id: null, erp: doc.numero, unidades: Object.values(nuevoTransferido).reduce((x, y) => x + y, 0), enCurso: null, seguir: null, descripcion: null, unidadesEnCurso: null }
     }
     await marcar(seguir ? { estado: 'en_curso', transfer, error: null } : { estado: 'transferido', transfer, error: null, cerrado_en: new Date().toISOString() })
+    if (mayorista) await avisarAlLocalAhora()
     if (enMotor[1] === 'local' && Object.keys(destinos.local).length) await marcarLlegados({ linea: armado.linea, llegaron: destinos.local, usuario: perfil.name || armado.persona }, { conMotor })
     return res.status(200).json({ ok: true, transfer, tanda })
   }

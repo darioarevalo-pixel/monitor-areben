@@ -60,7 +60,7 @@ const SQL_REPARTO = `
   ), pedido as (
     select vivos.id as venta_id, r.product_id, r.size_id, r.deposito, sum(r.cantidad)::int as n
     from vivos cross join lateral jsonb_to_recordset(vivos.reparto) as r(product_id bigint, size_id bigint, deposito text, cantidad int)
-    where $2::text is null or r.deposito = $2 group by 1, 2, 3, 4
+    where r.deposito <> 'en_camino' and ($2::text is null or r.deposito = $2) group by 1, 2, 3, 4
   ), libro as (
     select vivos.id as venta_id, m.product_id, m.size_id, m.deposito, sum(m.cantidad)::int as n from stock_movimiento m
     join vivos on m.grupo = vivos.id::text where $2::text is null or m.deposito = $2 group by 1, 2, 3, 4

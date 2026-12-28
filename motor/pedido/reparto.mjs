@@ -11,6 +11,11 @@
 /** Las ubicaciones de cada marca que reparte, en orden: primero el Depósito, así el Local ⛔ queda sin exhibir lo que hay en los dos. */
 export const DEPOSITOS_REPARTO = Object.freeze({ stunned: Object.freeze(['deposito', 'local']) })
 
+/** Donde se prepara el pedido de la marca que reparte (Bruno 28-dic). */
+export const DEPOSITO_PREPARA = 'deposito'
+/** Lo que salió del Local y todavía ⛔ llegó al Depósito (`camino.mjs`): ⛔ está en ninguna ubicación y ⛔ aparta. */
+export const EN_CAMINO = 'en_camino'
+
 export const reparte = (marca) => Object.hasOwn(DEPOSITOS_REPARTO, marca)
 
 const claveDe = (l) => `${Number(l.product_id)}:${Number(l.size_id)}`
@@ -24,6 +29,19 @@ export function porVariante(reparto) {
     out.get(k).set(r.deposito, (out.get(k).get(r.deposito) ?? 0) + Number(r.cantidad))
   }
   return out
+}
+
+/** Pasa hasta `n` unidades de una variante de una ubicación a otra; ⛔ más de lo que hay ahí. Devuelve otro reparto. */
+export function moverEnReparto(reparto, l, de, a, n) {
+  const k = claveDe(l), m = porVariante(reparto), por = m.get(k)
+  const pasa = Math.min(Math.max(0, Number(n) || 0), por?.get(de) ?? 0)
+  if (!pasa) return reparto
+  por.set(de, por.get(de) - pasa)
+  por.set(a, (por.get(a) ?? 0) + pasa)
+  return [...m].flatMap(([clave, u]) => {
+    const [product_id, size_id] = clave.split(':').map(Number)
+    return [...u].filter(([, c]) => c > 0).map(([deposito, cantidad]) => ({ product_id, size_id, deposito, cantidad }))
+  })
 }
 
 /**
@@ -44,7 +62,7 @@ export function compensar(niveles, depositos) {
 
 /**
  * Cómo queda repartido el pedido. Lo que ya estaba asignado se queda donde estaba; lo que SUBE se toma de donde hay, en orden; lo que BAJA
- * se saca primero de lo que todavía ⛔ salió del estante. Lo que ⛔ alcanza va a la última ubicación (el Local) y se devuelve en `faltan`.
+ * se saca primero de lo que todavía ⛔ salió del estante, después de lo que está en camino, y al final de lo ya escaneado. Lo que ⛔ alcanza va a la última ubicación (el Local) y se devuelve en `faltan`.
  * @param {{ lineas: any[], previo?: any[]|null, disponible: Map<string, Record<string, number>>, salio?: Map<string, number>, depositos: readonly string[] }} p
  *   `disponible`: 'pid:sid' → ubicación → unidades (ya sin lo de este pedido). `salio`: 'pid:sid:deposito' → unidades que ya bajaron del libro.
  * @returns {{ reparto: any[], faltan: { product_id: number, size_id: number, cantidad: number }[] }}
@@ -71,14 +89,14 @@ export function repartir({ lineas, previo = null, disponible, salio = new Map(),
       }
     } else if (dif < 0) {
       for (const enElEstante of [true, false]) {
-        for (const d of [...depositos].reverse()) {
+        for (const d of enElEstante ? [...depositos].reverse().concat(EN_CAMINO) : [...depositos].reverse()) {
           const tope = enElEstante ? Math.max(0, (tiene.get(d) ?? 0) - (salio.get(`${k}:${d}`) ?? 0)) : tiene.get(d) ?? 0
           const saca = Math.min(-dif, tope)
           if (saca) { tiene.set(d, tiene.get(d) - saca); dif += saca }
         }
       }
     }
-    for (const d of depositos) if (tiene.get(d)) reparto.push({ product_id, size_id, deposito: d, cantidad: tiene.get(d) })
+    for (const d of [...depositos, EN_CAMINO]) if (tiene.get(d)) reparto.push({ product_id, size_id, deposito: d, cantidad: tiene.get(d) })
   }
   return { reparto, faltan }
 }
@@ -89,6 +107,7 @@ export function bajasDeReparto(antes, despues) {
   for (const [k, m] of porVariante(antes)) {
     const [product_id, size_id] = k.split(':').map(Number)
     for (const [deposito, n] of m) {
+      if (deposito === EN_CAMINO) continue // lo que venía y ya ⛔ se pide queda libre cuando llega: ⛔ es un faltante
       const baja = n - (b.get(k)?.get(deposito) ?? 0)
       if (baja > 0) out.push({ product_id, size_id, deposito, cantidad: baja })
     }

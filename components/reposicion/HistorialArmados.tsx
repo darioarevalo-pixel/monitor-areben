@@ -11,7 +11,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { leerNoEncontrados } from '@/lib/alertas/cliente'
-import { estadoRenglon, leerHistorial, masNoEncontradas, noEncontradas, resumenArmado, talle, type Armado, type EstadoRenglon, type LineaPedido } from '@/lib/reposicion/armado'
+import { estadoRenglon, leerHistorial, masNoEncontradas, noEncontradas, resumenArmado, talle, type Armado, type EstadoRenglon, type LineaPedido, numeroMayorista, vaAlDeposito } from '@/lib/reposicion/armado'
+import { codigoPedido } from '@/lib/erp/mayorista.core.js'
 import type { LineaZ } from '@/lib/reposicion/porVentas'
 import { EmptyState, Esqueleto, Notice, color, font, space, weight } from '@/components/ui'
 import { FotoProducto, Pastilla } from './partes'
@@ -105,7 +106,8 @@ export function HistorialArmados({ linea, fotoDe }: { linea: LineaZ; fotoDe: (it
         const ne = noEncontradas(a)
         const e = ESTADO[a.estado]
         const ver = abierto === a.id
-        const dev = a.sentido === 'devolver'
+        const dev = vaAlDeposito(a.sentido)
+        const mayorista = numeroMayorista(a.sentido)
         const numeros = a.transfer?.tandas?.map((t) => (t.erp ? `T-${t.erp}` : t.transfer_id)).filter(Boolean) ?? []
         const transf = numeros.length ? numeros.join(', ') : a.transfer?.erp ? `T-${a.transfer.erp}` : a.transfer?.transfer_id
         const pct = r.pedidas ? Math.round((r.escaneadas / r.pedidas) * 100) : 0
@@ -123,7 +125,7 @@ export function HistorialArmados({ linea, fotoDe }: { linea: LineaZ; fotoDe: (it
                   {hora(a.creado_en)} – {hora(a.cerrado_en)}
                 </span>
               </span>
-              <Pastilla tono={dev ? 'dev' : 'br'}>{dev ? 'Devolución' : 'Reposición'}</Pastilla>
+              <Pastilla tono={dev ? 'dev' : 'br'}>{mayorista != null ? `Mayorista ${codigoPedido(mayorista)}` : dev ? 'Devolución' : 'Reposición'}</Pastilla>
               <span style={{ minWidth: 120 }}>
                 {a.persona || '—'}
                 {a.cerrado_en && <span style={{ display: 'block', fontSize: font.sm, color: color.mut }}>{duracion(a.creado_en, a.cerrado_en)}</span>}

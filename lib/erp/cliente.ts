@@ -1853,6 +1853,8 @@ export type FichaMayorista = {
   pagos: Array<{ ref: string; fecha: string; cuenta: string | null; usuario: string | null; monto: number }>
   cobro: CobroMayorista
   facturacion: { entera?: unknown; partes?: number } | null
+  /** Lo que todavía ⛔ está en el Depósito, donde se prepara: en el Local, en camino y sin stock. `null` = está todo. */
+  delLocal?: { mandar: number; enCamino: number; falta: number } | null
 }
 /** Lo que se guarda de un pedido. `total` = el que se ve: si el servidor da otro (cambió un precio), contesta 409 `PRECIOS`. */
 export type PedidoParaGuardar = { lineas: Array<{ productId: number; sizeId: number; cantidad: number }>; descuento: number; entrega: string; envio: number; total: number }

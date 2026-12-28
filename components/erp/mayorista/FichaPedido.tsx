@@ -13,7 +13,7 @@ import { Cobro } from './Cobro'
 import { ElegirCliente } from './ElegirCliente'
 
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : 'No se pudo: volvé a intentar.')
-const LUGAR: Record<string, string> = { local: 'Local', deposito: 'Dep.' }
+const LUGAR: Record<string, string> = { local: 'Local', deposito: 'Dep.', en_camino: 'En camino' }
 
 export function FichaPedido({ ficha, puede, aviso = '', onFicha, onCerrar, onEditar }: {
   ficha: FichaMayorista; puede: (permiso: string) => boolean
@@ -76,6 +76,11 @@ export function FichaPedido({ ficha, puede, aviso = '', onFicha, onCerrar, onEdi
     </span>}>
       <div className="may-pasos">{PASOS.map((t, i) => <div key={t} className={!anulado && i <= pasoDe(p.etapa) ? 'hecho' : ''}>{t}</div>)}</div>
       {error && <Notice tone="danger" style={{ marginBottom: 12 }}>{error}</Notice>}
+      {!anulado && ficha.delLocal && (
+        <Notice tone={ficha.delLocal.falta > 0 ? 'warning' : 'info'} style={{ marginBottom: 12 }}>
+          {[ficha.delLocal.mandar > 0 && `${ficha.delLocal.mandar} en el Local`, ficha.delLocal.enCamino > 0 && `${ficha.delLocal.enCamino} en camino al Depósito`, ficha.delLocal.falta > 0 && `${ficha.delLocal.falta} sin stock`].filter(Boolean).join(' · ')}
+        </Notice>
+      )}
       <div className="may-ficha">
         <div>
           <h3>Productos</h3>

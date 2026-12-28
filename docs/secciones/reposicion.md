@@ -95,6 +95,18 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   nota «Se encontró en la preparación del …»); con un ajuste de stock ya se cerraba. «Más veces no encontradas» recibe las
   vivas (`masNoEncontradas(…, vivas)`).
 
+## Mayorista de Stunned: lo que el Local manda al Depósito (Bruno, 28-dic-2026)
+
+El pedido mayorista se prepara en el Depósito. Lo que está en el Local va por acá, en una bolsa con el número («M-0001»). `lib/reposicion/mayorista-local.core.js`.
+- Se ve en **Para preparar**, arriba de todo, ⛔ en Devolución: el Local y el Depósito sólo tienen esa pestaña. ⛔ se guarda: sale en vivo del motor (`loDelLocal`); la fila de
+  `repo_armado` nace al tocar Preparar, con `sentido` = `mayorista:<número>` (una por pedido, aparte de la Devolución común).
+- 🔑 El `id` empieza con `mayorista:<número>:`. Es el `origen_ref` del documento: con eso el motor pasa la reserva del Local al Depósito. ⛔ cambiarlo.
+- Queda **«En camino»** (`en_destino`) y el Depósito la recibe en Stock › Transferencias. Lo que ⛔ llegó vuelve a deberlo el Local.
+- ⛔ prende «Sin reponer»: se vendió, ⛔ dejó de reponerse. Las cantidades ⛔ se cambian acá, salen del pedido.
+- 🔴 Antes de mover se vuelve a mirar el pedido (`frenoDeEnvio`): anulado o cambiado, ⛔ sale nada. Si la transferencia ya había salido y se cortó, se retoma la misma.
+- La tarea en la Agenda del Local nace y se apaga sola (`conciliarTareasLocal`).
+- 🔑 **Lo apartado por un mayorista ⛔ se repone ni se devuelve** (`sinLoApartado`): el stock de Stunned que ve Reposición ya viene sin eso.
+
 ## ⛔ Lo que comparte con otras secciones
 
 - **La config la leen también Conteo (`catsOff`) y Sesión de fotos / Solicitudes (`prioridadRetiro`)**

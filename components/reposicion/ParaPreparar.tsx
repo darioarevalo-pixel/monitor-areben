@@ -8,7 +8,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { leerParaPreparar, resumenArmado, trabado, type Armado } from '@/lib/reposicion/armado'
+import { leerParaPreparar, numeroMayorista, resumenArmado, trabado, vaAlDeposito, type Armado } from '@/lib/reposicion/armado'
+import { codigoPedido } from '@/lib/erp/mayorista.core.js'
 import { botonEscaneo, type Escaneo } from '@/lib/reposicion/escaneo'
 import { ETIQUETA_LINEA } from '@/lib/lineas'
 import { Button, EmptyState, Icono, Notice, color, font, space } from '@/components/ui'
@@ -22,13 +23,17 @@ const productos = (n: number) => `${n.toLocaleString('es-AR')} ${n === 1 ? 'prod
 export function useParaPreparar(stores: ('zattia' | 'bdi')[], vuelta: number) {
   const [pedidos, setPedidos] = useState<Armado[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [sinMayorista, setSinMayorista] = useState(false)
   const clave = stores.join(',')
   const leer = useCallback(async () => {
     const r = await Promise.allSettled(clave.split(',').filter(Boolean).map((s) => leerParaPreparar(s as 'zattia' | 'bdi')))
-    const ok = r.flatMap((x) => (x.status === 'fulfilled' ? x.value : []))
+    const ok = r.flatMap((x) => (x.status === 'fulfilled' ? x.value.pedidos : []))
+    setSinMayorista(r.some((x) => x.status === 'fulfilled' && x.value.sinMayorista))
     const mal = r.find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined
     setError(mal ? (mal.reason as Error).message : null)
-    setPedidos(ok.sort((a, b) => (ORDEN[a.estado] ?? 3) - (ORDEN[b.estado] ?? 3) || String(b.actualizado_en).localeCompare(String(a.actualizado_en))))
+    // Lo de un pedido mayorista, arriba de todo (Bruno 28-dic-2026): el pedido entero espera por eso.
+    const espera = (a: Armado) => (numeroMayorista(a.sentido) != null && a.estado !== 'transferido' ? 0 : 1)
+    setPedidos(ok.sort((a, b) => espera(a) - espera(b) || (ORDEN[a.estado] ?? 3) - (ORDEN[b.estado] ?? 3) || String(b.actualizado_en).localeCompare(String(a.actualizado_en))))
   }, [clave])
   useEffect(() => {
     void (async () => {
@@ -37,12 +42,13 @@ export function useParaPreparar(stores: ('zattia' | 'bdi')[], vuelta: number) {
     const t = setInterval(() => void leer(), 30_000)
     return () => clearInterval(t)
   }, [leer, vuelta])
-  return { pedidos, error, leer }
+  return { pedidos, error, sinMayorista, leer }
 }
 
 export function ParaPreparar({
   pedidos,
   error,
+  sinMayorista = false,
   escaneoDe,
   onPreparar,
   onImprimir,
@@ -51,6 +57,8 @@ export function ParaPreparar({
 }: {
   pedidos: Armado[] | null
   error: string | null
+  /** No se pudo leer lo que el Local manda por los mayoristas: se dice, ⛔ una lista corta callada. */
+  sinMayorista?: boolean
   escaneoDe: (a: Armado) => Escaneo
   onPreparar: (a: Armado) => void
   onImprimir: (a: Armado) => void
@@ -66,6 +74,7 @@ export function ParaPreparar({
           <span title={error}>No se pudieron leer los pedidos.</span>
         </Notice>
       )}
+      {sinMayorista && <Notice tone="danger" icon="⚠">No se pudieron leer los pedidos mayoristas de Stunned.</Notice>}
       {!pedidos.length ? (
         <EmptyState icon="📦" title="No hay pedidos para preparar" hint="Los manda Administración. Cuando llegue uno, aparece acá." dashed />
       ) : (
@@ -78,8 +87,9 @@ export function ParaPreparar({
 function Tarjeta({ a, escaneo, onPreparar, onImprimir, onResolver, cargando }: { a: Armado; escaneo: Escaneo; onPreparar: (a: Armado) => void; onImprimir: (a: Armado) => void; onResolver: (a: Armado) => Promise<void>; cargando: boolean }) {
   const destino = escaneo === 'destino'
   const r = resumenArmado(a.pedido, a.escaneos || {})
-  const titulo = `${a.sentido === 'devolver' ? 'Devolución' : 'Reposición'} ${ETIQUETA_LINEA[a.linea]}`
-  const camino = a.sentido === 'devolver' ? 'Local → Depósito' : a.pedido.some((l) => l.exhib) ? 'Depósito → Local y Exhibición' : 'Depósito → Local'
+  const mayorista = numeroMayorista(a.sentido)
+  const titulo = mayorista != null ? `Mayorista ${codigoPedido(mayorista)} · ${ETIQUETA_LINEA[a.linea]}` : `${a.sentido === 'devolver' ? 'Devolución' : 'Reposición'} ${ETIQUETA_LINEA[a.linea]}`
+  const camino = vaAlDeposito(a.sentido) ? 'Local → Depósito' : a.pedido.some((l) => l.exhib) ? 'Depósito → Local y Exhibición' : 'Depósito → Local'
   const hecho = a.estado === 'transferido'
   const sinConfirmar = a.estado === 'revisar' || (a.estado === 'transfiriendo' && trabado(a))
   const enCurso = a.estado === 'en_curso' || (a.estado === 'transfiriendo' && !sinConfirmar)
@@ -123,6 +133,7 @@ function Tarjeta({ a, escaneo, onPreparar, onImprimir, onResolver, cargando }: {
         <div style={{ fontSize: font.md, color: color.ink2, marginTop: 4 }}>
           {detalle} · {camino}
         </div>
+        {mayorista != null && !hecho && <div style={{ fontSize: font.sm, color: color.mut2, marginTop: 2 }}>En una bolsa con el número {codigoPedido(mayorista)}</div>}
         {a.enviado && (
           <div style={{ fontSize: font.sm, color: color.mut2, marginTop: 2 }}>
             Enviado a las {hhmm(a.enviado.en)}

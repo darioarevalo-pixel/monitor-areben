@@ -13,7 +13,9 @@ import type { FilaManual } from './manual'
 import type { FilaVentas, LineaZ } from './porVentas'
 import type { RepoItem } from './tipos'
 
-export { codigoArmado, faltaExhib, fechaAR, motivoRechazo, resumenArmado, trabado, transferidoDe } from './armado.core.js'
+import { vaAlDeposito } from './armado.core.js'
+
+export { codigoArmado, faltaExhib, fechaAR, motivoRechazo, numeroMayorista, resumenArmado, trabado, transferidoDe, vaAlDeposito } from './armado.core.js'
 
 export type LineaPedido = {
   vid: string
@@ -52,13 +54,15 @@ export type ExhibArmado = Record<string, { lugar: string; etiqueta: string }>
 export type MotivoFaltante = 'no-estaba' | 'despues' | 'rechazada'
 export type EstadoArmado = 'sin_enviar' | 'para_preparar' | 'en_curso' | 'transfiriendo' | 'transferido' | 'revisar' | 'cancelado'
 export type Sentido = 'llevar' | 'devolver'
+/** Lo que el Local manda al Depósito por un pedido mayorista de Stunned (`mayorista-local.core.js`). */
+export type SentidoArmado = Sentido | `mayorista:${number}`
 
 export type Armado = {
   id: string
   linea: LineaZ
   /** La línea ya cortó (`erp_corte`): su transferencia es del ERP, ⛔ de Gestión Nube. Lo trae la lectura de hoy. */
   en_erp?: boolean
-  sentido: Sentido
+  sentido: SentidoArmado
   fecha: string
   persona: string | null
   estado: EstadoArmado
@@ -226,20 +230,20 @@ const escribir = <T = { ok: true }>(linea: LineaZ, action: string, datos: Record
   pedir<T>(API(linea), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, store: storeDeLinea(linea), ...datos }) })
 
 /** El armado abierto (de cualquier día) o, si no hay, el último de hoy. `null` si no hay ninguno. */
-export async function leerArmadoHoy(linea: LineaZ, sentido: Sentido): Promise<Armado | null> {
+export async function leerArmadoHoy(linea: LineaZ, sentido: SentidoArmado): Promise<Armado | null> {
   return (await leerHoy(linea, sentido)).armado
 }
 
 /** Lo de hoy de una lista: la preparación (abierta o la última) y el pedido «Para preparar» sin empezar. */
-export async function leerHoy(linea: LineaZ, sentido: Sentido): Promise<{ armado: Armado | null; pedido: Armado | null }> {
+export async function leerHoy(linea: LineaZ, sentido: SentidoArmado): Promise<{ armado: Armado | null; pedido: Armado | null }> {
   const d = await pedir<{ armado: Armado | null; pedido?: Armado | null }>(`${API(linea)}&action=hoy&linea=${linea}&sentido=${sentido}&nc=${Date.now()}`)
   return { armado: d.armado, pedido: d.pedido ?? null }
 }
 
 /** «Para preparar» (Bruno 12-dic-2026): los pedidos de una base (Zattia trae también Stunned), sin empezar, abiertos o preparados hoy. */
-export async function leerParaPreparar(store: 'zattia' | 'bdi'): Promise<Armado[]> {
-  const d = await pedir<{ pedidos: Armado[] }>(`/api/datos?recurso=repo-armado&store=${store}&action=para-preparar&nc=${Date.now()}`)
-  return d.pedidos || []
+export async function leerParaPreparar(store: 'zattia' | 'bdi'): Promise<{ pedidos: Armado[]; sinMayorista: boolean }> {
+  const d = await pedir<{ pedidos: Armado[]; sinMayorista?: boolean }>(`/api/datos?recurso=repo-armado&store=${store}&action=para-preparar&nc=${Date.now()}`)
+  return { pedidos: d.pedidos || [], sinMayorista: d.sinMayorista === true }
 }
 
 /** «Enviar a preparar»: la lista queda fija en un pedido; reemplaza al que no se empezó. */
@@ -341,4 +345,4 @@ export async function transferirArmado(linea: LineaZ, id: string, escaneos: Reco
 }
 
 /** «depósito» o «local»: adónde va lo que se arma. */
-export const destino = (sentido: Sentido) => (sentido === 'devolver' ? 'depósito' : 'local')
+export const destino = (sentido: SentidoArmado) => (vaAlDeposito(sentido) ? 'depósito' : 'local')
