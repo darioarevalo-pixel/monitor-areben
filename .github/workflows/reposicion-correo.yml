@@ -48,14 +48,5 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           MAIL_REPOSICION_A: ${{ vars.MAIL_REPOSICION_A }}
           ENTRADA_SIMULACRO: ${{ inputs.simulacro }}
-          CORREO_HTML: correo.html
+          # 🔴 ⛔ Subir el HTML como artefacto: el repo es PÚBLICO (28-dic-2026).
         run: node scripts/reposicion-correo.mjs
-
-      - name: Guardar el HTML del correo
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: correo-html
-          path: correo*.html
-          if-no-files-found: ignore
-          retention-days: 7
