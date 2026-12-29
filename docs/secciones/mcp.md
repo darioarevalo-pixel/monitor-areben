@@ -10,6 +10,13 @@ permisos segun cada persona … desde aca sabemos quien es ese usuario y que hac
 - **Cargar son dos pasos**: preparar guarda un borrador y lo muestra; confirmar carga ESE borrador (1 hora, sólo con la misma clave).
 - La solicitud es el mismo documento que arma `NuevaPos.tsx` (comparado en `tests/mcp-solicitud-fotos.test.ts`) + `via: 'mcp'`.
   El lado se decide con prioridad Depósito: ⛔ lee `prioridadRetiro` de Reposición (sólo importa si hay en los dos lados).
+- 🔴 **Lo que mueve stock queda PENDIENTE** (conteo, ingreso del taller, ajuste; `lib/mcp/carga-stock.core.js`): arma un ajuste con
+  `crearAjuste` y ⛔ lo aprueba nadie desde acá: se aprueba en ERP › Ajustes › Pendientes. El identificador es su número (A-118).
+  - `ref` = `conteo:mcp:<borrador>`: con otro prefijo el motor ⛔ deja eliminarlo después. Confirmar dos veces devuelve el mismo.
+  - Diferencia ≥ `UMBRAL_AVISO_CONTEO` ⇒ alerta: pide `recontado`, y queda escrito en el detalle del ajuste.
+  - Dos cargas pendientes del mismo producto se SUMAN al aprobarlas ⇒ un conteo con otra pendiente se frena.
+  - El talle que ⛔ se nombró ⛔ va (⛔ es 0). ⛔ «canje» acá: el motor lo aplica en el acto.
+  - Un conteo cargado acá ⛔ va a `conteos_deposito`: ⛔ cambia la fecha de último conteo de esa pantalla.
 - Stock = `listaDeStock` (el Disponible de ERP › Stock); ventas = `ventasPorProducto`. ⛔ Salen plata, costos ni clientes.
 - **Sumar una herramienta**: una entrada en `HERRAMIENTAS` con su permiso; a quien ya tiene clave se le suma con `cambiar`, ⛔ hace falta otra. Si escribe: preparar + confirmar.
 - Claves: `node scripts/mcp-clave.mjs crear|cambiar|baja|lista|registro`. Tablas: `node scripts/apply-mcp.mjs` (antes de publicar).
