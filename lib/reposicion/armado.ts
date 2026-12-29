@@ -15,7 +15,7 @@ import type { RepoItem } from './tipos'
 
 import { vaAlDeposito } from './armado.core.js'
 
-export { codigoArmado, faltaExhib, fechaAR, motivoRechazo, numeroMayorista, resumenArmado, trabado, transferidoDe, vaAlDeposito } from './armado.core.js'
+export { cierraSinEscanear, codigoArmado, faltaExhib, fechaAR, motivoRechazo, numeroMayorista, resumenArmado, trabado, transferidoDe, vaAlDeposito } from './armado.core.js'
 
 export type LineaPedido = {
   vid: string

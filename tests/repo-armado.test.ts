@@ -4,7 +4,7 @@
 // 🔴 Lo que más importa acá es que **la transferencia no salga dos veces** y que **sólo lleve lo
 // escaneado, nunca más de lo pedido**: mueve stock real en GN.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cambiarCantidades, itemsTransferencia, sanearEscaneos, sanearPedido, sumarDeMas } from '@/lib/reposicion/armado.core.js'
+import { cambiarCantidades, cierraSinEscanear, itemsTransferencia, sanearEscaneos, sanearPedido, sumarDeMas } from '@/lib/reposicion/armado.core.js'
 import { estadoRenglon, frase, leerCodigo, masNoEncontradas, noEncontradas, type Armado, type LineaPedido } from '@/lib/reposicion/armado'
 
 const L = (x: Partial<LineaPedido>): LineaPedido => ({ vid: '1_1', pid: '1', sid: '1', sku: 'RTO-1-NG', barcode: '779001', name: 'TOP ZOE', size: 'S', cant: 2, exhibir: false, ...x })
@@ -372,6 +372,31 @@ describe('api/_repo-armado.js', () => {
     expect(r.code).toBe(400)
     expect(llamadasGN).toHaveLength(0)
     expect(tabla[0].estado).toBe('en_curso')
+  })
+
+  describe('nada escaneado y todo contestado (Bruno 29-dic-2026)', () => {
+    it('🔑 todo «No encontrada»: se cierra sin llamar a GN y quedan los motivos (de ahí sale la alerta)', async () => {
+      await abrir()
+      const r = await correr({ action: 'transferir', id: 'ra1', escaneos: {}, faltantes: { '10_3': 'no-estaba', '11_4': 'no-estaba' } })
+      expect(r.code).toBe(200)
+      expect(r.body!.transfer).toMatchObject({ unidades: 0 })
+      expect(llamadasGN).toHaveLength(0)
+      expect(tabla[0]).toMatchObject({ estado: 'transferido', escaneos: {}, faltantes: { '10_3': 'no-estaba', '11_4': 'no-estaba' } })
+      expect(tabla[0].cerrado_en).toBeTruthy()
+    })
+    it('con uno sin contestar, o todo «Pendiente», ⛔ cierra', async () => {
+      await abrir()
+      for (const faltantes of [{ '10_3': 'no-estaba' }, { '10_3': 'despues', '11_4': 'despues' }]) {
+        const r = await correr({ action: 'transferir', id: 'ra1', escaneos: {}, faltantes })
+        expect(r.code).toBe(400)
+        expect(tabla[0].estado).toBe('en_curso')
+      }
+    })
+    it('lo de un pedido mayorista ⛔ se cierra sin escanear', () => {
+      const p = [{ vid: '1_1', cant: 1 }]
+      expect(cierraSinEscanear('llevar', p, { '1_1': 'no-estaba' })).toBe(true)
+      expect(cierraSinEscanear('mayorista:12', p, { '1_1': 'no-estaba' })).toBe(false)
+    })
   })
 
   it('el historial no muestra los descartados', async () => {

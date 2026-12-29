@@ -82,6 +82,25 @@ describe('la preparación', () => {
   })
 })
 
+describe('nada apareció (Bruno 29-dic-2026)', () => {
+  it('🔑 con 0 escaneados se finaliza, se marca todo «No encontradas» y se cierra', async () => {
+    const l = { pid: '2', sku: 'F-2', barcode: 'F21', name: 'BLOOM CASE', size: 'M', cant: 1, exhibir: false }
+    const armado = { id: 'rb', linea: 'zattia', sentido: 'llevar', fecha: '2026-12-29', persona: 'dep', estado: 'en_curso', escaneos: {}, faltantes: {}, transfer: null, error: null, creado_en: '2026-12-29T10:00:00Z', actualizado_en: '2026-12-29T10:00:00Z', cerrado_en: null,
+      pedido: [{ ...l, sid: '21', vid: '2_21' }, { ...l, sid: '22', vid: '2_22' }] }
+    await montar(<ArmadoLector armado={armado as never} inv={[]} allProductos={[]} campaniaEtiqueta={null} escaneo="origen" orden="grupo" onOrden={() => {}} fotoDe={() => null} onSalir={() => {}} onTerminado={() => {}} />)
+    expect(boton('Finalizar')!.disabled).toBe(false)
+    await click('Finalizar')
+    expect(boton('Cerrar preparación')!.disabled).toBe(true)
+    await click('Pendientes')
+    expect(boton('Cerrar preparación')!.disabled).toBe(true)
+    await click('No encontradas')
+    expect(boton('Cerrar preparación')!.disabled).toBe(false)
+    await click('Cerrar preparación')
+    expect(api.enviados.find((x) => x.action === 'transferir')).toMatchObject({ escaneos: {}, faltantes: { '2_21': 'no-estaba', '2_22': 'no-estaba' } })
+    expect(texto()).toContain('No se transfirió ningún producto. No encontrados: 2.')
+  })
+})
+
 describe('la lista', () => {
   const abrir = () => montar(<ReposicionZattia allProductos={[]} />)
   beforeEach(() => { api.cambios = []; api.activa = true })

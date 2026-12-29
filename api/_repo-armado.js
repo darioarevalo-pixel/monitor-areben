@@ -43,6 +43,7 @@ import { codigoPedido } from '../lib/erp/mayorista.core.js'
 import { cambiosEnLogistica, MARCAS_RETIRO } from '../motor/venta/cambio-envio.core.mjs'
 
 import {
+  cierraSinEscanear,
   PARA_PREPARAR,
   SIN_ENVIAR,
   SENTIDOS,
@@ -498,6 +499,13 @@ async function transferir(sb, res, armado, b, perfil) {
       const { error } = await sb.from('repo_armado').update({ estado: 'transferido', escaneos, faltantes, cerrado_en: ahora, actualizado_en: ahora }).eq('id', armado.id).eq('estado', 'en_curso')
       if (error) throw new Error(error.message)
       return res.status(200).json({ ok: true, transfer: previo, tanda: null })
+    }
+    // Nada escaneado y todo contestado, con algo «No encontrada»: se cierra sin transferencia (Bruno 29-dic-2026).
+    if (!seguir && cierraSinEscanear(armado.sentido, armado.pedido, faltantes)) {
+      const cerrado = await sb.from('repo_armado').update({ estado: 'transferido', escaneos, faltantes, cerrado_en: ahora, actualizado_en: ahora }).eq('id', armado.id).eq('estado', 'en_curso').select('id')
+      if (cerrado.error) throw new Error(cerrado.error.message)
+      if (!cerrado.data || !cerrado.data.length) return res.status(409).json({ error: 'Esta preparación ya se cerró.' })
+      return res.status(200).json({ ok: true, transfer: { ...previo, unidades: 0 }, tanda: null })
     }
     return res.status(400).json({ error: 'No hay nada escaneado para transferir.' })
   }

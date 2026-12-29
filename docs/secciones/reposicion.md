@@ -53,6 +53,8 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
     por base), con Imprimir y **Preparar / Seguir preparando** (Recibir con el escaneo en Destino). Preparar = la MISMA fila
     pasa a `en_curso` (`action=preparar`): la preparación de siempre. Al transferir queda **Preparado** (`transferido`).
     En esta pestaña la barra de marcas se ve bloqueada: «la vista no puede cambiar tanto».
+  - 🆕 **29-dic: se cierra también con NADA escaneado** (`cierraSinEscanear`): cada renglón contestado y al menos uno «No encontrada» ⇒ `transferido`
+    sin transferencia, y abre su alerta como siempre. Todo «Pendiente» ⛔ cierra; lo de un mayorista de Stunned tampoco.
   - **Descartar la preparación la devuelve a «Para preparar»** con la lista como se mandó (`enviado.pedido`).
   - `enviado` = `{ por, en, pedido }`: quién mandó, cuándo y la lista. `creado_en` pasa a ser cuándo se EMPEZÓ a preparar
     (el historial y el correo miden abrir → cerrar). Migración: `sql/migrate-repo-armado-para-preparar.sql` (las dos bases);
