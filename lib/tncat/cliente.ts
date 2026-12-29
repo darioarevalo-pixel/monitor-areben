@@ -16,6 +16,7 @@
 import { apiFetch } from '../api-fetch'
 import { invalidarAudit, traerAudit } from '../tn-audit'
 import type { Linea } from '../lineas'
+import type { NoPublicado } from './agotados'
 import type {
   AsigAplicar,
   AsigMatched,
@@ -94,7 +95,7 @@ export async function aplicarAsignarLote(store: Linea, items: AsigMatched[]): Pr
 
 // ── Publicar (card 2, botón "Subir y publicar") ─────────────────────────────────
 /** Publica (hace visibles) productos en la tienda EN VIVO. Port del fetch de tnImgSubirYPublicar. */
-export async function publicar(store: Linea, ids: (string | number)[]): Promise<{ ok: boolean; publicados?: number; errores?: unknown[]; error?: string }> {
+export async function publicar(store: Linea, ids: (string | number)[]): Promise<{ ok: boolean; publicados?: number; errores?: NoPublicado[]; error?: string }> {
   const r = await apiFetch(catUrl(store), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { candidatosAMostrar, candidatosAOcultar, stockPorProductoTn, ventas90PorProductoTn } from '@/lib/tncat/agotados'
+import { candidatosAMostrar, candidatosAOcultar, stockPorProductoTn, textoNoPublicados, ventas90PorProductoTn } from '@/lib/tncat/agotados'
 import { indexarTn } from '@/lib/tn'
 import type { Producto } from '@/lib/etl/tipos'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
@@ -30,6 +30,19 @@ describe('tncat — visibilidad en los dos sentidos', () => {
 
   it('mostrar con stock: solo lo despublicado que tiene unidades en la tienda', () => {
     expect(candidatosAMostrar(catalogo).map((c) => [c.sku, c.stock])).toEqual([['BUZ-FR', 7]])
+  })
+
+  it('mostrar con stock: afuera las partes de bikini y los apartados', () => {
+    const con = [...catalogo, tienda(50, 'Corpiño Maddie', 'BKC-MAD-01', false, [5]), tienda(60, 'Vestido', 'VES', false, [1])]
+    expect(candidatosAMostrar(con, new Set(['60'])).map((c) => c.sku)).toEqual(['BUZ-FR'])
+    expect(candidatosAMostrar(con).map((c) => c.sku)).toEqual(['BUZ-FR', 'VES'])
+  })
+
+  it('dice qué no se publicó y por qué', () => {
+    const nombre = (id: string) => (id === '1' ? 'CINTO' : undefined)
+    expect(textoNoPublicados([], nombre)).toBeNull()
+    expect(textoNoPublicados(undefined, nombre)).toBeNull()
+    expect(textoNoPublicados([{ id: 1, msg: 'Sin foto' }, { id: 2 }], nombre)).toBe('CINTO (Sin foto) · 2 (error de la tienda)')
   })
 
   it('ningún producto cae en las dos listas', () => {

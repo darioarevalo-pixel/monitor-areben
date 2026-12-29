@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { InfoPopover } from '@/components/ui/InfoPopover'
 import { auditVariantes, bustAudit, despublicar, publicar } from '@/lib/tncat/cliente'
-import { candidatosAMostrar } from '@/lib/tncat/agotados'
+import { candidatosAMostrar, textoNoPublicados } from '@/lib/tncat/agotados'
+import { leerIgnorados } from '@/lib/tncat/ignorados'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
 import type { Marca } from '@/lib/nav.datos'
 import { Button, Card, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar } from '@/components/ui'
@@ -24,6 +25,8 @@ export function ConStockCard({ marca }: { marca: Marca }) {
   const { confirmar } = useConfirmar()
   const [productos, setProductos] = useState<ProductoFchk[] | null>(null)
   const [errorTienda, setErrorTienda] = useState(false)
+  const [apartados, setApartados] = useState<Set<string>>(new Set())
+  const [noPublicados, setNoPublicados] = useState<string | null>(null)
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [publicados, setPublicados] = useState<Set<string>>(new Set())
   const [ultimoLote, setUltimoLote] = useState<(string | number)[]>([])
@@ -39,12 +42,16 @@ export function ConStockCard({ marca }: { marca: Marca }) {
         setErrorTienda(false)
       })
       .catch(() => vivo && setErrorTienda(true))
+    // Si no se pueden leer, la lista sale igual: es un filtro, no el freno.
+    leerIgnorados(marca)
+      .then((l) => vivo && setApartados(new Set(l.map((x) => String(x.tn_id)))))
+      .catch(() => {})
     return () => {
       vivo = false
     }
   }, [marca])
 
-  const todos = useMemo(() => (productos ? candidatosAMostrar(productos) : []), [productos])
+  const todos = useMemo(() => (productos ? candidatosAMostrar(productos, apartados) : []), [productos, apartados])
   const lista = todos.filter((c) => !publicados.has(String(c.tnId)))
   const cargando = !productos
 
@@ -70,16 +77,22 @@ export function ConStockCard({ marca }: { marca: Marca }) {
     if (!ok) return
     setProcesando(true)
     setMsg(null)
+    setNoPublicados(null)
     const r = await publicar(marca, ids)
     setProcesando(false)
     if (!r.ok) {
       setMsg('No se pudo publicar: ' + (r.error || 'error del servidor') + '.')
       return
     }
-    setPublicados((prev) => new Set([...prev, ...ids.map(String)]))
-    setUltimoLote(ids)
+    // Lo que la tienda no quiso publicar (sin foto, o con la foto de Ingresos) queda en la lista.
+    const fallidos = new Set((r.errores ?? []).map((e) => String(e.id)))
+    const mostrados = ids.filter((id) => !fallidos.has(String(id)))
+    setPublicados((prev) => new Set([...prev, ...mostrados.map(String)]))
+    setUltimoLote(mostrados)
     setSel(new Set())
-    const n = r.publicados ?? ids.length
+    setNoPublicados(textoNoPublicados(r.errores, (id) => lista.find((c) => String(c.tnId) === id)?.nombre))
+    const n = mostrados.length
+    if (n === 0) return
     setMsg(`${n === 1 ? 'Volvió a la tienda 1 producto' : `Volvieron a la tienda ${n} productos`}.`)
     void bustAudit(marca)
   }
@@ -112,7 +125,7 @@ export function ConStockCard({ marca }: { marca: Marca }) {
         <InfoPopover titulo="Mostrar con stock">
           Productos que están <b>ocultos</b> en la tienda pero hoy tienen stock cargado en la tienda — normalmente
           porque se agotaron, se despublicaron y después reingresaron. Publicarlos los vuelve a hacer visibles
-          (es reversible).
+          (es reversible). Sin foto, o con la foto de Ingresos, no se publican.
         </InfoPopover>
       </div>
 
@@ -124,6 +137,12 @@ export function ConStockCard({ marca }: { marca: Marca }) {
               Deshacer
             </button>
           )}
+        </div>
+      )}
+
+      {noPublicados && (
+        <div style={{ background: color.warningBg, color: color.warningInk, borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 10 }}>
+          Siguen ocultos: {noPublicados}
         </div>
       )}
 
