@@ -298,3 +298,5 @@ en el ERP el cliente seguía debiendo hasta cargar el pago otra vez a mano (caso
 - Si el ERP falla o no encuentra al cliente, el compromiso queda confirmado igual y el aviso dice «Falta cargar el pago del
   cliente con «$ Cargar pago»». ⛔ Se tira error: la plata ya se movió.
 - ⚠️ Los confirmados ANTES del 30-nov no se cargan solos.
+- 29-dic (Darío): en ERP › Cobros esos pagos se LEEN «Cuentas de terceros» (`esDeTerceros`, `lib/erp/cobros.core.js`). Es sólo el
+  nombre: ⛔ hay cuenta nueva ni saldo, y la facturación sigue yendo por «Transferencia Mayorista» (no facturable).

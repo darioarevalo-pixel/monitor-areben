@@ -42,6 +42,18 @@ describe('Areben Gestión › Cobros', () => {
     expect(filtrar(filas, { vista: 'cc' }).map((f) => f.id)).toEqual(['pago_a_cuenta:3'])
   })
 
+  it('lo confirmado en Pagos (transferencia mayorista sin cuenta real) se lee «Cuentas de terceros»; el resto, su cuenta (Darío 29-dic)', () => {
+    const tm = { id: 'tm', nombre: 'Transferencia Mayorista' }
+    const pago = (o: Record<string, unknown>) => armarCobro(c({ origen: 'pago_a_cuenta', venta: null, medio: 'transferencia', cuenta: tm, linea: 'bdi', ...o }))
+    const t = pago({})
+    expect(t.cuenta).toBe('Cuentas de terceros')
+    expect(filtrar([t], { q: 'terceros' })).toHaveLength(1)
+    expect(filtrar([t], { q: 'transferencia mayorista' })).toHaveLength(1)
+    expect(pago({ cuenta_real: { id: 'r', nombre: 'Caja de Ahorro' } }).cuenta).toBe('Transferencia Mayorista')
+    expect(pago({ cuenta: { id: 'q', nombre: 'Cheque' }, medio: 'cheque' }).cuenta).toBe('Cheque')
+    expect(pago({ origen: 'venta' }).cuenta).toBe('Transferencia Mayorista')
+  })
+
   it('busca por cliente, número y medio; filtra por línea y medio', () => {
     expect(filtrar(filas, { q: 'sosa' }).map((f) => f.id)).toEqual(['pago_a_cuenta:3'])
     expect(filtrar(filas, { q: '#861' }).map((f) => f.id)).toEqual(['venta:2'])
