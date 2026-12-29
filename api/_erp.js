@@ -164,6 +164,7 @@ import { cambiosEnvioDe, cancelarCambioEnvioErp, crearCambioEnvioErp, datosCambi
 import { ACCIONES_CAMBIO_PLATA, accionDelCambio, pagosDelCambio } from './_erp-cambio-envio-plata.js'
 import { alDepositoDe, conRetiros, frenoDelRetiro, ventaDelCB } from './_erp-retiro-local.js'
 import { MARCAS_CAMBIO_ENVIO, veCambioEnvio, ventaFueraDePlazo, veRetiro } from '../lib/erp/cambio-envio.core.js'
+import { ACCIONES_NO_ENCONTRADO, accionNoEncontrado, noEncontradoDe } from './_erp-no-encontrado.js'
 import { ACCIONES_FALLA, accionFalla, datosFallaEnvio, fallasEnvioDe } from './_erp-falla-envio.js'
 import { crearRedespachoErp, datosRedespacho, reclamoRedespachoErp } from './_erp-redespacho.js'
 import { veRedespacho } from '../lib/erp/redespacho.core.js'
@@ -2756,6 +2757,11 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
     }
+    // «Producto no encontrado» de un pedido (Bruno 29-dic): `api/_erp-no-encontrado.js`.
+    if (req.method === 'POST' && ACCIONES_NO_ENCONTRADO.includes(body.accion)) {
+      const r = await accionNoEncontrado({ accion: body.accion, body, usuario: perfil.name || perfil.user || 'sin nombre' }, { conMotor })
+      return res.status(r.status || 200).json(r.status ? { error: r.error } : r)
+    }
     if (req.method === 'POST' && body.accion === 'cotizar-cambio-tn') {
       const r = await cotizarCambioTN({ body }, { conMotor })
       return res.status(r.status || 200).json(r.status ? { error: r.error, codigo: r.codigo } : r)
@@ -3186,12 +3192,13 @@ export default async function handler(req, res) {
       const conEnvio = veCambioEnvio(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conFalla = veFallaEnvio(perfil) && MARCAS_FALLA_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
       const conDev = veDevolucion(perfil) && MARCAS_CAMBIO_ENVIO.includes(marca) && /^[0-9a-f-]{36}$/i.test(id)
-      const [r, cierre, cambiosEnvio, fallasEnvio, devoluciones] = await Promise.all([extraDeVenta({ marca, id }), cierreDeLaVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
-        conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined, conDev ? devolucionesDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined])
+      const [r, cierre, cambiosEnvio, fallasEnvio, devoluciones, noEncontrado] = await Promise.all([extraDeVenta({ marca, id }), cierreDeLaVenta({ marca, id }), conEnvio ? cambiosEnvioDe({ marca, id }, { conMotor }) : undefined,
+        conFalla ? fallasEnvioDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined, conDev ? devolucionesDe({ marca, id, numeros: esAdmin(perfil) }, { conMotor }) : undefined, noEncontradoDe({ marca, id }, { conMotor })])
       if (cierre && !r.status) r.cierre = cierre
       if (cambiosEnvio && !r.status) r.cambiosEnvio = cambiosEnvio
       if (fallasEnvio && !r.status) r.fallasEnvio = fallasEnvio
       if (devoluciones && !r.status) r.devoluciones = devoluciones
+      if (noEncontrado && !r.status) r.noEncontrado = noEncontrado
       // El cobro de un cambio de la Caja (para «Editar» y «Cobros»): sólo si la venta es un cambio de la Caja.
       if (!r.status && r.cambioDeCaja) {
         const cc = await cobroCambioParaLaFicha({ marca, id }, { conMotor })

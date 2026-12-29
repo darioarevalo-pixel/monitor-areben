@@ -103,6 +103,9 @@ El motor lo saca de la venta solo (mismo número). ⛔ Es una alerta propia:
 - ⛔ **Stock distinto** no entró: el ERP le manda el stock a la tienda solo, cada pocos minutos (9-dic: Zattia 2.638 de 2.672
   variantes iguales; el resto son 34 sin vínculo) ⇒ casi nunca tendría casos. Qué se mide en su lugar: con Bruno.
 
+🔴 29-dic: la tabla guarda también filas `tipo = 'pedido-no-encontrado'` (las marcas de «Producto no encontrado» de la ficha de la venta, ver
+`docs/secciones/erp.md`): ⛔ son alertas; nacen `sin_aviso` y la bandeja las saltea (`TIPO_MARCAS`).
+
 ## El mail de las 16 h
 
 `GET ?recurso=alertas&tarea=mail` (reloj de Vercel `0 19 * * *`, `CRON_SECRET`; `&simulacro=1` lo arma sin mandar).

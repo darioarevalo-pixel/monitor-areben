@@ -22,6 +22,8 @@
 import { deTN, indiceDe, listaPublicada } from './_erp-catalogo-tn.js'
 import { listaDeStock } from './_erp-stock.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
+import { incidenciaParaStock } from './_erp-no-encontrado.js'
+import { separarNoEncontrados } from '../lib/erp/no-encontrado.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
 import { NOMBRE_DEPOSITO, vendeDesde } from '../lib/erp/stock.core.js'
 
@@ -125,6 +127,15 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   const agregar = (Array.isArray(b.agregar) ? b.agregar : []).filter((a) => entero(a?.product_id) && entero(a?.variant_id) && Number.isInteger(a?.cantidad) && a.cantidad > 0)
   if (!cambiar.length && !agregar.length) return { status: 400, error: 'No hay nada que cambiar.' }
   const sinStock = b.motivo === 'Sin stock'
+  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación ⛔ lo ajusta el cambio, lo corrige Administración al contar.
+  // Sólo se pregunta si la ficha lo dice; si ⛔ se puede confirmar, ⛔ se toca nada (ni Tienda Nube).
+  let incidencia = null
+  if (sinStock && b.no_encontrado === true && b.venta_id) {
+    try { incidencia = await incidenciaParaStock({ marca: b.marca, id: b.venta_id }, deps) } catch (e) {
+      console.error(`[erp] cambio-tn: no encontrado ${b.venta_id}`, e?.message ?? e)
+      return { status: 503, error: 'No se pudo: volvé a intentar.' }
+    }
+  }
 
   // La venta ya tomó este cambio (el «Cambiar producto» dos veces, la red que se cortó): ⛔ se vuelve a editar TN.
   if (b.venta_id) {
@@ -182,6 +193,10 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     const nombre = valores.length ? [String(p.nombre ?? '').replace(/\s*\(.*\)\s*$/, ''), ...valores].filter(Boolean).join(' · ') : p.nombre
     sale.push({ product_id: Number(erp.product_id), size_id: Number(erp.size_id), cantidad: n, nombre })
   }
+  const { sinAjuste, conAjuste } = separarNoEncontrados(sale, incidencia)
+  // El ajuste del motor va por el cambio ENTERO: mezclados, se descontaría también lo que Administración va a contar.
+  if (sinAjuste.length && conAjuste.length) return { status: 409, error: 'Cambiá primero el producto no encontrado y después los demás.' }
+  const ajusta = sinStock && !sinAjuste.length
   const entra = []
   for (const a of agregar) {
     const erp = cruce.get(Number(a.variant_id))
@@ -210,7 +225,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
         }
       }
       const r = await corregirProductos(pg, { venta_id: b.venta_id, motivo: b.motivo, usuario, ref, sacar, agregar: entra,
-        tn: { total: c.ahora, sin_stock: sinStock, pedido: pedido.numero, bonificacion: c.bonificacion || null, forma: c.forma, porcentaje: c.porcentaje,
+        tn: { total: c.ahora, sin_stock: ajusta, pedido: pedido.numero, bonificacion: c.bonificacion || null, forma: c.forma, porcentaje: c.porcentaje,
           descuento_forma: c.descForma || null, cupon, notificar: b.notificar === true, regla: c.regla } }, { seco })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo cambiar la venta.' }
       return { correccion: r.correccion, ajuste: r.ajuste ?? null }
@@ -274,7 +289,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
 
   // 3. LA ALERTA DE STOCK: con «Sin stock», si después del ajuste quedan unidades en CUALQUIER ubicación (Bruno 13-dic). La misma que
   // la de «Cancelar» con «Sin stock» (`api/_erp-alerta-sin-stock.js`).
-  const alertas = sinStock && sale.length
+  const alertas = ajusta && sale.length
     ? await alertasSinStock({ marca: b.marca, linea: b.tienda, deposito, items: sale, pedido: pedido.numero, venta: correccion?.numero ?? null, usuario, que: `cambio-tn ${b.tienda} ${pedido.numero}` }, deps)
     : []
 

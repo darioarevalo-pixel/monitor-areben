@@ -1,8 +1,9 @@
 'use client'
 /**
  * «PRODUCTO NO ENCONTRADO» en la ficha (Bruno 29-dic-2026: «una incidencia en la ficha, con un estado de producto no encontrado»; la resuelve
- * el Local). 🔒 MAQUETA: sin tabla ni API. Se abre sola al cerrar la preparación, UNA por pedido, y ⛔ se cierra a mano: la cierran
- * «Marcar encontrado» (por producto), «Cambiar producto» o cancelar la venta.
+ * el Local; maqueta https://claude.ai/artifact/GnSR6WsB4oi6w1i2bJzmUS). Se abre sola al cerrar la preparación, UNA por pedido, y ⛔ se
+ * cierra a mano: la cierran «Marcar encontrado», «Eliminar del pedido», «Cambiar producto» o cancelar la venta. La regla:
+ * `lib/erp/no-encontrado.core.js`; el servidor, `api/_erp-no-encontrado.js`.
  */
 import { useState } from 'react'
 import type { IncidenciaNoEncontrado } from '@/lib/erp/cliente'
@@ -21,11 +22,11 @@ const mensajeDe = (x: IncidenciaNoEncontrado, cliente: string | null, marca: str
 export function NoEncontrado({ x, cliente, marca, trabajando, onEncontrado, onAvisada, onEliminar, onCambiar, onCancelar }: {
   x: IncidenciaNoEncontrado; cliente: string | null; marca: string; trabajando: boolean
   onEncontrado: (linea: string) => void; onAvisada: () => void
-  onEliminar: ((sku: string) => void) | null; onCambiar: (() => void) | null; onCancelar: (() => void) | null
+  onEliminar: ((p: IncidenciaNoEncontrado['productos'][number]) => void) | null; onCambiar: (() => void) | null; onCancelar: (() => void) | null
 }) {
   const [verMsg, setVerMsg] = useState(false)
   // Cerrada: se nombra lo que faltó, ⛔ lo que al final apareció.
-  const lista = x.estado === 'cerrada' && x.cierre !== 'Encontrado' ? x.productos.filter((p) => p.estado === 'falta') : x.productos, n = lista.length
+  const lista = x.estado === 'cerrada' && x.cierre !== 'Encontrado' ? x.productos.filter((p) => p.estado !== 'encontrado') : x.productos.filter((p) => p.estado !== 'fuera'), n = lista.length
   if (x.estado === 'cerrada')
     return (
       <section className="seg-c" aria-label="Producto no encontrado" style={{ borderColor: 'var(--mo-line)', background: 'var(--mo-surface)' }}>
@@ -42,7 +43,7 @@ export function NoEncontrado({ x, cliente, marca, trabajando, onEncontrado, onAv
         <div key={p.linea_id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: 'var(--mo-surface)', border: '1px solid var(--mo-line)', borderRadius: 10, padding: '8px 12px' }}>
           <span style={{ flex: '1 1 180px', minWidth: 0 }}><b>{p.nombre}</b> <span className="w" style={{ color: 'var(--mo-mut)', fontSize: 12.5 }}>{p.sku}</span></span>
           {p.estado === 'falta'
-            ? <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{onEliminar && p.sku && <button type="button" className="b ro" disabled={trabajando} onClick={() => onEliminar(p.sku!)}><I k="sacar" c="ic16" />Eliminar del pedido</button>}
+            ? <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{onEliminar && p.cantidad === 1 && <button type="button" className="b ro" disabled={trabajando} onClick={() => onEliminar(p)}><I k="sacar" c="ic16" />Eliminar del pedido</button>}
               <button type="button" className="b" disabled={trabajando} onClick={() => onEncontrado(p.linea_id)}><I k="check" c="ic16" />Marcar encontrado</button></span>
             : <span className="pill t-ok"><I k="check" />Encontrado</span>}
         </div>))}</div>

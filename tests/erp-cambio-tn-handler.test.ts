@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  corregir: vi.fn(), ajuste: vi.fn(), tareas: vi.fn(async (..._a: unknown[]) => {}),
+  corregir: vi.fn(), ajuste: vi.fn(), incidencia: vi.fn(), tareas: vi.fn(async (..._a: unknown[]) => {}),
   alertas: [] as Record<string, unknown>[],
 }))
 vi.mock('../motor/depositos.mjs', () => ({
@@ -13,6 +13,7 @@ vi.mock('../motor/venta/correccion.mjs', () => ({ corregirProductos: (...a: unkn
 vi.mock('../motor/stock/sin-stock.mjs', () => ({ descontarSinStock: (...a: unknown[]) => h.ajuste(...a) }))
 vi.mock('../api/_erp-stock.js', () => ({ listaDeStock: async () => ({ filas: [], depositos: ['deposito_minorista', 'local'] }) }))
 vi.mock('../api/_alertas.js', () => ({ tareasDeAgenda: (...a: unknown[]) => h.tareas(...a) }))
+vi.mock('../api/_erp-no-encontrado.js', () => ({ incidenciaParaStock: (...a: unknown[]) => h.incidencia(...a) }))
 vi.mock('../api/_recepciones-base.js', () => ({ cfgDeMarca: () => ({ url: 'x', key: 'y' }) }))
 
 import { aplicarCambioTN } from '../api/_erp-cambio-tn.js'
@@ -58,6 +59,7 @@ beforeEach(() => {
   h.corregir.mockReset().mockResolvedValue({ ok: true, correccion: { numero: 7, total_despues: 0, diferencia: 0 }, ajuste: { numero: 3 } })
   h.ajuste.mockReset().mockResolvedValue({ ok: true, ajuste: { numero: 4 } })
   h.tareas.mockClear()
+  h.incidencia.mockReset()
 })
 
 describe('aplicarCambioTN', () => {
@@ -78,6 +80,34 @@ describe('aplicarCambioTN', () => {
     expect(r.status).toBe(400)
     expect(editado).toBeNull()
     expect(h.corregir).not.toHaveBeenCalled()
+  })
+
+  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación lo ajusta Administración al contar.
+  const sinStock = { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }
+  const abierta = { estado: 'abierta', productos: [{ product_id: 1, size_id: 11, estado: 'falta' }] }
+  it('viene de un «no encontrado»: la venta cambia, ⛔ ajuste y ⛔ alerta de stock', async () => {
+    h.incidencia.mockResolvedValue(abierta)
+    const r = await aplicarCambioTN({ body: { ...sinStock, no_encontrado: true }, usuario: 'Lorena' }, deps)
+    expect(r.status).toBe(200)
+    expect((h.corregir.mock.calls.at(-1)![1] as { motivo: string; tn: { sin_stock: boolean } })).toMatchObject({ motivo: 'Sin stock', tn: { sin_stock: false } })
+    expect(h.alertas).toHaveLength(0)
+  })
+  it('la ficha dice «no encontrado» pero ese producto ⛔ faltó: se ajusta como siempre', async () => {
+    h.incidencia.mockResolvedValue({ ...abierta, productos: [{ product_id: 9, size_id: 9, estado: 'falta' }] })
+    await aplicarCambioTN({ body: { ...sinStock, no_encontrado: true }, usuario: 'x' }, deps)
+    expect((h.corregir.mock.calls.at(-1)![1] as { tn: { sin_stock: boolean } }).tn.sin_stock).toBe(true)
+  })
+  it('si ⛔ se puede confirmar, ⛔ se toca Tienda Nube ni la venta', async () => {
+    h.incidencia.mockRejectedValue(new Error('caída'))
+    const r = await aplicarCambioTN({ body: { ...sinStock, no_encontrado: true }, usuario: 'x' }, deps)
+    expect(r.status).toBe(503)
+    expect(editado).toBe(null)
+    expect(h.corregir).not.toHaveBeenCalled()
+  })
+  it('sin el aviso de la ficha ⛔ se pregunta nada: el cambio de siempre', async () => {
+    await aplicarCambioTN({ body: sinStock, usuario: 'x' }, deps)
+    expect(h.incidencia).not.toHaveBeenCalled()
+    expect((h.corregir.mock.calls.at(-1)![1] as { tn: { sin_stock: boolean } }).tn.sin_stock).toBe(true)
   })
 
   it('con Transferencia: el total sube sólo la diferencia menos su 10%; sin «Sin stock» ⛔ hay alerta', async () => {

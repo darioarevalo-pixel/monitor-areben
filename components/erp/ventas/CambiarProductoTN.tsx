@@ -63,14 +63,17 @@ export const ChipsVar = ({ valores }: { valores: string[] }) => <>{valores.map((
 
 /** El producto con su variante (modelo de funda, color): «STAR CASE · iPhone 16 Pro Max · Gris». */
 const conVariante = (p: ProductoPedidoTN) => [p.nombreProducto ?? p.nombre ?? '', ...p.valores].filter(Boolean).join(' · ')
+type Variante = { product_id: number; size_id: number }
 type Ren = { p: ProductoPedidoTN; estado: '' | 'eliminado' | 'cambiado'; por: ItemCatalogoTN | null }
 type Estado = { ren: Ren[]; nuevos: ItemCatalogoTN[]; motivo: string; tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; notificar: boolean; bonif: boolean; bonifM: number | null; forma: string | null; busca: number | 'nuevo' | null; q: string }
 
-export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, eliminar = null, onCerrar, onCambio }: {
+export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, eliminar = null, noEncontrados = [], onCerrar, onCambio }: {
   marca: MarcaErp; tienda: string; tnId: number; ventaId: string | null; ventaRef: string
-  /** El SKU que ya entra eliminado, con motivo «Sin stock» («Producto no encontrado», Bruno 29-dic). */ eliminar?: string | null
+  /** «Producto no encontrado» (Bruno 29-dic): la variante que ya entra eliminada, con motivo «Sin stock». */ eliminar?: Variante | null
+  /** Lo que la preparación no encontró: con «Sin stock» ⛔ lleva ajuste, lo corrige Administración al contar. */ noEncontrados?: Variante[]
   onCerrar: () => void; onCambio: (texto: string, r: ResultadoCambioTN) => void
 }) {
+  const esVariante = (p: ProductoPedidoTN, v: Variante | null) => !!v && !!p.erp && Number(p.erp.product_id) === v.product_id && Number(p.erp.size_id) === v.size_id
   const [d, setD] = useState<DatosCambioTN | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [E, setE] = useState<Estado | null>(null)
@@ -83,7 +86,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
 
   useEffect(() => {
     leerCambioTN({ marca, tienda, tnId, ventaId })
-      .then((x) => { setD(x); setProg({ monto: x.progresivo?.monto ?? 0, texto: x.progresivo?.texto ?? null, para: '' }); setE({ ren: x.pedido.productos.map((p) => ({ p, estado: eliminar && p.sku === eliminar ? 'eliminado' : '', por: null })), nuevos: [], motivo: eliminar && x.pedido.productos.some((p) => p.sku === eliminar) ? 'Sin stock' : '', tildes: {}, notificar: false, bonif: false, bonifM: null, forma: null, busca: null, q: '' }) })
+      .then((x) => { setD(x); setProg({ monto: x.progresivo?.monto ?? 0, texto: x.progresivo?.texto ?? null, para: '' }); setE({ ren: x.pedido.productos.map((p) => ({ p, estado: esVariante(p, eliminar) ? 'eliminado' : '', por: null })), nuevos: [], motivo: x.pedido.productos.some((p) => esVariante(p, eliminar)) ? 'Sin stock' : '', tildes: {}, notificar: false, bonif: false, bonifM: null, forma: null, busca: null, q: '' }) })
       .catch((e) => setError(e instanceof Error ? e.message : 'No se pudo leer el pedido.'))
   }, [marca, tienda, tnId, ventaId, eliminar])
 
@@ -131,7 +134,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
   const depVenta = d.venta?.deposito ?? DEPOSITO_ONLINE[tienda]
   const nombreUb = (id: string) => d.ubicaciones.find((u) => u.id === id)?.nombre ?? id
   const quedanTras = (r: Ren) => Object.fromEntries(Object.entries(r.p.porUbicacion).map(([u, n]) => [u, u === depVenta ? n - r.p.cantidad : n]))
-  const ajustes = E.motivo === 'Sin stock' ? salen.map((r) => ({ r, quedan: quedanTras(r) })) : []
+  const ajustes = E.motivo === 'Sin stock' ? salen.filter((r) => !noEncontrados.some((v) => esVariante(r.p, v))).map((r) => ({ r, quedan: quedanTras(r) })) : []
 
   const paso = (n: number, txt: string, ok: boolean, prev: boolean) => (
     <span className={`paso ${ok ? 'ya' : prev ? 'ahora' : ''}`}><span className="o">{ok ? <I k="check" c="ic14" /> : n}</span>{txt}</span>
@@ -174,7 +177,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
         cambiar: E.ren.filter((x) => x.estado !== '').map((x) => ({ linea_id: x.p.linea_id, cantidad: 0 })),
         agregar: [...E.ren.filter((x) => x.estado === 'cambiado' && x.por).map((x) => ({ product_id: x.por!.product_id, variant_id: x.por!.variant_id, cantidad: x.p.cantidad })),
           ...E.nuevos.map((n) => ({ product_id: n.product_id, variant_id: n.variant_id, cantidad: 1 }))],
-        tildes: E.tildes, bonificacion: E.bonif ? cuentas.bonificacion : null, forma: cuentas.forma, notificar: E.notificar,
+        tildes: E.tildes, bonificacion: E.bonif ? cuentas.bonificacion : null, forma: cuentas.forma, notificar: E.notificar, ...(noEncontrados.length ? { no_encontrado: true } : {}),
       })
       onCambio(`${ventaId ? `Venta ${ventaRef}` : `Pedido ${p.numero}`} cambiada.`, r)
     } catch (e) {
