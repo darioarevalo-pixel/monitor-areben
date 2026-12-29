@@ -1134,7 +1134,7 @@ async function leerLiquidaciones(marca) {
 }
 
 /** Abre la conexión del motor de la marca, corre `fn(db, motor)` y la cierra. Sin la variable: 409, dicho. */
-async function conMotor(marca, que, fn) {
+export async function conMotor(marca, que, fn) {
   const conexion = process.env[PG_DE_MARCA[marca]]
   if (!conexion) {
     console.error(`[erp] ${que}: falta ${PG_DE_MARCA[marca]} en este servidor`)

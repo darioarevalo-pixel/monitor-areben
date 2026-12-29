@@ -11,6 +11,8 @@
 import { type Disparador, disparadoresDe, tieneDisparador } from '../solicitudes/disparador'
 import type { ZonaPrenda } from './outfits'
 import type { Cambio, EstadoSolicitud, Fase, ItemSolicitud, Origen, Solicitud } from './tipos'
+// La cuenta vive en el `.core.js` porque también la hace el servidor (el MCP).
+import { origenDe as origenDeJs, ubicaSola as ubicaSolaJs } from './origen.core.js'
 
 /** El mapa de conteo de la fase: `verif` para preparado, `devuelto` para la vuelta. */
 export function claveConteo(fase: Fase): 'verif' | 'devuelto' {
@@ -347,13 +349,7 @@ export function partirStock(filas: Array<{ store_name?: string | null; available
  * ¿El stock del sistema ubica esta prenda de UN SOLO lado? Sólo entonces hay una respuesta que no
  * la tiene que poner una persona.
  */
-export function ubicaSola(v: StockPartido, qty: number): Origen | null {
-  const q = Math.max(1, Number(qty) || 1)
-  const dep = (Number(v.deposito) || 0) >= q
-  const loc = (Number(v.local) || 0) >= q
-  if (dep === loc) return null // alcanza en los dos, o en ninguno
-  return dep ? 'deposito' : 'local'
-}
+export const ubicaSola = (v: StockPartido, qty: number): Origen | null => ubicaSolaJs(v, qty)
 
 /**
  * **De dónde se retira una prenda.** La regla vive acá y ⛔ no en cada llamador: estaba escrita dos
@@ -371,13 +367,7 @@ export function ubicaSola(v: StockPartido, qty: number): Origen | null {
  *
  * ⚠️ **Es una divergencia DELIBERADA del legacy**, que aplicaba `origenManual` siempre.
  */
-export function origenDe(v: StockPartido, qty: number, prioridad: Origen, origenManual?: Origen): Origen {
-  const solo = ubicaSola(v, qty)
-  if (solo) return solo
-  if (origenManual) return origenManual
-  const q = Math.max(1, Number(qty) || 1)
-  return prioridad === 'local' ? ((Number(v.local) || 0) >= q ? 'local' : 'deposito') : (Number(v.deposito) || 0) >= q ? 'deposito' : 'local'
-}
+export const origenDe = (v: StockPartido, qty: number, prioridad: Origen, origenManual?: Origen): Origen => origenDeJs(v, qty, prioridad, origenManual)
 
 /**
  * Construye el `ItemSolicitud` de una variante elegida, asignando el origen con la

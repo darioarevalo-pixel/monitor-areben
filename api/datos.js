@@ -43,6 +43,7 @@ import logistica from './_logistica.js';
 import costos from './_costos.js';
 import proveedorErp from './_proveedor-erp.js';
 import espejo from './_espejo.js';
+import mcp from './_mcp.js';
 import memo from './_memo.js';
 import buzon from './_buzon.js';
 import pedidosClientes from './_pedidos-clientes.js';
@@ -286,6 +287,9 @@ const RECURSOS = {
   // búsqueda. 🔴 Sin sesión: lo llama MP, con la firma de la clave de cada cuenta. ⚠️ Cada cuenta de MP tiene cargada
   // `/api/datos?recurso=mp-aviso&cuenta=<id>`: cambiarle el nombre apaga los avisos sin que falle nada acá.
   'mp-aviso': mpAviso,
+  // El MCP: Claude lee y carga con la CLAVE de cada persona. 🔴 Sin sesión del monitor: la clave es la puerta (`_mcp.js`).
+  // Lo llaman por `/api/mcp` (reescritura de `vercel.json`): cambiarle el nombre desconecta a todos.
+  mcp,
   // Quién soy según el Monitor: la recarga de la página cuando bdi-catalogo no contesta.
   sesion,
 };
