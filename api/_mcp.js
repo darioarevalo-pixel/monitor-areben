@@ -130,7 +130,7 @@ async function seAplicaSolo(marca) {
   return !aprobacionesDeMarca(await interruptoresDeMarcas([b], { conMotor }), b).conteo
 }
 
-const PEDIR_RECONTEO = 'Pedile que vuelva a contar los de volver_a_contar y te diga el número de cada uno. No le digas cuánto dice el sistema, ni si contó de más o de menos.'
+const PEDIR_RECONTEO = 'Pedile que vuelva a contar los de volver_a_contar y te diga el número de cada uno. No le digas cuánto dice el sistema, ni si contó de más o de menos, ni le des pistas (como que busque en otro lado). Se carga el número que se repita: si le da distinto, habrá que contar una vez más.'
 
 async function prepararCarga(tipo, a, ctx) {
   const deposito = depositoDeCarga(a.marca, a.ubicacion)
