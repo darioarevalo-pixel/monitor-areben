@@ -300,8 +300,10 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
     if (avisoSinAjustar(r.cajas)) partes.push(avisoSinAjustar(r.cajas).trim())
     if (r.tiendaNube) partes.push('Falta cancelarlo en Tienda Nube.')
     if (r.pendiente) partes.push(r.pendiente.tarea ? `${r.pendiente.tarea.error} Avisale a Administración.` : 'Administración tiene la tarea.')
-    if (r.ajuste && 'numero' in r.ajuste) partes.push(`Ajuste de stock ${r.ajuste.numero}.`)
-    if (r.ajuste && 'error' in r.ajuste) partes.push(`El ajuste de stock no se hizo: ${r.ajuste.error}`)
+    for (const aj of [r.ajuste, r.ajusteDeposito]) {
+      if (aj && 'numero' in aj) partes.push(`Ajuste de stock ${aj.numero}.`)
+      if (aj && 'error' in aj) partes.push(`El ajuste de stock no se hizo: ${aj.error}`)
+    }
     const alertas = r.alertas.filter((a) => 'titulo' in a).length
     if (alertas) partes.push(alertas === 1 ? 'Alerta de stock abierta.' : `${alertas} alertas de stock abiertas.`)
     if (r.vuelta === 'a_desarmar') partes.push('Queda «A desarmar».')
@@ -425,7 +427,6 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   // «Cancelar» (Bruno 14-dic): rojo de borde y separado; se apaga si el pedido ya salió (es una devolución) o si ⛔ se puede anular.
   const frenoCancelar = fila.anulada ? null : ficha?.puedeAnular ?? (SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null)
   const faltaEncontrar = extra?.noEncontrado?.estado === 'abierta'
-  const noEncontrados = faltaEncontrar ? extra!.noEncontrado!.productos.filter((p) => p.estado === 'falta') : []
   const puedeCancelar = !esPedido && puedeErp('anular') && !fila.anulada
   const puedeRegistrarDev = !!pendienteDev && puedeErp('registrar-devolucion')
   // 📱 En el celular los botones de arriba bajan al pie: la principal es cobrar; lo demás, al «⋯».
@@ -520,7 +521,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       titulo={<span className="ctn" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Cu k="bolsa" tono="br" tam="s" /><b style={{ fontSize: 15, color: 'var(--mo-ink)' }}>{esPedido ? `Pedido ${fila.ref}` : `Venta ${fila.ref}`}</b><span>{cuandoCorto(fila.pedidoEn)}</span></span>}>
       <div className="ctn ficha-venta">
       {ventanaTN && pedidoTN && (
-        <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref} eliminar={eliminando} noEncontrados={noEncontrados}
+        <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref} eliminar={eliminando} incidencia={faltaEncontrar ? extra!.noEncontrado! : null}
           onCerrar={() => { setCambiandoTN(false); setEliminando(null); setAutoCambio(false) }} onCambio={(texto) => { setCambiandoTN(false); setEliminando(null); setAutoCambio(false); onCambio(texto) }} />
       )}
 
@@ -758,7 +759,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />
       )}
       {anulando && ficha && dev && !fila.anulada && (
-        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} cierre={extra?.cierre ?? null} noEncontrados={noEncontrados} onCerrar={() => setAnulando(false)} onListo={cancelada}
+        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} cierre={extra?.cierre ?? null} incidencia={faltaEncontrar ? extra!.noEncontrado! : null} onCerrar={() => setAnulando(false)} onListo={cancelada}
           renglon={(l, extra) => <Producto nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe} marcas={extra} />}
           onCambiarProducto={pedidoTN && puedeErp('cambiar') && !cerradoTN ? () => { setAnulando(false); cambiar() } : null} />
       )}

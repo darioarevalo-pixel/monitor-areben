@@ -338,6 +338,7 @@ export type CancelacionHecha = {
   ncPendiente: boolean
   /** El ajuste «Sin stock», o null. `error` = la venta se canceló pero el ajuste ⛔ se hizo. */
   ajuste: { numero: number } | { error: string } | null
+  /** El de un «Producto no encontrado», en el Depósito. */ ajusteDeposito?: { numero: number } | { error: string } | null
   alertas: Array<{ titulo: string; quedan: Record<string, number> } | { error: string }>
   /** La plata quedó «Pendiente de devolución» (venta de Tienda Nube con «Devolver la plata»). */
   pendiente: { monto: number; tarea?: { error: string } } | null
@@ -345,7 +346,7 @@ export type CancelacionHecha = {
   tiendaNube: boolean
 }
 
-export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; /** Viene de un «Producto no encontrado»: eso ⛔ se ajusta acá. */ noEncontrado?: boolean; devolucion: { forma: 'plata' | 'saldo' }; /** Una venta en efectivo de una caja ya cerrada: ¿salió plata de la caja de hoy? (Bruno 24-dic) */ cajaDeHoy?: boolean; cliente?: { doc: string; nombre: string } }) =>
+export const cancelarVenta = (marca: MarcaErp, x: { ventaId: string; motivo: string; porque?: string; sinStock: string[]; /** Viene de un «Producto no encontrado»: eso se ajusta en el Depósito. */ noEncontrado?: boolean; devolucion: { forma: 'plata' | 'saldo' }; /** Una venta en efectivo de una caja ya cerrada: ¿salió plata de la caja de hoy? (Bruno 24-dic) */ cajaDeHoy?: boolean; cliente?: { doc: string; nombre: string } }) =>
   pedir<CancelacionHecha>(post({ accion: 'cancelar', marca, ...x }), '', 'No se pudo cancelar.')
 
 export const registrarDevolucion = (marca: MarcaErp, ventaId: string) =>
@@ -1668,7 +1669,7 @@ export const cambiarTN = (c: {
   marca: MarcaErp; tienda: string; tn_id: number; venta_id?: string | null; motivo: string; ref: string
   cambiar: { linea_id: number; cantidad: number }[]; agregar: { product_id: number; variant_id: number; cantidad: number }[]
   tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; bonificacion: number | null; forma: string | null; notificar: boolean
-  /** Viene de un «Producto no encontrado»: eso ⛔ se ajusta acá. */ no_encontrado?: boolean
+  /** Viene de un «Producto no encontrado»: eso se ajusta en el Depósito. */ no_encontrado?: boolean
 }) => pedir<ResultadoCambioTN>({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accion: 'cambiar-tn', ...c }) }, '', 'No se pudo cambiar el producto.')
 
 // ── LA FALLA DE UNA CLIENTA, CON ENVÍO (Bruno 18/19/20-dic-2026, Tablero 2557 parte 6; `api/_erp-falla-envio.js`) ──
@@ -1682,7 +1683,8 @@ export type OfertaFalla = {
 export type IncidenciaNoEncontrado = {
   id: string; pedido: number; estado: 'abierta' | 'cerrada'; creada_en: string; avisada_en: string | null
   /** `fuera`: ya no está en el pedido (cambiado o eliminado). `linea_id` es la variante (`producto_talle`). */
-  productos: { linea_id: string; product_id: number; size_id: number; nombre: string; sku: string | null; cantidad: number; estado: 'falta' | 'encontrado' | 'fuera' }[]
+  productos: { linea_id: string; product_id: number; size_id: number; nombre: string; sku: string | null; cantidad: number; estado: 'falta' | 'encontrado' | 'fuera'; /** Lo que dice el sistema; null = ya se contó. */ en_deposito?: number | null }[]
+  /** De dónde faltó (el Depósito de la marca). */ deposito?: string
   cierre: 'Encontrado' | 'Producto cambiado' | 'Producto eliminado' | 'Venta cancelada' | null; cerrada_en: string | null; cerrada_por: string | null
 }
 export const accionNoEncontrado = (accion: 'no-encontrado-encontrado' | 'no-encontrado-avisada', marca: MarcaErp, body: { ventaId: string; variante?: string }) =>

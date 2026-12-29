@@ -8,12 +8,15 @@
  *   POST { accion: 'no-encontrado-avisada', marca, ventaId }                «Marcar avisado»
  *
  * 🔑 La incidencia se CALCULA (`lib/erp/no-encontrado.core.js`): las preparaciones cerradas de la marca (`repo_armado`) contra la venta. Las
- * marcas van a la tabla `alertas` (base de BDI) con su propio `tipo`, «sin aviso»: ⛔ es una alerta de Administración. ⛔ Mueve stock ni plata.
+ * marcas van a la tabla `alertas` (base de BDI) con su propio `tipo`, «sin aviso»: ⛔ es una alerta de Administración. ⛔ Mueve plata.
+ * Stock: `ajustarNoEncontrado`, lo que faltó sale del DEPÓSITO cuando se cambia, elimina o cancela con «Sin stock» (`seAjustan`).
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
-import { claveMarcas, conMarca, DESDE_INCIDENCIA, incidenciaDe, pedidosConFaltantes, TIPO_MARCAS } from '../lib/erp/no-encontrado.core.js'
+import { claveMarcas, conMarca, DESDE_INCIDENCIA, incidenciaDe, pedidosConFaltantes, REF_AJUSTE_NO_ENCONTRADO, seAjustan, TIPO_MARCAS } from '../lib/erp/no-encontrado.core.js'
+import { NO_CIERRAN, VIVAS } from '../lib/alertas/core.core.js'
+import { depositosEnMotor } from '../lib/reposicion/armado.core.js'
 
 export const ACCIONES_NO_ENCONTRADO = ['no-encontrado-encontrado', 'no-encontrado-avisada']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -66,11 +69,56 @@ async function leer({ marca, id }, deps) {
 
 const vale = (marca, id) => Object.hasOwn(LINEAS_DE, marca) && UUID.test(String(id || ''))
 
+/**
+ * La incidencia abierta con lo que el sistema dice que hay en el Depósito (`en_deposito`) de cada producto que falta. Lo que ya se CONTÓ
+ * después de faltar (la alerta «No encontrado» cerrada, o un ajuste ahí) va null: si apareció, ⛔ se descuenta. Tira si ⛔ se puede leer.
+ */
+async function conDeposito(marca, incidencia, venta, deps) {
+  if (incidencia?.estado !== 'abierta') return incidencia
+  const faltan = incidencia.productos.filter((p) => p.estado === 'falta'), [deposito] = depositosEnMotor(marca, 'llevar')
+  const es = (p) => (x) => Number(x.product_id) === p.product_id && Number(x.size_id) === p.size_id
+  const { data, error } = await base('bdi', deps).from('alertas').select('estado, resuelta_en, datos').eq('tipo', 'no-encontrado').eq('store', marca).in('datos->>pid', faltan.map((p) => String(p.product_id)))
+  if (error) throw new Error(error.message)
+  const cerradas = (data ?? []).filter((a) => a.datos?.lado !== 'local' && !VIVAS.includes(a.estado) && a.resuelta_en).map((a) => ({ product_id: a.datos.pid, size_id: a.datos.sid, en: a.resuelta_en }))
+  const r = await deps.conMotor(marca, 'No encontrado · Depósito', async (pg) => {
+    const p = [venta.tienda, deposito, faltan.map((x) => x.product_id), faltan.map((x) => x.size_id)]
+    return {
+      hay: (await pg.query(`select product_id::text, size_id::text, sum(cantidad)::int as n from stock_movimiento where linea = $1 and deposito = $2
+        and (product_id, size_id) in (select * from unnest($3::bigint[], $4::bigint[])) group by product_id, size_id`, p)).rows,
+      ajustes: (await pg.query(`select r.product_id::text, r.size_id::text, max(a.resuelto_en) as en from stock_ajuste a join stock_ajuste_renglon r on r.ajuste_id = a.id
+        where a.linea = $1 and a.deposito = $2 and a.estado = 'aplicado' and a.motivo <> all($5::text[]) and not starts_with(coalesce(a.ref, ''), $6)
+          and (r.product_id, r.size_id) in (select * from unnest($3::bigint[], $4::bigint[])) group by r.product_id, r.size_id`, [...p, NO_CIERRAN, REF_AJUSTE_NO_ENCONTRADO])).rows,
+    }
+  })
+  if (!r?.hay) throw new Error(r?.error ?? 'sin conexión')
+  const contado = (p) => [...cerradas, ...r.ajustes].filter(es(p)).some((x) => new Date(x.en) > new Date(p.falto_en))
+  return { ...incidencia, deposito, productos: incidencia.productos.map((p) => (p.estado === 'falta' ? { ...p, en_deposito: contado(p) ? null : r.hay.find(es(p))?.n ?? 0 } : p)) }
+}
+
+/** El ajuste automático en el Depósito, después de cambiar o cancelar. Lo hecho ya está: si falla ⛔ tira, y queda «Verificar stock». */
+export async function ajustarNoEncontrado({ marca, linea, incidencia, salen, usuario, ref, detalle }, deps) {
+  const faltan = seAjustan(incidencia, salen)
+  if (!faltan.length) return null
+  try {
+    const r = await deps.conMotor(marca, 'No encontrado · ajuste', async (db) => {
+      const { descontarSinStock } = await import('../motor/stock/sin-stock.mjs')
+      return descontarSinStock(db, { linea, deposito: incidencia.deposito, usuario: usuario || 'monitor', ref: `${REF_AJUSTE_NO_ENCONTRADO}${ref}`.slice(0, 120), detalle, pedido: null, faltan })
+    })
+    if (!r?.ok) throw new Error(r?.error?.mensaje ?? r?.error ?? 'sin respuesta')
+    return r.ajuste ? { numero: Number(r.ajuste.numero), deposito: incidencia.deposito } : null
+  } catch (e) {
+    console.error(`[erp] no-encontrado: ajuste ${ref}`, e?.message ?? e)
+    return { error: 'No se pudo hacer el ajuste.' }
+  }
+}
+
 /** Para la ficha. Si ⛔ se puede leer, nada: la ficha ⛔ se rompe. */
 export async function noEncontradoDe({ marca, id }, deps) {
   if (!vale(marca, id)) return null
   try {
-    return (await leer({ marca, id }, deps)).incidencia
+    const { incidencia, venta } = await leer({ marca, id }, deps)
+    // Sin el stock del Depósito la tarjeta sirve igual: sólo ⛔ se muestra el ajuste.
+    return await conDeposito(marca, incidencia, venta, deps).catch((e) => { console.error('[erp] no-encontrado: Depósito', e?.message ?? e); return incidencia })
   } catch (e) {
     console.error('[erp] no-encontrado: ficha', e?.message ?? e)
     return null
@@ -79,7 +127,9 @@ export async function noEncontradoDe({ marca, id }, deps) {
 
 /** Para «Sin stock» (cambiar o cancelar): la incidencia o tira. Ahí ⛔ se adivina: de eso depende si se ajusta el stock. */
 export async function incidenciaParaStock({ marca, id }, deps) {
-  return vale(marca, id) ? (await leer({ marca, id }, deps)).incidencia : null
+  if (!vale(marca, id)) return null
+  const { incidencia, venta } = await leer({ marca, id }, deps)
+  return conDeposito(marca, incidencia, venta, deps)
 }
 
 /** Las abiertas de la marca, para Posventa › Para revisar: `[{ incidencia, venta }]`. Tira si ⛔ se puede leer. */
@@ -108,7 +158,7 @@ export async function accionNoEncontrado({ accion, body, usuario }, deps) {
     const fila = conMarca(previa, { tienda: venta.tienda, store: marca, pedido: venta.pedido, accion, variante, usuario, ahora: new Date(deps.ahora ?? Date.now()).toISOString() })
     const { error } = await base('bdi', deps).from('alertas').upsert(fila, { onConflict: 'clave' })
     if (error) throw new Error(error.message)
-    return { incidencia: (await leer({ marca, id }, deps)).incidencia }
+    return { incidencia: await noEncontradoDe({ marca, id }, deps) }
   } catch (e) {
     console.error(`[erp] ${accion}`, e?.message ?? e)
     return mal('No se pudo: volvé a intentar.', 500)

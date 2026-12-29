@@ -104,7 +104,8 @@ El motor lo saca de la venta solo (mismo número). ⛔ Es una alerta propia:
   variantes iguales; el resto son 34 sin vínculo) ⇒ casi nunca tendría casos. Qué se mide en su lugar: con Bruno.
 
 🔴 29-dic: la tabla guarda también filas `tipo = 'pedido-no-encontrado'` (las marcas de «Producto no encontrado» de la ficha de la venta, ver
-`docs/secciones/erp.md`): ⛔ son alertas; nacen `sin_aviso` y la bandeja las saltea (`TIPO_MARCAS`).
+`docs/secciones/erp.md`): ⛔ son alertas; nacen `sin_aviso` y la bandeja las saltea (`TIPO_MARCAS`). Un ajuste con `ref` `no-encontrado:…` es automático (nadie contó): ⛔ cierra
+«No encontrado» ni «Alerta de stock».
 
 ## El mail de las 16 h
 

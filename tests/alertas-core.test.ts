@@ -91,6 +91,8 @@ describe('alertas · se cierra sola con el ajuste (Bruno 30-nov)', () => {
   })
   it('🔴 ⛔ la cierra un 0 en OTRA ubicación, ni el que dejó un canje', () => {
     const antes = { resuelto_en: '2026-12-01T12:45:00.000Z', dejo_en_cero: true }
+    // 29-dic: el automático de «Producto no encontrado» ⛔ es un conteo: la tarea sigue, aunque haya quedado en 0.
+    expect(cierresPorAjuste([viva], [ajuste({ ref: 'no-encontrado:cancelar:x' }), ajuste({ ...antes, ref: 'no-encontrado:cancelar:x' })], AHORA)).toEqual([])
     expect(cierresPorAjuste([viva], [ajuste({ ...antes, deposito: 'local' }), ajuste({ ...antes, deposito: 'deposito', motivo: 'canje' })], AHORA)).toEqual([])
   })
   it('🔴 un 0 SIN ajuste (pedido, venta, transferencia) ⛔ cierra: la consulta sólo trae el último movimiento si es un ajuste (Bruno 17-dic)', () => {

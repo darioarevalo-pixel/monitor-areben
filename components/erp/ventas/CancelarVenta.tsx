@@ -10,7 +10,8 @@ import { useEffect, useState } from 'react'
 import { cancelarVenta, type CancelacionHecha, type CierreDeVenta, type DevolucionDeVenta, type FichaDeVenta } from '@/lib/erp/cliente'
 import { MOTIVOS_CANCELAR, faltaParaCancelar, frenoDeCancelar } from '@/lib/erp/cancelar.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
-import type { MarcaErp } from '@/lib/erp/cliente'
+import { seAjustan } from '@/lib/erp/no-encontrado.core.js'
+import type { IncidenciaNoEncontrado, MarcaErp } from '@/lib/erp/cliente'
 import { preguntaCajaDeHoy } from '@/lib/erp/ajuste-cierre.core.js'
 import { AjusteDeCaja } from './AjusteDeCaja'
 import { Cu, I } from './CambiarProductoTN'
@@ -18,7 +19,7 @@ import { Cu, I } from './CambiarProductoTN'
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const ICONO: Record<string, string> = { sin_stock: 'cajavacia', arrepentimiento: 'retorno', no_retiro: 'reloj', duplicado: 'igual', otro: 'puntos' }
 
-export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = null, noEncontrados = [], renglon, onCerrar, onListo, onCambiarProducto }: {
+export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = null, incidencia = null, renglon, onCerrar, onListo, onCambiarProducto }: {
   marca: MarcaErp
   ventaRef: string
   /** El número del pedido de Tienda Nube, si es de la tienda. */
@@ -27,8 +28,8 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
   dev: DevolucionDeVenta
   /** La caja donde entró la plata: ya cerrada y en efectivo ⇒ pregunta si salió de la caja de hoy (Bruno 24-dic). */
   cierre?: CierreDeVenta | null
-  /** Lo que la preparación no encontró (Bruno 29-dic): viene marcado «Sin stock» y ⛔ lleva ajuste, lo corrige Administración al contar. */
-  noEncontrados?: { product_id: number; size_id: number }[]
+  /** Lo que la preparación no encontró (Bruno 29-dic): viene marcado «Sin stock» y se ajusta en el Depósito, si así queda en 0 (`seAjustan`). */
+  incidencia?: IncidenciaNoEncontrado | null
   /** Cómo se dibuja un producto en la ficha (la misma forma). */
   renglon: (l: FichaDeVenta['lineas'][number], extra: React.ReactNode) => React.ReactNode
   onCerrar: () => void
@@ -37,7 +38,9 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
   onCambiarProducto: (() => void) | null
 }) {
   const lineas = ficha.lineas.filter((l) => !l.devuelta)
+  const noEncontrados = incidencia?.productos.filter((p) => p.estado === 'falta') ?? []
   const esNoEncontrado = (l: (typeof lineas)[number]) => noEncontrados.some((v) => String(v.product_id) === String(l.producto) && String(v.size_id) === String(l.talle))
+  const enDeposito = (l: (typeof lineas)[number]) => seAjustan(incidencia, [{ product_id: l.producto, size_id: l.talle, cantidad: Number(l.cantidad) }])
   const [motivo, setMotivo] = useState(noEncontrados.length ? 'sin_stock' : '')
   const [porque, setPorque] = useState('')
   const [sinStock, setSinStock] = useState<string[]>(lineas.length === 1 ? [lineas[0].id] : lineas.filter(esNoEncontrado).map((l) => l.id))
@@ -103,7 +106,8 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
                 return (
                   <div key={l.id}>
                     {renglon(l, extra)}
-                    {marcado && esNoEncontrado(l) ? null : marcado && !empaquetado
+                    {marcado && esNoEncontrado(l) ? enDeposito(l).map((a: { cantidad: number }) => <div key="d" className="ajuste" style={{ marginTop: 6 }}><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · − Negativo {a.cantidad}</span><span>{(NOMBRE_DEPOSITO as Record<string, string>)[incidencia?.deposito ?? ''] ?? ''}</span></span></div>)
+                      : marcado && !empaquetado
                       ? <div className="ajuste" style={{ marginTop: 6 }}><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · − Negativo {l.cantidad}</span><span>{deposito}</span></span></div>
                       : motivo ? <div className="adx" style={{ marginTop: 4 }}><span className="pill t-ok"><I k="retorno" />Vuelve a {destino}</span></div> : null}
                   </div>
