@@ -674,9 +674,10 @@ export function HojaPedido({ pedidoId, cuenta = null, onCerrar, onHecho }: { ped
         <div style={{ display: 'flex', flexDirection: 'column', gap: space[2] }}>
           <div style={{ fontSize: font.sm }}>
             {ETAPA[p.etapa]}{p.persona ? ` · pidió ${p.persona.nombre ?? p.persona.whatsapp}` : ''}
-            {p.pago && <> · <b style={{ color: tonoPago(p.pago) }}>{textoPago(p.pago)}</b></>}
+            {/* Anulado ⇒ ⛔ se habla del pago: su compra ya no debe nada y se leía «Pagado» sin que nadie pagara (Darío 29-dic, M-0212). */}
+            {p.pago && p.etapa !== 'anulado' && <> · <b style={{ color: tonoPago(p.pago) }}>{textoPago(p.pago)}</b></>}
             {p.zona === 'pendiente_pago' && p.etapa !== 'anulado' && <div style={{ fontSize: font.xs, color: color.mut2 }}>Sin pagar y sin cuenta corriente: al terminar de prepararlo va a «Pendiente de pago».</div>}
-            {p.pago?.tolerado && <div style={{ fontSize: font.xs, color: color.mut2 }}>Le faltan {plata(p.pago.falta)}: menos de $1.000, se da por pagado y la diferencia queda en su cuenta.</div>}
+            {p.pago?.tolerado && p.etapa !== 'anulado' && <div style={{ fontSize: font.xs, color: color.mut2 }}>Le faltan {plata(p.pago.falta)}: menos de $1.000, se da por pagado y la diferencia queda en su cuenta.</div>}
           </div>
           {cuenta && p.venta_id && p.pago && p.pago.falta > 0 && p.etapa !== 'anulado' && (
             <div><Button size="sm" variant="outline" tone="success" onClick={() => setPagando(true)}>$ Cargar pago</Button></div>

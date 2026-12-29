@@ -85,6 +85,17 @@ describe('Cargar pago desde la hoja del pedido (Darío §4)', () => {
     expect(boton('$ Cargar pago')).toBeDefined()
   })
 
+  it('anulado: dice «Anulado» y ⛔ «Pagado», aunque su compra ya no deba nada (Darío 29-dic, M-0212)', async () => {
+    const f = ficha({ estado: 'pagado', falta: 0, pagado: 50000 })
+    cliente.leerPedidoPanel.mockResolvedValue({ ...f, pedido: { ...f.pedido, etapa: 'anulado', editable: false } })
+    await act(async () => { root.render(<HojaPedido pedidoId={P} cuenta={cuenta} onCerrar={() => {}} onHecho={() => {}} />) })
+    await esperar()
+    const t = document.body.textContent ?? ''
+    expect(t).toContain('Anulado')
+    expect(t).not.toContain('Pagado')
+    expect(boton('$ Cargar pago')).toBeUndefined()
+  })
+
   it('pagado del todo, o sin cuenta: ⛔ hay botón', async () => {
     await montar({ estado: 'pagado', falta: 0, pagado: 50000 })
     expect(boton('$ Cargar pago')).toBeUndefined()
