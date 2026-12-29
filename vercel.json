@@ -14,6 +14,7 @@
     { "path": "/api/datos?recurso=erp-mayorista-vencer&tarea=avisos", "schedule": "3-59/10 * * * *" }
   ],
   "rewrites": [
-    { "source": "/api/erp/ingreso", "destination": "/api/datos?recurso=oc-webhook" }
+    { "source": "/api/erp/ingreso", "destination": "/api/datos?recurso=oc-webhook" },
+    { "source": "/api/mcp", "destination": "/api/datos?recurso=mcp" }
   ]
 }
