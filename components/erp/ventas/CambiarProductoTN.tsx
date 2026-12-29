@@ -66,8 +66,9 @@ const conVariante = (p: ProductoPedidoTN) => [p.nombreProducto ?? p.nombre ?? ''
 type Ren = { p: ProductoPedidoTN; estado: '' | 'eliminado' | 'cambiado'; por: ItemCatalogoTN | null }
 type Estado = { ren: Ren[]; nuevos: ItemCatalogoTN[]; motivo: string; tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; notificar: boolean; bonif: boolean; bonifM: number | null; forma: string | null; busca: number | 'nuevo' | null; q: string }
 
-export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCerrar, onCambio }: {
+export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, eliminar = null, onCerrar, onCambio }: {
   marca: MarcaErp; tienda: string; tnId: number; ventaId: string | null; ventaRef: string
+  /** El SKU que ya entra eliminado, con motivo «Sin stock» («Producto no encontrado», Bruno 29-dic). */ eliminar?: string | null
   onCerrar: () => void; onCambio: (texto: string, r: ResultadoCambioTN) => void
 }) {
   const [d, setD] = useState<DatosCambioTN | null>(null)
@@ -82,9 +83,9 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
 
   useEffect(() => {
     leerCambioTN({ marca, tienda, tnId, ventaId })
-      .then((x) => { setD(x); setProg({ monto: x.progresivo?.monto ?? 0, texto: x.progresivo?.texto ?? null, para: '' }); setE({ ren: x.pedido.productos.map((p) => ({ p, estado: '', por: null })), nuevos: [], motivo: '', tildes: {}, notificar: false, bonif: false, bonifM: null, forma: null, busca: null, q: '' }) })
+      .then((x) => { setD(x); setProg({ monto: x.progresivo?.monto ?? 0, texto: x.progresivo?.texto ?? null, para: '' }); setE({ ren: x.pedido.productos.map((p) => ({ p, estado: eliminar && p.sku === eliminar ? 'eliminado' : '', por: null })), nuevos: [], motivo: eliminar && x.pedido.productos.some((p) => p.sku === eliminar) ? 'Sin stock' : '', tildes: {}, notificar: false, bonif: false, bonifM: null, forma: null, busca: null, q: '' }) })
       .catch((e) => setError(e instanceof Error ? e.message : 'No se pudo leer el pedido.'))
-  }, [marca, tienda, tnId, ventaId])
+  }, [marca, tienda, tnId, ventaId, eliminar])
 
   // Cómo queda el pedido: lo que sigue, lo cambiado y lo agregado.
   const final = useMemo(() => {
@@ -122,6 +123,8 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
   const cuentas = cuentasCambio({ pedido: p, lineas: final, progresivo: hayCambio ? prog.monto : d.progresivo.monto, progresivoTexto: prog.texto, tildes: E.tildes,
     bonificacion: E.bonif ? (E.bonifM ?? Number.MAX_SAFE_INTEGER) : null, forma: E.forma, pagado })
   const salen = E.ren.filter((r) => r.estado !== '')
+  // Desde «Producto no encontrado», sacando y sin poner nada en su lugar, la ventana dice lo que hace.
+  const soloElimina = !!eliminar && salen.length > 0 && !E.nuevos.length && salen.every((r) => r.estado === 'eliminado'), verbo = soloElimina ? 'Eliminar producto' : 'Cambiar producto'
   const p1 = hayCambio, p2 = p1 && !!E.motivo, p3 = p2 && !cuentas.pideForma || (p2 && !!cuentas.forma)
   const listo = estaListo({ hayCambio, motivo: E.motivo, cuentas, quedanProductos: final.length > 0 }) && !progCargando
   const set = (f: (e: Estado) => Estado) => setE((x) => (x ? f(x) : x))
@@ -187,7 +190,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
   const tipo = queDiferencia(cuentas.dif)
 
   return (
-    <Capa onCerrar={onCerrar} titulo={<><Cu k="cambio" tono="br" /><div><div className="tt">Cambiar producto</div><div className="w">{ventaId ? `Venta ${ventaRef} · ` : ''}pedido {p.numero}</div></div></>}
+    <Capa onCerrar={onCerrar} titulo={<><Cu k="cambio" tono="br" /><div><div className="tt">{verbo}</div><div className="w">{ventaId ? `Venta ${ventaRef} · ` : ''}pedido {p.numero}</div></div></>}
       extra={<span className="pill t-wa"><I k="caja" />Por empaquetar</span>}>
       <div className="pasos">{paso(1, 'Productos', p1, true)}<span className="flecha"><I k="flecha" c="ic14" /></span>{paso(2, 'Motivo', p2, p1)}<span className="flecha"><I k="flecha" c="ic14" /></span>{paso(3, 'Diferencia', !!p3 && p2, p2)}</div>
       <div className="cv">
@@ -270,13 +273,13 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
             <input type="checkbox" checked={E.notificar} onChange={(ev) => { const v = ev.target.checked; set((e) => ({ ...e, notificar: v })) }} /><span className="tg" /></label>
           {cuentas.noCierra && <div className="aviso">Los descuentos del pedido {p.numero} no cierran en Tienda Nube.</div>}
           {error && <div className="aviso">{error}</div>}
-          <button className="b p ancho" disabled={!listo || aplicando} onClick={() => setConfirmando(true)}><I k="cambio" c="ic16" />{aplicando ? 'Cambiando…' : 'Cambiar producto'}</button>
+          <button className="b p ancho" disabled={!listo || aplicando} onClick={() => setConfirmando(true)}><I k="cambio" c="ic16" />{aplicando ? (soloElimina ? 'Eliminando…' : 'Cambiando…') : verbo}</button>
         </div>
       </div>
       {confirmando && (
         <div className="velo" style={{ zIndex: 80 }}><div className="fondo" style={{ background: 'rgba(16,24,40,.45)' }} onClick={() => setConfirmando(false)} />
           <div className="dlg" role="dialog" aria-modal="true">
-            <div className="hd"><Cu k="cambio" tono="br" tam="l" /><div><p>¿Cambiar el producto {ventaId ? `de la venta ${ventaRef}` : `del pedido ${p.numero}`}?</p><span className="pill t-ne" style={{ marginTop: 4 }}>{E.motivo}</span></div></div>
+            <div className="hd"><Cu k="cambio" tono="br" tam="l" /><div><p>¿{soloElimina ? 'Eliminar' : 'Cambiar'} el producto {ventaId ? `de la venta ${ventaRef}` : `del pedido ${p.numero}`}?</p><span className="pill t-ne" style={{ marginTop: 4 }}>{E.motivo}</span></div></div>
             <div className="bd">
               {E.ren.map((r, k) => r.estado === 'eliminado' ? <div key={k} className="rq"><span className="pill t-ro" style={{ textDecoration: 'line-through' }}>{r.p.nombreProducto ?? r.p.nombre} · {r.p.valores.join(' ')}</span></div>
                 : r.estado === 'cambiado' && r.por ? <div key={k} className="rq"><span className="pill t-ro" style={{ textDecoration: 'line-through' }}>{r.p.nombreProducto ?? r.p.nombre} · {r.p.valores.join(' ')}</span><I k="flecha" c="ic14" /><span className="pill t-ok">{r.por.nombre} · {r.por.valores.join(' ')}</span></div> : null)}
@@ -292,7 +295,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, onCe
               ))}
               {E.notificar && <div className="rq" style={{ color: 'var(--mo-info)', fontWeight: 600 }}><I k="campana" c="ic16" />Notificar al cliente por e-mail</div>}
             </div>
-            <div className="ft"><button className="b" onClick={() => setConfirmando(false)}>Volver</button><button className="b p" onClick={() => void aplicar()}><I k="cambio" c="ic16" />Cambiar producto</button></div>
+            <div className="ft"><button className="b" onClick={() => setConfirmando(false)}>Volver</button><button className="b p" onClick={() => void aplicar()}><I k="cambio" c="ic16" />{verbo}</button></div>
           </div>
         </div>
       )}

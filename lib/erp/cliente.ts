@@ -706,6 +706,8 @@ export type ExtraDeVenta = {
   /** Los cambios con envío de la venta (motor sql/106); ⛔ viene = este usuario todavía ⛔ los ve. */
   cambiosEnvio?: CambioEnvio[]
   /** Las fallas con envío de la venta (motor sql/122); ⛔ viene = este usuario todavía ⛔ las ve. */
+  /** 🔒 MAQUETA (Bruno 29-dic): los productos del pedido que la preparación no encontró. Una por pedido. */
+  noEncontrado?: IncidenciaNoEncontrado | null
   fallasEnvio?: FallaEnvio[]
   /** Los redespachos de la venta (Bruno 21-dic, punto 1010); 🔴 todavía ⛔ los manda el servidor: sólo la maqueta. */
   redespachos?: Redespacho[]
@@ -1676,6 +1678,13 @@ export type OfertaFalla = {
   local: { cuesta?: number } | null; cupon: { monto: number; cuesta?: number }; dinero: { primera: number; techo?: number } | null
   enviar?: { cuesta: number }; todo: { monto: number }
 }
+export type IncidenciaNoEncontrado = {
+  id: string; pedido: number; estado: 'abierta' | 'cerrada'; creada_en: string; avisada_en: string | null
+  productos: { linea_id: string; nombre: string; sku: string | null; estado: 'falta' | 'encontrado' }[]
+  cierre: 'Encontrado' | 'Producto cambiado' | 'Producto eliminado' | 'Venta cancelada' | null; cerrada_en: string | null; cerrada_por: string | null
+}
+export const accionNoEncontrado = (accion: 'no-encontrado-encontrado' | 'no-encontrado-avisada', marca: MarcaErp, body: Record<string, unknown>) =>
+  pedir<{ incidencia: IncidenciaNoEncontrado }>(post({ accion, marca, ...body }), '', 'No se pudo guardar.')
 export type FallaEnvio = {
   id: string; marca: string; venta_id: string; venta_numero: number; estado: 'revisar' | 'aceptada' | 'rechazada' | 'resuelta' | 'cancelada'; entrega: EntregaFalla
   uso: 'se_usa' | 'no_se_usa' | null; fotos: string[]; nota: string | null; motivo_rechazo: string | null
@@ -1751,7 +1760,7 @@ export type Incidencia = {
   responsable: string | null; transporte: 'correo' | 'andreani' | 'cadete' | 'otro' | null; codigo: string | null; sin_codigo: boolean
   correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string | null; creado_en: string; andreani: string | null
   /** Sólo en las filas de otras pantallas: de dónde vienen, su número allá, en qué están allá y dónde se abren. */
-  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero' | 'devolucion'; ref?: string; etapa?: string; abrir?: AbrirPosventa
+  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero' | 'devolucion' | 'no_encontrado'; ref?: string; etapa?: string; abrir?: AbrirPosventa
   /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
   vuelta?: VentaARecibir; depositos?: string[]
   /** Los productos que se esperan en una cargada a mano (sql/133), y lo ya recibido. */
