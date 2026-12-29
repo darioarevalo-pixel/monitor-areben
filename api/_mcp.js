@@ -17,7 +17,7 @@ import { listaDeStock, pedidosParaStock } from './_erp-stock.js'
 import { ventasPorProducto } from './_erp-por-producto.js'
 import { ETIQUETA_LINEA, LINEAS, baseDeLinea } from '../lib/lineas.core.js'
 import { claveDeCabecera, coincide, marcasDe, motivoDeRechazo, LARGO_PREFIJO } from '../lib/mcp/claves.core.js'
-import { queSeAgota, stockPara, ventasPara } from '../lib/mcp/lecturas.core.js'
+import { TOPE, queSeAgota, stockPara, ventasPara } from '../lib/mcp/lecturas.core.js'
 import { armarSolicitudFotos, resumenDe, TOPE_CANTIDAD } from '../lib/mcp/solicitud-fotos.core.js'
 import { PREFIJO_REF, TIPOS, UBICACIONES, MOTIVOS_AJUSTE, ajusteDeCarga, armarCarga, depositoDeCarga, refDe, resumenDeCarga, variantesPedidas } from '../lib/mcp/carga-stock.core.js'
 
@@ -56,6 +56,11 @@ const diasDe = (a, porDefecto) => {
   if (!Number.isInteger(n) || n < 1 || n > MAX_DIAS) throw new Aviso(`Los días van de 1 a ${MAX_DIAS}.`)
   return n
 }
+const paginaDe = (a) => {
+  const n = a.pagina ?? 1
+  if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Aviso('La página va de 1 en adelante.')
+  return n
+}
 const buscarDe = (a, obligatorio) => {
   const t = String(a.buscar ?? '').trim()
   if (obligatorio ? t.length < 2 : t.length === 1) throw new Aviso('Escribí al menos 2 letras para buscar.')
@@ -65,6 +70,7 @@ const buscarDe = (a, obligatorio) => {
 const MARCA = { type: 'string', enum: LINEAS, description: 'bdi, zattia o stunned' }
 const BUSCAR = { type: 'string', description: 'Palabras del nombre, talle o SKU, en cualquier orden' }
 const DIAS = { type: 'integer', minimum: 1, maximum: MAX_DIAS, description: 'Cuántos días para atrás, contando hoy' }
+const PAGINA = { type: 'integer', minimum: 1, description: `Viene de a ${TOPE} talles. Si quedaron_afuera es mayor a 0, pedí lo mismo con la página siguiente antes de dar la lista por completa o decir que algo no está.` }
 const esquema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false })
 const LEE = { readOnlyHint: true, openWorldHint: false }
 
@@ -94,12 +100,14 @@ async function conStock(marca, fn) {
   if (r?.status) throw new Aviso(r.error)
   return r
 }
-/** Los renglones de estas variantes en ajustes de esa ubicación: los que faltan aprobar y los ingresos del taller recientes. */
+/** Los renglones de estos productos en otros ajustes: los que faltan aprobar en ESA ubicación, y lo que entró del taller hace poco en CUALQUIERA. */
 async function otrosAjustes(db, { marca, deposito, variantes }) {
-  const { rows } = await db.query(`select a.numero, a.estado, a.detalle, r.product_id, r.size_id, r.diferencia from stock_ajuste a join stock_ajuste_renglon r on r.ajuste_id = a.id
-    where a.linea = $1 and a.deposito = $2 and r.product_id = any($3::bigint[]) and (a.estado = 'para_aprobar' or (a.estado = 'aplicado' and a.motivo = 'otro' and a.detalle ilike '%taller%' and a.creado_en > now() - interval '4 days'))
-    order by a.numero desc`, [marca, deposito, variantes.map((v) => v.product_id)])
-  return { pendientes: rows.filter((r) => r.estado === 'para_aprobar'), recientes: rows.filter((r) => r.estado === 'aplicado') }
+  const { rows } = await db.query(`select a.numero, a.estado, a.deposito, a.creado_en, r.product_id, r.size_id, r.diferencia,
+      (a.motivo = 'otro' and a.detalle ilike '%taller%' and r.diferencia > 0 and a.creado_en > now() - interval '4 days') as del_taller from stock_ajuste a join stock_ajuste_renglon r on r.ajuste_id = a.id
+    where a.linea = $1 and r.product_id = any($2::bigint[]) and (a.estado = 'para_aprobar' or (a.estado = 'aplicado' and a.creado_en > now() - interval '4 days'))
+    order by a.numero desc, r.n`, [marca, variantes.map((v) => v.product_id)])
+  const pendientes = rows.filter((r) => r.estado === 'para_aprobar' && r.deposito === deposito)
+  return { pendientes, recientes: rows.filter((r) => r.del_taller && !pendientes.includes(r)) }
 }
 
 async function prepararCarga(tipo, a, ctx) {
@@ -144,27 +152,27 @@ const HERRAMIENTAS = {
   buscar_producto: {
     permisos: ['stock:ver', 'fotos:crear', ...PERMISOS_STOCK], annotations: LEE,
     description: 'Busca productos y devuelve cada talle con su id, su stock disponible y cuánto hay en Local y en Depósito. El id sirve para cargar una solicitud de fotos, un conteo, un ingreso o un ajuste.',
-    inputSchema: esquema({ marca: MARCA, buscar: BUSCAR }, ['marca', 'buscar']),
-    correr: async (a) => stockPara(await filasDeStock(a.marca), { marca: a.marca, buscar: buscarDe(a, true) }),
+    inputSchema: esquema({ marca: MARCA, buscar: BUSCAR, pagina: PAGINA }, ['marca', 'buscar']),
+    correr: async (a) => stockPara(await filasDeStock(a.marca), { marca: a.marca, buscar: buscarDe(a, true), pagina: paginaDe(a) }),
   },
   ver_ventas: {
     permisos: ['ventas:ver'], annotations: LEE,
     description: 'Unidades vendidas por producto y talle en los últimos días (7 si no se dice). No cuenta canjes ni regalos; lo devuelto en un cambio resta. No trae plata ni clientes.',
-    inputSchema: esquema({ marca: MARCA, buscar: BUSCAR, dias: DIAS }, ['marca']),
+    inputSchema: esquema({ marca: MARCA, buscar: BUSCAR, dias: DIAS, pagina: PAGINA }, ['marca']),
     correr: async (a) => {
-      const buscar = buscarDe(a)
+      const buscar = buscarDe(a), pagina = paginaDe(a)
       const { renglones, desde, hasta } = await renglonesVendidos(a.marca, diasDe(a, 7))
-      return { desde, hasta, ...ventasPara(renglones, { marca: a.marca, buscar }) }
+      return { desde, hasta, ...ventasPara(renglones, { marca: a.marca, buscar, pagina }) }
     },
   },
   que_se_agota: {
     permisos: ['ventas:ver', 'stock:ver'], todos: true, annotations: LEE,
     description: 'Para cuántos días alcanza el stock disponible de cada talle, al ritmo de venta de los últimos días (14 si no se dice). Primero lo más urgente. No sabe qué está cortado ni en el taller, y con pocas ventas el número es orientativo: decilo.',
-    inputSchema: esquema({ marca: MARCA, buscar: BUSCAR, dias: DIAS }, ['marca']),
+    inputSchema: esquema({ marca: MARCA, buscar: BUSCAR, dias: DIAS, pagina: PAGINA }, ['marca']),
     correr: async (a) => {
-      const dias = diasDe(a, 14), buscar = buscarDe(a)
+      const dias = diasDe(a, 14), buscar = buscarDe(a), pagina = paginaDe(a)
       const [filas, v] = await Promise.all([filasDeStock(a.marca), renglonesVendidos(a.marca, dias)])
-      return { desde: v.desde, hasta: v.hasta, ...queSeAgota(filas, v.renglones, { marca: a.marca, buscar, dias }) }
+      return { desde: v.desde, hasta: v.hasta, ...queSeAgota(filas, v.renglones, { marca: a.marca, buscar, dias, pagina }) }
     },
   },
   preparar_solicitud_fotos: {

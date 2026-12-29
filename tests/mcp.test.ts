@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generarClave, permisosDeTexto, validarAlta } from '@/lib/mcp/claves.core.js'
-import { queSeAgota, ventasPara } from '@/lib/mcp/lecturas.core.js'
+import { TOPE, queSeAgota, stockPara, ventasPara } from '@/lib/mcp/lecturas.core.js'
 
 /** Una base de mentira: tablas en memoria, con la clave única de `solicitudes` (store, id). */
 type Fila = Record<string, unknown>
@@ -144,7 +144,15 @@ describe('las cuentas', () => {
   const r = (cantidad: number, total: number, talle = 'S', linea = 'zattia') => ({ producto: '10', nombre: 'BOMBACHA JULIET', talle, sku: 'J', cantidad, total, linea, cliente: 'Ana', precio: 100 })
   it('sin canjes, con lo devuelto restado, sin plata ni clientes', () => {
     const v = ventasPara([r(3, 300), r(-1, -100), r(1, 0), r(5, 500, 'M', 'stunned')], { marca: 'zattia' })
-    expect(v).toEqual({ total_unidades: 2, variantes: [{ producto: 'BOMBACHA JULIET', talle: 'S', sku: 'J', unidades: 2 }], quedaron_afuera: 0 })
+    expect(v).toEqual({ total_unidades: 2, variantes: [{ producto: 'BOMBACHA JULIET', talle: 'S', sku: 'J', unidades: 2 }], total_variantes: 1, pagina: 1, quedaron_afuera: 0 })
+  })
+  it('🔑 por tandas: entre todas las páginas está todo, una sola vez', () => {
+    const muchas = Array.from({ length: TOPE * 2 + 5 }, (_, i) => ({ id: `${i}/1`, producto: String(i), talle: '1', nombre: 'CASE', talleNombre: 'X', sku: null, linea: 'bdi', deps: {}, disponible: i % 2 }))
+    const paginas = [1, 2, 3, 4].map((pagina) => stockPara(pagina % 2 ? muchas : [...muchas].reverse(), { marca: 'bdi', pagina }))
+    expect(paginas.map((p) => [p.variantes.length, p.quedaron_afuera])).toEqual([[TOPE, TOPE + 5], [TOPE, 5], [5, 0], [0, 0]])
+    expect(new Set(paginas.flatMap((p) => p.variantes.map((v) => v.id))).size).toBe(muchas.length)
+    expect(paginas[0].sigue).toMatch(/pagina 2/)
+    expect(paginas[2].sigue).toBeUndefined()
   })
   it('para cuántos días alcanza', () => {
     expect(queSeAgota(filas, [r(7, 700)], { marca: 'zattia', buscar: 'bikini', dias: 14 }).variantes[0]).toMatchObject({ vendidas: 7, disponible: 2, alcanza_dias: 4 })
