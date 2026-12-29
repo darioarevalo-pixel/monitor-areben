@@ -10,13 +10,17 @@ permisos segun cada persona … desde aca sabemos quien es ese usuario y que hac
 - **Cargar son dos pasos**: preparar guarda un borrador y lo muestra; confirmar carga ESE borrador (1 hora, sólo con la misma clave).
 - La solicitud es el mismo documento que arma `NuevaPos.tsx` (comparado en `tests/mcp-solicitud-fotos.test.ts`) + `via: 'mcp'`.
   El lado se decide con prioridad Depósito: ⛔ lee `prioridadRetiro` de Reposición (sólo importa si hay en los dos lados).
-- 🔴 **Lo que mueve stock queda PENDIENTE** (conteo, ingreso del taller, ajuste; `lib/mcp/carga-stock.core.js`): arma un ajuste con
-  `crearAjuste` y ⛔ lo aprueba nadie desde acá: se aprueba en ERP › Ajustes › Pendientes. El identificador es su número (A-118).
+- 🔴 **Lo que mueve stock se APLICA al confirmar** (conteo, ingreso del taller, ajuste; `lib/mcp/carga-stock.core.js`), a nombre de la
+  persona: `crearAjuste` + `aprobarAjuste`, como `ajustar-local`. Bruno, 29-dic: «soy un cuello de botella, no voy a revisar nada». Con la
+  aprobación de conteos prendida en esa marca queda pendiente. El identificador es su número (A-118); se deshace eliminándolo en Ajustes.
   - `ref` = `conteo:mcp:<borrador>`: con otro prefijo el motor ⛔ deja eliminarlo después. Confirmar dos veces devuelve el mismo.
-  - Diferencia ≥ `UMBRAL_AVISO_CONTEO` ⇒ alerta: pide `recontado`, y queda escrito en el detalle del ajuste.
+  - 🔑 **El reconteo** (diferencia ≥ `UMBRAL_AVISO_CONTEO`): hay que contar de nuevo ese talle y vale el número que se REPITE. ⛔ alcanza un
+    «estoy segura», y la respuesta ⛔ trae lo que dice el sistema. Cada vuelta es un borrador nuevo (repetir el pedido ⛔ cuenta como contar);
+    el `ref` es el del primero. ⚠️ `buscar_producto` sí trae el stock (hace falta el id): ahí sólo se le PIDE a Claude que no lo diga.
+  - Si otro ajuste movió ese producto desde que se preparó, ⛔ se aplica: la diferencia mostrada iría dos veces.
   - Dos cargas pendientes del mismo producto se SUMAN al aprobarlas ⇒ un conteo con otra pendiente se frena.
   - Ingreso del taller: si en 4 días ya entró alguno de esos talles (con cualquier cantidad, en Local o Depósito) avisa, y queda en el detalle
-    para el que aprueba. ⛔ frena: un lote entra en partes.
+    del ajuste. Se carga sólo con `es_aparte` (un lote entra en partes: puede ser aparte).
   - El talle que ⛔ se nombró ⛔ va (⛔ es 0). ⛔ «canje» acá: el motor lo aplica en el acto.
   - Un conteo cargado acá ⛔ va a `conteos_deposito`: ⛔ cambia la fecha de último conteo de esa pantalla.
 - Stock = `listaDeStock` (el Disponible de ERP › Stock); ventas = `ventasPorProducto`. ⛔ Salen plata, costos ni clientes.
