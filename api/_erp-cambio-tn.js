@@ -22,7 +22,7 @@
 import { deTN, indiceDe, listaPublicada } from './_erp-catalogo-tn.js'
 import { listaDeStock } from './_erp-stock.js'
 import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
-import { incidenciaParaStock } from './_erp-no-encontrado.js'
+import { ajustarNoEncontrado, incidenciaParaStock } from './_erp-no-encontrado.js'
 import { separarNoEncontrados } from '../lib/erp/no-encontrado.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
 import { NOMBRE_DEPOSITO, vendeDesde } from '../lib/erp/stock.core.js'
@@ -127,7 +127,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   const agregar = (Array.isArray(b.agregar) ? b.agregar : []).filter((a) => entero(a?.product_id) && entero(a?.variant_id) && Number.isInteger(a?.cantidad) && a.cantidad > 0)
   if (!cambiar.length && !agregar.length) return { status: 400, error: 'No hay nada que cambiar.' }
   const sinStock = b.motivo === 'Sin stock'
-  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación ⛔ lo ajusta el cambio, lo corrige Administración al contar.
+  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación se ajusta en el DEPÓSITO, ⛔ en la ubicación de la venta (`seAjustan`).
   // Sólo se pregunta si la ficha lo dice; si ⛔ se puede confirmar, ⛔ se toca nada (ni Tienda Nube).
   let incidencia = null
   if (sinStock && b.no_encontrado === true && b.venta_id) {
@@ -194,7 +194,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     sale.push({ product_id: Number(erp.product_id), size_id: Number(erp.size_id), cantidad: n, nombre })
   }
   const { sinAjuste, conAjuste } = separarNoEncontrados(sale, incidencia)
-  // El ajuste del motor va por el cambio ENTERO: mezclados, se descontaría también lo que Administración va a contar.
+  // El ajuste del motor va por el cambio ENTERO, en la ubicación de la venta: mezclados, lo que faltó en el Depósito saldría de ahí.
   if (sinAjuste.length && conAjuste.length) return { status: 409, error: 'Cambiá primero el producto no encontrado y después los demás.' }
   const ajusta = sinStock && !sinAjuste.length
   const entra = []
@@ -264,6 +264,12 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   }
   correccion = escrito.correccion
   ajuste = escrito.ajuste
+  let aviso = tn.aviso ?? null
+  if (sinAjuste.length) {
+    const a = await ajustarNoEncontrado({ marca: b.marca, linea: b.tienda, incidencia, salen: sinAjuste, usuario, ref: `cambio:${b.venta_id}:${ref}`, detalle: `Producto no encontrado: cambio del pedido ${pedido.numero}` }, deps)
+    if (a && 'error' in a) aviso = [aviso, `El ajuste de stock no se hizo: ${a.error}`].filter(Boolean).join(' ')
+    else ajuste = a
+  }
 
   // 3. EL HISTORIAL DEL PEDIDO (motor sql/103; Bruno 13-dic: «aunque sea pedido, se pueda ver el historial»). Sobre una venta ya queda en
   // `venta_correccion`; sobre un pedido ⛔ quedaba nada. Si falla, ⛔ se rompe el cambio (TN y el stock ya están): se avisa en el log.
@@ -293,5 +299,5 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     ? await alertasSinStock({ marca: b.marca, linea: b.tienda, deposito, items: sale, pedido: pedido.numero, venta: correccion?.numero ?? null, usuario, que: `cambio-tn ${b.tienda} ${pedido.numero}` }, deps)
     : []
 
-  return { status: 200, pedido: tn.pedido, aviso: tn.aviso ?? null, correccion, ajuste, alertas, cuentas: { antes: c.antes, ahora: c.ahora, dif: c.dif, forma: c.forma, bonificacion: c.bonificacion } }
+  return { status: 200, pedido: tn.pedido, aviso, correccion, ajuste, alertas, cuentas: { antes: c.antes, ahora: c.ahora, dif: c.dif, forma: c.forma, bonificacion: c.bonificacion } }
 }

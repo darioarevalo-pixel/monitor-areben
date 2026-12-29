@@ -9,8 +9,10 @@
  * Lo que escribe (Tienda Nube, la venta, el ajuste, la alerta): `api/_erp-cambio-tn.js`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { cambiarTN, cotizarCambioTN, leerCambioTN, type DatosCambioTN, type ItemCatalogoTN, type MarcaErp, type ProductoPedidoTN, type ResultadoCambioTN } from '@/lib/erp/cliente'
+import { cambiarTN, cotizarCambioTN, leerCambioTN, type DatosCambioTN, type IncidenciaNoEncontrado, type ItemCatalogoTN, type MarcaErp, type ProductoPedidoTN, type ResultadoCambioTN } from '@/lib/erp/cliente'
 import { cuentasCambio, listo as estaListo, MOTIVOS, queDiferencia } from '@/lib/erp/cambio-tn.core.js'
+import { seAjustan } from '@/lib/erp/no-encontrado.core.js'
+import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
 import { ICONOS_CAMBIO, colorDe } from './iconosCambio'
 import { useTnImages } from '@/components/productos/useTnImages'
 import { imagenDe } from '@/lib/tn'
@@ -67,12 +69,13 @@ type Variante = { product_id: number; size_id: number }
 type Ren = { p: ProductoPedidoTN; estado: '' | 'eliminado' | 'cambiado'; por: ItemCatalogoTN | null }
 type Estado = { ren: Ren[]; nuevos: ItemCatalogoTN[]; motivo: string; tildes: { prog?: boolean; cupon?: boolean; medio?: boolean }; notificar: boolean; bonif: boolean; bonifM: number | null; forma: string | null; busca: number | 'nuevo' | null; q: string }
 
-export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, eliminar = null, noEncontrados = [], onCerrar, onCambio }: {
+export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, eliminar = null, incidencia = null, onCerrar, onCambio }: {
   marca: MarcaErp; tienda: string; tnId: number; ventaId: string | null; ventaRef: string
   /** «Producto no encontrado» (Bruno 29-dic): la variante que ya entra eliminada, con motivo «Sin stock». */ eliminar?: Variante | null
-  /** Lo que la preparación no encontró: con «Sin stock» ⛔ lleva ajuste, lo corrige Administración al contar. */ noEncontrados?: Variante[]
+  /** Lo que la preparación no encontró: con «Sin stock» se ajusta en el Depósito, si así queda en 0 (`seAjustan`). */ incidencia?: IncidenciaNoEncontrado | null
   onCerrar: () => void; onCambio: (texto: string, r: ResultadoCambioTN) => void
 }) {
+  const noEncontrados = incidencia?.productos.filter((x) => x.estado === 'falta') ?? []
   const esVariante = (p: ProductoPedidoTN, v: Variante | null) => !!v && !!p.erp && Number(p.erp.product_id) === v.product_id && Number(p.erp.size_id) === v.size_id
   const [d, setD] = useState<DatosCambioTN | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -132,9 +135,13 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
   const listo = estaListo({ hayCambio, motivo: E.motivo, cuentas, quedanProductos: final.length > 0 }) && !progCargando
   const set = (f: (e: Estado) => Estado) => setE((x) => (x ? f(x) : x))
   const depVenta = d.venta?.deposito ?? DEPOSITO_ONLINE[tienda]
-  const nombreUb = (id: string) => d.ubicaciones.find((u) => u.id === id)?.nombre ?? id
+  const nombreUb = (id: string) => d.ubicaciones.find((u) => u.id === id)?.nombre ?? (NOMBRE_DEPOSITO as Record<string, string>)[id] ?? id
   const quedanTras = (r: Ren) => Object.fromEntries(Object.entries(r.p.porUbicacion).map(([u, n]) => [u, u === depVenta ? n - r.p.cantidad : n]))
-  const ajustes = E.motivo === 'Sin stock' ? salen.filter((r) => !noEncontrados.some((v) => esVariante(r.p, v))).map((r) => ({ r, quedan: quedanTras(r) })) : []
+  const ajustes = E.motivo === 'Sin stock' ? salen.filter((r) => !noEncontrados.some((v) => esVariante(r.p, v))).map((r) => ({ r, quedan: quedanTras(r) as Record<string, number>, ub: depVenta, n: r.p.cantidad })) : []
+  if (E.motivo === 'Sin stock' && incidencia) for (const a of seAjustan(incidencia, salen.flatMap((r) => (r.p.erp ? [{ product_id: r.p.erp.product_id, size_id: r.p.erp.size_id, cantidad: r.p.cantidad }] : [])))) {
+    const r = salen.find((x) => esVariante(x.p, a))
+    if (r && incidencia.deposito) ajustes.push({ r, quedan: {}, ub: incidencia.deposito, n: a.cantidad })
+  }
 
   const paso = (n: number, txt: string, ok: boolean, prev: boolean) => (
     <span className={`paso ${ok ? 'ya' : prev ? 'ahora' : ''}`}><span className="o">{ok ? <I k="check" c="ic14" /> : n}</span>{txt}</span>
@@ -232,9 +239,9 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
             <section style={{ borderTop: '1px solid var(--mo-line)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="h3" style={{ margin: 0 }}>Motivo</div>
               <div className="tiles">{MOTIVOS.map((m: string, k: number) => <button key={m} className={`tile ${E.motivo === m ? 'on' : ''}`} onClick={() => set((e) => ({ ...e, motivo: m }))}><Cu k={['cajavacia', 'pide', 'puntos'][k]} tono="ne" tam="s" />{m}</button>)}</div>
-              {ajustes.map(({ r, quedan }, k) => (
+              {ajustes.map(({ r, quedan, ub, n }, k) => (
                 <div key={k}>
-                  <div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(depVenta)}</span><span>{conVariante(r.p)}</span></span><span className="q">− {r.p.cantidad}</span></div>
+                  <div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(ub)}</span><span>{conVariante(r.p)}</span></span><span className="q">− {n}</span></div>
                   <AlertaUb quedan={quedan} nombre={conVariante(r.p)} />
                 </div>
               ))}
@@ -292,8 +299,8 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
                 {pagado && tipo !== 'igual' && <div className="r" style={{ color: tipo === 'devolver' ? 'var(--mo-info)' : 'var(--mo-warning-ink)', fontWeight: 700 }}><span>{tipo === 'devolver' ? 'A devolver' : 'A cobrar'}{tipo === 'cobrar' && cuentas.forma ? ` · ${cuentas.forma}` : ''}</span><span className="num">{plata(Math.abs(cuentas.dif))}</span></div>}
                 {cuentas.bonificacion > 0 && <div className="r" style={{ color: 'var(--mo-success-ink)' }}><span>Bonificación</span><span className="num">− {plata(cuentas.bonificacion)}</span></div>}
               </div>
-              {ajustes.map(({ r, quedan }, k) => (
-                <div key={`a${k}`}><div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(depVenta)}</span><span>{conVariante(r.p)}</span></span><span className="q">− {r.p.cantidad}</span></div>
+              {ajustes.map(({ r, quedan, ub, n }, k) => (
+                <div key={`a${k}`}><div className="ajuste"><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · {nombreUb(ub)}</span><span>{conVariante(r.p)}</span></span><span className="q">− {n}</span></div>
                   <AlertaUb quedan={quedan} nombre={conVariante(r.p)} /></div>
               ))}
               {E.notificar && <div className="rq" style={{ color: 'var(--mo-info)', fontWeight: 600 }}><I k="campana" c="ic16" />Notificar al cliente por e-mail</div>}
