@@ -44,6 +44,8 @@ import {
   type MotivoFaltante,
   type Prenda,
   type Rechazado,
+  cierraSinEscanear,
+  noEncontradas,
   numeroMayorista,
   vaAlDeposito,
 } from '@/lib/reposicion/armado'
@@ -692,7 +694,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
             </Button>
           )}
           {!terminar && (
-            <Button variant="solid" tone="brand" onClick={finalizar} disabled={r.escaneadas === 0 && !Object.keys(faltantes).length} style={{ height: 52, fontSize: font.lg }}>
+            <Button variant="solid" tone="brand" onClick={finalizar} disabled={codigoMayorista != null && r.escaneadas === 0 && !Object.keys(faltantes).length} style={{ height: 52, fontSize: font.lg }}>
               Finalizar
             </Button>
           )}
@@ -1168,6 +1170,12 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
 
   if (hecho) {
     const n = hecho.unidades ?? r.escaneadas
+    if (!n)
+      return (
+        <Paso titulo="Preparación cerrada" pie={<Button variant="solid" tone="brand" onClick={() => onTransferido(hecho)} style={{ height: 44 }}>Volver</Button>}>
+          <p style={{ fontSize: font.lg, margin: 0 }}>✓ No se transfirió ningún producto. No encontrados: {noEncontradas({ pedido: armado.pedido, escaneos, faltantes })}.</p>
+        </Paso>
+      )
     const num = conPared ? (hecho.tandas ?? []).map((t) => numeroTransferencia({ tandas: [t] })).filter(Boolean).join(' y ') : numeroTransferencia(hecho)
     return (
       <Paso titulo="Transferencia realizada" pie={<Button variant="solid" tone="brand" onClick={() => onTransferido(hecho)} style={{ height: 44 }}>Volver</Button>}>
@@ -1192,7 +1200,7 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
               Excluirlas y transferir
             </Button>
           ) : (
-            <Button variant="solid" tone="brand" onClick={() => void transferir()} loading={enviando} disabled={sinContestar.length > 0 || (porTransferir <= 0 && (seguir || r.escaneadas === 0))}>
+            <Button variant="solid" tone="brand" onClick={() => void transferir()} loading={enviando} disabled={sinContestar.length > 0 || (porTransferir <= 0 && (seguir || (r.escaneadas === 0 && !cierraSinEscanear(armado.sentido, armado.pedido, faltantes))))}>
               {porTransferir > 0 ? `Transferir ${porTransferir} ${porTransferir === 1 ? 'producto' : 'productos'}` : 'Cerrar preparación'}
             </Button>
           )}
