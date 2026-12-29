@@ -17,7 +17,7 @@
  */
 import { frenoDeCancelar, leerCancelar, quedaPendienteDeDevolucion, renglonesSinStock } from '../lib/erp/cancelar.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
-import { incidenciaParaStock } from './_erp-no-encontrado.js'
+import { ajustarNoEncontrado, incidenciaParaStock } from './_erp-no-encontrado.js'
 import { separarNoEncontrados } from '../lib/erp/no-encontrado.core.js'
 import { tareasDeCambios } from './_erp-cambio-envio-plata.js'
 import { abrirTareaDevolucion, cerrarTareaDevolucion, cerrarTareaDiferencia } from './_erp-tarea-devolucion.js'
@@ -65,11 +65,16 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
   })
   if (leido?.status) return leido
   const { venta, pedido } = leido
-  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación ⛔ se ajusta acá, lo corrige Administración al contar. Sólo si la
+  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación se ajusta en el DEPÓSITO, ⛔ acá. Sólo si la
   // ficha lo dice; si ⛔ se puede confirmar, ⛔ se cancela.
-  let renglones = leido.renglones
+  let renglones = leido.renglones, incidencia = null, noEncontrados = []
   if (renglones.length && body?.noEncontrado === true) {
-    try { renglones = separarNoEncontrados(renglones, await incidenciaParaStock({ marca, id: c.ventaId }, deps)).conAjuste } catch (e) {
+    try {
+      incidencia = await incidenciaParaStock({ marca, id: c.ventaId }, deps)
+      const x = separarNoEncontrados(renglones, incidencia)
+      renglones = x.conAjuste
+      noEncontrados = x.sinAjuste
+    } catch (e) {
       console.error(`[erp] cancelar: no encontrado ${c.ventaId}`, e?.message ?? e)
       return { status: 503, error: 'No se pudo: volvé a intentar.' }
     }
@@ -105,6 +110,11 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
     }
   }
 
+  // 3 bis. Lo que faltó en la preparación, en el Depósito.
+  const ajusteDeposito = noEncontrados.length && a.vuelta === 'ya'
+    ? await ajustarNoEncontrado({ marca, linea: venta.marca, incidencia, salen: noEncontrados, usuario, ref: `cancelar:${venta.id}`, detalle: `Producto no encontrado: venta #${venta.numero}` }, deps)
+    : null
+
   // 4. La alerta, la misma de «Cambiar producto».
   const alertas = falto
     ? await alertasSinStock({ marca, linea: venta.marca, deposito: venta.deposito, items: renglones.map((x) => ({ product_id: x.product_id, size_id: x.size_id, nombre: null })),
@@ -134,7 +144,7 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
     }
   }
 
-  return { ok: true, vuelta: a.vuelta, devolucion: a.devolucion, saldo: a.saldo ?? null, ncPendiente: !!a.ncPendiente, ajuste, alertas, pendiente, tiendaNube: venta.origen === 'tn' }
+  return { ok: true, vuelta: a.vuelta, devolucion: a.devolucion, saldo: a.saldo ?? null, ncPendiente: !!a.ncPendiente, ajuste, ajusteDeposito, alertas, pendiente, tiendaNube: venta.origen === 'tn' }
 }
 
 /**

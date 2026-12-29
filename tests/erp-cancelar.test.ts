@@ -3,8 +3,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { faltaParaCancelar, frenoDeCancelar, leerCancelar, quedaPendienteDeDevolucion, renglonesSinStock, textoDelMotivo } from '@/lib/erp/cancelar.core.js'
 
-const h = vi.hoisted(() => ({ incidencia: vi.fn(), ajuste: vi.fn(), tareas: vi.fn(async (..._a: unknown[]) => {}), alertas: [] as Record<string, unknown>[] }))
-vi.mock('../api/_erp-no-encontrado.js', () => ({ incidenciaParaStock: (...a: unknown[]) => h.incidencia(...a) }))
+const h = vi.hoisted(() => ({ incidencia: vi.fn(), enDeposito: vi.fn(), ajuste: vi.fn(), tareas: vi.fn(async (..._a: unknown[]) => {}), alertas: [] as Record<string, unknown>[] }))
+vi.mock('../api/_erp-no-encontrado.js', () => ({ incidenciaParaStock: (...a: unknown[]) => h.incidencia(...a), ajustarNoEncontrado: (...a: unknown[]) => h.enDeposito(...a) }))
 vi.mock('../motor/stock/sin-stock.mjs', () => ({ descontarSinStock: (...a: unknown[]) => h.ajuste(...a) }))
 vi.mock('../api/_alertas.js', () => ({ tareasDeAgenda: (...a: unknown[]) => h.tareas(...a) }))
 vi.mock('../api/_recepciones-base.js', () => ({ cfgDeMarca: () => ({ url: 'x', key: 'y' }) }))
@@ -111,17 +111,19 @@ beforeEach(() => {
   h.ajuste.mockReset().mockResolvedValue({ ok: true, ajuste: { numero: 81 } })
   h.tareas.mockClear()
   h.incidencia.mockReset()
+  h.enDeposito.mockReset().mockResolvedValue({ numero: 90, deposito: 'deposito' })
   anular.mockReset().mockResolvedValue({ ok: true, vuelta: 'ya', devolucion: { forma: 'plata', monto: 46791, pagos: [{ medio: 'pagonube', monto: 46791 }] }, saldo: null, ncPendiente: false })
 })
 
 describe('cancelar (el servidor)', () => {
-  it('viene de un «Producto no encontrado» (Bruno 29-dic): cancela con «Sin stock», ⛔ ajusta ni abre la alerta', async () => {
+  it('viene de un «Producto no encontrado» (Bruno 29-dic): cancela con «Sin stock», ajusta en el Depósito, ⛔ en el Local ni abre la alerta', async () => {
     h.incidencia.mockResolvedValue({ estado: 'abierta', productos: [{ product_id: 433, size_id: 7, estado: 'falta' }] })
     const r = await pedir({ noEncontrado: true })
     expect(anular).toHaveBeenCalled()
     expect(h.ajuste).not.toHaveBeenCalled()
+    expect(h.enDeposito).toHaveBeenCalledWith(expect.objectContaining({ linea: 'zattia', ref: `cancelar:${V}`, salen: [expect.objectContaining({ product_id: 433, size_id: 7 })] }), deps)
     expect(h.alertas).toHaveLength(0)
-    expect(r).toMatchObject({ ok: true, pendiente: { monto: 46791 } })
+    expect(r).toMatchObject({ ok: true, ajuste: null, ajusteDeposito: { numero: 90 }, pendiente: { monto: 46791 } })
   })
   it('si ⛔ se puede confirmar el «no encontrado», ⛔ se cancela', async () => {
     h.incidencia.mockRejectedValue(new Error('caída'))

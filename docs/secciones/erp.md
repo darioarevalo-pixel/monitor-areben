@@ -652,8 +652,10 @@ encontrada» y era de un pedido se ve en la ficha de la venta (`NoEncontrado.tsx
 `lib/erp/no-encontrado.core.js`, servidor `api/_erp-no-encontrado.js`. 🔑 ⛔ se guarda: sale de leer `repo_armado` contra la venta, y se cierra
 sola (escaneado después, pedido armado, producto cambiado o eliminado, venta cancelada). Sólo se guardan «Marcar encontrado» y «Marcar
 avisado», en `alertas` con `tipo = 'pedido-no-encontrado'` y «sin aviso» (⛔ sale en la bandeja, el contador ni el mail). 🔑 El stock: cambiar,
-eliminar o cancelar desde ahí con «Sin stock» ⛔ ajusta (Bruno 29-dic): lo corrige Administración con «Verificar stock»; si el servidor ⛔ puede
-confirmarlo, ⛔ hace nada. ⛔ Cubre: un pedido SIN PAGAR (todavía ⛔ hay venta) ni un cambio con envío (`CB-…`).
+eliminar o cancelar desde ahí con «Sin stock» ajusta en el DEPÓSITO, ⛔ en la ubicación de la venta (Bruno 29-dic: «si la reposicion viene del
+deposito, el ajuste es en el deposito»), y sólo si así queda en 0 (`seAjustan`); con más unidades en el sistema, o si ya se contó, lo ve
+Administración. «Verificar stock» queda SIEMPRE («si aparece hay que venderla tambien»): el automático (`ref` `no-encontrado:…`) ⛔ la cierra
+(`cierresPorAjuste`). Si el servidor ⛔ puede confirmar la incidencia, ⛔ hace nada. ⛔ Cubre: un pedido SIN PAGAR (todavía ⛔ hay venta) ni un cambio con envío (`CB-…`).
 🔑 **El Correo, con DOS consultas** (medido 21-dic): la pieza `HC-#########-AR` va por `action=ondnc` (trae la historia siempre); el código
 largo de Tienda Nube por `action=ecommerce` (sólo si Envío Nube vinculó el HC: en el #7632, ⛔). Con Correo el código es obligatorio salvo
 «Sin código todavía» (queda en rojo, «Falta el código»). Andreani ⛔ se consulta: abre su página (`/envio/<n>`). La lectura se refresca al
