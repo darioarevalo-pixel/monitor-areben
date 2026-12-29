@@ -26,6 +26,7 @@ import { noEncontradosDe } from '../lib/sesionfotos/pos.core.js'
 import { conMotor } from './_motor-pg.js'
 import { SQL_CATALOGO, TIPOS_CATALOGO, alertasDeCatalogo, leerFilas } from '../lib/alertas/catalogo.core.js'
 import { armarMailAlertas } from '../lib/alertas/mail.core.js'
+import { TIENDAS_EN_AVISO, idsAMirar, leerMotivos, planDeVisibilidad } from '../lib/alertas/visibilidad.core.js'
 import { TIPOS_PAQUETE, alertasDePaquetes } from '../lib/alertas/pedidos-cancelados.core.js'
 import { pedidosCanceladosEnPaquete } from '../motor/tn/paquete.mjs'
 import { TIPOS_CAMBIO_A_RECIBIR, TIPOS_VUELTA, alertasDeCambios, alertasDeVueltas } from '../lib/erp/a-recibir.core.js'
@@ -315,6 +316,18 @@ async function guardarTareas(sb, { crear, apagar }) {
   }
 }
 
+/** Qué se mostraría y qué se ocultaría (modo aviso, ⛔ escribe). Si las fotos no contestan, el mail sale igual y lo dice. */
+async function planesDeVisibilidad(alertas, leidas) {
+  const planes = []
+  for (const tienda of TIENDAS_EN_AVISO) {
+    const leida = leidas.includes(tienda)
+    const ids = leida ? idsAMirar(alertas, tienda) : []
+    const motivos = await leerMotivos(ids, tienda, fetch).catch((e) => { console.error('[alertas] visibilidad', e); return null })
+    planes.push(planDeVisibilidad({ alertas, tienda, leida, motivos }))
+  }
+  return planes
+}
+
 /**
  * 🕓 El mail de las 16 h (Bruno 28-nov), lo llama el reloj de Vercel (`vercel.json`, 19 UTC todos los días). ⛔ hay sesión:
  * se defiende con `CRON_SECRET` (sin él, cerrado). Sale por Mailer (SES) a `MAIL_ALERTAS_A` (por defecto Bruno y Darío).
@@ -333,7 +346,8 @@ async function relojDelMail(req, res) {
     await sincronizar(sb)
     const { data, error } = await sb.from('alertas').select(CAMPOS).in('estado', VIVAS).limit(2000)
     if (error) throw error
-    const m = armarMailAlertas({ alertas: data || [], ahora: new Date().toISOString() })
+    const visibilidad = await planesDeVisibilidad(data || [], catalogo.leidas)
+    const m = armarMailAlertas({ alertas: data || [], ahora: new Date().toISOString(), visibilidad })
     if (String(req.query.simulacro || '') === '1') return res.status(200).json({ ok: true, simulacro: true, catalogo, asunto: m.asunto, texto: m.texto })
     const para = String(process.env.MAIL_ALERTAS_A || 'brunoarevalo@arebensrl.com,darioarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
     const r = await pedirAvisoInterno({ url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }, { para, asunto: m.asunto, html: m.html, texto: m.texto })
