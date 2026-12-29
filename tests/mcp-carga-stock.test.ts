@@ -34,10 +34,21 @@ describe('el conteo', () => {
 })
 
 describe('el taller y los ajustes', () => {
-  it('el taller suma, y avisa si parece el mismo ingreso', () => {
-    const r = armar({ tipo: 'taller', nota: 'Lote 2', productos: [{ id: '10/1', cantidad: 6 }] }, { recientes: [{ numero: 113, product_id: '10', size_id: '1', diferencia: 6 }] })
+  it('🔑 si hace poco entró lo mismo, avisa aunque cambie la cantidad o el lado, y le queda escrito al que aprueba', () => {
+    const viejo = (size_id: string, diferencia: number, product_id = '10') => ({ numero: 113, product_id, size_id, diferencia, deposito: 'local', creado_en: '2026-12-29T01:00:00Z' })
+    const r = armar({ tipo: 'taller', productos: [{ id: '10/1', cantidad: 5 }, { id: '10/3', cantidad: 3 }] }, { recientes: [viejo('1', 5), viejo('3', 2), viejo('2', 9)] })
+    expect(r.avisos).toEqual(['Hace poco ya entró del taller, en el A-113 (28/12, Local): BERMUDA SYDNEY 36 5, BERMUDA SYDNEY 40 2. Preguntale si esto es aparte o es lo mismo.'])
+    const detalle = (x: R) => ajusteDeCarga(x.carga, { codigo: 'x', niveles, persona: 'P' }).detalle
+    expect(detalle(r)).toBe('Ingreso del taller · OJO, hace poco entró algo parecido: A-113 · cargado con Claude')
+    const otro = armar({ tipo: 'taller', productos: [{ id: '10/1', cantidad: 5 }] }, { recientes: [viejo('2', 5)] })
+    expect(otro.avisos).toEqual([])
+    expect(detalle(otro)).toBe('Ingreso del taller · cargado con Claude')
+    const pendiente = armar({ tipo: 'taller', productos: [{ id: '10/1', cantidad: 5 }] }, { pendientes: [{ numero: 118, product_id: '10', size_id: '1' }] })
+    expect(detalle(pendiente)).toMatch(/A-118/)
+  })
+  it('el taller suma', () => {
+    const r = armar({ tipo: 'taller', nota: 'Lote 2', productos: [{ id: '10/1', cantidad: 6 }] })
     expect(r.carga.renglones[0].diferencia).toBe(6)
-    expect(r.avisos[0]).toMatch(/A-113/)
     expect(ajusteDeCarga(r.carga, { codigo: 'x', niveles, persona: 'P' })).toMatchObject({ motivo: 'otro', detalle: 'Ingreso del taller · Lote 2 · cargado con Claude', renglones: [{ cantidad: 6 }] })
     for (const cantidad of [0, -1, 1.5, '3']) expect(armar({ tipo: 'taller', productos: [{ id: '10/1', cantidad }] }).error).toMatch(/no se entiende/)
   })

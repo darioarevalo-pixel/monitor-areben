@@ -15,8 +15,11 @@ permisos segun cada persona … desde aca sabemos quien es ese usuario y que hac
   - `ref` = `conteo:mcp:<borrador>`: con otro prefijo el motor ⛔ deja eliminarlo después. Confirmar dos veces devuelve el mismo.
   - Diferencia ≥ `UMBRAL_AVISO_CONTEO` ⇒ alerta: pide `recontado`, y queda escrito en el detalle del ajuste.
   - Dos cargas pendientes del mismo producto se SUMAN al aprobarlas ⇒ un conteo con otra pendiente se frena.
+  - Ingreso del taller: si en 4 días ya entró alguno de esos talles (con cualquier cantidad, en Local o Depósito) avisa, y queda en el detalle
+    para el que aprueba. ⛔ frena: un lote entra en partes.
   - El talle que ⛔ se nombró ⛔ va (⛔ es 0). ⛔ «canje» acá: el motor lo aplica en el acto.
   - Un conteo cargado acá ⛔ va a `conteos_deposito`: ⛔ cambia la fecha de último conteo de esa pantalla.
 - Stock = `listaDeStock` (el Disponible de ERP › Stock); ventas = `ventasPorProducto`. ⛔ Salen plata, costos ni clientes.
+  Las listas salen de a 80 talles (`pagina`), con el total y cuántos faltan.
 - **Sumar una herramienta**: una entrada en `HERRAMIENTAS` con su permiso; a quien ya tiene clave se le suma con `cambiar`, ⛔ hace falta otra. Si escribe: preparar + confirmar.
 - Claves: `node scripts/mcp-clave.mjs crear|cambiar|baja|lista|registro`. Tablas: `node scripts/apply-mcp.mjs` (antes de publicar).
