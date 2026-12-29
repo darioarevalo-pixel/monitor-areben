@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { InfoPopover } from '@/components/ui/InfoPopover'
 import { auditVariantes, bustAudit, despublicar, publicar } from '@/lib/tncat/cliente'
-import { candidatosAOcultar } from '@/lib/tncat/agotados'
+import { candidatosAOcultar, textoNoPublicados } from '@/lib/tncat/agotados'
 import type { ProductoFchk } from '@/lib/tncat/tipos'
 import type { Marca } from '@/lib/nav.datos'
 import { Card, color, useConfirmar } from '@/components/ui'
@@ -88,12 +88,16 @@ export function AgotadosCard({ marca }: { marca: Marca }) {
       setMsg('No se pudo deshacer: ' + (r.error || 'error') + '.')
       return
     }
+    const fallidos = new Set((r.errores ?? []).map((e) => String(e.id)))
     setOcultados((prev) => {
       const n = new Set(prev)
-      ultimoLote.forEach((id) => n.delete(String(id)))
+      ultimoLote.forEach((id) => {
+        if (!fallidos.has(String(id))) n.delete(String(id))
+      })
       return n
     })
-    setMsg(`Volví a mostrar ${ultimoLote.length} producto(s).`)
+    const siguen = textoNoPublicados(r.errores, (id) => todos.find((c) => String(c.tnId) === id)?.nombre)
+    setMsg(`Volví a mostrar ${ultimoLote.length - fallidos.size} producto(s).${siguen ? ` Siguen ocultos: ${siguen}` : ''}`)
     setUltimoLote([])
     void bustAudit(marca)
   }

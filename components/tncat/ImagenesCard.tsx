@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bustAudit, publicar, subirImagen, traerProductosImg, vincularColor } from '@/lib/tncat/cliente'
+import { textoNoPublicados } from '@/lib/tncat/agotados'
 import { colorPorNombre, findProd, matchByFilename } from '@/lib/tncat/matching'
 import type { FotoImg, GrupoImg, ProductoImg } from '@/lib/tncat/tipos'
 import { Button, Card, color, SelectorLinea, space, useConfirmar, useToast } from '@/components/ui'
@@ -332,7 +333,7 @@ export function ImagenesCard() {
     try {
       const d = await publicar(linea, ids)
       if (d.ok) {
-        setInfo(<><span style={{ color: color.success }}>{d.publicados} producto(s) publicado(s) en TiendaNube</span>{d.errores && d.errores.length ? <span style={{ color: color.danger }}> · {d.errores.length} con error</span> : null}</>)
+        setInfo(<><span style={{ color: color.success }}>{d.publicados} producto(s) publicado(s) en TiendaNube</span>{d.errores && d.errores.length ? <span style={{ color: color.danger }}> · {textoNoPublicados(d.errores, (id) => productos.find((p) => String(p.id) === id)?.name)}</span> : null}</>)
         bustAudit(linea)
       } else {
         toast.error('No se pudo publicar: ' + (d.error || 'error desconocido'))

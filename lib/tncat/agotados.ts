@@ -20,6 +20,7 @@
 
 import type { Producto } from '@/lib/etl/tipos'
 import { matchTn, type IndiceTn } from '@/lib/tn'
+import { PARTES_BIKINI } from '@/lib/alertas/catalogo.core'
 import type { ProductoFchk } from './tipos'
 
 export type CandidatoVisibilidad = {
@@ -58,9 +59,24 @@ export function candidatosAOcultar(productos: ProductoFchk[]): CandidatoVisibili
  * pero volver a mostrarlos cuando reingresa mercadería no lo dispara nada: el producto
  * queda invisible en la tienda con stock disponible, o sea plata quieta. El "Deshacer" de
  * ocultar solo sirve en la misma sesión; esto lo encuentra siempre.
+ *
+ * Afuera lo que está oculto A PROPÓSITO, igual que en la alerta «Oculto con stock»: las partes
+ * sueltas de bikini (se venden por el conjunto) y los `apartados` («no revisar»). La foto la
+ * controla el servidor al publicar (`bdi-catalogo` › `api/_foto-interna.js`).
  */
-export function candidatosAMostrar(productos: ProductoFchk[]): CandidatoVisibilidad[] {
-  return filtrar(productos, (publicado, stock) => !publicado && stock > 0)
+export function candidatosAMostrar(productos: ProductoFchk[], apartados: ReadonlySet<string> = new Set()): CandidatoVisibilidad[] {
+  return filtrar(productos, (publicado, stock) => !publicado && stock > 0).filter(
+    (c) => !PARTES_BIKINI.test(c.sku ?? '') && !apartados.has(String(c.tnId)),
+  )
+}
+
+/** Un producto que la tienda no quiso publicar, con el motivo que manda el servidor. */
+export type NoPublicado = { id: string | number; msg?: string }
+
+/** «CINTO TWIRL (Tiene la foto de Ingresos) · …», o `null` si se publicaron todos. */
+export function textoNoPublicados(errores: NoPublicado[] | undefined, nombre: (id: string) => string | undefined): string | null {
+  if (!errores?.length) return null
+  return errores.map((e) => `${nombre(String(e.id)) ?? e.id} (${e.msg || 'error de la tienda'})`).join(' · ')
 }
 
 function filtrar(
