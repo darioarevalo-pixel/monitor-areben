@@ -647,6 +647,13 @@ cancelados (`ventasARecibir`). ⛔ Se decide ni se cierra en el panel: el botón
 A recibir, o `/postventa?tab=reclamos`). Si una fuente no se lee, la lista sale igual con «No se pudo leer: …» (`faltan`). Sus códigos
 del Correo usan la misma lectura (caché en memoria 2 h, ⛔ se guarda). Vista `posventa-correo` (GET, sólo lectura): lee un código
 mientras se tipea en «Nueva incidencia». La pantalla sigue la maqueta v3 (`erp-monitor/panel-posventa/diferencias-maqueta-21dic.md`).
+🎯 **«Producto no encontrado» (Bruno 29-dic; maqueta en el artifact de Ventas, `GnSR6WsB4oi6w1i2bJzmUS`)**: lo que la preparación marcó «No
+encontrada» y era de un pedido se ve en la ficha de la venta (`NoEncontrado.tsx`) y en «Para revisar»; lo resuelve el Local. Regla
+`lib/erp/no-encontrado.core.js`, servidor `api/_erp-no-encontrado.js`. 🔑 ⛔ se guarda: sale de leer `repo_armado` contra la venta, y se cierra
+sola (escaneado después, pedido armado, producto cambiado o eliminado, venta cancelada). Sólo se guardan «Marcar encontrado» y «Marcar
+avisado», en `alertas` con `tipo = 'pedido-no-encontrado'` y «sin aviso» (⛔ sale en la bandeja, el contador ni el mail). 🔑 El stock: cambiar,
+eliminar o cancelar desde ahí con «Sin stock» ⛔ ajusta (Bruno 29-dic): lo corrige Administración con «Verificar stock»; si el servidor ⛔ puede
+confirmarlo, ⛔ hace nada. ⛔ Cubre: un pedido SIN PAGAR (todavía ⛔ hay venta) ni un cambio con envío (`CB-…`).
 🔑 **El Correo, con DOS consultas** (medido 21-dic): la pieza `HC-#########-AR` va por `action=ondnc` (trae la historia siempre); el código
 largo de Tienda Nube por `action=ecommerce` (sólo si Envío Nube vinculó el HC: en el #7632, ⛔). Con Correo el código es obligatorio salvo
 «Sin código todavía» (queda en rojo, «Falta el código»). Andreani ⛔ se consulta: abre su página (`/envio/<n>`). La lectura se refresca al

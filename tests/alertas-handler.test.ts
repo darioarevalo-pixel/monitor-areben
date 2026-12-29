@@ -17,6 +17,7 @@ function consulta(tabla: string) {
   q.order = () => q
   q.limit = () => q
   q.eq = (c: string, v: unknown) => (filtros.push((f) => f[c] === v), q)
+  q.neq = (c: string, v: unknown) => (filtros.push((f) => f[c] !== v), q)
   q.gte = (c: string, v: string) => (filtros.push((f) => String(f[c]) >= v), q)
   q.in = (c: string, vs: unknown[]) => (filtros.push((f) => vs.includes(f[c])), q)
   q.not = (c: string) => (filtros.push((f) => !!(f.datos as Fila | undefined)?.[c.replace('datos->', '')]), q)

@@ -23,10 +23,10 @@ import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorr
 
 type Envio = Exclude<Incidencia['envio'], 'revisar'>
 /** Las filas de otras pantallas (parte 2): de dónde vienen y el botón que las abre allá. ⛔ Se cierran acá. */
-const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho', devolucion: 'Devolución' }
+const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho', devolucion: 'Devolución', no_encontrado: 'Preparación' }
 /** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla ya la dice (A recibir decía «A recibir» dos veces). */
 const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) ? i.etapa : null].filter(Boolean).join(' · ')
-const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
+const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' || i.origen === 'no_encontrado' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
 const PATH: Record<string, string> = {
@@ -37,11 +37,12 @@ const PATH: Record<string, string> = {
   falla: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z M12 9v4 M12 17h.01',
   pedido_proveedor: 'M16.5 9.4 7.5 4.2 M21 16V8l-9-5-9 5v8l9 5z M3.3 7 12 12l8.7-5 M12 22V12',
   pedido_cancelado: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M15 9l-6 6 M9 9l6 6',
+  no_encontrado: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4 M8.5 8.5l5 5 M13.5 8.5l-5 5',
   otro: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8v5 M12 16h.01',
 }
 const TONO: Record<string, [string, string]> = {
   redespacho: ['#f4f3ff', '#5925dc'], retorno: ['#eff8ff', '#175cd3'], cambio: ['#ecfdf3', '#067647'], devolucion: ['#f0f9ff', '#026aa2'],
-  falla: ['#fffaeb', '#b54708'], pedido_cancelado: ['#f2f4f7', '#344054'], pedido_proveedor: ['#fdf2fa', '#c11574'], otro: ['#f2f4f7', '#344054'],
+  falla: ['#fffaeb', '#b54708'], pedido_cancelado: ['#f2f4f7', '#344054'], pedido_proveedor: ['#fdf2fa', '#c11574'], no_encontrado: ['#fef3f2', '#d92d20'], otro: ['#f2f4f7', '#344054'],
 }
 /** Color y paso de la pista de cada estado. */
 const ESTADO: Record<string, [string, string, number]> = {

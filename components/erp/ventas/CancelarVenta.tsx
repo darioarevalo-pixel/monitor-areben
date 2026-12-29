@@ -18,7 +18,7 @@ import { Cu, I } from './CambiarProductoTN'
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 const ICONO: Record<string, string> = { sin_stock: 'cajavacia', arrepentimiento: 'retorno', no_retiro: 'reloj', duplicado: 'igual', otro: 'puntos' }
 
-export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = null, renglon, onCerrar, onListo, onCambiarProducto }: {
+export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = null, noEncontrados = [], renglon, onCerrar, onListo, onCambiarProducto }: {
   marca: MarcaErp
   ventaRef: string
   /** El número del pedido de Tienda Nube, si es de la tienda. */
@@ -27,6 +27,8 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
   dev: DevolucionDeVenta
   /** La caja donde entró la plata: ya cerrada y en efectivo ⇒ pregunta si salió de la caja de hoy (Bruno 24-dic). */
   cierre?: CierreDeVenta | null
+  /** Lo que la preparación no encontró (Bruno 29-dic): viene marcado «Sin stock» y ⛔ lleva ajuste, lo corrige Administración al contar. */
+  noEncontrados?: { product_id: number; size_id: number }[]
   /** Cómo se dibuja un producto en la ficha (la misma forma). */
   renglon: (l: FichaDeVenta['lineas'][number], extra: React.ReactNode) => React.ReactNode
   onCerrar: () => void
@@ -35,9 +37,10 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
   onCambiarProducto: (() => void) | null
 }) {
   const lineas = ficha.lineas.filter((l) => !l.devuelta)
-  const [motivo, setMotivo] = useState('')
+  const esNoEncontrado = (l: (typeof lineas)[number]) => noEncontrados.some((v) => String(v.product_id) === String(l.producto) && String(v.size_id) === String(l.talle))
+  const [motivo, setMotivo] = useState(noEncontrados.length ? 'sin_stock' : '')
   const [porque, setPorque] = useState('')
-  const [sinStock, setSinStock] = useState<string[]>(lineas.length === 1 ? [lineas[0].id] : [])
+  const [sinStock, setSinStock] = useState<string[]>(lineas.length === 1 ? [lineas[0].id] : lineas.filter(esNoEncontrado).map((l) => l.id))
   const hayPlata = dev.pagadoEnPlata > 0
   const [forma, setForma] = useState<'plata' | 'saldo'>('plata')
   const [deHoy, setDeHoy] = useState<boolean | null>(null)
@@ -66,7 +69,7 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
     setTrabajando(true)
     setError(null)
     try {
-      const r = await cancelarVenta(marca, { ventaId: ficha.venta.id, motivo, porque, sinStock: ss ? sinStock : [], devolucion: { forma: formaElegida }, ...(preguntaHoy ? { cajaDeHoy: deHoy === true } : {}),
+      const r = await cancelarVenta(marca, { ventaId: ficha.venta.id, motivo, porque, sinStock: ss ? sinStock : [], ...(noEncontrados.length ? { noEncontrado: true } : {}), devolucion: { forma: formaElegida }, ...(preguntaHoy ? { cajaDeHoy: deHoy === true } : {}),
         ...(pideClienta ? { cliente: { doc: cliDoc.trim(), nombre: cliNombre.trim() } } : {}) })
       onListo(r)
     } catch (e) {
@@ -100,7 +103,7 @@ export function CancelarVenta({ marca, ventaRef, pedido, ficha, dev, cierre = nu
                 return (
                   <div key={l.id}>
                     {renglon(l, extra)}
-                    {marcado && !empaquetado
+                    {marcado && esNoEncontrado(l) ? null : marcado && !empaquetado
                       ? <div className="ajuste" style={{ marginTop: 6 }}><Cu k="ajuste" tono="am" tam="s" /><span className="x"><span>Ajuste de stock · − Negativo {l.cantidad}</span><span>{deposito}</span></span></div>
                       : motivo ? <div className="adx" style={{ marginTop: 4 }}><span className="pill t-ok"><I k="retorno" />Vuelve a {destino}</span></div> : null}
                   </div>

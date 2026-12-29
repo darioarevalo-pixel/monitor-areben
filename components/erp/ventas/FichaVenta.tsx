@@ -18,7 +18,7 @@ import { useLugarReporte } from '@/lib/reportes/lugar'
 import { cuandoCorto } from '@/components/ui/PiezasLista'
 import {
   leerHistorialDePedido, registrarDevolucion, corregirMedioDeVenta, corregirMontoDeVenta, leerExtraDeVenta, leerFichaDeVenta, notaDeCreditoDeVenta,
-  accionDevolucion, accionFallaEnvio, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type Devolucion, type FallaEnvio, type Redespacho, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type MarcaErp, type QueSabeElMotor,
+  accionDevolucion, accionFallaEnvio, accionNoEncontrado, cancelarCambioEnvio, type CambioEnvio, type CancelacionHecha, type Devolucion, type FallaEnvio, type Redespacho, type ExtraDeVenta, type FichaDeVenta, type FilaVentaLista, type IncidenciaNoEncontrado, type MarcaErp, type QueSabeElMotor,
 } from '@/lib/erp/cliente'
 import { COBRO, ESTADO, cambiaEnElLocal, descuentoDeLinea, historialDePedido, historialDeVenta, plata } from '@/lib/erp/ventas-lista.core.js'
 import { NOMBRE_DEPOSITO } from '@/lib/erp/stock.core.js'
@@ -29,6 +29,7 @@ import { AjusteDeCaja } from './AjusteDeCaja'
 import { avisoSinAjustar } from '@/lib/erp/ajuste-cierre.core.js'
 import { DatoTicketMail } from './DatoTicketMail'
 import { CancelarVenta } from './CancelarVenta'
+import { NoEncontrado } from './NoEncontrado'
 import { CorregirCuenta } from './CorregirCuenta'
 import { VentanaCobros } from './VentanaCobros'
 import { ConectarPago, PagoDeCorreccion, usePagoDeCorreccion } from './PagoDeCorreccion'
@@ -176,6 +177,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   // «Cambiar producto» de Tienda Nube (Bruno 13-dic): una venta de la tienda o un pedido sin pagar se cambian EN el pedido de TN
   // (`CambiarProductoTN`); el resto sigue yendo a la Caja.
   const [cambiandoTN, setCambiandoTN] = useState(false)
+  const [eliminando, setEliminando] = useState<IncidenciaNoEncontrado['productos'][number] | null>(null)
   const pedidoTN: { tienda: string; tnId: number } | null = (() => {
     const [t, id] = esPedido ? fila.id.split(':').slice(1) : fila.origen === 'tn' ? String(ficha?.venta?.origenRef ?? '').split(':') : []
     return t && /^\d+$/.test(id ?? '') ? { tienda: t, tnId: Number(id) } : null
@@ -422,6 +424,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
   ]
   // «Cancelar» (Bruno 14-dic): rojo de borde y separado; se apaga si el pedido ya salió (es una devolución) o si ⛔ se puede anular.
   const frenoCancelar = fila.anulada ? null : ficha?.puedeAnular ?? (SALIDO.includes(fila.estadoKey) ? 'El pedido ya salió.' : null)
+  const faltaEncontrar = extra?.noEncontrado?.estado === 'abierta'
+  const noEncontrados = faltaEncontrar ? extra!.noEncontrado!.productos.filter((p) => p.estado === 'falta') : []
   const puedeCancelar = !esPedido && puedeErp('anular') && !fila.anulada
   const puedeRegistrarDev = !!pendienteDev && puedeErp('registrar-devolucion')
   // 📱 En el celular los botones de arriba bajan al pie: la principal es cobrar; lo demás, al «⋯».
@@ -516,8 +520,8 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
       titulo={<span className="ctn" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Cu k="bolsa" tono="br" tam="s" /><b style={{ fontSize: 15, color: 'var(--mo-ink)' }}>{esPedido ? `Pedido ${fila.ref}` : `Venta ${fila.ref}`}</b><span>{cuandoCorto(fila.pedidoEn)}</span></span>}>
       <div className="ctn ficha-venta">
       {ventanaTN && pedidoTN && (
-        <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref}
-          onCerrar={() => { setCambiandoTN(false); setAutoCambio(false) }} onCambio={(texto) => { setCambiandoTN(false); setAutoCambio(false); onCambio(texto) }} />
+        <CambiarProductoTN marca={marca} tienda={pedidoTN.tienda} tnId={pedidoTN.tnId} ventaId={esPedido ? null : fila.id} ventaRef={fila.ref} eliminar={eliminando} noEncontrados={noEncontrados}
+          onCerrar={() => { setCambiandoTN(false); setEliminando(null); setAutoCambio(false) }} onCambio={(texto) => { setCambiandoTN(false); setEliminando(null); setAutoCambio(false); onCambio(texto) }} />
       )}
 
       <div className="hero" style={angosta ? { padding: '16px' } : undefined}>
@@ -565,19 +569,26 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
         {devuelve && <button type="button" className="b suave" onClick={() => setVentanaDev({ que: 'nueva' })}><I k="retorno" c="ic16" />Devolución</button>}
         {dif && <BotonesDiferencia d={dif} cobra={cobraDif} registra={puedeErp('registrar-devolucion')} abrir={abrirDif} />}
         {esPedido && puedeErp('cobrar') && <button type="button" className="b p" onClick={() => abrirVentana('cobro')}><I k="plata" c="ic16" />Cobrar</button>}
-        {puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
+        {/* Con un «Producto no encontrado» abierto, cambiar y cancelar van en su tarjeta: ⛔ dos veces. */}
+        {!faltaEncontrar && puedeErp('cambiar') && !enCambio && (!esPedido || pedidoTN) && (cerradoTN ? <>
           <button type="button" className="b" disabled title={cerradoTN}><I k="candado" c="ic16" />Cambiar producto</button>
           {EMPAQUETADO.includes(fila.estadoKey) && <span className="pill t-ne" title={cerradoTN}><I k="caja" />Empaquetado</span>}
         </> : <button type="button" className="b suave" disabled={fila.anulada || (!esPedido && fila.origen === 'tn' && !ficha)} onClick={cambiar}><I k="cambio" c="ic16" />Cambiar producto</button>)}
         {!esPedido && puedeErp('editar-venta') && <button type="button" className="b" disabled={fila.anulada} onClick={() => abrirVentana('editar')}><I k="lapiz" c="ic16" />Editar</button>}
         {!esPedido && <button type="button" className="b" disabled={!ficha} onClick={() => setCobrosAbierto(true)}><I k="plata" c="ic16" />Cobros</button>}
         {menu.length > 0 && <MenuAcciones acciones={menu} etiqueta={`Más acciones de la venta ${fila.ref}`} vertical />}
-        {puedeCancelar && <><span style={{ flex: 1 }} />
+        {puedeCancelar && !faltaEncontrar && <><span style={{ flex: 1 }} />
           <button type="button" className="b ro" disabled={!ficha || !dev || !!frenoCancelar} title={frenoCancelar ?? undefined} onClick={() => setAnulando(true)}><I k="anular" c="ic16" />Cancelar</button></>}
       </div>}
 
       <div className="fv-avisos" style={{ padding: `0 ${conBorde}` }}>
         {error && <Notice tone="danger" onClose={() => setError(null)}>{error}</Notice>}
+        {extra?.noEncontrado && <NoEncontrado x={extra.noEncontrado} cliente={fila.cliente ?? null} marca={marca === 'bdi' ? 'BDI' : 'Zattia'} trabajando={trabajando}
+          onEncontrado={(linea) => void correr(async () => { const r = await accionNoEncontrado('no-encontrado-encontrado', marca, { ventaId: fila.id, variante: linea }); setExtra((k) => (k ? { ...k, noEncontrado: r.incidencia } : k)) }, 'No se pudo guardar.')}
+          onAvisada={() => void correr(async () => { const r = await accionNoEncontrado('no-encontrado-avisada', marca, { ventaId: fila.id }); setExtra((k) => (k ? { ...k, noEncontrado: r.incidencia } : k)) }, 'No se pudo guardar.')}
+          onCambiar={puedeErp('cambiar') && pedidoTN && !cerradoTN && !fila.anulada ? cambiar : null}
+          // Sólo si queda otro producto en el pedido: sacar el único es cancelar la venta.
+          onEliminar={puedeErp('cambiar') && pedidoTN && !cerradoTN && !fila.anulada && !enElLocal && (ficha?.lineas.filter((l) => l.cantidad > 0).length ?? 0) > 1 ? (p) => { setEliminando(p); setCambiandoTN(true) } : null} onCancelar={puedeCancelar && !frenoCancelar ? () => setAnulando(true) : null} />}
         {esPedido && fila.entregadoSinCobrar && <Notice tone="danger"><b>Entregado sin cobrar</b>: ya no reserva stock.</Notice>}
         {esPedido && fila.paraCancelar && <Notice tone="danger"><b>{fila.dias} días sin pagar</b>: cancelalo en Tienda Nube.</Notice>}
         {esPedido && fila.paraDesarmar && <Notice tone="danger"><b>Pago anulado</b>: hay que desarmar el pedido.</Notice>}
@@ -747,7 +758,7 @@ export function FichaVenta({ marca, fila, accionInicial, puede, conEnvio = false
           correccion={extra?.correcciones?.correcciones.find((k) => k.id === dif.cambio.id)} onCerrar={cerrarDif} onHecho={(aviso) => { cerrarDif(); onCambio(aviso) }} />
       )}
       {anulando && ficha && dev && !fila.anulada && (
-        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} cierre={extra?.cierre ?? null} onCerrar={() => setAnulando(false)} onListo={cancelada}
+        <CancelarVenta marca={marca} ventaRef={fila.ref} pedido={tnNumero} ficha={ficha} dev={dev} cierre={extra?.cierre ?? null} noEncontrados={noEncontrados} onCerrar={() => setAnulando(false)} onListo={cancelada}
           renglon={(l, extra) => <Producto nombre={l.nombre ?? 'Sin nombre'} sku={l.sku} valores={valoresDe(l.talleNombre ?? l.talle)} cantidad={l.cantidad} precio={l.importe} marcas={extra} />}
           onCambiarProducto={pedidoTN && puedeErp('cambiar') && !cerradoTN ? () => { setAnulando(false); cambiar() } : null} />
       )}
