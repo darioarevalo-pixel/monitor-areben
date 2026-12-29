@@ -34,6 +34,7 @@ import { ventasARecibir } from './_erp-stock.js'
 import { CAMPO_VENTA_ML, TIPO_VENTA_ML, alertasDeVentasML, conciliarTareasML } from '../lib/alertas/venta-ml.core.js'
 import { ventasMLSinEntrar } from '../motor/ml/sin-entrar.mjs'
 import { abrirTareaPlataML } from './_erp-tarea-devolucion.js'
+import { TIPO_MARCAS } from '../lib/erp/no-encontrado.core.js'
 import { pedirAvisoInterno } from '../lib/mailer/aviso.core.js'
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -397,7 +398,7 @@ export default async function handler(req, res) {
         if (error) throw error
         return res.status(200).json({ ok: true, abiertas: count || 0 })
       }
-      const { data, error } = await sb.from('alertas').select(CAMPOS).order('actualizada_en', { ascending: false }).limit(500)
+      const { data, error } = await sb.from('alertas').select(CAMPOS).neq('tipo', TIPO_MARCAS).order('actualizada_en', { ascending: false }).limit(500)
       if (error) throw error
       return res.status(200).json({ ok: true, alertas: data || [] })
     }

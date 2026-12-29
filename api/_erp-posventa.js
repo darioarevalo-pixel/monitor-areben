@@ -14,13 +14,14 @@
  * lectura se le pasa al motor. ⛔ Mueve stock ni plata: la que tiene productos se recibe escaneando (`api/_erp-posventa-recibir.js`).
  */
 import { createClient } from '@supabase/supabase-js'
-import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeDevolucionCerrada, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeDevolucionCerrada, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeNoEncontrado, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
 import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
 import { filaDeDevolucion } from '../lib/erp/devolucion.core.js'
 import { pendientesDe } from '../lib/erp/recibir.core.js'
 import { cfgFor } from './_reclamos.js'
+import { noEncontradosAbiertos } from './_erp-no-encontrado.js'
 
 export const ACCIONES_POSVENTA = ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar', 'posventa-productos']
 export const MARCAS_POSVENTA = ['bdi', 'zattia']
@@ -183,9 +184,12 @@ async function otrasFuentes(marca, deps) {
   const faltan = []
   const erp = await deps.conMotor(marca, 'Posventa · otras pantallas', (pg) => deLaBaseErp(pg, marca, !!deps.conDevolucion)).catch((e) => ({ status: 500, error: e.message }))
   if (erp?.status) faltan.push('Cambios, fallas y A recibir')
-  const rec = await reclamosAbiertos(marca, deps).catch(() => null)
+  const [rec, noEnc] = await Promise.all([reclamosAbiertos(marca, deps).catch(() => null),
+    (deps.noEncontrados ?? noEncontradosAbiertos)(marca, deps).catch((e) => { console.error('[erp] posventa: no encontrados', e?.message ?? e); return null })])
   if (!rec) faltan.push('Reclamos')
-  return { filas: [...(erp?.status ? [] : erp), ...(rec ?? [])], faltan }
+  if (!noEnc) faltan.push('Productos no encontrados')
+  const deNoEncontrados = (noEnc ?? []).map(({ incidencia, venta: v }) => filaDeNoEncontrado({ ...incidencia, marca: v.marca, cliente: v.cliente, venta_id: v.id, venta_numero: v.numero, venta_cuando: fecha(v.ocurrida_en) }))
+  return { filas: [...(erp?.status ? [] : erp), ...deNoEncontrados, ...(rec ?? [])], faltan }
 }
 
 /** Las abiertas de la marca (Zattia trae también Stunned). Con `leer`, antes actualiza las del Correo que hace rato no se leen. */

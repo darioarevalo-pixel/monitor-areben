@@ -170,7 +170,7 @@ describe('el servidor junta las otras pantallas (con bases falsas)', () => {
       if (etiqueta === 'Posventa · lista') return { incidencias: [] }
       throw new Error('sin base')
     }
-    const r = await datosPosventa({ marca: 'bdi' }, { conMotor, reclamos: async () => [filaDeReclamo({ id: 51, estado: 'borrador', created_at: 'x' }, 'bdi')] }) as { incidencias: unknown[]; faltan: string[] }
+    const r = await datosPosventa({ marca: 'bdi' }, { conMotor, noEncontrados: async () => [], reclamos: async () => [filaDeReclamo({ id: 51, estado: 'borrador', created_at: 'x' }, 'bdi')] }) as { incidencias: unknown[]; faltan: string[] }
     expect(r.incidencias).toHaveLength(1)
     expect(r.faltan).toEqual(['Cambios, fallas y A recibir'])
   })

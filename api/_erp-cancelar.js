@@ -17,6 +17,8 @@
  */
 import { frenoDeCancelar, leerCancelar, quedaPendienteDeDevolucion, renglonesSinStock } from '../lib/erp/cancelar.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
+import { incidenciaParaStock } from './_erp-no-encontrado.js'
+import { separarNoEncontrados } from '../lib/erp/no-encontrado.core.js'
 import { tareasDeCambios } from './_erp-cambio-envio-plata.js'
 import { abrirTareaDevolucion, cerrarTareaDevolucion, cerrarTareaDiferencia } from './_erp-tarea-devolucion.js'
 
@@ -62,7 +64,16 @@ export async function cancelarVentaPropia({ marca, body, usuario }, deps) {
     return { venta: v, pedido: orden?.numero ?? null, renglones }
   })
   if (leido?.status) return leido
-  const { venta, pedido, renglones } = leido
+  const { venta, pedido } = leido
+  // «Producto no encontrado» (Bruno 29-dic): lo que faltó en la preparación ⛔ se ajusta acá, lo corrige Administración al contar. Sólo si la
+  // ficha lo dice; si ⛔ se puede confirmar, ⛔ se cancela.
+  let renglones = leido.renglones
+  if (renglones.length && body?.noEncontrado === true) {
+    try { renglones = separarNoEncontrados(renglones, await incidenciaParaStock({ marca, id: c.ventaId }, deps)).conAjuste } catch (e) {
+      console.error(`[erp] cancelar: no encontrado ${c.ventaId}`, e?.message ?? e)
+      return { status: 503, error: 'No se pudo: volvé a intentar.' }
+    }
+  }
 
   // 2. La anulación de siempre, con el motivo elegido.
   const a = await deps.anular({ marca, usuario, body: { ventaId: c.ventaId, motivo: c.texto, devolucion: c.devolucion, ...(c.cliente ? { cliente: c.cliente } : {}) } })
