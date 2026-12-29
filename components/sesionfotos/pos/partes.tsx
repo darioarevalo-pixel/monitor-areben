@@ -277,3 +277,12 @@ export type FotoDe = (x: { sku?: string | null; nombre: string }) => string | nu
 
 /** La hora de una acción (fuera del render: la llaman los handlers). */
 export const ahora = (): number => Date.now()
+
+/** El buscador ⛔ corta la lista callado: dice cuántos quedaron afuera. */
+export function HayMas({ n }: { n: number }) {
+  return (
+    <div className="sfp-k" style={{ marginTop: 8 }}>
+      Hay {n} {n === 1 ? 'producto' : 'productos'} más. Escribí otra palabra para achicar la lista.
+    </div>
+  )
+}

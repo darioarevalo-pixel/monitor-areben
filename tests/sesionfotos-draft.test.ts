@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  buscarConResto,
   buscarProductos,
   draftVacio,
   escanearDraft,
@@ -100,6 +101,28 @@ describe('buscarProductos', () => {
   it('menos de 2 letras no busca; marca los ya presentes', () => {
     expect(buscarProductos(VARIANTES, 'r', new Set())).toEqual([])
     expect(buscarProductos(VARIANTES, 'rem', new Set(['1']))[0].yaEsta).toBe(true)
+  })
+
+  // Darío, 29-dic-2026: «no me está dejando pedir partes de bikinis, corpiños y bombachas».
+  const PARTES = ['BOMBACHA MADDIE SKY', 'CORPIÑO MADDIE SKY', 'BOMBACHA TAYRA - VIOLETA', 'PANTALON SKY'].map((name, i) => mkVar({ id: `${i}_1`, pid: String(i), name, sku: `SK-${i}`, local: 1 }))
+  const nombres = (q: string) => buscarProductos(PARTES, q, new Set()).map((e) => e.name)
+  it('🩱 «bikini» trae las dos partes, y nada más', () => {
+    expect(nombres('bikini')).toEqual(['BOMBACHA MADDIE SKY', 'CORPIÑO MADDIE SKY', 'BOMBACHA TAYRA - VIOLETA'])
+    expect(nombres('bikinis maddie')).toEqual(['BOMBACHA MADDIE SKY', 'CORPIÑO MADDIE SKY'])
+  })
+  it('con o sin ñ, en plural y con palabras salteadas o en otro orden', () => {
+    for (const q of ['corpino', 'corpiño', 'Corpiños', 'corpinos sky', 'sky corpiño']) expect(nombres(q)).toEqual(['CORPIÑO MADDIE SKY'])
+    expect(nombres('bombacha sky')).toEqual(['BOMBACHA MADDIE SKY'])
+    for (const q of ['bombacha tayra violeta', 'BOMBACHA TAYRA - VIOLETA']) expect(nombres(q)).toEqual(['BOMBACHA TAYRA - VIOLETA'])
+    expect(nombres('pantalones')).toEqual(['PANTALON SKY'])
+    expect(nombres('bombacha rojo')).toEqual([])
+    expect(nombres('- -')).toEqual([])
+  })
+  it('🔴 lo que no entra en el tope se cuenta, ⛔ no se corta callado', () => {
+    const r = buscarConResto(PARTES, 'sky', new Set(), 2)
+    expect(r.lista).toHaveLength(2)
+    expect(r.mas).toBe(1)
+    expect(buscarConResto(PARTES, 'sky', new Set()).mas).toBe(0)
   })
 })
 

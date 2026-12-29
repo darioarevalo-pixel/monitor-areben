@@ -74,6 +74,13 @@ ocultos acá con su código entero.
 - Roles: `quienPos` (Marketing mira, Local/Depósito preparan su lado, Administración ve los dos, elige Destino y cierra la recepción).
 - 🧪 Sólo en `next dev`: `?como=marketing|local|deposito|administracion` para caminar los roles con un ingreso.
 
+### El buscador (29-dic-2026)
+
+`buscarConResto` (`lib/sesionfotos/draft.ts`): todas las palabras, en cualquier orden, sin tildes ni ñ, singular o plural,
+en el nombre o el SKU. 🩱 Buscar «bikini» trae BOMBACHA y CORPIÑO, que ⛔ dicen «bikini» en el nombre. 🔴 Antes cortaba en
+25 **sin avisar** y las últimas partes (Maddie) no se podían pedir: ahora el tope es 80 y la pantalla dice cuántos faltan.
+`buscarProductos` es la misma búsqueda hasta 25 (Solicitudes internas y el banco del evento).
+
 ## Dónde vive
 
 | qué | dónde |

@@ -11,7 +11,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  agregarManual, buscarProductos, escanearDraft, expandirProductos, procesarDraft, quitarManual, quitarPendiente, quitarProd, setVarQty,
+  agregarManual, buscarConResto, escanearDraft, expandirProductos, procesarDraft, quitarManual, quitarPendiente, quitarProd, setVarQty,
   tildarVariantes, toggleVar, traerProducto, traerVariante, vidsAusentes, draftVacio, type Draft,
 } from '@/lib/sesionfotos/draft'
 import { origenDe } from '@/lib/sesionfotos/core'
@@ -26,7 +26,7 @@ import { BarraRepo } from '@/components/reposicion/partes'
 import { color } from '@/components/ui'
 import { AgregarDesdeOC } from '../AgregarDesdeOC'
 import { FotoProducto } from '@/components/reposicion/partes'
-import { ahora, BotonGrande, Etiqueta, IconoInfo, Iniciales, PastillaLado, sonar, TINTA_LADO, Vacio, type FotoDe } from './partes'
+import { ahora, BotonGrande, Etiqueta, HayMas, IconoInfo, Iniciales, PastillaLado, sonar, TINTA_LADO, Vacio, type FotoDe } from './partes'
 
 const nuevoId = () => `${ahora().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const hoyISO = () => new Date(ahora() - 3 * 3600_000).toISOString().slice(0, 10)
@@ -72,7 +72,8 @@ export function NuevaPos({
   const [motivo, setMotivo] = useState('')
   const [guardando, setGuardando] = useState(false)
 
-  const res = useMemo(() => (modoEsc || /^\d{6,}$/.test(q.trim()) ? [] : buscarProductos(variantes, q, new Set(draft.prods.map((p) => p.pid)))), [q, modoEsc, variantes, draft.prods])
+  const { lista: res, mas } = useMemo(() => (modoEsc || /^\d{6,}$/.test(q.trim()) ? { lista: [], mas: 0 } : buscarConResto(variantes, q, new Set(draft.prods.map((p) => p.pid)))), [q, modoEsc, variantes, draft.prods])
+  const porVid = useMemo(() => new Map(variantes.map((v) => [v.id, v])), [variantes])
 
   const leer = (code: string) => {
     if (!code) return
@@ -205,7 +206,7 @@ export function NuevaPos({
                 </b>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', flex: '0 1 auto', maxWidth: '62%' }}>
                   {r.vars.map((v) => {
-                  const vv = variantes.find((x) => x.id === v.vid)
+                  const vv = porVid.get(v.vid)
                   return (
                     <button key={v.vid} type="button" className="sfp-tal" onClick={() => setDraft((d) => traerVariante(d, r.pid, v.vid, variantes, productos))} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
                       {v.size} ({v.stock})
@@ -218,6 +219,7 @@ export function NuevaPos({
                 </div>
               </div>
             ))}
+            {mas > 0 && <HayMas n={mas} />}
             {!modoEsc && q.trim().length >= 2 && !/^\d{6,}$/.test(q.trim()) && !res.length && <div className="sfp-k">Ningún producto con stock coincide con «{q.trim()}».</div>}
             {sinCodigo && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: 10, background: '#f8fafc', borderRadius: 10 }}>

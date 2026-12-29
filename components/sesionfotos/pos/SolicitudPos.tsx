@@ -19,7 +19,7 @@ import {
   type QuienPos, type SolicitudPos,
 } from '@/lib/sesionfotos/pos'
 import { destinoDe } from '@/lib/sesionfotos/pos.core.js'
-import { buscarProductos } from '@/lib/sesionfotos/draft'
+import { buscarConResto } from '@/lib/sesionfotos/draft'
 import { itemDeVariante } from '@/lib/sesionfotos/core'
 import { MOTIVOS_CAMBIO, type ItemSolicitud, type Origen } from '@/lib/sesionfotos/tipos'
 import { clasificarRespaldos, eliminarRespaldo, type Respaldo } from '@/lib/sesionfotos/respaldo'
@@ -35,7 +35,7 @@ import { AvisoGuardado, unaSola, useAutosave } from '../autosave'
 import type { AccionesPos } from './useAccionesPos'
 import { abrirBases, accionSobre, anotarBase, guardarConteos } from './guardado'
 import { FotoProducto } from '@/components/reposicion/partes'
-import { ahora, BotonGrande, CampoEscaneo, CartelRojo, COLOR_ESTADO, cuando, Etiqueta, IconoImpresora, IconoInfo, LADO, PastillaLado, Segmento, sonar, type FotoDe, type Tono } from './partes'
+import { ahora, BotonGrande, CampoEscaneo, CartelRojo, COLOR_ESTADO, cuando, Etiqueta, HayMas, IconoImpresora, IconoInfo, LADO, PastillaLado, Segmento, sonar, type FotoDe, type Tono } from './partes'
 
 type Modo = 'preparar' | 'recibir'
 const ORDEN = [
@@ -321,7 +321,8 @@ export function SolicitudPos({
   const pieListo = !sinSalida && tTot > 0 && tHecho >= tTot
   const pie = { ...(pieListo ? COLOR_ESTADO.cerrada : COLOR_ESTADO.preparada), listo: pieListo }
 
-  const resultados = useMemo(() => (agregarQ && agregarQ.trim().length >= 2 ? buscarProductos(variantes, agregarQ, new Set((s.items || []).map((i) => String(i.pid)))) : []), [agregarQ, variantes, s.items])
+  const { lista: resultados, mas: hayMas } = useMemo(() => (agregarQ && agregarQ.trim().length >= 2 ? buscarConResto(variantes, agregarQ, new Set((s.items || []).map((i) => String(i.pid)))) : { lista: [], mas: 0 }), [agregarQ, variantes, s.items])
+  const porVid = useMemo(() => new Map(variantes.map((v) => [v.id, v])), [variantes])
   const agregar = async (pid: string, nombre: string, vid: string) => {
     const v = variantes.find((x) => x.id === vid)
     if (!v) return
@@ -674,7 +675,7 @@ export function SolicitudPos({
                         {r.name} {r.yaEsta && <Etiqueta tono="ok">✓ ya está</Etiqueta>}
                       </b>
                       {r.vars.map((v) => {
-                        const vv = variantes.find((x) => x.id === v.vid)
+                        const vv = porVid.get(v.vid)
                         return (
                           <button key={v.vid} type="button" className="sfp-tal" onClick={() => void agregar(r.pid, r.name, v.vid)} title={`Depósito ${vv?.deposito || 0} · Local ${vv?.local || 0}`}>
                             {v.size} ({v.stock})
@@ -683,6 +684,7 @@ export function SolicitudPos({
                       })}
                     </div>
                   ))}
+                  {hayMas > 0 && <HayMas n={hayMas} />}
                   {agregarQ.trim().length >= 2 && !resultados.length && <div className="sfp-k" style={{ marginTop: 8 }}>Ningún producto con stock coincide con «{agregarQ.trim()}».</div>}
                 </>
               )}

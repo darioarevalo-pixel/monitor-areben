@@ -13,6 +13,7 @@
  */
 
 import type { Producto, Variante } from '../etl/tipos'
+import { normalizar } from '../texto'
 import { normCodigo, pareceCodigo } from './codigo'
 import { origenDe, ubicaSola } from './core'
 import { normBc, transicionEstado, vidDeBarcode } from './escaneo'
@@ -134,30 +135,60 @@ export type ResultadoBusqueda = {
   vars: { vid: string; size: string; sku: string; stock: number }[]
 }
 
+/** Cuántos productos muestra el buscador del POS. Las bikinis de Zattia con stock son 65 (29-dic-2026): entran todas. */
+export const TOPE_BUSCADOR = 80
+
 /**
- * Buscador incremental: agrupa por producto las variantes con stock y devuelve
- * los productos cuyo nombre o SKU matchea (máx. 25). < 2 letras → nada.
+ * Las formas de una palabra buscada: ella misma y su singular («bombachas» ⇒ BOMBACHA, «pantalones» ⇒ PANTALON).
+ * ⛔ Sólo desde 4 letras: «us» ⛔ es el plural de «u».
  */
-export function buscarProductos(variantes: Variante[], q: string, yaEn: Set<string>): ResultadoBusqueda[] {
-  const qq = String(q || '').trim().toLowerCase()
-  if (qq.length < 2) return []
-  const byPid = new Map<string, { pid: string; name: string; match: boolean; vars: { vid: string; size: string; sku: string; stock: number }[] }>()
+function formasDe(palabra: string): string[] {
+  const f = [palabra]
+  if (palabra.length >= 4 && palabra.endsWith('s')) f.push(palabra.slice(0, -1))
+  if (palabra.length >= 6 && palabra.endsWith('es')) f.push(palabra.slice(0, -2))
+  return f
+}
+
+/** 🩱 Las partes se llaman «BOMBACHA …» / «CORPIÑO …» y ⛔ dicen «bikini»: se les suma para que buscar «bikini» las traiga. */
+const textoBuscable = (nombre: string): string => {
+  const n = normalizar(nombre)
+  return /^(bombacha|corpino)\b/.test(n) ? `${n} bikini` : n
+}
+
+/**
+ * Buscador incremental: agrupa por producto las variantes con stock y devuelve los productos que tienen TODAS las
+ * palabras, en cualquier orden, sin tildes ni ñ y en singular o plural, en el nombre o el SKU. < 2 letras → nada.
+ * `mas` = los que coinciden y no entraron en `tope`: la pantalla los avisa, ⛔ nunca se cortan callados.
+ */
+export function buscarConResto(variantes: Variante[], q: string, yaEn: Set<string>, tope = TOPE_BUSCADOR): { lista: ResultadoBusqueda[]; mas: number } {
+  const qq = normalizar(q)
+  // El «-» suelto de «BOMBACHA TAYRA - VIOLETA» ⛔ es una palabra.
+  const palabras = qq.length < 2 ? [] : qq.split(/\s+/).filter((p) => /[a-z0-9]/.test(p)).map(formasDe)
+  if (!palabras.length) return { lista: [], mas: 0 }
+  const byPid = new Map<string, { pid: string; name: string; texto: string; vars: ResultadoBusqueda['vars'] }>()
   for (const v of variantes) {
     const stock = stockVar(v)
     if (stock <= 0) continue
     const pid = String(v.pid)
     let e = byPid.get(pid)
     if (!e) {
-      e = { pid, name: v.name || '—', match: false, vars: [] }
+      e = { pid, name: v.name || '—', texto: textoBuscable(v.name || ''), vars: [] }
       byPid.set(pid, e)
     }
     e.vars.push({ vid: v.id, size: v.size || '—', sku: v.sku || '', stock })
-    if (String(v.name || '').toLowerCase().includes(qq) || String(v.sku || '').toLowerCase().includes(qq)) e.match = true
   }
-  return [...byPid.values()]
-    .filter((e) => e.match)
-    .slice(0, 25)
-    .map((e) => ({ pid: e.pid, name: e.name, yaEsta: yaEn.has(e.pid), vars: e.vars.slice().sort(ordenarPorTalle) }))
+  const ok = [...byPid.values()].filter((e) =>
+    palabras.every((formas) => formas.some((f) => e.texto.includes(f)) || e.vars.some((v) => v.sku.toLowerCase().includes(formas[0]))),
+  )
+  return {
+    lista: ok.slice(0, tope).map((e) => ({ pid: e.pid, name: e.name, yaEsta: yaEn.has(e.pid), vars: e.vars.slice().sort(ordenarPorTalle) })),
+    mas: Math.max(0, ok.length - tope),
+  }
+}
+
+/** Lo mismo, sólo la lista y hasta 25 (Solicitudes internas y el banco del evento). */
+export function buscarProductos(variantes: Variante[], q: string, yaEn: Set<string>): ResultadoBusqueda[] {
+  return buscarConResto(variantes, q, yaEn, 25).lista
 }
 
 /** "Traer producto" del buscador: agrega el producto entero (variantes sin tildar). Port de sfAddProducto. */
