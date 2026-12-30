@@ -160,6 +160,34 @@ export function descontarReservas<T extends Pick<RepoItem, 'vid' | 'local'>>(inv
   })
 }
 
+/** Unidades de un pedido que ya se llevaron al Local, y lo que el Local debía justo antes (`api/_repo-al-dia.js`). */
+export type LlevadoAntes = { vid: string; numero: NroPedido; n: number; deuda: number }
+
+/**
+ * 🔴 **Lo ya llevado para un pedido ⛔ paga una deuda vieja del Local** (Lorena 30-dic-2026, #7939). Si el Local arrastraba un negativo cuando
+ * llegó la prenda, el libro sigue en negativo y el pedido parecía sin cubrir: se volvía a pedir. Mientras ese pedido siga sin preparar, la
+ * deuda de ese momento se suma. Si después la prenda se vende, el libro baja y se vuelve a pedir, como corresponde. Puro.
+ */
+export function sumarDeudaVieja<T extends Variante>(inv: T[], prendas: PrendaPedido[], llevado: LlevadoAntes[] = []): T[] {
+  if (!llevado.length) return inv
+  const faltan = new Map<string, number>()
+  const fuera = new Map<string, number>()
+  for (const { vid, p, n } of cruzar(inv, prendas)) {
+    const k = `${p.numero}|${vid}`
+    faltan.set(k, (faltan.get(k) ?? 0) + n)
+    fuera.set(k, p.fuera?.[vid] ?? 0)
+  }
+  const van = new Map<string, number>()
+  for (const l of llevado) van.set(`${l.numero}|${l.vid}`, (van.get(`${l.numero}|${l.vid}`) ?? 0) + l.n)
+  const deuda = new Map<string, number>()
+  for (const l of llevado) {
+    const k = `${l.numero}|${l.vid}`
+    // Lo que ese pedido ya tiene en el Local y todavía ⛔ se escaneó.
+    if (Math.min(faltan.get(k) ?? 0, van.get(k)! - (fuera.get(k) ?? 0)) > 0) deuda.set(l.vid, Math.max(deuda.get(l.vid) ?? 0, l.deuda))
+  }
+  return inv.map((it) => { const d = deuda.get(it.vid); return d ? { ...it, local: it.local + d } : it })
+}
+
 /** Cada variante sabe cuántas de sus unidades son de cambios con envío (`numeros` con «CB-…»). Puro. */
 export function conCambios<T extends Pick<RepoItem, 'vid' | 'deCambios'>>(inv: T[], numeros: Record<string, NroPedido[]>): T[] {
   return inv.map((it) => { const n = (numeros[it.vid] ?? []).filter(esCambio).length; return n ? { ...it, deCambios: n } : it })

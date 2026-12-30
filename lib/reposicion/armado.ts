@@ -8,7 +8,7 @@
 
 import { apiFetch } from '@/lib/api-fetch'
 import { normCode } from '@/lib/exhib/core'
-import { agruparLista, numerosDeFila, paraPedidoFila, pedidosDeLoQueSeLleva, type NroPedido, type PrendaPedido } from './paraPedido'
+import { agruparLista, numerosDeFila, paraPedidoFila, pedidosDeLoQueSeLleva, type LlevadoAntes, type NroPedido, type PrendaPedido } from './paraPedido'
 import type { FilaManual } from './manual'
 import type { FilaVentas, LineaZ } from './porVentas'
 import type { RepoItem } from './tipos'
@@ -96,6 +96,8 @@ export type Armado = {
    * ausente = la preparación se abrió sin pedido (como hasta el 12-dic), o falta la migración.
    */
   enviado?: { por: string | null; en: string; pedido: LineaPedido[] } | null
+  /** Unidades que ya ⛔ van desde que se envió (se escanearon, se canceló el pedido o ⛔ hay en el Depósito). Sólo en «Para preparar». */
+  menos?: number
 }
 
 /**
@@ -255,9 +257,11 @@ export async function enviarAPreparar(linea: LineaZ, sentido: Sentido, pedido: L
 /** Preparar desde «Para preparar»: el pedido pasa a ser la preparación de siempre. */
 export const prepararPedido = (linea: LineaZ, id: string) => escribir<{ armado: Armado; yaHabia?: boolean }>(linea, 'preparar', { id })
 
+export type PedidosSinArmar = { prendas: PrendaPedido[]; noLeidas: number; /** Lo que esos pedidos ya tienen en el Local. */ llevado?: LlevadoAntes[] }
+
 /** Las prendas de los pedidos web sin armar, y cuántas órdenes no se pudieron leer. Tira error si Tienda Nube no contesta. */
-export async function leerPedidosSinArmar(linea: LineaZ): Promise<{ prendas: PrendaPedido[]; noLeidas: number }> {
-  return pedir<{ prendas: PrendaPedido[]; noLeidas: number }>(`${API(linea)}&action=pedidos-web&linea=${linea}&nc=${Date.now()}`)
+export async function leerPedidosSinArmar(linea: LineaZ): Promise<PedidosSinArmar> {
+  return pedir<PedidosSinArmar>(`${API(linea)}&action=pedidos-web&linea=${linea}&nc=${Date.now()}`)
 }
 
 /** BDI: las fundas que la pantalla Exhibición mandó y el Depósito todavía ⛔ preparó. `activa` = la ubicación está prendida. */

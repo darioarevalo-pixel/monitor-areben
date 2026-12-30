@@ -54,15 +54,15 @@ import { enRecorridoDePared, esExhib, esLugar, lugarMal, type LineaExhib } from 
 import { BuscadorManual, ListaRepo, type GrupoLista, type ProdLista, type VarLista } from './ListaRepo'
 import { BarraRepo, ChipMarca, IconoInfo, IconoMarca, PALABRA_MARCA, Pastilla, type Marca } from './partes'
 import { empaquetados, imprimirEtiquetasDevolucion } from './etiquetasDevolucion'
-import { avisoBolsa, GRUPO_EXHIBICION, tituloDeLinea, conCambios, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosDeFila, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, textoPedidos, unidadesEnPedidos, type NroPedido, type NegativoSinPedido, type PrendaPedido } from '@/lib/reposicion/paraPedido'
-import { cambiarCantidadesArmado, enviarAPreparar, leerHoy, leerPedidosSinArmar, pedidoDesde, prepararPedido, resolverArmado, resumenArmado, storeDeLinea, talle, trabado, type Armado, type LineaPedido, type Sentido, numeroMayorista, type SentidoArmado } from '@/lib/reposicion/armado'
+import { avisoBolsa, GRUPO_EXHIBICION, tituloDeLinea, conCambios, descontarReservas, grupoDe, GRUPOS_REPOSICION, numerosDeFila, numerosEnPedidos, paraPedidoFila, pedidosDeLoQueSeLleva, reservadasEnPedidos, separarNegativos, sumarDeudaVieja, textoPedidos, unidadesEnPedidos, type NroPedido, type NegativoSinPedido } from '@/lib/reposicion/paraPedido'
+import { cambiarCantidadesArmado, enviarAPreparar, leerHoy, leerPedidosSinArmar, pedidoDesde, prepararPedido, resolverArmado, resumenArmado, storeDeLinea, talle, trabado, type Armado, type LineaPedido, type Sentido, numeroMayorista, type PedidosSinArmar, type SentidoArmado } from '@/lib/reposicion/armado'
 import { codigoPedido } from '@/lib/erp/mayorista.core.js'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
 
 type Pestana = Sentido | 'preparar' | 'historial'
 
-const SIN_PEDIDOS = { prendas: [] as PrendaPedido[], noLeidas: 0 }
+const SIN_PEDIDOS: PedidosSinArmar = { prendas: [], noLeidas: 0 }
 const VACIO: Record<Sentido, Record<string, number>> = { llevar: {}, devolver: {} }
 const veces = (n: number) => (n === 1 ? '1 vez' : `${n} veces`)
 
@@ -133,7 +133,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // Los pedidos web sin preparar (Zattia 1-nov-2026, Stunned 12-nov): dicen qué negativos del Local son de un pedido. Se piden
   // A LA PAR del stock (15-dic-2026: antes salían después y la lista se reacomodaba). `undefined` = leyendo · `null` = no se
   // pudieron leer. Al actualizar valen los de la lectura anterior de la línea hasta que llegan los nuevos.
-  const [lectura, setLectura] = useState<{ linea: LineaZ; clave: string; datos: { prendas: PrendaPedido[]; noLeidas: number } | null } | null>(null)
+  const [lectura, setLectura] = useState<{ linea: LineaZ; clave: string; datos: PedidosSinArmar | null } | null>(null)
   const claveLectura = `${linea}|${rep.vuelta}`
   const pedidosLeidos = lectura && lectura.linea === linea ? lectura.datos : undefined
   const leyendoPedidos = lectura?.clave !== claveLectura
@@ -154,7 +154,14 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   // 🔑 Negativo sin pedido = error de stock, ⛔ se repone (Darío, 12-nov-2026): va a «A revisar».
   const reservadas = useMemo(() => reservadasEnPedidos(inv, pedidosWeb?.prendas ?? []), [inv, pedidosWeb])
   const { inv: invCalculo, revisar } = useMemo(
-    () => (pedidosWeb ? separarNegativos(conCambios(descontarReservas(inv, reservadas), numeros), enPedidos) : { inv, revisar: [] as NegativoSinPedido<(typeof inv)[number]>[] }),
+    () => {
+      if (!pedidosWeb) return { inv, revisar: [] as NegativoSinPedido<(typeof inv)[number]>[] }
+      const separar = (x: typeof inv) => separarNegativos(conCambios(descontarReservas(x, reservadas), numeros), enPedidos)
+      // La deuda vieja ⛔ hace pedir de nuevo lo ya llevado, pero sigue en «A revisar».
+      const real = separar(inv)
+      const sinDeuda = sumarDeudaVieja(inv, pedidosWeb.prendas, pedidosWeb.llevado)
+      return sinDeuda === inv ? real : { inv: separar(sinDeuda).inv, revisar: real.revisar }
+    },
     [inv, reservadas, enPedidos, numeros, pedidosWeb],
   )
   // BDI: cada variante sabe cuánto tiene en pedidos sin preparar, y el depósito guarda al menos eso (`decidir`).

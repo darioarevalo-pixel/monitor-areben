@@ -36,6 +36,7 @@ import { autorizarConPin } from './_erp-pin.js'
 import { conMotor } from './_motor-pg.js'
 import { fueraDelEstante } from './_pedidos-fuera.js'
 import { marcarLlegados } from './_erp-retiro-local.js'
+import { listaAlDia, llevadoAntes } from './_repo-al-dia.js'
 import { enReposicion, sacarDeReposicion, soltarPreparadas, tomarPreparadas } from './_exhibicion-preparar.js'
 import { avisarAlLocal, leerDelLocal } from './_mayorista-local.js'
 import { frenoDeEnvio, LINEA_MAYORISTA, paraPrepararMayorista } from '../lib/reposicion/mayorista-local.core.js'
@@ -184,7 +185,13 @@ export default async function handler(req, res) {
           const fuera = await fueraDelEstante('Reposición', store, tienda, d.pedidos.filter((p) => p.reserva).map((p) => p.numero))
           const prendas = d.pedidos.flatMap((p) => p.prendas.map((x) => ({ numero: p.numero, sku: x.sku, nombre: x.nombre, cantidad: x.cantidad, reserva: !!p.reserva, ...(fuera.has(p.numero) ? { fuera: fuera.get(p.numero) } : {}) })))
           const c = store === 'zattia' ? await prendasDeCambios(tienda) : { prendas: [], noLeidas: 0 }
-          return res.status(200).json({ ok: true, prendas: [...prendas, ...c.prendas], noLeidas: d.noLeidas + c.noLeidas })
+          const todas = [...prendas, ...c.prendas]
+          // Lo que esos pedidos ya tienen en el Local (30-dic-2026, #7939). Sin poder leerlo pide de más, ⛔ de menos.
+          const llevado = store === 'zattia' ? await llevadoAntes({ sb, conMotor }, tienda, [...new Set(todas.map((p) => p.numero))]).catch((e) => {
+            console.error(`[repo-armado] lo ya llevado: ${e?.message ?? e}`)
+            return []
+          }) : []
+          return res.status(200).json({ ok: true, prendas: todas, llevado, noLeidas: d.noLeidas + c.noLeidas })
         } catch (e) {
           console.error(`[repo-armado] pedidos web: ${e?.message ?? e}`)
           return res.status(502).json({ error: 'No se pudieron leer los pedidos de Tienda Nube.' })
@@ -199,7 +206,13 @@ export default async function handler(req, res) {
         ])
         if (pend.error) throw new Error(pend.error.message)
         if (hoy.error) throw new Error(hoy.error.message)
-        const pedidos = [...(pend.data || []), ...(hoy.data || []).filter((a) => a.enviado || numeroMayorista(a.sentido))]
+        // El que todavía no se empezó se muestra (y se imprime) con lo de ahora: puede ser de ayer. Si ya no queda nada, no se muestra.
+        const alDia = await Promise.all((pend.data || []).map(async (a) => {
+          if (a.estado !== PARA_PREPARAR) return a
+          const d = await listaAlDia({ conMotor }, a)
+          return d.menos ? { ...d.armado, menos: d.menos } : a
+        }))
+        const pedidos = [...alDia.filter((a) => a.pedido.length), ...(hoy.data || []).filter((a) => a.enviado || numeroMayorista(a.sentido))]
         // Lo que el Local le manda al Depósito por los mayoristas de Stunned, arriba de todo. En vivo: ⛔ hay fila hasta que se empieza.
         let sinMayorista = false
         if (store === 'zattia') {
@@ -422,9 +435,14 @@ async function tomarPedido(sb, res, store, b, perfil) {
   if (!id) return res.status(400).json({ error: 'falta el pedido' })
   if (store === 'zattia' && numeroMayorista(id)) return await tomarMayorista(sb, res, id, perfil)
   const ahora = new Date().toISOString()
+  // La lista pudo enviarse ayer: se prepara con lo de ahora (30-dic-2026, #762ebbb7). La que se envió queda en `enviado.pedido`.
+  const previo = await sb.from('repo_armado').select(COLUMNAS).eq('id', id).eq('store', store).eq('estado', PARA_PREPARAR).maybeSingle()
+  if (previo.error) throw new Error(previo.error.message)
+  const d = previo.data ? await listaAlDia({ conMotor }, previo.data) : { menos: 0 }
+  if (d.menos && !d.armado.pedido.length) return res.status(409).json({ error: 'Esa lista ya no tiene productos para llevar: actualizá la pantalla.' })
   const r = await sb
     .from('repo_armado')
-    .update({ estado: 'en_curso', persona: perfil.name || null, fecha: fechaAR(), creado_en: ahora, actualizado_en: ahora })
+    .update({ estado: 'en_curso', persona: perfil.name || null, fecha: fechaAR(), creado_en: ahora, actualizado_en: ahora, ...(d.menos ? { pedido: d.armado.pedido } : {}) })
     .eq('id', id)
     .eq('store', store)
     .eq('estado', PARA_PREPARAR)
