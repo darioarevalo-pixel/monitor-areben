@@ -20,7 +20,7 @@ const mezcla = [l(1, 'TOP FUSION', '3-1'), l(2, 'TOP EMBER', '4-3', 1), l(3, 'CO
 
 let host: HTMLDivElement
 function Pantalla({ pedido }: { pedido: unknown[] }) {
-  const [orden, setOrden] = useState<'grupo' | 'posicion'>('grupo')
+  const [orden, setOrden] = useState<'grupo' | 'posicion' | 'variante'>('grupo')
   return (
     <ToastProvider>
       <ArmadoLector armado={{ ...base, pedido } as never} inv={[]} allProductos={[]} campaniaEtiqueta={null} escaneo="origen" orden={orden} onOrden={setOrden} fotoDe={() => null} onSalir={() => {}} onTerminado={() => {}} />
@@ -69,8 +69,17 @@ describe('preparación › Ordenar por', () => {
     expect(document.activeElement).toBe(host.querySelector('input[name="codigo-prenda"]'))
   })
 
-  it('con un solo grupo ⛔ se elige', async () => {
+  it('🔑 por variante: del S al XL, sin títulos', async () => {
+    await montar([{ ...mezcla[0], size: 'L' }, { ...mezcla[1], size: 'M' }, mezcla[2]])
+    await act(async () => boton('Variante')!.click())
+    expect(titulos()).toEqual([])
+    expect(vids()).toEqual(['3_1', '2_1', '1_1'])
+  })
+
+  it('con un solo grupo se elige entre Posición y Variante', async () => {
     await montar([mezcla[0], mezcla[2]])
-    expect(boton('Posición')).toBeUndefined()
+    expect(boton('Grupo')).toBeUndefined()
+    expect(boton('Posición')).toBeDefined()
+    expect(boton('Variante')).toBeDefined()
   })
 })

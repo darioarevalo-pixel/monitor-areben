@@ -27,8 +27,8 @@ export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, 
   onA4: () => Promise<boolean>
   /** Cuántos productos van empaquetados y cómo se imprimen sus etiquetas; `null` si no hay ninguno. */
   etiquetas: { n: number; imprimir: () => Promise<boolean> } | null
-  /** «Ordenar por», el mismo de la preparación; `null` si no hay qué elegir (un solo grupo, o la Devolución). */
-  orden: { valor: OrdenLista; elegir: (o: OrdenLista) => void } | null
+  /** «Ordenar por», el mismo de la preparación; `null` si no hay qué elegir (la Devolución). */
+  orden: { valor: OrdenLista; conGrupo: boolean; elegir: (o: OrdenLista) => void } | null
   onCerrar: () => void
 }) {
   const [que, setQue] = useState<Que>('80')
@@ -88,7 +88,7 @@ export function ModalImprimirRepo({ titulo, devolucion, papel, onA4, etiquetas, 
             {error}
           </Notice>
         )}
-        {orden && <OrdenarPor orden={orden.valor} onOrden={orden.elegir} />}
+        {orden && <OrdenarPor orden={orden.valor} conGrupo={orden.conGrupo} onOrden={orden.elegir} />}
         {etiquetas && etiquetas.n > 0 && opcion('etiquetas', 'Etiquetas 10 × 15', `Una por producto en bolsa (${etiquetas.n}): imprimilas antes de juntar.`)}
         {opcion('80', '80 mm', 'La impresora térmica. Así se ve:')}
         {que === '80' && <VistaRollo papel={papel} />}

@@ -180,19 +180,21 @@ export function Pasos({ nombres, actual, hecho }: { nombres: string[]; actual: n
 export type Parrafo = { k: string; v: string }
 
 /**
- * «Ordenar por: Grupo | Posición» (Bruno 15-dic-2026), en la preparación y en Imprimir. ⛔ Le saca el foco al lector: el
+ * «Ordenar por: Grupo | Posición | Variante» (Bruno 15 y 30-dic-2026), en la preparación y en Imprimir. Sin `conGrupo` (la lista tiene un
+ * solo grupo) «Grupo» ⛔ se ofrece: da lo mismo que «Posición», y ésa queda marcada. ⛔ Le saca el foco al lector: el
  * próximo código que se escanea tiene que entrar igual.
  */
-export function OrdenarPor({ orden, onOrden }: { orden: OrdenLista; onOrden: (o: OrdenLista) => void }) {
+export function OrdenarPor({ orden, conGrupo, onOrden }: { orden: OrdenLista; conGrupo: boolean; onOrden: (o: OrdenLista) => void }) {
   return (
     <div onMouseDown={(e) => e.preventDefault()} style={{ display: 'flex', alignItems: 'center', gap: space[2], flexWrap: 'wrap' }}>
       <span style={{ fontSize: font.sm, color: color.mut }}>Ordenar por</span>
       <Chips
-        value={orden}
+        value={!conGrupo && orden === 'grupo' ? 'posicion' : orden}
         onChange={onOrden}
         opciones={[
-          { key: 'grupo', label: 'Grupo', title: 'Primero Pedidos y después Reposición' },
+          ...(conGrupo ? [{ key: 'grupo' as const, label: 'Grupo', title: 'Primero Pedidos y después Reposición' }] : []),
           { key: 'posicion', label: 'Posición', title: 'Una sola pasada por el depósito' },
+          { key: 'variante', label: 'Variante', title: 'Del S al XL y, dentro, por posición' },
         ]}
       />
     </div>
