@@ -5,7 +5,7 @@
  * ERP (sql/059, `compradorDeOrden` en comprador.mjs) y la orden sólo la apunta (`tn_orden.cliente_id`).
  */
 
-import { DEVUELTA, PAGADA } from '../venta/pago-tn.mjs'
+import { DEVUELTA, PAGADA, devueltoEnParte } from '../venta/pago-tn.mjs'
 
 export const TIENDAS = {
   bdi: { store: 1096065, base: 'bdi', secret: 'TN_TOKEN_BDI' },
@@ -88,7 +88,7 @@ export function estadoPedido(o, { sinPagarAPreparar = false } = {}) {
   if (e === 'DISPATCHED') return 'despachado'
   if (e === 'PACKED' || e === 'READY_FOR_PICKUP') return 'listo'
   if (e === 'IN_PREPARATION') return 'en_preparacion'
-  if (PAGADA.has(o.payment_status)) return 'a_preparar'
+  if (PAGADA.has(o.payment_status) || devueltoEnParte(o)) return 'a_preparar'
   // Sin pagar y abierto (⛔ devuelto): con el interruptor de la base prendido se prepara igual (Darío, 26-oct: opción A).
   return sinPagarAPreparar && o.status === 'open' && !DEVUELTA.has(o.payment_status) ? 'a_preparar' : 'pedido'
 }

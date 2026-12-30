@@ -5,6 +5,7 @@ import { existe, tieneColumna } from '../db.mjs'
 import { claveNumero } from './cruce.mjs'
 import { guardarComprador } from './comprador.mjs'
 import { origenRef } from './venta.mjs'
+import { aplicarSacadas } from './sacadas.mjs'
 
 const COLS = ['tienda', 'tn_id', 'numero', 'creada_en', 'actualizada_en', 'pagada_en', 'cancelada_en', 'status',
   'payment_status', 'shipping_status', 'gateway', 'medio', 'moneda', 'subtotal', 'descuento', 'envio', 'total', 'cancel_reason']
@@ -34,6 +35,7 @@ export async function leidoHastaDe(db, tienda) {
  */
 export async function guardarLote(db, tienda, filas, lineas, leidoHasta, compradores = null) {
   let pisadas = 0
+  const escritas = []
   const cols = (await tieneColumna(db, 'tn_orden', 'estado')) ? [...COLS, ...COLS_ESTADO] : [...COLS]
   // sql/061: las cuotas del pago. Sin la migración se guarda como antes.
   if (await tieneColumna(db, 'tn_orden', 'cuotas')) cols.push('cuotas')
@@ -52,6 +54,7 @@ export async function guardarLote(db, tienda, filas, lineas, leidoHasta, comprad
     )
     if (!n) continue
     pisadas++
+    escritas.push(f.tn_id)
     await db.run('delete from tn_orden_linea where tienda = $1 and tn_id = $2', [tienda, f.tn_id])
     for (const l of lineas.filter((x) => x.tn_id === f.tn_id)) {
       await db.run(
@@ -61,6 +64,8 @@ export async function guardarLote(db, tienda, filas, lineas, leidoHasta, comprad
     }
     if (conComprador && compradores.get(f.tn_id)) await ligarComprador(db, tienda, f.tn_id, compradores.get(f.tn_id))
   }
+  // Lo que ya salió en Areben Gestión y TN sigue mandando (un pedido devuelto en parte ⛔ se edita allá).
+  await aplicarSacadas(db.q, tienda, escritas)
   if (leidoHasta) {
     await db.run(
       `insert into tn_lectura (tienda, leido_hasta, leida_en, ordenes) values ($1, $2, now(), $3)

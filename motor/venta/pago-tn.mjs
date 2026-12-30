@@ -22,6 +22,11 @@ export const DEVUELTA = new Set(['refunded', 'voided', 'partially_refunded'])
  * ni el producto. ⛔ Cambia el resto de `DEVUELTA` (reserva, Para desarmar, Logística): eso es el punto 4, sin decidir.
  */
 export const ANULA_VENTA = new Set(['refunded', 'voided'])
+/**
+ * 🔑 DEVUELTO EN PARTE (Bruno 29-dic, Zattia #7914): el pedido SIGUE — reserva, Logística lo ve pagado y se entrega. Sólo lo devuelto
+ * ENTERO o anulado (`ANULA_VENTA`) lo da por caído. ⛔ Es «sin pagar» (⛔ se cobra de nuevo) ni hace nacer una venta.
+ */
+export const devueltoEnParte = (o) => o.payment_status === 'partially_refunded'
 
 /** ¿Es venta para el motor? La condición de `planVentasTN` (un pedido pagado sin `pagada_en` ⛔ es venta todavía). */
 export const esVentaTN = (o) => PAGADA.has(o.payment_status) && !!o.pagada_en
@@ -60,7 +65,8 @@ export const LOGISTICA_ARMADO = new Set(['ready', 'dispatched'])
  */
 export function esReservaTN(o, { corte } = {}) {
   const post = despuesDelCorteTN(o, corte)
-  if (o.status !== 'open' || DEVUELTA.has(o.payment_status)) return false
+  // Antes del corte, devuelto en parte ya bajó el libro al pagar: ⛔ se vuelve a apartar.
+  if (o.status !== 'open' || (post ? ANULA_VENTA : DEVUELTA).has(o.payment_status)) return false
   return post ? !salioDelEstanteTN(o) : !esVentaTN(o)
 }
 
@@ -68,7 +74,7 @@ export function esReservaTN(o, { corte } = {}) {
  * «PARA DESARMAR»: después del corte, ABIERTO, con el pago anulado o devuelto y ARMADO. La funda está en una bolsa y ⛔ en el
  * estante: queda apartada hasta que se desarme (Logística, o TN vuelve a sin armar) o se cancele.
  */
-export const esParaDesarmarTN = (o, { corte } = {}) => despuesDelCorteTN(o, corte) && o.status === 'open' && DEVUELTA.has(o.payment_status) && ARMADO.has(envio(o))
+export const esParaDesarmarTN = (o, { corte } = {}) => despuesDelCorteTN(o, corte) && o.status === 'open' && ANULA_VENTA.has(o.payment_status) && ARMADO.has(envio(o))
 
 /**
  * ¿La funda tiene que estar FUERA del estante (en el libro)? Después del corte, salió del estante y ⛔ se desarmó ni volvió
