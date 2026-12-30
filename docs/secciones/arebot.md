@@ -1,6 +1,9 @@
-# Arebot — ficha
+# JulIA — ficha (en el código, `arebot`)
 
-⛔ Es una sección: es el botón con la cara de robot, arriba del «!» de reportar, en todas las pantallas. El equipo pregunta
+🔑 El equipo la ve como **JulIA** (Bruno, 30-dic: un nombre de persona que termine en «ia»). Nació como Arebot y así quedaron los archivos,
+las clases y `veArebot`: ⛔ se renombran por prolijidad.
+
+⛔ Es una sección: es el botón con la cara de JulIA, arriba del «!» de reportar, en todas las pantallas. El equipo pregunta
 cómo se hace algo y contesta la IA **sólo con los manuales publicados** (Bruno, 28 al 30-dic-2026).
 
 ## Dónde vive
@@ -19,7 +22,7 @@ deploy siguiente. Sacarla y volver a deployar lo apaga. Si aun así falta algo, 
   pantalla y el servidor: quien tiene función y ve Manuales. Logística entra sin función ⇒ ⛔ lo ve.
 - Lo que no sabe queda en una lista **para Bruno**, sin aviso por cada pregunta, y «que respuestas incorrectas o respuestas no deseadas se vayan mejorando».
 - IA barata: Haiku 5.5. Una veinte veces más cara «no vale la pena».
-- Un personaje con nombre y diseño propio; la pregunta es «¿Fue útil?».
+- Un personaje con nombre y diseño propio, «media mujer»; la pregunta es «¿Fue útil?».
 
 ## Reglas que el código no dice
 

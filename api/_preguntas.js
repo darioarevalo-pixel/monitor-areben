@@ -136,7 +136,7 @@ export default async function handler(req, res) {
   const perfil = await exigirUsuario(req, res);
   if (!perfil) return;
   const admin = esAdmin(perfil);
-  if (!veArebot(perfil)) return res.status(403).json({ error: 'Tu usuario no tiene acceso a Arebot.' });
+  if (!veArebot(perfil)) return res.status(403).json({ error: 'Tu usuario no tiene acceso a JulIA.' });
   const yo = perfil.name || null;
   if (!yo) return res.status(400).json({ error: 'La sesión no tiene nombre; volvé a entrar.' });
 

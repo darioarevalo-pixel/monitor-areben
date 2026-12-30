@@ -120,6 +120,13 @@
   /* Arebot, el personaje del bot de consultas (Bruno, 30-dic-2026): los ojos encendidos, el buzo y el fondo de su panel. */
   --mo-arebot-luz: #7ee7f7;
   --mo-arebot-buzo: #6d5cf0;
+  --mo-arebot-fondo: #dcd8ff;
+  --mo-arebot-pelo: #5b2f24;
+  --mo-arebot-piel: #f7cdb0;
+  --mo-arebot-sombra: #eab391;
+  --mo-arebot-ojo: #33211f;
+  --mo-arebot-boca: #b8443f;
+  --mo-arebot-rubor: #ff7f9f;
   --mo-arebot-claro: #6257ee;
   --mo-arebot-hondo: #2e2589;
   /* Mayorista (CRM): mismo criterio, es una etiqueta de identidad y tiene que
