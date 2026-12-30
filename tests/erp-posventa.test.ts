@@ -279,3 +279,49 @@ describe('«Ver mensaje» (21-dic, pedido de Micaela Resolani: «los mensajes se
     expect(mensajeGuardado({ marca: 'bdi', estado: 'resuelta', respuesta: 'local' })).toBeNull()
   })
 })
+
+// La plata a devolver de «Cambiar producto» (Bruno 30-dic, venta 33867: «no lo veo en posventa … si queda pendiente la devolucion»).
+import { filaDeDiferencia } from '@/lib/erp/posventa.core.js'
+describe('la plata a devolver de un «Cambiar producto»', () => {
+  const d = { venta_id: 'v1', marca: 'zattia', venta_numero: 33867, pedido: '7914', cliente: 'Ana', monto: 14390, cambio_en: '2026-12-30T01:25:42Z', pide_plata_en: null as string | null, motivo: 'Sin stock', usuario: 'X', sale: ['SHORT KAOS · 36'], venta_cuando: null }
+  it('está en «Para revisar» como «Pendiente de devolución de dinero», con el monto, y abre la venta', () => {
+    const f = filaDeDiferencia(d)
+    expect(estadoDe(f, AHORA)).toEqual({ clave: 'devolver', texto: 'Pendiente de devolución de dinero' })
+    expect(enPestania(f, 'revisar', AHORA)).toBe(true)
+    expect(f).toMatchObject({ tipo: 'cambio', pedido: '7914', producto: 'SHORT KAOS · 36', motivo: 'Sin stock · $ 14.390', monto: 14390, responsable: null, abrir: { a: 'venta', id: 'v1', numero: 33867 } })
+  })
+  it('elegida la plata, es de Administración', () => expect(filaDeDiferencia({ ...d, pide_plata_en: '2026-12-30T10:00:00Z' }).responsable).toBe('administracion'))
+  it('el servidor la trae de la base de la marca; sin la vista (sql/105), ⛔ se cae', async () => {
+    for (const hay of [true, false]) {
+      const vistas: string[] = []
+      const pg = { query: async (sql: string) => {
+        if (sql.includes("to_regclass('venta_diferencia_vigente')")) return { rows: [{ hay }] }
+        if (sql.includes('from venta_diferencia_vigente')) { vistas.push(sql); return { rows: [d] } }
+        if (sql.includes('to_regclass')) return { rows: [{ hay: false }] }
+        if (sql.includes('from venta v left join cliente')) return { rows: [{ id: 'v1', numero: 33867, pedido: '7914', cliente: 'Ana', ocurrida_en: '2026-12-28T13:50:01Z' }] }
+        return { rows: [] }
+      } }
+      const conMotor = async (_m: string, etiqueta: string, fn: (pg: unknown) => unknown) => (etiqueta === 'Posventa · lista' ? { incidencias: [] } : fn(pg))
+      const r = await datosPosventa({ marca: 'zattia' }, { conMotor, noEncontrados: async () => [], reclamos: async () => [] }) as { incidencias: { id: string }[]; faltan: string[] }
+      expect(r.faltan).toEqual([])
+      expect(r.incidencias.map((i) => i.id)).toEqual(hay ? ['cambio_producto:v1'] : [])
+      expect(vistas).toHaveLength(hay ? 1 : 0)
+    }
+  })
+  it('devuelta o dejada a favor, pasa a «Cerradas» diciendo cómo terminó', async () => {
+    const c = { id: 'x1', venta_id: 'v1', marca: 'zattia', que: 'devolucion', monto: 14390, monto_lista: null as number | null, cerrado_en: '2026-12-30T15:00:00Z', cambio_en: d.cambio_en, motivo: 'Sin stock', usuario: 'X', sale: d.sale }
+    const pg = { query: async (sql: string) => {
+      if (sql.includes("to_regclass('venta_diferencia')")) return { rows: [{ hay: true }] }
+      if (sql.includes('from venta_diferencia x')) return { rows: [c, { ...c, id: 'x2', que: 'saldo', monto: 13000, monto_lista: 14390, cerrado_en: '2026-12-29T15:00:00Z' }] }
+      if (sql.includes('to_regclass')) return { rows: [{ hay: false }] }
+      if (sql.includes('from venta v left join cliente')) return { rows: [{ id: 'v1', numero: 33867, pedido: '7914', cliente: 'Ana', ocurrida_en: '2026-12-28T13:50:01Z' }] }
+      return { rows: [] }
+    } }
+    const { datosPosventaCerradas } = await import('../api/_erp-posventa.js')
+    const r = await datosPosventaCerradas({ marca: 'zattia' }, { conMotor: async (_m: string, _e: string, fn: (pg: unknown) => unknown) => fn(pg), reclamosCerrados: async () => [] }) as { cerradas: Parameters<typeof estadoDe>[0][]; faltan: string[] }
+    expect(r.faltan).toEqual([])
+    expect(r.cerradas.map((i) => estadoDe(i, AHORA).texto)).toEqual(['Devolución completada · $ 14.390', 'Saldo a favor · $ 14.390'])
+    expect(r.cerradas.every((i) => enPestania(i, 'cerradas', AHORA) && !enPestania(i, 'revisar', AHORA))).toBe(true)
+    expect(r.cerradas[0]).toMatchObject({ estado: 'cerrada', pedido: '7914', producto: 'SHORT KAOS · 36', abrir: { a: 'venta', id: 'v1', numero: 33867 } })
+  })
+})

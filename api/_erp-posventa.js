@@ -14,7 +14,7 @@
  * lectura se le pasa al motor. ⛔ Mueve stock ni plata: la que tiene productos se recibe escaneando (`api/_erp-posventa-recibir.js`).
  */
 import { createClient } from '@supabase/supabase-js'
-import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeDevolucionCerrada, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeNoEncontrado, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
+import { conLectura, cuerpoCorreo, DIAS_CERRADAS, filaDeCambioCerrado, filaDeDevolucionCerrada, filaDeDiferencia, filaDeDiferenciaCerrada, filaDeFalla, filaDeFallaCerrada, filaDeIncidenciaCerrada, filaDeNoEncontrado, filaDeReclamo, filaDeReclamoCerrado, filaDeReclamoTercero, filasDeCambio, HORAS_LECTURA, lecturaDelCorreo, pideLectura } from '../lib/erp/posventa.core.js'
 import { ESTADOS_ABIERTOS } from '../lib/reclamos/casos.core.js'
 import { enlaceAndreani } from '../motor/posventa/incidencia.core.mjs'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
@@ -75,6 +75,14 @@ const SQL_CAMBIOS_EN_CURSO = `select c.id::text, c.venta_id::text, c.marca, c.mo
     (select coalesce(jsonb_agg(jsonb_build_object('lado', l.lado, 'n', l.n, 'cantidad', l.cantidad, 'nombre', l.nombre) order by l.lado desc, l.n), '[]') from cambio_envio_linea l where l.cambio_id = c.id) as lineas
   from cambio_envio c where c.estado = 'en_curso' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)`
 
+/** La plata a devolver de un «Cambiar producto» (sql/105): lo mismo que Ventas › Pendientes, con lo que salió. */
+const SQL_DIFERENCIAS = `select d.venta_id::text, d.marca, (-d.pendiente)::float as monto, d.cambio_en, d.pide_plata_en, c.motivo, c.usuario,
+    (select coalesce(jsonb_agg(concat_ws(' · ', p.nombre, v.talle) order by l.n), '[]') from venta_correccion_renglon r join venta_linea l on l.id = r.venta_linea_id
+      left join producto p on p.id = l.product_id left join variante v on v.product_id = l.product_id and v.size_id = l.size_id where r.correccion_id = c.id and l.cantidad < 0) as sale
+  from venta_diferencia_vigente d cross join lateral (select k.id, k.motivo, k.usuario from venta_correccion k
+    where k.venta_id = d.venta_id and k.detalle->>'cambio_tn' = 'true' order by k.creada_en desc, k.id desc limit 1) c
+  where d.pendiente < -0.01 and not d.prueba and d.marca = any($1)`
+
 /** Las devoluciones de compras ya recibidas (sql/127), sólo a quien las ve (`veDevolucion`, lo dice `api/_erp.js`). */
 const devolucionesDe = async (pg, marcas, cerradas) => {
   const m = await import('../motor/venta/devolucion-compra.mjs')
@@ -92,13 +100,16 @@ async function deLaBaseErp(pg, marca, conDevolucion = false) {
   const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_EN_CURSO, [LINEAS_DE[marca]])).rows : []
   // Lo ya recibido de cada cambio (sql/133): el panel muestra sólo lo que falta.
   const recibido = await (await import('../motor/posventa/recepcion.mjs')).recepcionesDe(pg, 'cambio', cambios.map((c) => c.id))
-  const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id), ...terceros.map((r) => r.venta_id)])]
+  const hayDiferencias = (await pg.query(`select to_regclass('venta_diferencia_vigente') is not null as hay`)).rows[0].hay
+  const diferencias = hayDiferencias ? (await pg.query(SQL_DIFERENCIAS, [LINEAS_DE[marca]])).rows : []
+  const ids = [...new Set([...fallas, ...cambios, ...terceros, ...diferencias].map((x) => x.venta_id))]
   const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
   const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
   return [
     ...fallas.map((f) => filaDeFalla({ ...f, ...deVenta(f.venta_id) })),
     // La DEVOLUCIÓN trae su pedido y su clienta (Bruno 21-dic: abre la MISMA ficha de la venta).
     ...(conDevolucion ? (await devolucionesDe(pg, LINEAS_DE[marca], false)).map((d) => filaDeDevolucion({ ...d, creado_en: fecha(d.creado_en), venta_cuando: fecha(d.venta_cuando) })) : []),
+    ...diferencias.map((d) => filaDeDiferencia({ ...d, cambio_en: fecha(d.cambio_en), ...deVenta(d.venta_id) })),
     ...terceros.map((r) => filaDeReclamoTercero({ ...r, ...deVenta(r.venta_id), pedido: r.pedido ?? deVenta(r.venta_id).pedido })),
     ...cambios.flatMap(({ j, lineas, ...c }) => filasDeCambio({ ...c, ...deVenta(c.venta_id), numero: j.numero ?? null, en_local_en: j.en_local_en ?? null, seguimiento: j.seguimiento ?? null, seguimiento_vuelta: j.seguimiento_vuelta ?? null,
       redespacho_motivo: j.detalle?.redespacho?.motivo ?? null, salio_en: j.salio_en ?? null, preparado_en: j.preparado_en ?? null, vuelta_desde: j.vuelta_desde ?? null, recibido_en: j.recibido_en ?? null, no_volvio_en: j.no_volvio_en ?? null,
@@ -117,6 +128,14 @@ const SQL_CAMBIOS_CERRADOS = `select c.id::text, c.venta_id::text, c.marca, c.mo
   from cambio_envio c where c.estado = 'cerrado' and not coalesce((to_jsonb(c)->>'prueba')::boolean, false) and c.marca = any($1)
     and c.actualizado_en >= now() - make_interval(days => $2::int) order by c.actualizado_en desc limit 300`
 
+/** La plata de un «Cambiar producto» ya devuelta o dejada a favor (sql/105), con el cambio que la originó (el último ANTES del cierre). */
+const SQL_DIFERENCIAS_CERRADAS = `select x.id::text, x.venta_id::text, x.marca, x.que, x.monto::float, x.monto_lista::float, x.en as cerrado_en, c.creada_en as cambio_en, c.motivo, c.usuario,
+    (select coalesce(jsonb_agg(concat_ws(' · ', p.nombre, v.talle) order by l.n), '[]') from venta_correccion_renglon r join venta_linea l on l.id = r.venta_linea_id
+      left join producto p on p.id = l.product_id left join variante v on v.product_id = l.product_id and v.size_id = l.size_id where r.correccion_id = c.id and l.cantidad < 0) as sale
+  from venta_diferencia x cross join lateral (select k.id, k.creada_en, k.motivo, k.usuario from venta_correccion k
+    where k.venta_id = x.venta_id and k.detalle->>'cambio_tn' = 'true' and k.creada_en <= x.en order by k.creada_en desc, k.id desc limit 1) c
+  where x.que in ('devolucion', 'saldo') and not x.prueba and x.marca = any($1) and x.en >= now() - make_interval(days => $2::int) order by x.en desc limit 300`
+
 async function cerradasDeLaBaseErp(pg, marca, conDevolucion = false) {
   const { hayFallaEnvio, fallasCerradas } = await import('../motor/venta/falla-envio.mjs')
   const { hayIncidencias } = await import('../motor/posventa/incidencia.mjs')
@@ -125,10 +144,13 @@ async function cerradasDeLaBaseErp(pg, marca, conDevolucion = false) {
   const incidencias = (await hayIncidencias(pg)) ? (await pg.query(SQL_INCIDENCIAS_CERRADAS, [marcas, DIAS_CERRADAS])).rows : []
   const hayCambios = (await pg.query(`select to_regclass('cambio_envio') is not null as hay`)).rows[0].hay
   const cambios = hayCambios ? (await pg.query(SQL_CAMBIOS_CERRADOS, [marcas, DIAS_CERRADAS])).rows : []
-  const ids = [...new Set([...fallas.map((f) => f.venta_id), ...cambios.map((c) => c.venta_id)])]
+  const hayDiferencias = (await pg.query(`select to_regclass('venta_diferencia') is not null as hay`)).rows[0].hay
+  const diferencias = hayDiferencias ? (await pg.query(SQL_DIFERENCIAS_CERRADAS, [marcas, DIAS_CERRADAS])).rows : []
+  const ids = [...new Set([...fallas, ...cambios, ...diferencias].map((x) => x.venta_id))]
   const ventas = new Map(ids.length ? (await pg.query(SQL_DE_VENTAS, [ids])).rows.map((v) => [v.id, v]) : [])
   const deVenta = (id) => { const v = ventas.get(id); return { pedido: v?.pedido ?? null, cliente: v?.cliente ?? null, venta_numero: v?.numero ?? null, venta_cuando: v?.ocurrida_en ? new Date(v.ocurrida_en).toISOString() : null } }
   return [
+    ...diferencias.map((d) => filaDeDiferenciaCerrada({ ...d, ...deVenta(d.venta_id), cambio_en: fecha(d.cambio_en), cerrado_en: fecha(d.cerrado_en) })),
     ...incidencias.map((i) => filaDeIncidenciaCerrada({ ...i, creado_en: new Date(i.creado_en).toISOString(), cerrado_en: i.cerrado_en ? new Date(i.cerrado_en).toISOString() : null })),
     ...fallas.map((f) => filaDeFallaCerrada({ ...f, ...deVenta(f.venta_id), actualizado_en: f.actualizado_en ? new Date(f.actualizado_en).toISOString() : null })),
     ...(conDevolucion ? (await devolucionesDe(pg, marcas, true)).map((d) => filaDeDevolucionCerrada({ ...d, creado_en: fecha(d.creado_en), actualizado_en: fecha(d.actualizado_en), venta_cuando: fecha(d.venta_cuando) })) : []),

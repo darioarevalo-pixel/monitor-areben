@@ -18,15 +18,16 @@ import { RecibirEscaneando } from './RecibirEscaneando'
 import { ProductosARecibir } from './ProductosARecibir'
 import { accionPosventa, leerCodigoCorreo, leerPosventa, leerPosventaCerradas, type OrigenRecibir, type AbrirPosventa, type Incidencia, type LecturaCorreo, type MarcaErp } from '@/lib/erp/cliente'
 import { CIERRE_TEXTO, PESTANIAS, RESPONSABLE_TEXTO, TIPO_TEXTO, TRANSPORTE_TEXTO, enPestania, estadoDe, filaDeIncidenciaCerrada, porPedido } from '@/lib/erp/posventa.core.js'
+import { plata } from '@/lib/erp/ventas-lista.core.js'
 import { PENDIENTE_DEVOLUCION } from '@/motor/venta/falla-envio.core.mjs'
 import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorreo, enlaceAndreani, frenoCodigo } from '@/motor/posventa/incidencia.core.mjs'
 
 type Envio = Exclude<Incidencia['envio'], 'revisar'>
 /** Las filas de otras pantallas (parte 2): de dónde vienen y el botón que las abre allá. ⛔ Se cierran acá. */
-const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho', devolucion: 'Devolución', no_encontrado: 'Preparación' }
+const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho', devolucion: 'Devolución', no_encontrado: 'Preparación', cambio_producto: 'Cambiar producto' }
 /** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla o el estado ya la dicen (A recibir decía «A recibir» dos veces). */
-const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) && estadoDe(i).clave !== 'en-curso' ? i.etapa : null].filter(Boolean).join(' · ')
-const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? i.boton ?? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' || i.origen === 'no_encontrado' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
+const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) && i.etapa !== PENDIENTE_DEVOLUCION && estadoDe(i).clave !== 'en-curso' ? i.etapa : null].filter(Boolean).join(' · ')
+const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? i.boton ?? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' || i.origen === 'no_encontrado' || i.origen === 'cambio_producto' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
 const PATH: Record<string, string> = {
@@ -241,7 +242,7 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
         {i.origen && <div style={{ fontSize: 12, color: color.mut, marginTop: 2 }}>{vieneDe(i)}</div>}</div>
       <div style={{ minWidth: 0 }}>
         {i.transporte ? <><div style={{ fontSize: 12.5, fontWeight: 600, color: color.ink2 }}>{TRANSPORTE_TEXTO[i.transporte]}</div>
-          <div style={mono}>{i.codigo || '—'}</div></> : <div style={{ fontSize: 13, color: color.mut }}>—</div>}
+          <div style={mono}>{i.codigo || '—'}</div></> : i.monto ? <div style={{ fontSize: 15, fontWeight: 700, color: color.ink }}>{plata(i.monto)}</div> : <div style={{ fontSize: 13, color: color.mut }}>—</div>}
         {i.transporte && <Pista clave={e.texto ? e.clave : "sin-datos"} />}
       </div>
       <div onClick={(ev) => { if (i.andreani) ev.stopPropagation() }}>
