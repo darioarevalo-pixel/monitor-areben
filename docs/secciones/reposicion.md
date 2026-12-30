@@ -103,6 +103,24 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   nota «Se encontró en la preparación del …»); con un ajuste de stock ya se cerraba. «Más veces no encontradas» recibe las
   vivas (`masNoEncontradas(…, vivas)`).
 
+## Pedir: lo que el Local pide a mano (Bruno, 30-dic-2026)
+
+Pestaña **Pedir**, SÓLO del Local (`pideDelLocal`; ⛔ Depósito, ⛔ Administración, ⛔ un admin) y por ahora sólo de Zattia. Productos e insumos para la próxima
+reposición. `components/reposicion/PedirLocal.tsx` · reglas puras en `lib/reposicion/pide-local.core.js` (pantalla y servidor) · `api/_repo-pide-local.js` ·
+tabla `repo_pide_local` y columna `repo_armado.insumos` (`sql/migrate-repo-pide-local.sql`, sólo la base de Zattia).
+- Motivo OBLIGATORIO en productos («Tienda Nube» pide el N° de orden), opcional en insumos. La misma orden ⛔ se repite; para OTRA orden van los dos.
+  Se puede pedir sin stock: espera y sale solo cuando entra.
+- 🔑 **«Para preparar» ⛔ se guarda**: es un pendiente con `armado_id`. Cómo terminó se LEE del armado (`asentar` + `comoQuedo`) cada vez que alguien mira.
+  La transferencia ⛔ sabe de esto. Reemplazado o descartado ⇒ vuelve a pendiente. Un armado que ⛔ existe se suelta a los 2 min.
+- 🔑 Al enviar se atan los que la lista lleva, **también los que ya salían** para esa orden (`losQueVan`): sin eso quedaban pendientes y se mandaban de
+  nuevo al otro día. Se ata ANTES de tocar la lista anterior: si falla, aquélla sigue en pie.
+- «No encontrada» ⇒ «No encontrado», se cierra y se puede volver a pedir. «Pendiente», o lo que ⛔ salió ⇒ va en la próxima. Salió una parte ⇒ queda el resto.
+- Lo saca el Local o Administración, sólo mientras ⛔ se envió. Lo que saca Administración el Local lo ve («Sacado por Administración»); lo cerrado se ve 7 días.
+- **Insumos**: salen del catálogo de la sección Insumos (base de BDI: los activos sin marca o de Zattia); uno que ⛔ está se escribe. ⛔ Tienen código: el
+  Depósito los marca a mano en la preparación. Sin marcar ⇒ quedan pendientes. ⛔ Descuenta el stock del insumo (Bruno 30-dic). Van sólo con
+  una lista que lleve productos.
+- Tests: `reposicion-pide-local`, `repo-pide-local-handler` y, contra un Postgres local, `scripts/pide-local-prueba-pg.mjs`.
+
 ## Mayorista de Stunned: lo que el Local manda al Depósito (Bruno, 28-dic-2026)
 
 El pedido mayorista se prepara en el Depósito. Lo que está en el Local va por acá, en una bolsa con el número («M-0001»). `lib/reposicion/mayorista-local.core.js`.

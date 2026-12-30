@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSesion } from '@/components/SesionProvider'
-import { puedeVer, soloParaPreparar } from '@/lib/permisos'
+import { pideDelLocal, puedeVer, soloParaPreparar } from '@/lib/permisos'
 import { leerNoEncontrados } from '@/lib/alertas/cliente'
 import { useTnPromo } from '@/components/productos/useTnImages'
 import { useRecargarDatos } from '@/components/productos/BotonRecargar'
@@ -47,6 +47,8 @@ import { useReposicion } from './useReposicion'
 import { ArmadoLector } from './ArmadoLector'
 import { HistorialArmados } from './HistorialArmados'
 import { ParaPreparar, useParaPreparar } from './ParaPreparar'
+import { PedirLocal, prodDePedido, TextoMotivo, usePideLocal } from './PedirLocal'
+import { losQueVan, repartir, sacarDelLocal, sumarLoDelLocal } from '@/lib/reposicion/pideLocal'
 import { ConfigRepo } from './ConfigRepo'
 import { ModalImprimirRepo } from './ModalImprimirRepo'
 import { BuscadorFundas, useExhibicionRepo } from './GrupoExhibicion'
@@ -60,7 +62,7 @@ import { codigoPedido } from '@/lib/erp/mayorista.core.js'
 import { cambiarCantidades, transferidoDe } from '@/lib/reposicion/armado.core.js'
 import { Button, EmptyState, Esqueleto, Icono, Modal, Notice, SelectorLinea, TBody, THead, TableWrap, Td, Th, Tr, color, font, space, useConfirmar, useToast } from '@/components/ui'
 
-type Pestana = Sentido | 'preparar' | 'historial'
+type Pestana = Sentido | 'preparar' | 'pedir' | 'historial'
 
 const SIN_PEDIDOS: PedidosSinArmar = { prendas: [], noLeidas: 0 }
 const VACIO: Record<Sentido, Record<string, number>> = { llevar: {}, devolver: {} }
@@ -88,6 +90,11 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     if (pedida) window.sessionStorage.removeItem('repo-linea')
     return pedida === 'stunned' ? 'stunned' : 'zattia'
   })
+  const [vuelta, setVuelta] = useState(0)
+  // «Pedir» es SÓLO del Local, y por ahora sólo de Zattia (Bruno 30-dic-2026).
+  const puedePedir = linea === 'zattia' && pideDelLocal(perfil, 'zattia')
+  /** Lo que pidió el Local a mano. */
+  const delLocal = usePideLocal(linea, linea === 'zattia' && (!solo || puedePedir), vuelta)
   // Zattia · Stunned · BDI en un solo selector de la barra (12-dic-2026), sólo con las marcas que la cuenta ve.
   const lineasBarra = (['zattia', 'stunned', 'bdi'] as const).filter((l) => !!perfil && puedeVer(perfil, l === 'bdi' ? 'bdi' : 'zattia', 'reposicion'))
   const elegirLinea = (l: string) => {
@@ -201,7 +208,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     if (t) window.sessionStorage.removeItem('repo-tab')
     return t === 'devolver' || t === 'preparar' || t === 'historial' ? t : 'llevar'
   })
-  const tab: Pestana = solo ? 'preparar' : tabElegida
+  const tab: Pestana = solo ? (tabElegida === 'pedir' && puedePedir ? 'pedir' : 'preparar') : tabElegida
   const sentido: Sentido = tab === 'devolver' ? 'devolver' : 'llevar'
   // Lo cambiado a mano sin la preparación abierta; abierta, manda la preparación (Darío, 17-oct-2026).
   const [corregidas, setCorregidas] = useState<Record<Sentido, Record<string, number>>>(VACIO)
@@ -293,7 +300,11 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
       ),
     )
   const pedidoLlevar = (enPedidosAhora: Record<string, number>, numerosAhora: Record<string, NroPedido[]>) => [...pedidoDesde(llevar, cantLlevar, true, enPedidosAhora, manualSinArmado, numerosAhora), ...enRecorridoDePared(exhib.lineas)]
-  const pedidoActual = (s: Sentido): LineaPedido[] => abierto(s)?.pedido ?? (s === 'llevar' ? pedidoLlevar(enPedidos, numeros) : pedidoDev())
+  // Lo que pidió el Local (Bruno 30-dic-2026): se suma a la lista calculada. La misma orden ⛔ se repite; otra orden, se mandan los dos.
+  const calculado = pedidoLlevar(enPedidos, numeros)
+  const repartoLocal = repartir(delLocal.pedidos, calculado, (vid) => filaDe.get(vid)?.it.deposito ?? 0, numeros)
+  const conLoDelLocal = (p: LineaPedido[], nros: Record<string, NroPedido[]>) => sumarLoDelLocal(p, delLocal.pedidos, repartir(delLocal.pedidos, p, (vid) => filaDe.get(vid)?.it.deposito ?? 0, nros), (vid, n) => (filaDe.get(vid) ? lineaNueva('llevar', filaDe.get(vid)!, n, true) : undefined))
+  const pedidoActual = (s: Sentido): LineaPedido[] => abierto(s)?.pedido ?? (s === 'llevar' ? conLoDelLocal(calculado, numeros) : pedidoDev())
 
   // La info de Tienda Nube de la devolución: alta y precio promocional (Darío, 19-oct-2026).
   const infoTn = (g: { pid: string; name: string; sku?: string }) => {
@@ -352,7 +363,6 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linea])
   // «Para preparar»: los pedidos de las bases que la cuenta ve.
-  const [vuelta, setVuelta] = useState(0)
   const storesVistas = [...new Set(lineasBarra.map(storeDeLinea))]
   const pp = useParaPreparar(storesVistas.length ? storesVistas : [bdi ? 'bdi' : 'zattia'], vuelta)
   const [ocupado, setOcupado] = useState<string | null>(null)
@@ -459,7 +469,9 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         if (aviso && !(await confirmar({ titulo: 'Pedidos web sin leer', tono: 'warning', ok: 'Enviar igual', mensaje: aviso }))) return
       }
     }
-    const pedido = s === 'llevar' ? pedidoLlevar(enPedidosAhora, numerosAhora) : pedidoDev()
+    const base = s === 'llevar' ? pedidoLlevar(enPedidosAhora, numerosAhora) : pedidoDev()
+    const pedido = s === 'llevar' ? conLoDelLocal(base, numerosAhora) : base
+    const van = s === 'llevar' ? losQueVan(delLocal.pedidos, repartir(delLocal.pedidos, base, (vid) => filaDe.get(vid)?.it.deposito ?? 0, numerosAhora), base, numerosAhora) : []
     if (!pedido.length) return toast.aviso(s === 'llevar' ? 'No hay productos para reponer.' : 'No hay productos para devolver.')
     // Una lista con stock viejo pide lo que ya se movió ayer.
     if (edadMin != null && edadMin >= 360 && !(await confirmar({ titulo: `Stock desactualizado (${antiguedad})`, tono: 'warning', ok: 'Enviar igual', mensaje: 'Conviene actualizar el stock antes de enviar.' }))) return
@@ -467,7 +479,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     if (ant && !(await confirmar({ titulo: `¿Reemplazar el pedido de las ${hhmm(ant.enviado?.en ?? ant.creado_en)}?`, tono: 'brand', ok: 'Enviar de nuevo', mensaje: 'Todavía no se empezó a preparar. El nuevo lo reemplaza, con la lista de ahora.' }))) return
     setAbriendo(true)
     try {
-      const d = await enviarAPreparar(linea, s, pedido)
+      const d = await enviarAPreparar(linea, s, pedido, van)
       setPedidosEnv((x) => ({ ...x, [s]: d.pedido }))
       // Lo cambiado a mano ya quedó en el pedido.
       limpiar(s)
@@ -778,7 +790,29 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     />
   ) : null
   const grupoManual: GrupoLista[] = prodsManual.length || buscando ? [{ clave: 'manual', titulo: 'Manual', prods: prodsManual, pie: buscador }] : []
-  const grupos = [...(sentido === 'llevar' ? gruposLlevar : gruposDevLista), ...grupoManual]
+  // Lo del Local va pegado a Pedidos; lo que espera stock y los insumos, al final y fuera de la cuenta de productos.
+  const vivos = sentido === 'llevar' && !armLlevar ? delLocal.pedidos.filter((p) => p.estado === 'pendiente' || p.estado === 'para_preparar') : []
+  const grupoLocal = (clave: 'local' | 'insumos' | 'sinstock', titulo: string, prods: ProdLista[]): GrupoLista[] => (prods.length ? [{ clave, titulo, prods }] : [])
+  const delCalculo = new Map(calculado.map((l) => [l.vid, l.cant]))
+  const onSacarDelLocal = async (id: string, name: string) => {
+    if (!(await confirmar({ titulo: `¿Sacar ${name}?`, tono: 'danger', ok: 'Sacar', mensaje: 'Lo pidió el Local. Lo va a ver como «Sacado por Administración».' }))) return
+    try {
+      await sacarDelLocal(linea, id)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+    await delLocal.leer()
+  }
+  const totalDe = (vid: string) => (delCalculo.get(vid) ?? 0) + vivos.reduce((s, p) => s + (p.vid === vid ? (repartoLocal[p.id]?.va ?? 0) : 0), 0)
+  // Lorena puede sacar lo que pidió el Local mientras ⛔ se envió; el Local lo ve (Bruno 30-dic-2026).
+  const conSacar = (p: (typeof vivos)[number], x: ProdLista): ProdLista => ({ ...x, sacar: p.estado === 'pendiente' && 'x' })
+  const prodLocal = (p: (typeof vivos)[number], n: number): ProdLista => conSacar(p, prodDePedido(p, n, p.tipo === 'insumo' ? null : fotoDe(p), <span style={{ display: 'inline-flex', gap: space[2], alignItems: 'center' }}><TextoMotivo p={p} />{p.tipo === 'producto' && totalDe(p.vid) > n && <Pastilla tono="br">En total {totalDe(p.vid)}</Pastilla>}</span>))
+  const gLocal = grupoLocal('local', 'Pedido del Local', vivos.filter((p) => repartoLocal[p.id]?.va).map((p) => prodLocal(p, repartoLocal[p.id].va)))
+  const gAparte = [
+    ...grupoLocal('insumos', 'Insumos', vivos.filter((p) => p.tipo === 'insumo').map((p) => prodLocal(p, p.cant))),
+    ...grupoLocal('sinstock', 'Sin stock en el Depósito', vivos.filter((p) => repartoLocal[p.id]?.espera).map((p) => conSacar(p, prodDePedido(p, repartoLocal[p.id].espera, fotoDe(p), <TextoMotivo p={p} />)))),
+  ]
+  const grupos = sentido === 'llevar' ? [...gruposLlevar.filter((g) => g.clave === 'pedidos'), ...gLocal, ...gruposLlevar.filter((g) => g.clave !== 'pedidos'), ...grupoManual] : [...gruposDevLista, ...grupoManual]
 
   const todas = grupos.flatMap((g) => g.prods.flatMap((p) => p.vars))
   const total = todas.reduce((s, v) => s + v.cant, 0)
@@ -793,11 +827,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
 
   const pendientesPreparar = (pp.pedidos ?? []).filter((x) => x.estado !== 'transferido').length
   const pestanas: { key: Pestana; label: string; badge?: number }[] = [
-    { key: 'llevar' as Pestana, label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) + exhib.lineas.length },
+    { key: 'llevar' as Pestana, label: 'Reposición', badge: armLlevar ? resumenArmado(armLlevar.pedido, {}).pedidas : llevar.reduce((s, f) => s + cantLlevar(f), 0) + exhib.lineas.length + Object.values(repartoLocal).reduce((s, r) => s + r.va, 0) },
     { key: 'devolver' as Pestana, label: 'Devolución', badge: armDev ? resumenArmado(armDev.pedido, {}).pedidas : propuestaDev.reduce((s, g) => s + g.variantes.reduce((x, v) => x + cantDev(v.f.it.vid, v.sobra), 0), 0) },
     { key: 'preparar' as Pestana, label: 'Para preparar', badge: pendientesPreparar },
+    { key: 'pedir' as Pestana, label: 'Pedir' },
     { key: 'historial' as Pestana, label: 'Historial' },
-  ].filter((t) => !solo || t.key === 'preparar')
+  ].filter((t) => (t.key === 'pedir' ? puedePedir : !solo || t.key === 'preparar'))
   const pedidoEnv = pedidosEnv[sentido]
   const botonEnviar = a ? 'En preparación' : pedidoEnv ? 'Enviar de nuevo' : 'Enviar a preparar'
   /** El botón Preparar / Recibir de un pedido: el escaneo de su línea (la config de la otra marca no está leída: va por defecto). */
@@ -860,6 +895,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
           onImprimir={(x) => setImprimir({ linea: x.linea, sentido: x.sentido, pedido: x.pedido })}
           onResolver={onResolver}
         />
+      ) : tab === 'pedir' ? (
+        <PedirLocal key={linea} linea={linea} filas={filas} calculado={calculado} numeros={numeros} pedidos={delLocal.pedidos} insumos={delLocal.insumos} error={delLocal.error} fotoDe={fotoDe} alCambiar={delLocal.leer} />
       ) : tab === 'historial' ? (
         <HistorialArmados linea={linea} fotoDe={fotoDe} />
       ) : pedidosLeidos === undefined ? (
@@ -935,7 +972,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             </div>
           )}
 
-          {!grupos.length ? (
+          {!grupos.length && !gAparte.length ? (
             <EmptyState
               icon="🎉"
               title={sentido === 'llevar' ? 'No hay productos para reponer' : 'No hay productos para devolver'}
@@ -944,7 +981,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
             />
           ) : (
             <ListaRepo
-              grupos={grupos}
+              grupos={[...grupos, ...gAparte]}
               onCant={(vid, n) => {
                 const f = filaDe.get(vid)
                 if (!f) return
@@ -953,6 +990,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
               }}
               onBolsa={sentido === 'devolver' && !bdi ? onBolsa : undefined}
               onSacar={(pid, vid) => {
+                const suyo = vivos.find((p) => p.id === pid)
+                if (suyo) return void onSacarDelLocal(suyo.id, suyo.name)
                 const pared = lineasExhib.find((l) => l.vid === vid)
                 if (pared) return void exhib.sacar(pared.exhib.ref)
                 for (const f of manuales.filter((x) => x.it.pid === pid)) onCant(sentido, f, 0, true)

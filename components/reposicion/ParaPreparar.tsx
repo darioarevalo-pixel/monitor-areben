@@ -139,6 +139,7 @@ function Tarjeta({ a, escaneo, onPreparar, onImprimir, onResolver, cargando }: {
           {detalle} · {camino}
         </div>
         {mayorista != null && !hecho && <div style={{ fontSize: font.sm, color: color.mut2, marginTop: 2 }}>En una bolsa con el número {codigoPedido(mayorista)}</div>}
+        {!!a.insumos?.length && <div style={{ fontSize: font.md, color: color.ink2, marginTop: 4 }}><b>Insumos</b> · {a.insumos.map((i) => `${i.cant} ${i.nombre}`).join(' · ')}</div>}
         {a.enviado && (
           <div style={{ fontSize: font.sm, color: color.mut2, marginTop: 2 }}>
             Enviado {diaSiNoEsHoy(a.enviado.en)}a las {hhmm(a.enviado.en)}

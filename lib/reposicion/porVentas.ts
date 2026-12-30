@@ -515,7 +515,7 @@ export function tallesDe(filas: FilaVentas[], tipo: 'modosCat' | 'modosProd', cl
   return talles.sort((a, b) => ORDEN_TALLE.indexOf(a) - ORDEN_TALLE.indexOf(b))
 }
 
-function talleRank(size: string): number {
+export function talleRank(size: string): number {
   const m = String(size || '').toUpperCase().match(/\b(XXXL|XXL|XXS|XL|XS|S|M|L)\b/)
   return m ? ORDEN_TALLE.indexOf(m[1]) : 99
 }

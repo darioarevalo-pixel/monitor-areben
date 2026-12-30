@@ -10,11 +10,11 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { Button, color, font, space, weight } from '@/components/ui'
+import { Button, Icono, color, font, space, weight } from '@/components/ui'
 import { ChipMarca, FotoProducto, IconoMarca, type Marca } from './partes'
 
 /** Los colores de cada grupo: el borde izquierdo de su tarjeta. */
-const COLOR_GRUPO = { pedidos: '#067647', reposicion: '#4f46e5', devolucion: '#c11574', online: '#b54708', exhibicion: '#b54708', manual: '#0e7490' } as const
+const COLOR_GRUPO = { pedidos: '#067647', reposicion: '#4f46e5', devolucion: '#c11574', online: '#b54708', exhibicion: '#b54708', manual: '#0e7490', local: '#7a5af8', insumos: '#475467', sinstock: '#b54708' } as const
 export type ClaveGrupoLista = keyof typeof COLOR_GRUPO
 
 export type VarLista = {
@@ -28,6 +28,8 @@ export type VarLista = {
   min: number
   /** Pedidos: la cantidad ⛔ se cambia (Bruno 12-dic-2026). */
   fija?: boolean
+  /** Sólo se lee, sin ser de un pedido web (lo que pidió el Local). */
+  quieta?: boolean
   /** Exhibición (BDI): el lugar en la pared. `cambiar` falta con la preparación abierta: ahí lo pone el Depósito. */
   lugar?: { valor: string; mal: boolean; cambiar?: (texto: string) => void }
   marcas: { m: Marca; title: string; texto?: string }[]
@@ -47,6 +49,16 @@ export type ProdLista = {
   venta?: { k: string; v: string }
   /** Devolución: En bolsa (`true`) o Libre (`false`). `undefined` = ⛔ se elige (BDI). */
   bolsa?: boolean
+  /** Un insumo: ícono en vez de foto. */
+  insumo?: boolean
+  /** Lo propio de este renglón (Pedir: el motivo o el estado). */
+  extra?: ReactNode
+  /** Lo que se abre debajo del renglón, en vez del detalle de siempre (Pedir: el motivo). */
+  detalle?: ReactNode
+  /** Quién lo tiene abierto lo maneja la pantalla. Sin esto, cada renglón se abre solo. */
+  despliegue?: { abierto: boolean; cambiar: () => void }
+  /** Con «Sacar», aunque el grupo ⛔ sea Manual. `'x'`: el botón es una X (Pedir, Bruno 30-dic-2026). */
+  sacar?: boolean | 'x'
   vars: VarLista[]
 }
 
@@ -68,12 +80,12 @@ export function ListaRepo({ grupos, onCant, onBolsa, onSacar }: {
             <header style={{ display: 'flex', alignItems: 'baseline', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: g.prods.length ? `1px solid ${color.line}` : undefined }}>
               <b style={{ fontSize: font.lg, color: COLOR_GRUPO[g.clave] }}>{g.titulo}</b>
               <span style={{ fontSize: font.sm, color: color.mut }}>
-                {total} {total === 1 ? 'producto' : 'productos'}
+                {total} {g.prods.some((p) => p.insumo) ? (total === 1 ? 'unidad' : 'unidades') : total === 1 ? 'producto' : 'productos'}
               </span>
               {g.ayuda && <span style={{ fontSize: font.sm, color: color.mut2, marginLeft: 'auto' }}>{g.ayuda}</span>}
             </header>
             {g.prods.map((p, i) => (
-              <RenglonProducto key={`${p.pid}-${i}`} p={p} manual={g.clave === 'manual' || p.vars.some((v) => v.lugar?.cambiar)} onCant={onCant} onBolsa={onBolsa} onSacar={onSacar} />
+              <RenglonProducto key={`${p.pid}-${i}`} p={p} manual={p.sacar !== undefined ? !!p.sacar : (g.clave === 'manual' || p.vars.some((v) => v.lugar?.cambiar))} onCant={onCant} onBolsa={onBolsa} onSacar={onSacar} />
             ))}
             {g.pie}
           </section>
@@ -84,15 +96,16 @@ export function ListaRepo({ grupos, onCant, onBolsa, onSacar }: {
 }
 
 function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista; manual: boolean; onCant: (vid: string, n: number) => void; onBolsa?: (pid: string, v: boolean) => void; onSacar?: (pid: string, vid: string) => void }) {
-  const [abierto, setAbierto] = useState(false)
+  const [propio, setPropio] = useState(false)
+  const abierto = p.despliegue?.abierto ?? propio
   const total = p.vars.reduce((s, v) => s + v.cant, 0)
   return (
     <div style={{ borderTop: `1px solid ${color.bg2}` }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: space[3], padding: `${space[2]}px ${space[4]}px`, flexWrap: 'wrap' }}>
-        <FotoProducto src={p.foto} nombre={p.name} />
+        <FotoProducto src={p.foto} nombre={p.name} insumo={p.insumo} />
         <button
           type="button"
-          onClick={() => setAbierto((x) => !x)}
+          onClick={() => (p.despliegue ? p.despliegue.cambiar() : setPropio((x) => !x))}
           aria-expanded={abierto}
           style={{ height: 'auto', flex: '0 1 260px', minWidth: 180, textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: color.ink }}
         >
@@ -124,14 +137,15 @@ function RenglonProducto({ p, manual, onCant, onBolsa, onSacar }: { p: ProdLista
             ))}
           </div>
         )}
+        {p.extra}
         {manual && onSacar && (
-          <Button size="sm" variant="ghost" onClick={() => onSacar(p.pid, p.vars[0].vid)}>
-            Sacar
+          <Button size="sm" variant="ghost" onClick={() => onSacar(p.pid, p.vars[0].vid)} {...(p.sacar === 'x' ? { 'aria-label': `Sacar ${p.name}`, title: 'Sacar', style: { width: 36, height: 36, padding: 0 } } : {})}>
+            {p.sacar === 'x' ? <Icono nombre="cruz" size={16} /> : 'Sacar'}
           </Button>
         )}
         <b style={{ minWidth: 28, textAlign: 'right', fontSize: font.lg }}>{total}</b>
       </div>
-      {abierto && <DetalleProducto p={p} />}
+      {abierto && (p.detalle ?? <DetalleProducto p={p} />)}
     </div>
   )
 }
@@ -168,12 +182,12 @@ function PastillaVariante({ v, onCant }: { v: VarLista; onCant: (vid: string, n:
       style={{ display: 'inline-flex', alignItems: 'center', gap: 2, border: `1px solid ${v.fija ? color.successBorder : color.line}`, background: v.fija ? color.successBg : color.surface, borderRadius: 999, padding: '0 4px 0 10px', height: 32 }}
     >
       <span style={{ fontSize: font.sm, fontWeight: weight.semibold, color: color.ink2, marginRight: 2 }}>{v.talle}</span>
-      {!v.fija && (
+      {!v.fija && !v.quieta && (
         <button type="button" aria-label={`Uno menos de ${v.talle}`} onClick={() => set(v.cant - 1)} disabled={v.cant <= v.min} style={btn}>
           −
         </button>
       )}
-      {v.fija ? (
+      {v.fija || v.quieta ? (
         <b style={{ minWidth: 26, textAlign: 'center', padding: '0 6px' }}>{v.cant}</b>
       ) : (
         <input
@@ -188,12 +202,12 @@ function PastillaVariante({ v, onCant }: { v: VarLista; onCant: (vid: string, n:
           style={{ width: 40, height: 24, textAlign: 'center', padding: 0, fontWeight: 700, border: 0, background: 'transparent' }}
         />
       )}
-      {!v.fija && v.cant < v.max && (
+      {!v.fija && !v.quieta && v.cant < v.max && (
         <button type="button" aria-label={`Uno más de ${v.talle}`} onClick={() => set(v.cant + 1)} style={btn}>
           +
         </button>
       )}
-      {!v.fija && v.cant >= v.max && <span style={{ width: 24 }} />}
+      {!v.fija && !v.quieta && v.cant >= v.max && <span style={{ width: 24 }} />}
       {v.marcas.map((x) => (
         <IconoMarca key={x.m} m={x.m} title={x.title} texto={x.texto} />
       ))}
@@ -225,7 +239,7 @@ function DetalleProducto({ p }: { p: ProdLista }) {
             {v.motivo && (
               <div style={{ display: 'inline-block', fontSize: font.xs, color: color.ink2, background: color.bg2, borderRadius: 999, padding: '1px 8px', marginBottom: 6 }}>{v.motivo}</div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${v.celdas.length}, auto)`, gap: `0 ${space[3]}px`, fontSize: font.xs, color: color.mut2 }}>
+            {v.celdas.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: `repeat(${v.celdas.length}, auto)`, gap: `0 ${space[3]}px`, fontSize: font.xs, color: color.mut2 }}>
               {v.celdas.map((c) => (
                 <span key={c.k}>{c.k}</span>
               ))}
@@ -234,7 +248,7 @@ function DetalleProducto({ p }: { p: ProdLista }) {
                   {c.v}
                 </b>
               ))}
-            </div>
+            </div>}
           </div>
         ))}
       </div>
@@ -243,17 +257,24 @@ function DetalleProducto({ p }: { p: ProdLista }) {
 }
 
 /** El buscador del grupo Manual (el del ERP: SKU, código o palabras del nombre). */
-export function BuscadorManual({ sentido, buscar, onAgregar, onCerrar }: {
+/** Una variante encontrada. `hay: null` = un insumo: se pide por su unidad. */
+export type FilaBuscador = { vid: string; pid: string; name: string; talle: string; hay: number | null; foto: string | null; enLista: boolean; insumo?: boolean }
+
+export function BuscadorManual({ sentido, buscar, onAgregar, onCerrar, placeholder = 'Buscar producto…', cierraAlElegir = false }: {
   sentido: 'llevar' | 'devolver'
-  buscar: (q: string) => { filas: { vid: string; pid: string; name: string; talle: string; hay: number; foto: string | null; enLista: boolean }[]; cortado: boolean }
+  placeholder?: string
+  /** Pedir (Bruno 30-dic-2026): se elige con «+» y las opciones se cierran. */
+  cierraAlElegir?: boolean
+  buscar: (q: string) => { filas: FilaBuscador[]; cortado: boolean }
   onAgregar: (vid: string) => void
-  onCerrar: () => void
+  /** Sin él, el buscador está siempre abierto. */
+  onCerrar?: () => void
 }) {
   const [q, setQ] = useState('')
   const r = q.trim().length >= 2 ? buscar(q) : null
-  const porProducto = new Map<string, { name: string; foto: string | null; vars: NonNullable<typeof r>['filas'] }>()
+  const porProducto = new Map<string, { name: string; foto: string | null; insumo?: boolean; vars: NonNullable<typeof r>['filas'] }>()
   for (const f of r?.filas ?? []) {
-    const p = porProducto.get(f.pid) ?? { name: f.name, foto: f.foto, vars: [] }
+    const p = porProducto.get(f.pid) ?? { name: f.name, foto: f.foto, insumo: f.insumo, vars: [] }
     p.vars.push(f)
     porProducto.set(f.pid, p)
   }
@@ -261,10 +282,12 @@ export function BuscadorManual({ sentido, buscar, onAgregar, onCerrar }: {
   return (
     <div style={{ padding: `${space[3]}px ${space[4]}px`, borderTop: `1px solid ${color.bg2}`, display: 'flex', flexDirection: 'column', gap: space[2] }}>
       <div style={{ display: 'flex', gap: space[2] }}>
-        <input className="mo-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto…" aria-label="Buscar producto" style={{ flex: 1 }} />
-        <Button variant="ghost" onClick={onCerrar}>
-          Cerrar
-        </Button>
+        <input className="mo-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder.replace('…', '')} style={{ flex: 1 }} />
+        {onCerrar && (
+          <Button variant="ghost" onClick={onCerrar}>
+            Cerrar
+          </Button>
+        )}
       </div>
       {r && !r.filas.length && (
         <div style={{ fontSize: font.sm, color: color.mut }}>
@@ -273,16 +296,37 @@ export function BuscadorManual({ sentido, buscar, onAgregar, onCerrar }: {
       )}
       {[...porProducto].map(([pid, p]) => (
         <div key={pid} style={{ display: 'flex', gap: space[3], alignItems: 'center', flexWrap: 'wrap' }}>
-          <FotoProducto src={p.foto} nombre={p.name} size={30} />
-          <b style={{ flex: '1 1 180px', fontSize: font.base }}>{p.name}</b>
+          <FotoProducto src={p.foto} nombre={p.name} size={30} insumo={p.insumo} />
+          <span style={{ flex: '1 1 180px' }}>
+            <b style={{ fontSize: font.base }}>{p.name}</b>
+            {/* El stock en un solo renglón, ⛔ repetido al lado de cada botón (Bruno 30-dic-2026: «nubla la vista»). */}
+            {cierraAlElegir && !p.insumo && (
+              <span style={{ display: 'block', fontSize: font.xs, color: color.mut2 }}>
+                Depósito: {!p.vars.some((v) => v.hay) ? <span style={{ color: color.warningInk }}>sin stock</span> : p.vars.map((v, i) => <span key={v.vid}>{i > 0 && ' · '}{p.vars.length > 1 && `${v.talle} `}{v.hay ? v.hay : <span style={{ color: color.warningInk }}>sin stock</span>}</span>)}
+              </span>
+            )}
+          </span>
+          <span style={{ display: 'inline-flex', gap: space[cierraAlElegir ? 2 : 3], flexWrap: 'wrap' }}>
           {p.vars.map((v) => (
             <span key={v.vid} style={{ display: 'inline-flex', gap: space[1], alignItems: 'center', fontSize: font.sm, color: color.mut }}>
-              {v.talle}: {v.hay} {donde}
-              <Button size="sm" variant="outline" disabled={v.enLista} title={v.enLista ? 'Ya está en la lista' : undefined} onClick={() => onAgregar(v.vid)}>
-                Agregar
+              {!cierraAlElegir && `${v.talle}: ${v.hay} ${donde}`}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={v.enLista}
+                title={v.enLista ? 'Ya está en la lista' : undefined}
+                aria-label={cierraAlElegir ? `Agregar ${v.name} ${v.talle}` : undefined}
+                onClick={() => {
+                  onAgregar(v.vid)
+                  if (cierraAlElegir) setQ('')
+                }}
+                style={cierraAlElegir ? { height: 36, padding: '0 12px', fontSize: font.md } : undefined}
+              >
+                {cierraAlElegir ? <>{v.talle} <b style={{ fontSize: 18, marginLeft: 6 }}>+</b></> : 'Agregar'}
               </Button>
             </span>
           ))}
+          </span>
         </div>
       ))}
       {r?.cortado && <div style={{ fontSize: font.xs, color: color.mut2 }}>Hay más: sumá otra palabra.</div>}

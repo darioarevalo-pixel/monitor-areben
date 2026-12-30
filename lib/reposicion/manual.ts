@@ -33,14 +33,14 @@ export function maximoAgregar(f: Pick<FilaVentas, 'it'>, sentido: Sentido): numb
 /**
  * Las variantes que encuentra lo buscado, agrupadas por producto como en el ERP (como mucho `TOPE_PRODUCTOS` productos, cada
  * uno con todas sus variantes). Sólo las que tienen algo en el lugar de donde salen. `enLista` = lo que ya está en la lista
- * (calculado o agregado): sigue saliendo, la pantalla lo marca.
+ * (calculado o agregado): sigue saliendo, la pantalla lo marca. `conSinStock`: el Local puede pedir lo que ⛔ hay (30-dic-2026).
  */
-export function buscarParaAgregar(filas: FilaVentas[], q: string, linea: LineaZ, sentido: Sentido): { filas: FilaVentas[]; cortado: boolean } {
+export function buscarParaAgregar(filas: FilaVentas[], q: string, linea: LineaZ, sentido: Sentido, conSinStock = false): { filas: FilaVentas[]; cortado: boolean } {
   // BDI: «templado premium 16 pro max» ⇒ el producto con «templado premium», sólo el talle del modelo.
   const { producto, modelo } = linea === 'bdi' ? separarModelo(q) : { producto: q, modelo: [] as string[] }
   const pedido = pedidoDeBusqueda(producto)
   if (!pedido) return { filas: [], cortado: false }
-  const hay = filas.filter((f) => maximoAgregar(f, sentido) > 0)
+  const hay = conSinStock ? filas : filas.filter((f) => maximoAgregar(f, sentido) > 0)
   const encontradas = hay.filter((f) => esLaBuscada({ product_name: f.it.name, size_name: f.it.size, sku: f.it.sku, barcode: f.it.barcode }, pedido))
   const porProducto = new Map<string, FilaVentas[]>()
   for (const f of encontradas) porProducto.set(f.it.pid, [...(porProducto.get(f.it.pid) ?? []), f])
