@@ -290,7 +290,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   if (soloVenta) {
     // El libro y el stock de la tienda, al instante; si ⛔ contesta, lo cubre la lectura de cada 2 h.
     const rl = await alMotor({ accion: 'releer', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
-    if (rl.status !== 200) console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: ⛔ se releyó (${rl.status})`)
+    if (rl.status !== 200) console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: no se pudo releer (${rl.status})`)
     if (c.dif < -0.01) aviso = 'Ya se devolvió plata en Tienda Nube: mirá cuánto antes de devolver.'
   }
   if (sinAjuste.length) {
