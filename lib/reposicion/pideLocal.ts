@@ -5,7 +5,7 @@ import type { LineaZ } from './porVentas'
 import * as nucleo from './pide-local.core.js'
 import { storeDeLinea, type LineaPedido } from './armado'
 
-export type EstadoPideLocal = 'pendiente' | 'para_preparar' | 'preparado' | 'no_encontrado'
+export type EstadoPideLocal = 'pendiente' | 'para_preparar' | 'preparado' | 'no_encontrado' | 'sacado'
 export type PideLocal = {
   id: string
   tipo: 'producto' | 'insumo'
@@ -15,6 +15,7 @@ export type PideLocal = {
   /** Insumo: la unidad (paquete, rollo…). */
   size: string
   sku: string
+  /** Pendiente: lo que falta. Una parte pudo salir en una reposición anterior. */
   cant: number
   /** El N° de orden de Tienda Nube; `null` = otro motivo. */
   nro: number | null
@@ -31,6 +32,9 @@ export const faltaMotivo = nucleo.faltaMotivo
 export const yaSale: (p: { nro: number | null }, linea: LineaPedido | undefined, numeros?: NroPedido[]) => number = nucleo.yaSale
 export const repartir: (pedidos: PideLocal[], calculado: LineaPedido[], deposito: (vid: string) => number, numeros?: Record<string, NroPedido[]>) => Reparto = nucleo.repartir
 export const sumarLoDelLocal: (calculado: LineaPedido[], pedidos: PideLocal[], reparto: Reparto, lineaNueva: (vid: string, n: number) => LineaPedido | undefined) => LineaPedido[] = nucleo.sumarLoDelLocal
+
+export const yaPedido: (pedidos: PideLocal[], x: Pick<PideLocal, 'tipo' | 'vid' | 'name' | 'nro'>) => string | null = nucleo.yaPedido
+export const losQueVan: (pedidos: PideLocal[], reparto: Reparto, calculado: LineaPedido[], numeros?: Record<string, NroPedido[]>) => string[] = nucleo.losQueVan
 
 const API = (l: LineaZ) => `/api/datos?recurso=repo-armado&store=${storeDeLinea(l)}`
 async function leer<T>(url: string, init?: RequestInit): Promise<T> {

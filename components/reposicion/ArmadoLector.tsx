@@ -39,6 +39,7 @@ import {
   transferirArmado,
   type Armado,
   type ExhibArmado,
+  type InsumosMarcados,
   type Lectura,
   type LineaPedido,
   type MotivoFaltante,
@@ -89,7 +90,7 @@ async function imprimirEtiquetaFunda(v: VarianteEti) {
 /** El lugar y la etiqueta de cada funda para la pared, como los espera el servidor. */
 const exhibDe = (pedido: LineaPedido[]): ExhibArmado => Object.fromEntries(pedido.flatMap((l) => (l.exhib ? [[l.vid, { lugar: l.exhib.lugar, etiqueta: l.exhib.etiqueta }]] : [])))
 
-function leerLocal(id: string): { escaneos: Record<string, number>; faltantes: Record<string, MotivoFaltante>; exhib?: ExhibArmado } | null {
+function leerLocal(id: string): { escaneos: Record<string, number>; faltantes: Record<string, MotivoFaltante>; exhib?: ExhibArmado; insumos?: InsumosMarcados } | null {
   try {
     const raw = localStorage.getItem(claveLocal(id))
     return raw ? JSON.parse(raw) : null
@@ -143,6 +144,9 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   const [faltantes, setFaltantes] = useState<Record<string, MotivoFaltante>>(() => inicial?.faltantes ?? armado.faltantes ?? {})
   // BDI, las fundas para la pared: el lugar que pone el Depósito y con cuál salió la etiqueta. Manda lo de esta compu.
   const [exhib, setExhib] = useState<ExhibArmado>(() => inicial?.exhib ?? {})
+  // Los insumos que pidió el Local (30-dic-2026): ⛔ tienen código, se marcan a mano. Sin ninguno, ⛔ viaja nada.
+  const insumos = armado.insumos ?? []
+  const [marcados, setMarcados] = useState<InsumosMarcados | undefined>(() => (armado.insumos?.length ? (inicial?.insumos ?? Object.fromEntries(armado.insumos.filter((i) => i.listo).map((i) => [i.id, true]))) : undefined))
   const pedido = useMemo(() => pedidoLeido.map((l) => (l.exhib && exhib[l.vid] ? { ...l, exhib: { ...l.exhib, ...exhib[l.vid] } } : l)), [pedidoLeido, exhib])
   const [guardado, setGuardado] = useState<Guardado>('ok')
   // La última que SUMÓ: un cartel rojo no la borra, así se sigue viendo dónde iba.
@@ -229,17 +233,17 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
   // ── Guardar: en el aparato al instante, en la base cada 1,5 s ──────────────────────────────
   const pendiente = useRef(false)
   const t = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const estadoRef = useRef({ escaneos, faltantes, exhib })
+  const estadoRef = useRef({ escaneos, faltantes, exhib, insumos: marcados })
   useEffect(() => {
-    estadoRef.current = { escaneos, faltantes, exhib }
-  }, [escaneos, faltantes, exhib])
+    estadoRef.current = { escaneos, faltantes, exhib, insumos: marcados }
+  }, [escaneos, faltantes, exhib, marcados])
 
   const subir = useCallback(async () => {
     if (!pendiente.current) return
     pendiente.current = false
     setGuardado('guardando')
     try {
-      await guardarArmado(armado.linea, armado.id, estadoRef.current.escaneos, estadoRef.current.faltantes, estadoRef.current.exhib)
+      await guardarArmado(armado.linea, armado.id, estadoRef.current.escaneos, estadoRef.current.faltantes, estadoRef.current.exhib, estadoRef.current.insumos)
       setGuardado(pendiente.current ? 'guardando' : 'ok')
     } catch {
       pendiente.current = true
@@ -254,7 +258,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
       return
     }
     try {
-      localStorage.setItem(claveLocal(armado.id), JSON.stringify({ escaneos, faltantes, exhib }))
+      localStorage.setItem(claveLocal(armado.id), JSON.stringify({ escaneos, faltantes, exhib, insumos: marcados }))
     } catch {
       /* sin almacenamiento: queda la base */
     }
@@ -262,7 +266,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     setGuardado('guardando')
     if (t.current) clearTimeout(t.current)
     t.current = setTimeout(() => void subir(), 1500)
-  }, [escaneos, faltantes, exhib, armado.id, subir])
+  }, [escaneos, faltantes, exhib, marcados, armado.id, subir])
   // Al salir de la pantalla, lo que quedó sin subir se sube.
   useEffect(() => () => void subir(), [subir])
   // Si falló, reintenta solo cada 10 s.
@@ -474,6 +478,7 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
               seguir={terminar === 'seguir'}
               transferido={transferido}
               armado={{ ...armado, pedido }}
+              marcados={marcados}
               escaneos={escaneos}
               faltantes={faltantes}
               setEscaneos={setEscaneos}
@@ -639,6 +644,33 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                   </>
                 )}
               </section>
+
+              {insumos.length > 0 && (
+                <section aria-label="Insumos" style={{ background: color.surface, border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden' }}>
+                  <header style={{ display: 'flex', alignItems: 'baseline', gap: space[2], padding: `${space[3]}px ${space[4]}px`, borderBottom: `1px solid ${color.line}` }}>
+                    <b style={{ fontSize: font.lg }}>Insumos</b>
+                    <span style={{ fontSize: font.sm, color: color.mut }}>{insumos.filter((i) => marcados?.[i.id]).length} de {insumos.length} marcados</span>
+                  </header>
+                  {insumos.map((i) => (
+                    <label key={i.id} style={{ display: 'flex', alignItems: 'center', gap: space[3], padding: `${space[2]}px ${space[4]}px`, minHeight: 48, borderBottom: `1px solid ${color.bg2}`, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={!!marcados?.[i.id]}
+                        onChange={(e) => {
+                          const v = e.target.checked
+                          setMarcados((m) => ({ ...m, [i.id]: v }))
+                          // ⛔ Sacarle el foco al lector: el próximo código tiene que entrar igual.
+                          setTimeout(() => inputRef.current?.focus(), 0)
+                        }}
+                        style={{ accentColor: 'var(--mo-brand-solid)', width: 20, height: 20, margin: 0 }}
+                      />
+                      <FotoProducto src={null} nombre={i.nombre} insumo />
+                      <span style={{ flex: 1, minWidth: 0 }}><b>{i.nombre}</b> <span style={{ color: color.mut }}>· {i.unidad}</span></span>
+                      <b style={{ fontSize: font.lg }}>{i.cant}</b>
+                    </label>
+                  ))}
+                </section>
+              )}
 
               {/* Con tandas ya transferidas no se puede descartar: esos productos ya cambiaron de depósito. */}
               {yaTransferidas === 0 && (
@@ -1065,12 +1097,14 @@ function Paso({ titulo, pie, children }: { titulo: string; pie: React.ReactNode;
  * con todo contestado se transfiere. Si Areben Gestión rechaza renglones (no movió nada), se muestran y se
  * pueden sacar para transferir el resto.
  */
-function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, setEscaneos, setFaltantes, fotoDe, ubicDe, onCerrar, onTanda, onTransferido, onSinConfirmar }: {
+function Terminar({ abierto, seguir, transferido, armado, marcados, escaneos, faltantes, setEscaneos, setFaltantes, fotoDe, ubicDe, onCerrar, onTanda, onTransferido, onSinConfirmar }: {
   abierto: boolean
   /** «Transferir y continuar»: no pregunta por lo que falta y el armado sigue abierto. */
   seguir: boolean
   transferido: Record<string, number>
   armado: Armado
+  /** Los insumos marcados a mano. */
+  marcados?: InsumosMarcados
   escaneos: Record<string, number>
   faltantes: Record<string, MotivoFaltante>
   setEscaneos: React.Dispatch<React.SetStateAction<Record<string, number>>>
@@ -1095,6 +1129,7 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
   // Quedó sin confirmar: ⛔ se reintenta desde acá; en la lista se puede transferir de nuevo.
   const [sinConfirmar, setSinConfirmar] = useState(false)
   const incompletas = seguir ? [] : armado.pedido.filter((l) => (escaneos[l.vid] || 0) < l.cant)
+  const sinMarcar = (armado.insumos ?? []).filter((i) => !marcados?.[i.id])
   const sinContestar = incompletas.filter((l) => !faltantes[l.vid])
   const r = resumenArmado(armado.pedido, escaneos)
   const porTransferir = r.escaneadas - Object.values(transferido).reduce((x, n) => x + n, 0)
@@ -1105,7 +1140,7 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
     setError(null)
     setRechazados([])
     try {
-      const d = await transferirArmado(armado.linea, armado.id, esc, fal, seguir, exhibDe(armado.pedido))
+      const d = await transferirArmado(armado.linea, armado.id, esc, fal, seguir, exhibDe(armado.pedido), marcados)
       if (seguir) onTanda(d.transfer, !!d.tanda)
       else setHecho(d.transfer ?? {})
     } catch (e) {
@@ -1219,6 +1254,12 @@ function Terminar({ abierto, seguir, transferido, armado, escaneos, faltantes, s
           </>
         )}
       </p>
+
+      {!seguir && sinMarcar.length > 0 && (
+        <p style={{ fontSize: font.md, margin: `${space[2]}px 0` }}>
+          <b>Insumos sin marcar</b>: {sinMarcar.map((i) => `${i.cant} ${i.nombre}`).join(' · ')}. Quedan pendientes.
+        </p>
+      )}
 
       {incompletas.length > 0 && (
         <>

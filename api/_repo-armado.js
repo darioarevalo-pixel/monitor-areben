@@ -4,8 +4,11 @@
 //   GET  ?recurso=repo-armado&store=zattia&action=historial&linea=zattia&limit=60   → los últimos armados, del más nuevo
 //   GET  ?recurso=repo-armado&store=zattia&action=para-preparar                      → los pedidos de las líneas de la base (12-dic-2026)
 //   GET  ?recurso=repo-armado&store=bdi&action=exhibicion                             → las fundas que Exhibición mandó a preparar
+//   GET  ?recurso=repo-armado&store=zattia&action=pide-local&linea=zattia              → lo que pidió el Local y los insumos que puede pedir
 //   POST ?recurso=repo-armado  { action: 'abrir'|'guardar'|'cantidades'|'de-mas'|'cancelar'|'transferir'|'resolver', store, … }
 //        'enviar' { id, linea, sentido, pedido }: Administración manda la lista a preparar (reemplaza al que no se empezó)
+//                 `delLocal`: los ids de lo pedido por el Local que va con esa lista
+//        'pide-local-pedir' { renglones }: SÓLO el Local · 'pide-local-sacar' { id }: el Local o Administración (`_repo-pide-local.js`)
 //        'exhibicion-sacar' { cambio }: BDI, la funda pedida para la pared vuelve a Pendientes de Exhibición
 //        'preparar' { id }: quien prepara toma el pedido y empieza la preparación (la misma fila pasa a `en_curso`)
 //        'de-mas' { id, prenda, persona, pin }: suma una prenda que sobra o no estaba pedida con el PIN de la encargada (Bruno 30-nov)
@@ -26,7 +29,7 @@
 //   fila queda en `revisar` y la pantalla dice que hay que mirarla en GN antes de tocar nada.
 import { createClient } from '@supabase/supabase-js'
 import { exigirUsuario } from './_auth.js'
-import { puedeVerAlguna, soloParaPreparar } from '../lib/permisos.core.js'
+import { pideDelLocal, puedeVerAlguna, soloParaPreparar } from '../lib/permisos.core.js'
 import { documentarTanda, transferirEnErp, transferenciaEnErp } from './_repo-documento.js'
 import { leerPedidosWeb } from './_caja.js'
 import { recibirDe } from '../lib/erp/transferencia-doc.core.js'
@@ -38,6 +41,8 @@ import { fueraDelEstante } from './_pedidos-fuera.js'
 import { marcarLlegados } from './_erp-retiro-local.js'
 import { listaAlDia, llevadoAntes } from './_repo-al-dia.js'
 import { enReposicion, sacarDeReposicion, soltarPreparadas, tomarPreparadas } from './_exhibicion-preparar.js'
+import { atar, leerPedidos, pedir, sacar, SIN_TABLA } from './_repo-pide-local.js'
+import { conInsumos } from '../lib/reposicion/pide-local.core.js'
 import { avisarAlLocal, leerDelLocal } from './_mayorista-local.js'
 import { frenoDeEnvio, LINEA_MAYORISTA, paraPrepararMayorista } from '../lib/reposicion/mayorista-local.core.js'
 import { codigoPedido } from '../lib/erp/mayorista.core.js'
@@ -125,6 +130,9 @@ async function prendasDeCambios(marca) {
   }
 }
 
+/** Lo que el Depósito marcó de los insumos. ⛔ nombra la columna si la preparación ⛔ los lleva (puede faltar en la base). */
+const insumosMarcados = (armado, b) => (Array.isArray(armado.insumos) && armado.insumos.length && b.insumos ? { insumos: conInsumos(armado.insumos, b.insumos) } : {})
+
 /** Lo que ya salió apaga su tarea en la Agenda del Local. Mejor esfuerzo: el reloj lo repite. */
 async function avisarAlLocalAhora() {
   try {
@@ -133,6 +141,42 @@ async function avisarAlLocalAhora() {
   } catch (e) {
     console.error(`[repo-armado] la tarea del Local: ${e?.message ?? e}`)
   }
+}
+
+/** «Pedir» arranca sólo con Zattia (Bruno 30-dic-2026). */
+const LINEA_PIDE = 'zattia'
+const leerArmadosDe = (sb) => async (ids) => {
+  const { data, error } = await sb.from('repo_armado').select(COLUMNAS).in('id', ids)
+  if (error) throw new Error(error.message)
+  return data || []
+}
+/** Los insumos que el Local puede pedir: el catálogo de la sección Insumos (vive en la base de BDI), los de Zattia y los de las dos marcas. */
+async function insumosPedibles() {
+  const c = cfgDeMarca('bdi')
+  if (!c.url || !c.key) throw new Error('falta la base de Insumos')
+  const { data, error } = await createClient(c.url, c.key).from('insumo').select('id, nombre, unidad, marcas').eq('activo', true).order('nombre')
+  if (error) throw new Error(error.message)
+  return (data || []).filter((i) => !Array.isArray(i.marcas) || !i.marcas.length || i.marcas.includes(LINEA_PIDE)).map(({ id, nombre, unidad }) => ({ id, nombre, unidad }))
+}
+
+/** Lo que pide el Local: leer, pedir y sacar. 🔴 Pedir es SÓLO del Local; el Depósito ⛔ ve ni toca nada. */
+async function pideLocal(sb, req, res, store, accion, b, perfil) {
+  const linea = String(req.query.linea || b.linea || '')
+  if (store !== 'zattia' || linea !== LINEA_PIDE) return res.status(400).json({ error: '«Pedir» es sólo de Zattia.' })
+  const local = pideDelLocal(perfil, store)
+  if (!local && (accion === 'pide-local-pedir' || soloParaPreparar(perfil, store))) return res.status(403).json({ error: 'Pide sólo el Local.' })
+  const armados = leerArmadosDe(sb), quien = perfil.name || null
+  const que = 'Reposición › Pedir'
+  if (accion === 'pide-local') {
+    const [r, insumos] = await Promise.all([
+      conMotor('zattia', que, (pg) => leerPedidos(pg, linea, armados)),
+      // Sin el catálogo se puede pedir igual, escribiéndolo.
+      local ? insumosPedibles().catch((e) => { console.error(`[repo-armado] insumos: ${e?.message ?? e}`); return [] }) : [],
+    ])
+    return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json({ ok: true, pedidos: r.pedidos, insumos })
+  }
+  const r = await conMotor('zattia', que, (pg) => (accion === 'pide-local-pedir' ? pedir(pg, linea, b.renglones, quien, armados) : sacar(pg, linea, b.id, quien, local, armados)))
+  return r.status ? res.status(r.status).json({ error: r.error }) : res.status(200).json({ ok: true, pedidos: r.pedidos })
 }
 
 export default async function handler(req, res) {
@@ -225,6 +269,7 @@ export default async function handler(req, res) {
         }
         return res.status(200).json({ ok: true, pedidos, ...(sinMayorista ? { sinMayorista } : {}) })
       }
+      if (accion === 'pide-local') return await pideLocal(sb, req, res, store, accion, b, perfil)
       if (accion === 'exhibicion') {
         // El grupo Exhibición de BDI: lo que la pantalla Exhibición mandó y el Depósito todavía ⛔ preparó.
         if (store !== 'bdi') return res.status(400).json({ error: 'Exhibición es sólo de BDI.' })
@@ -232,7 +277,7 @@ export default async function handler(req, res) {
         if (r.status) return res.status(r.status).json({ error: r.error })
         return res.status(200).json({ ok: true, ...r })
       }
-      if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, para-preparar, pedidos-web o exhibicion)' })
+      if (accion !== 'hoy') return res.status(400).json({ error: 'action inválida (usá hoy, historial, para-preparar, pedidos-web, pide-local o exhibicion)' })
       const linea = LINEAS.includes(req.query.linea) ? req.query.linea : LINEAS[0]
       const sentido = SENTIDOS.includes(req.query.sentido) || numeroMayorista(req.query.sentido) ? req.query.sentido : 'llevar'
       // Primero uno abierto (de cualquier día: uno que quedó de ayer sin cerrar tiene que verse), y
@@ -253,6 +298,7 @@ export default async function handler(req, res) {
 
     if (req.method !== 'POST') return res.status(405).json({ error: 'método no permitido' })
 
+    if (accion === 'pide-local-pedir' || accion === 'pide-local-sacar') return await pideLocal(sb, req, res, store, accion, b, perfil)
     if (accion === 'enviar') return await enviarAPreparar(sb, res, store, LINEAS, b, perfil)
     if (accion === 'preparar') return await tomarPedido(sb, res, store, b, perfil)
 
@@ -300,6 +346,7 @@ export default async function handler(req, res) {
         faltantes: sanearFaltantes(b.faltantes, armado.pedido),
         // Sólo si algo cambió: el pedido también lo toca Administración, y ⛔ se le pisa con cada escaneo.
         ...(conLugares ? { pedido: conLugares } : {}),
+        ...insumosMarcados(armado, b),
         actualizado_en: new Date().toISOString(),
         // Una solicitud enviada nace sin persona: es quien la arma en el local.
         ...(armado.persona ? {} : { persona: perfil.name || null }),
@@ -347,7 +394,7 @@ export default async function handler(req, res) {
       // sin empezar (el índice de uno por línea), se descarta como siempre.
       const env = armado.enviado
       if (env && Array.isArray(env.pedido) && env.pedido.length) {
-        const vuelve = { estado: PARA_PREPARAR, persona: null, pedido: env.pedido, escaneos: {}, faltantes: {}, transfer: null, error: null, creado_en: env.en || armado.creado_en, actualizado_en: new Date().toISOString() }
+        const vuelve = { estado: PARA_PREPARAR, persona: null, pedido: env.pedido, escaneos: {}, faltantes: {}, ...insumosMarcados(armado, { insumos: {} }), transfer: null, error: null, creado_en: env.en || armado.creado_en, actualizado_en: new Date().toISOString() }
         const r = await sb.from('repo_armado').update(vuelve).eq('id', armado.id).eq('estado', 'en_curso').select('id')
         if (!r.error) return res.status(200).json({ ok: true, vuelve: true })
         if (r.error.code !== '23505') throw new Error(r.error.message)
@@ -411,13 +458,22 @@ async function enviarAPreparar(sb, res, store, LINEAS, b, perfil) {
   const a = abierto.data && abierto.data[0]
   if (a) return res.status(409).json({ error: a.estado === 'en_curso' ? `${a.persona || 'Alguien'} la está preparando: esperá a que la cierre.` : 'Hay una transferencia sin confirmar: resolvela antes de mandar otra.', armado: a })
   const ahora = new Date().toISOString()
+  // Lo que pidió el Local y va con esta lista (30-dic-2026). 🔴 Antes de tocar la lista anterior: si esto falla, aquélla sigue en pie.
+  let insumos = []
+  const delLocal = Array.isArray(b.delLocal) && linea === LINEA_PIDE && sentido === 'llevar' ? b.delLocal.slice(0, 500) : []
+  if (delLocal.length) {
+    const r = await conMotor('zattia', 'Reposición › Pedir', (pg) => atar(pg, linea, delLocal, id, pedido, leerArmadosDe(sb)))
+    if (r.status) return res.status(r.status).json({ error: r.error })
+    insumos = r.insumos
+  }
   // El que no se empezó queda reemplazado. Condicionado al estado: si justo lo tomaron, ese ya no se toca.
   const viejo = await sb.from('repo_armado').update({ estado: 'cancelado', cerrado_en: ahora, actualizado_en: ahora }).eq('store', store).eq('linea', linea).eq('sentido', sentido).eq('estado', PARA_PREPARAR).select('id')
   if (viejo.error) throw new Error(viejo.error.message)
   const enviado = { por: perfil.name || null, en: ahora, pedido }
-  const row = { id, store, linea, sentido, fecha: fechaAR(), persona: null, estado: PARA_PREPARAR, pedido, enviado, creado_en: ahora, actualizado_en: ahora }
+  const row = { id, store, linea, sentido, fecha: fechaAR(), persona: null, estado: PARA_PREPARAR, pedido, enviado, ...(insumos.length ? { insumos } : {}), creado_en: ahora, actualizado_en: ahora }
   const { error } = await sb.from('repo_armado').insert(row)
   if (error) {
+    if (insumos.length && /insumos/.test(String(error.message || ''))) return res.status(500).json({ error: SIN_TABLA })
     if (sinColumna(error)) return res.status(500).json({ error: 'Falta preparar la base para los pedidos: hay que correr sql/migrate-repo-armado-para-preparar.sql.' })
     // El índice de uno por línea (otro «Enviar» al mismo tiempo): queda el que llegó primero.
     if (error.code === '23505') return res.status(409).json({ error: 'Se mandó otro pedido recién: actualizá la pantalla.' })
@@ -507,6 +563,7 @@ async function transferir(sb, res, armado, b, perfil) {
   const pendiente = pendienteDeTransferir(escaneos, transferido)
   const items = itemsTransferencia(armado.pedido, pendiente)
   const ahora = new Date().toISOString()
+  const ins = insumosMarcados(armado, b)
 
   if (!items.length) {
     // Todo lo escaneado ya pasó en tandas anteriores: cerrar no llama a GN.
@@ -514,13 +571,13 @@ async function transferir(sb, res, armado, b, perfil) {
     // perdió (internet) y la pantalla reintenta. No hay nada que mandar: se le devuelve cómo está.
     if (seguir && (previo.tandas || []).length) return res.status(200).json({ ok: true, transfer: previo, tanda: null })
     if (!seguir && (previo.tandas || []).length) {
-      const { error } = await sb.from('repo_armado').update({ estado: 'transferido', escaneos, faltantes, cerrado_en: ahora, actualizado_en: ahora }).eq('id', armado.id).eq('estado', 'en_curso')
+      const { error } = await sb.from('repo_armado').update({ estado: 'transferido', escaneos, faltantes, ...ins, cerrado_en: ahora, actualizado_en: ahora }).eq('id', armado.id).eq('estado', 'en_curso')
       if (error) throw new Error(error.message)
       return res.status(200).json({ ok: true, transfer: previo, tanda: null })
     }
     // Nada escaneado y todo contestado, con algo «No encontrada»: se cierra sin transferencia (Bruno 29-dic-2026).
     if (!seguir && cierraSinEscanear(armado.sentido, armado.pedido, faltantes)) {
-      const cerrado = await sb.from('repo_armado').update({ estado: 'transferido', escaneos, faltantes, cerrado_en: ahora, actualizado_en: ahora }).eq('id', armado.id).eq('estado', 'en_curso').select('id')
+      const cerrado = await sb.from('repo_armado').update({ estado: 'transferido', escaneos, faltantes, ...ins, cerrado_en: ahora, actualizado_en: ahora }).eq('id', armado.id).eq('estado', 'en_curso').select('id')
       if (cerrado.error) throw new Error(cerrado.error.message)
       if (!cerrado.data || !cerrado.data.length) return res.status(409).json({ error: 'Esta preparación ya se cerró.' })
       return res.status(200).json({ ok: true, transfer: { ...previo, unidades: 0 }, tanda: null })
@@ -563,7 +620,7 @@ async function transferir(sb, res, armado, b, perfil) {
   // (`enCurso`) por si GN no contesta y hay que resolverlo a mano.
   const tomado = await sb
     .from('repo_armado')
-    .update({ estado: 'transfiriendo', escaneos, faltantes, ...(fundas.length ? { pedido } : {}), transfer: { ...previo, enCurso: pendiente, seguir, descripcion: description, unidadesEnCurso: unidades }, actualizado_en: ahora })
+    .update({ estado: 'transfiriendo', escaneos, faltantes, ...ins, ...(fundas.length ? { pedido } : {}), transfer: { ...previo, enCurso: pendiente, seguir, descripcion: description, unidadesEnCurso: unidades }, actualizado_en: ahora })
     .eq('id', armado.id)
     .eq('estado', 'en_curso')
     .select('id')

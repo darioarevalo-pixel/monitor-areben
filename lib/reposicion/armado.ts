@@ -57,6 +57,11 @@ export type Sentido = 'llevar' | 'devolver'
 /** Lo que el Local manda al Depósito por un pedido mayorista de Stunned (`mayorista-local.core.js`). */
 export type SentidoArmado = Sentido | `mayorista:${number}`
 
+/** Un insumo que va con la reposición. `listo` = lo marcó el Depósito al prepararlo (⛔ tiene código para el lector). */
+export type InsumoArmado = { id: string; nombre: string; unidad: string; cant: number; listo?: boolean }
+/** Los marcados, como los espera el servidor. */
+export type InsumosMarcados = Record<string, boolean>
+
 export type Armado = {
   id: string
   linea: LineaZ
@@ -99,7 +104,7 @@ export type Armado = {
   /** Unidades que ya ⛔ van desde que se envió (se escanearon, se canceló el pedido o ⛔ hay en el Depósito). Sólo en «Para preparar». */
   menos?: number
   /** Los insumos que pidió el Local y van con esta reposición (30-dic-2026). */
-  insumos?: { nombre: string; unidad: string; cant: number }[]
+  insumos?: InsumoArmado[] | null
 }
 
 /**
@@ -332,8 +337,8 @@ export type Prenda = Pick<LineaPedido, 'pid' | 'sid' | 'sku' | 'barcode' | 'name
 export const sumarDeMasArmado = (linea: LineaZ, id: string, prenda: Prenda, persona: string, pin: string) =>
   escribir<{ ok: true; armado: Armado; autorizo: string }>(linea, 'de-mas', { id, prenda, persona, pin })
 
-export const guardarArmado = (linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, exhib?: ExhibArmado) =>
-  escribir(linea, 'guardar', { id, escaneos, faltantes, ...(exhib && Object.keys(exhib).length ? { exhib } : {}) })
+export const guardarArmado = (linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, exhib?: ExhibArmado, insumos?: InsumosMarcados) =>
+  escribir(linea, 'guardar', { id, escaneos, faltantes, ...(insumos ? { insumos } : {}), ...(exhib && Object.keys(exhib).length ? { exhib } : {}) })
 export const cancelarArmado = (linea: LineaZ, id: string) => escribir(linea, 'cancelar', { id })
 /**
  * Cambia cantidades con el armado empezado (Darío, 17-oct-2026): queda en el armado, así lo ve
@@ -346,8 +351,8 @@ export const resolverArmado = (linea: LineaZ, id: string, hecha: boolean, transf
 export type Rechazado = { vid: string; reason: string | null }
 
 /** Hace la transferencia en Gestión Nube con lo escaneado. 422 = GN rechazó renglones y no movió nada. */
-export async function transferirArmado(linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, seguir = false, exhib?: ExhibArmado) {
-  return escribir<{ ok: true; transfer: NonNullable<Armado['transfer']>; tanda: { transfer_id: string | number | null; unidades: number } | null }>(linea, 'transferir', { id, escaneos, faltantes, seguir, ...(exhib && Object.keys(exhib).length ? { exhib } : {}) })
+export async function transferirArmado(linea: LineaZ, id: string, escaneos: Record<string, number>, faltantes: Record<string, MotivoFaltante>, seguir = false, exhib?: ExhibArmado, insumos?: InsumosMarcados) {
+  return escribir<{ ok: true; transfer: NonNullable<Armado['transfer']>; tanda: { transfer_id: string | number | null; unidades: number } | null }>(linea, 'transferir', { id, escaneos, faltantes, seguir, ...(insumos ? { insumos } : {}), ...(exhib && Object.keys(exhib).length ? { exhib } : {}) })
 }
 
 /** «depósito» o «local»: adónde va lo que se arma. */

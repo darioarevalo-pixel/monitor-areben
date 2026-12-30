@@ -13,7 +13,7 @@ import { talle, type LineaPedido } from '@/lib/reposicion/armado'
 import { buscarParaAgregar } from '@/lib/reposicion/manual'
 import type { NroPedido } from '@/lib/reposicion/paraPedido'
 import { talleRank, type FilaVentas, type LineaZ } from '@/lib/reposicion/porVentas'
-import { faltaMotivo, leerPideLocal, MOTIVO_TN, pedirDelLocal, repartir, sacarDelLocal, yaSale, type InsumoPedible, type PideLocal } from '@/lib/reposicion/pideLocal'
+import { faltaMotivo, leerPideLocal, MOTIVO_TN, pedirDelLocal, repartir, sacarDelLocal, yaPedido, yaSale, type InsumoPedible, type PideLocal } from '@/lib/reposicion/pideLocal'
 import { BuscadorManual, ListaRepo, type FilaBuscador, type GrupoLista, type ProdLista } from './ListaRepo'
 import { Pastilla } from './partes'
 
@@ -40,7 +40,7 @@ export function usePideLocal(linea: LineaZ, activo: boolean, vuelta: number) {
   return { ...d, error, leer }
 }
 
-const CHIP = { pendiente: ['ne', 'Pendiente'], para_preparar: ['br', 'Para preparar'], preparado: ['ok', 'Preparado'], no_encontrado: ['da', 'No encontrado'] } as const
+const CHIP = { pendiente: ['ne', 'Pendiente'], para_preparar: ['br', 'Para preparar'], preparado: ['ok', 'Preparado'], no_encontrado: ['da', 'No encontrado'], sacado: ['da', 'Sacado por Administración'] } as const
 const cuando = (iso: string) => {
   const d = new Date(iso), hoy = d.toDateString() === new Date().toDateString()
   return `${hoy ? '' : d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' }) + ' '}${d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`
@@ -122,8 +122,8 @@ export function PedirLocal({ linea, filas, calculado, numeros, pedidos, insumos,
     const falta = faltaMotivo(b)
     if (falta) return falta
     const nro = b.motivo === MOTIVO_TN ? Number(b.nro) : null
-    const vivo = (p: PideLocal) => p.estado === 'pendiente' || p.estado === 'para_preparar'
-    if (pedidos.some((p) => vivo(p) && (p.vid ? p.vid === b.vid : `nuevo:${p.name}` === b.vid) && (b.tipo === 'insumo' || (nro != null && p.nro === nro)))) return nro ? `Ya está pedido para la #${nro}` : 'Ya está pedido'
+    const repetido = yaPedido(pedidos, { tipo: b.tipo, vid: b.vid.startsWith('nuevo:') ? '' : b.vid, name: b.name, nro })
+    if (repetido) return repetido
     if (b.tipo === 'producto' && yaSale({ nro }, calculado.find((l) => l.vid === b.vid), numeros[b.vid]) >= b.cant) return nro ? `Ya sale para la #${nro}` : 'Ya sale en la reposición'
     return null
   }
