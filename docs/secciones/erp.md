@@ -76,6 +76,8 @@ de las columnas elegidas es una sola para todas las listas: `lib/erp/lista-colum
 **Exhibición (BDI, motor sql/135)**: la pared de fundas. Suma al Físico y ⛔ al Disponible (`SIN_VENTA`/`vendeDesde` en
 `stock.core.js`); ⛔ va al espejo `inventario`, ⛔ recibe lo que vuelve de una venta y ⛔ sale por la API de afuera. Se mueve con
 Mover y recibir cuando está activa (`ACTIVABLE_DE`).
+- **Desempaquetar avisa «Exclusivo online → Depósito»** (Zattia, 30-dic): al escanear uno que ⛔ se exhibe con «Vuelve a» en Local. Sólo avisa.
+  La marca sale de `leerOnline` en `listaDeStock`; si ⛔ se puede leer, ninguna.
 
 **Chequeo de movimientos** (Stock › Diferencias, sólo Admin; Bruno 10-nov: «ver contenciones nocturnas para chequeo correcto de los
 movimientos»): las MISMAS reglas que el motor corre cada noche («Reglas del libro», `motor/invariantes.mjs`, traído con `npm run

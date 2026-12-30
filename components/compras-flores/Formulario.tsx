@@ -22,6 +22,7 @@ type Props = {
   guardando: boolean
   onCambiar: (f: Compra) => void
   onMarcar: (p: ProductoDeProveedor) => void
+  onSacar: (id: string) => void
   onAbrirProducto: (p: ProductoDeProveedor) => void
   onVerProductos: () => void
   onCambiarProveedor: () => void
@@ -31,7 +32,7 @@ type Props = {
   onGuardar: () => void
 }
 
-export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar, onAbrirProducto, onVerProductos, onCambiarProveedor, onSugerida, onRepartir, onGuardar }: Props) {
+export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar, onSacar, onAbrirProducto, onVerProductos, onCambiarProveedor, onSugerida, onRepartir, onGuardar }: Props) {
   const hoy = hoyEnArgentina()
   // El porcentaje se escribe con coma: mientras se tipea manda el texto, ⛔ el número.
   const [texto, setTexto] = useState<string | null>(null)
@@ -84,7 +85,7 @@ export function Formulario({ f, proveedor, error, guardando, onCambiar, onMarcar
               <strong className="cf-crece">Productos comprados</strong>
               {marcados.size > 0 && <Badge tone="brand">{marcados.size}</Badge>}
             </div>
-            {conCantidades.map((p) => <ConCantidades key={p.id} p={p} onSacar={() => poner({ productos: f.productos.filter((x) => x.id !== p.id) })} />)}
+            {conCantidades.map((p) => <ConCantidades key={p.id} p={p} onSacar={() => onSacar(p.id)} />)}
             {!conCantidades.length && <div className="cf-tira">
               {tira.map((p) => <Producto key={p.id} p={p} marcado={marcados.has(p.id)} onMarcar={() => onMarcar(p)} onAbrir={() => onAbrirProducto(p)} />)}
             </div>}

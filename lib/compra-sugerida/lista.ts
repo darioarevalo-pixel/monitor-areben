@@ -1,5 +1,5 @@
 /** Compra sugerida de un proveedor, con lo que se va eligiendo en el celular. Sin red: se recalcula en cada toque. */
-import { hoyEnArgentina, normal } from '@/lib/compras-flores/core'
+import { hoyEnArgentina, normal, repartirPago } from '@/lib/compras-flores/core'
 import type { Compra, ProductoMarcado } from '@/lib/compras-flores/tipos'
 import { DIAS_POR_DEFECTO, enCaminoDe, respuestasDe, sugerir } from './core'
 import type { Lista, PlanDeCompra, ProductoConRitmo, Reglas, RespuestaDeProveedor, Sugerido } from './tipos'
@@ -60,6 +60,18 @@ export function resumenDe(l: EnLista[]) {
 
 export const unidadesDe = (p: ProductoMarcado) => Object.values(p.cantidades ?? {}).reduce((a, n) => a + n, 0)
 export const costoDe = (ps: ProductoMarcado[]) => ps.reduce((a, p) => a + unidadesDe(p) * (p.costo ?? 0), 0)
+
+/** Cambiar los productos de una compra: el total los sigue, y con él los pagos. Un total escrito a mano ⛔ se toca. */
+export function conProductos(f: Compra, productos: ProductoMarcado[]): Compra {
+  const sigue = !f.total || f.total === Math.round(costoDe(f.productos))
+  const total = sigue ? Math.round(costoDe(productos)) : f.total
+  return { ...f, productos, total, pagos: total === f.total ? f.pagos : repartirPago(f.pagos, total) }
+}
+
+/** El costo ⛔ se guarda con la compra: al editarla vuelve el de hoy. Sin él, el total ⛔ seguiría a los productos. */
+export const conCostos = (f: Compra, costo: (id: string) => number | null | undefined): Compra => ({
+  ...f, productos: f.productos.map((p) => (p.cantidades && p.costo == null ? { ...p, costo: costo(p.id) ?? null } : p)),
+})
 
 /** Los que se llevan, como quedan en la compra. */
 export const paraLaCompra = (l: EnLista[]): ProductoMarcado[] => l.filter((x) => x.llevar).map((x) => ({

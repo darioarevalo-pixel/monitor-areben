@@ -165,7 +165,7 @@ export function VentanaPedidoCancelado({ marca, pedido, accion, filas, depositos
               const tono = estado[0] === 'gris' ? { bg: color.bg2, ink: color.mut, bd: color.line } : { bg: `var(--mo-${estado[0]}-bg)`, ink: `var(--mo-${estado[0]}-ink)`, bd: `var(--mo-${estado[0]}-border)` }
               return (
                 <tr key={l.id}>
-                  <td style={td}><span style={prod}>{l.nombre}</span><div style={{ fontSize: 12, color: color.mut }}>{l.talleNombre}{l.unidades > 1 ? ` · ${l.unidades} u` : ''}{l.sku ? ` · ${l.sku}` : ''}</div></td>
+                  <td style={td}><span style={prod}>{l.nombre}</span><div style={{ fontSize: 12, color: color.mut }}>{l.talleNombre}{l.unidades > 1 ? ` · ${l.unidades} u` : ''}{l.sku ? ` · ${l.sku}` : ''}</div>{escanea && n > 0 && l.online && deposito === 'local' && <div style={{ marginTop: 6 }}><Notice tone="warning">Exclusivo online → Depósito</Notice></div>}</td>
                   <td style={td}><span style={{ display: 'inline-block', fontSize: 12.5, fontWeight: weight.semibold, borderRadius: 8, padding: '4px 10px', whiteSpace: 'nowrap', background: tono.bg, color: tono.ink, border: `1px solid ${tono.bd}` }}>{estado[1]}</span></td>
                   <td style={{ ...td, textAlign: 'right' }}><Cambio a={c.antes.fisico} b={c.despues.fisico} /></td>
                   <td style={{ ...td, textAlign: 'right' }}><Cambio a={c.antes.paquete} b={c.despues.paquete} /></td>
