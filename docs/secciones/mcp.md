@@ -25,5 +25,8 @@ permisos segun cada persona … desde aca sabemos quien es ese usuario y que hac
   - Un conteo cargado acá ⛔ va a `conteos_deposito`: ⛔ cambia la fecha de último conteo de esa pantalla.
 - Stock = `listaDeStock` (el Disponible de ERP › Stock); ventas = `ventasPorProducto`. ⛔ Salen plata, costos ni clientes.
   Las listas salen de a 80 talles (`pagina`), con el total y cuántos faltan.
+- **Ver las solicitudes de fotos** (`fotos:ver`, `lib/mcp/ver-fotos.core.js`, 30-dic-2026, pedido de Lorena: «las que cerré hoy»): sólo lectura y permiso aparte
+  de `fotos:crear`. Estado, lo que salió y a dónde volvió = los de la pantalla (`pos.core.js`). Quién cerró y cuándo es `recibio`: las de antes del
+  12-dic ⛔ lo tienen y lo dice. La marca es la de la SOLICITUD (una de Zattia puede traer productos de Stunned).
 - **Sumar una herramienta**: una entrada en `HERRAMIENTAS` con su permiso; a quien ya tiene clave se le suma con `cambiar`, ⛔ hace falta otra. Si escribe: preparar + confirmar.
 - Claves: `node scripts/mcp-clave.mjs crear|cambiar|baja|lista|registro`. Tablas: `node scripts/apply-mcp.mjs` (antes de publicar).

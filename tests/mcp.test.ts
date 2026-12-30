@@ -26,7 +26,7 @@ vi.mock('@supabase/supabase-js', () => ({
         return { data: hay, error: null }
       }
       const q: Record<string, unknown> = {
-        select: () => q, limit: () => q, eq: (c: string, v: unknown) => (filtros.push([c, v]), q),
+        select: () => q, limit: () => q, order: () => q, eq: (c: string, v: unknown) => (filtros.push([c, v]), q),
         insert: (d: Fila) => ((verbo = 'insert'), (dato = structuredClone(d)), q), update: (d: Fila) => ((verbo = 'update'), (dato = d), q),
         then: (ok: (r: unknown) => unknown) => Promise.resolve(correr()).then(ok),
       }
@@ -97,6 +97,17 @@ describe('la clave es la puerta', () => {
     const c = alta(1, { permisos: { 'stock:ver': ['zattia'] } })
     T.mcp_clave[0].permisos = { 'stock:ver': ['zattia'], 'fotos:crear': ['zattia'] }
     expect((await usar(c, 'preparar_solicitud_fotos', pedido)).error).toBeNull()
+  })
+  it('ver las solicitudes de fotos es un permiso aparte de cargarlas, y trae sólo las de esa marca', async () => {
+    const fila = (store: string, kind = 'sesionfotos') => ({ id: `${store}-${kind}`, store, kind, datos: { id: `${store}-${kind}`, estado: 'pendiente', items: [] } })
+    T.solicitudes = [fila('zattia'), fila('stunned'), fila('zattia', 'solicitudesinternas')]
+    const antes = structuredClone(T.solicitudes)
+    expect((await usar(alta(1), 'ver_solicitudes_fotos', { marca: 'zattia' })).error).toMatch(/no tiene permiso/)
+    const c = alta(2, { permisos: { 'fotos:ver': ['zattia'] } })
+    expect((await usar(c, 'ver_solicitudes_fotos', { marca: 'zattia' })).r.solicitudes.map((s: { solicitud: string }) => s.solicitud)).toEqual(['zattia-sesionfotos'])
+    expect((await usar(c, 'ver_solicitudes_fotos', { marca: 'stunned' })).error).toMatch(/en Stunned/)
+    expect((await usar(c, 'preparar_solicitud_fotos', pedido)).error).toMatch(/no tiene permiso/)
+    expect(T.solicitudes).toEqual(antes)
   })
   it('un producto de Stunned no se ve con una clave de Zattia', async () => {
     expect((await usar(alta(1), 'buscar_producto', { marca: 'zattia', buscar: 'buzo' })).r.variantes).toEqual([])
