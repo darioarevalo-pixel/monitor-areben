@@ -916,6 +916,25 @@ el evento; ⛔ en cambio, falla o publicidad.
 - Palabras: Darío ✅ «Imprimir lista» y «Escanear el que se exhibe» (`AREBEN-COMUN.md` §5).
 - Pruebas: última sección de `tests/caja-handler.test.ts` y de `tests/caja-pos.test.tsx`, y `tests/caja-lista-exhibicion.test.ts`.
 
+## «Impresión rápida» (Darío, 29-dic-2026; pedido de Camila, reporte 8cd4d847)
+
+Etiquetas sin salir de la Caja: `components/caja/ImpresionRapida.tsx` + `lib/caja/impresionRapida.ts` (la búsqueda). Botón en la barra y **Alt+I**
+(⛔ con otra ventana delante). Sólo la compu del local de Zattia: ⛔ BDI, ⛔ el evento, ⛔ la vista de celular (que ⛔ imprime nada).
+
+- 🔑 **Escanear imprime directo UNA** (con la ventana abierta: en el buscador del POS el lector vende). Por nombre, Enter ⛔ imprime: se elige la
+  cantidad y se aprieta «Imprimir». Sale el cuadro de imprimir de siempre, uno por escaneo.
+- 🔴 **La etiqueta tiene que salir IGUAL que en Etiquetas** (Darío): mismas variantes (`resolverScan`, huérfanas, bikinis), mismos precios
+  (`conPreciosDelErp` + `conPreciosDeBikini`) y mismo PDF. ⛔ Hacer otro dibujo. Los de las tarjetas son sólo para elegir.
+- 🔴 Si ⛔ se leyeron los precios, las bikinis o la campaña de Configurar, ⛔ sale la de precio. Lo escaneado mientras cargan espera y sale solo.
+- 🔑 **«Bolsa» sale en el rollo de 80 mm** (Darío, 29-dic: las bolsas del depósito del local tienen portaguía, ⛔ hace falta adhesivo):
+  `lib/etiquetas/bolsa80.ts`. Dice lo mismo que la de 10 × 15 (código de producto · barras · nombre), una por PRODUCTO, con el dibujo armado para
+  80 mm. ⛔ Mira precios. Escanear la etiqueta de una bolsa la reimprime. La impresora la elige quien imprime, en el cuadro de Chrome.
+- «Formas de pago» arranca tildada en cada apertura. El texto es el de ESTA compu (Etiquetas → Precio).
+- ⛔ Anota la etiqueta como hecha (`etiquetas_impresas`): la cola «Para reetiquetar» la sigue pidiendo.
+- `pdfDeExhibir` (`EtiquetasArmado.tsx`) lo comparten el armado, «Pendiente de exhibición» y esto: la campaña **por prenda** sale completa, con barras
+  y formas de pago (reporte cb85b2c1).
+- Pruebas: `tests/caja-impresion-rapida.test.tsx` y Alt+I en `tests/caja-pos.test.tsx`. ⏭️ Comparar en papel con Etiquetas.
+
 ## Pendiente
 
 - 🏁 `sql/migrate-caja-anulada-en-gn.sql` CORRIDA en las dos bases (12-oct), verificada leyendo la columna, el check y las 7 de prueba (`por: sync`).

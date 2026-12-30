@@ -123,6 +123,7 @@ import { registrarFallaPOS } from '@/lib/caja/falla-pos'
 import { puedeVerAlguna, SECCIONES_POSTVENTA } from '@/lib/permisos'
 import { credencialConPrompt } from '@/lib/sesion'
 import { numeroDeOrigen, useCambio } from '@/components/caja/useCambio'
+import { ImpresionRapida } from '@/components/caja/ImpresionRapida'
 import { BotonExhibido, PendienteDeExhibicion, useExhibicion } from '@/components/caja/PendienteDeExhibicion'
 import { FranjaPuesto } from '@/components/caja/FranjaPuesto'
 import { ModalPinEncargada, ModalSinStock } from '@/components/caja/ModalSinStock'
@@ -1494,6 +1495,7 @@ function POS() {
   const [cerradoAca, setCerradoAca] = useState<Turno | null>(null)
   // B1: la lista de ventas del turno, con «Reimprimir».
   const [verVentas, setVerVentas] = useState(false)
+  const [imprimiendoRapido, setImprimiendoRapido] = useState(false)
   // «Facturar» (Bruno, 22-nov): la venta de la Caja que se factura, con la misma factura a pedido de Areben Gestión.
   const [facturando, setFacturando] = useState<Venta | null>(null)
   // La «Vista previa» (pos-mirar) ⛔ factura: guardar la clienta y la venta a su nombre ESCRIBE en la base real.
@@ -1544,6 +1546,19 @@ function POS() {
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
   }, [puedeCobrar, abrirCobro, enCambio, cambioListoParaCobrar])
+
+  // «Impresión rápida» (Darío, 29-dic): sólo la compu del local de Zattia. Alt+I la abre si ⛔ hay otra ventana delante.
+  const puedeImprimirRapido = !movil && storeCaja() === 'zattia' && puestoCaja() === 'local'
+  useEffect(() => {
+    if (!puedeImprimirRapido) return
+    const tecla = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyI') return
+      e.preventDefault()
+      if (!document.querySelector('[role="dialog"]')) setImprimiendoRapido(true)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [puedeImprimirRapido])
 
   /** «Publicidad» (Bruno, 25-nov): la venta de ahora pasa a tener una persona con plata a favor. Lo escaneado se queda. */
   function entrarAPublicidad() {
@@ -2565,6 +2580,11 @@ pendientes
           <button type="button" className="pos-tbtn" onClick={() => (enPublicidad ? salirDePublicidad() : entrarAPublicidad())} aria-pressed={enPublicidad} disabled={enCambio || enFalla || enviando || dosMarcas} style={{ height: 36 }}>
             Publicidad
           </button>
+          {puedeImprimirRapido && (
+            <button type="button" className="pos-tbtn" onClick={() => setImprimiendoRapido(true)} title="Imprimir etiquetas" style={{ height: 36 }}>
+              <Icono nombre="impresora" size={16} /> Impresión rápida <span className="pos-alt">Alt+I</span>
+            </button>
+          )}
           <button
             type="button"
             className="pos-tbtn"
@@ -2596,6 +2616,7 @@ pendientes
           )}
         </div>
       </header>
+      {imprimiendoRapido && <ImpresionRapida datos={datos} fotoDe={fotoDe} onCerrar={() => { setImprimiendoRapido(false); enfocar() }} />}
 
       {modalesTurnoJSX}
 

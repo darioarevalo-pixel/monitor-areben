@@ -24,11 +24,13 @@ vi.mock('@/lib/etiquetas/core', async (orig) => ({
   // Precio de Tienda Nube: el corset sale más caro que en la campaña, para ver que gana la campaña.
   construirPrecios: () => ({ precios: { '700': 25990, '1': 29990 }, promos: {}, fueraDeTn: new Set() }),
 }))
+const ROTULO = { id: 'l1', nombre: 'Feria Septiembre 2026', nombreComercial: 'FERIA ZATTIA', etiqueta: { tamTitulo: 'titulo', abajo: [] as { texto: string }[], tamPrecio: 15, porPrenda: false, pctEfectivo: 10, cuotas: 3, fpDescuentos: [], fpPorParte: {} } }
 vi.mock('@/components/etiquetas/useEtiquetasCampania', async (orig) => ({
   ...(await orig<typeof import('@/components/etiquetas/useEtiquetasCampania')>()),
   useEtiquetasCampania: () => ({
     campanias: [],
-    rotulo: { id: 'l1', nombre: 'Feria Septiembre 2026', nombreComercial: 'FERIA ZATTIA', etiqueta: { tamTitulo: 'titulo', abajo: [], tamPrecio: 15 } },
+    rotulo: ROTULO,
+    rotuloDe: () => ROTULO,
     porPid: { '700': { pid: '700', nombre: 'CORSET FRANK', imagen: null, precio: 11990, firme: true } },
     porPrecio: [],
     cargando: false,
@@ -114,6 +116,21 @@ describe('etiquetas de las «para exhibir»', () => {
     expect(pdf.buildLibrePdf.mock.calls[0][0]).toMatchObject({ precio: 11990, copias: 1, lineas: [{ texto: 'FERIA ZATTIA' }] })
     expect(pdf.buildEtiquetasPdf).not.toHaveBeenCalled()
     expect(pdf.imprimirPdf).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔑 la de una campaña por prenda sale completa, con su código de barras y sus formas de pago (reporte cb85b2c1)', async () => {
+    ROTULO.etiqueta.porPrenda = true
+    try {
+      await montar()
+      const fila = [...host.querySelectorAll('[data-renglon]')].find((tr) => tr.textContent?.includes('CORSET FRANK'))!
+      await clic([...fila.querySelectorAll('button')].find((b) => b.textContent === 'Etiquetas') as HTMLButtonElement)
+      const [labels, modo] = pdf.buildEtiquetasPdf.mock.calls[0] as [unknown[], string]
+      expect(modo).toBe('promo')
+      expect(labels).toMatchObject([{ pid: '700', barcode: '779700' }, { __fp: true }])
+      expect(pdf.buildLibrePdf).not.toHaveBeenCalled()
+    } finally {
+      ROTULO.etiqueta.porPrenda = false
+    }
   })
 
   it('la regular, desde su renglón: precio + formas de pago', async () => {
