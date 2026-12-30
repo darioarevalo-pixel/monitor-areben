@@ -26,6 +26,7 @@ import atencion from './_atencion.js';
 import sistema from './_sistema.js';
 import organizacion from './_organizacion.js';
 import reportes from './_reportes.js';
+import reportesMaketa from './_reportes-maketa.js';
 import preguntas from './_preguntas.js';
 import errores from './_errores.js';
 import alertas from './_alertas.js';
@@ -134,6 +135,8 @@ const RECURSOS = {
   organizacion,
   // «Ayuda / problemas» (Bruno, 12-oct): el botón de abajo a la derecha. Sin marca, como `organizacion`.
   reportes,
+  // Los de Maketa, con su llave y sin sesión: sólo crea.
+  'reportes-maketa': reportesMaketa,
   // Arebot: el equipo pregunta y contesta la IA con los manuales publicados. Sin marca, base de BDI. 🔴 Gasta plata: tiene tope por mes.
   preguntas,
   errores,
