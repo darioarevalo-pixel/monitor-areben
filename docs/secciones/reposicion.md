@@ -117,7 +117,7 @@ tabla `repo_pide_local` y columna `repo_armado.insumos` (`sql/migrate-repo-pide-
 - «No encontrada» ⇒ «No encontrado», se cierra y se puede volver a pedir. «Pendiente», o lo que ⛔ salió ⇒ va en la próxima. Salió una parte ⇒ queda el resto.
 - Lo saca el Local o Administración, sólo mientras ⛔ se envió. Lo que saca Administración el Local lo ve («Sacado por Administración»); lo cerrado se ve 7 días.
 - **Insumos**: salen del catálogo de la sección Insumos (base de BDI: los activos sin marca o de Zattia); uno que ⛔ está se escribe. ⛔ Tienen código: el
-  Depósito los marca a mano en la preparación. Sin marcar ⇒ quedan pendientes. ⛔ Descuenta el stock del insumo (`¿?`, Bruno ⛔ lo dijo). Van sólo con
+  Depósito los marca a mano en la preparación. Sin marcar ⇒ quedan pendientes. ⛔ Descuenta el stock del insumo (Bruno 30-dic). Van sólo con
   una lista que lleve productos.
 - Tests: `reposicion-pide-local`, `repo-pide-local-handler` y, contra un Postgres local, `scripts/pide-local-prueba-pg.mjs`.
 
