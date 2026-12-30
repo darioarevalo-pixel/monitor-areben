@@ -98,6 +98,8 @@ export type Armado = {
   enviado?: { por: string | null; en: string; pedido: LineaPedido[] } | null
   /** Unidades que ya ⛔ van desde que se envió (se escanearon, se canceló el pedido o ⛔ hay en el Depósito). Sólo en «Para preparar». */
   menos?: number
+  /** Los insumos que pidió el Local y van con esta reposición (30-dic-2026). */
+  insumos?: { nombre: string; unidad: string; cant: number }[]
 }
 
 /**
@@ -249,9 +251,9 @@ export async function leerParaPreparar(store: 'zattia' | 'bdi'): Promise<{ pedid
 }
 
 /** «Enviar a preparar»: la lista queda fija en un pedido; reemplaza al que no se empezó. */
-export async function enviarAPreparar(linea: LineaZ, sentido: Sentido, pedido: LineaPedido[]): Promise<{ pedido: Armado; reemplazo: boolean }> {
+export async function enviarAPreparar(linea: LineaZ, sentido: Sentido, pedido: LineaPedido[], delLocal: string[] = []): Promise<{ pedido: Armado; reemplazo: boolean }> {
   const id = `ra${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  return escribir(linea, 'enviar', { id, linea, sentido, pedido })
+  return escribir(linea, 'enviar', { id, linea, sentido, pedido, ...(delLocal.length ? { delLocal } : {}) })
 }
 
 /** Preparar desde «Para preparar»: el pedido pasa a ser la preparación de siempre. */

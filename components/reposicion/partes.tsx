@@ -7,7 +7,7 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { Chips, Lightbox, color, font, radius, space, weight } from '@/components/ui'
+import { Chips, Icono, Lightbox, color, font, radius, space, weight } from '@/components/ui'
 import type { OrdenLista } from '@/lib/reposicion/orden'
 
 /** La barra oscura del POS (`--mo-side-bg`): a la izquierda qué es, a la derecha las acciones de la pantalla. */
@@ -136,13 +136,13 @@ const iniciales = (nombre: string) =>
     .join('')
 
 /** La foto del producto (la de Tienda Nube); tocándola se ve grande. Sin foto, sus iniciales. */
-export function FotoProducto({ src, nombre, size = 36 }: { src: string | null | undefined; nombre: string; size?: number }) {
+export function FotoProducto({ src, nombre, size = 36, insumo = false }: { src: string | null | undefined; nombre: string; size?: number; /** Un insumo ⛔ tiene foto: va su ícono. */ insumo?: boolean }) {
   const [grande, setGrande] = useState(false)
   const base: React.CSSProperties = { width: size, height: size, borderRadius: size >= 90 ? 12 : 8, flex: 'none' }
   if (!src)
     return (
       <span aria-hidden="true" style={{ ...base, background: color.bg2, color: color.mut, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: Math.round(size / 3) }}>
-        {iniciales(nombre)}
+        {insumo ? <Icono nombre="insumos" size={Math.round(size * 0.6)} /> : iniciales(nombre)}
       </span>
     )
   return (
