@@ -35,7 +35,7 @@ import { personaDelEquipo } from '@/lib/agenda/equipo'
  */
 const PanelWhatsApp = dynamic(() => import('@/components/panel/PanelWhatsApp').then((m) => m.PanelWhatsApp), { loading: Cargando })
 
-/** Arebot: aparte, porque en la primera etapa lo ven pocos (`veArebot`). */
+/** Arebot: aparte, porque sale recién cuando la IA contesta que está conectada; quién lo ve, `veArebot`. */
 const BotonPreguntas = dynamic(() => import('@/components/preguntas/BotonPreguntas').then((m) => m.BotonPreguntas), { ssr: false })
 
 /** El POS de la Caja (`/pos`, fase C): con `dynamic` por lo mismo, arrastra el cobro entero. */

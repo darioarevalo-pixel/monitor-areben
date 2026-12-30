@@ -224,6 +224,7 @@ ya tienen ficha:
   se escribe**: a quién le llega, los ~600 caracteres, y que se cuenta **qué se incorporó y cómo se
   usa**, nunca cómo está hecho por detrás — el nombre en criollo primero y el término técnico entre
   paréntesis. ⛔ **Lo que es para admin no lleva novedad.**
+- 🔴 **Un cambio en cómo se trabaja actualiza su manual** (Bruno 30-dic): Arebot contesta con ellos → **leer `docs/secciones/manuales.md`**.
 - Manuales → **leer `docs/secciones/manuales.md`** antes de tocar `components/manuales/`,
   `lib/manuales/`, `lib/markdown/`, `components/ui/Markdown.tsx` o `components/ui/BarraFormato.tsx`. ⛔ **El parser NO es de Manuales**:
   lo comparten Novedades, la Guía y la Agenda —incluidos los pasos de la promo bancaria que se leen

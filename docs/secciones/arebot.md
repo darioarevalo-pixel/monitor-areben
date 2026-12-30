@@ -15,7 +15,8 @@ deploy siguiente. Sacarla y volver a deployar lo apaga. Si aun así falta algo, 
 
 ## Lo que decidió Bruno (no volver a preguntar)
 
-- El botón va en todas las pantallas; **primero lo ve el local de Zattia** (y los admin) ⇒ `veArebot`, la misma para la pantalla y el servidor.
+- El botón va en todas las pantallas y **lo ve todo el personal** (30-dic; antes, sólo el local de Zattia) ⇒ `veArebot`, la misma para la
+  pantalla y el servidor: quien tiene función y ve Manuales. Logística entra sin función ⇒ ⛔ lo ve.
 - Lo que no sabe queda en una lista **para Bruno**, sin aviso por cada pregunta, y «que respuestas incorrectas o respuestas no deseadas se vayan mejorando».
 - IA barata: Haiku 5.5. Una veinte veces más cara «no vale la pena».
 - Un personaje con nombre y diseño propio; la pregunta es «¿Fue útil?».

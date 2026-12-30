@@ -27,7 +27,7 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: consulta,
 
 const LOCAL = { name: 'cami', admin: false, cuenta: 'zattia', acceso: {}, funcion: ['local'] }
 const ADMIN = { name: 'jefe', admin: true, cuenta: null, acceso: {}, funcion: [] }
-const BDI = { ...LOCAL, name: 'karen', cuenta: 'bdi' }
+const AFUERA = { ...LOCAL, name: 'logistica', cuenta: null, funcion: [] }
 let ia: Mock<(url: string, o: unknown) => Promise<unknown>>
 const responde = (d: Fila, usage = { input_tokens: 26_000, output_tokens: 1000 }) => async () => ({ ok: true, status: 200, json: async () => ({ stop_reason: 'end_turn', usage, content: [{ type: 'text', text: JSON.stringify({ guias: [], falta: '', ...d }) }] }) })
 const BIEN = { estado: 'contestada', respuesta: 'Tocá «Cerrar caja».', guias: ['Caja'] }
@@ -58,7 +58,7 @@ describe('¿está conectada la IA?', () => {
     expect(await pedir(LOCAL, null, { vista: 'estado' })).toEqual({ code: 200, body: { ok: true, activo: true } })
     vi.stubEnv('ANTHROPIC_API_KEY', '')
     expect((await pedir(LOCAL, null, { vista: 'estado' })).body.activo).toBe(false)
-    expect((await pedir(BDI, null, { vista: 'estado' })).code).toBe(403)
+    expect((await pedir(AFUERA, null, { vista: 'estado' })).code).toBe(403)
   })
 })
 
@@ -73,7 +73,7 @@ describe('preguntar', () => {
     expect(o.body).not.toContain('SECRETO')
   })
   it('🔴 quien ⛔ lo ve recibe 403 y ⛔ se gasta', async () => {
-    expect((await preguntar('x', BDI)).code).toBe(403)
+    expect((await preguntar('x', AFUERA)).code).toBe(403)
     expect(ia).not.toHaveBeenCalled(); expect(filas()).toEqual([])
   })
   it('🔴 en el tope del mes ⛔ llama a la IA', async () => {
