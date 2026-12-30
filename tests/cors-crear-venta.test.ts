@@ -41,8 +41,8 @@ describe('los orígenes propios pasan', () => {
       const { res } = llamar(origen)
       expect(res.headers['access-control-allow-origin']).toBe(origen)
       expect(res.headers['access-control-allow-methods']).toBe('POST, OPTIONS')
-      // Los llamadores cross-origin mandan la credencial en el CUERPO y sólo este header.
-      expect(res.headers['access-control-allow-headers']).toBe('Content-Type')
+      // 🔴 `apiFetch` (Sesión de fotos) manda además la sesión en `x-monitor-auth`: sin permitirlo el navegador cortaba la venta (#c79b91c9).
+      expect(res.headers['access-control-allow-headers']).toBe('Content-Type, x-monitor-auth')
     })
   }
 

@@ -328,7 +328,9 @@ export function corsOrigenPropio(req, res, metodos) {
   if (ORIGENES_PROPIOS.includes(origen)) {
     res.setHeader('Access-Control-Allow-Origin', origen);
     res.setHeader('Access-Control-Allow-Methods', metodos);
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    // `x-monitor-auth`: quien llama con `apiFetch` lo manda. Sin esto el navegador cortaba «Cerrar preparación» de Sesión de fotos
+    // desde monitor.arebensrl.com (28-dic-2026, #c79b91c9).
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-monitor-auth');
   }
   if (req.method === 'OPTIONS') {
     res.status(204).end();

@@ -17,6 +17,11 @@ import { Pastilla } from './partes'
 
 const ORDEN = { en_curso: 0, transfiriendo: 0, revisar: 0, para_preparar: 1, transferido: 2 } as Record<string, number>
 const hhmm = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '')
+/** «el mar 29/12 » si ⛔ es de hoy: una lista de ayer se leía como de esta mañana (30-dic-2026). */
+const diaSiNoEsHoy = (iso: string) => {
+  const dia = (d: Date) => d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'numeric' }).replace(',', '')
+  return dia(new Date(iso)) === dia(new Date()) ? '' : `el ${dia(new Date(iso))} `
+}
 const productos = (n: number) => `${n.toLocaleString('es-AR')} ${n === 1 ? 'producto' : 'productos'}`
 
 /** Los pedidos de las bases que la cuenta ve, releídos cada 30 s (lo que manda Administración aparece solo). */
@@ -136,8 +141,9 @@ function Tarjeta({ a, escaneo, onPreparar, onImprimir, onResolver, cargando }: {
         {mayorista != null && !hecho && <div style={{ fontSize: font.sm, color: color.mut2, marginTop: 2 }}>En una bolsa con el número {codigoPedido(mayorista)}</div>}
         {a.enviado && (
           <div style={{ fontSize: font.sm, color: color.mut2, marginTop: 2 }}>
-            Enviado a las {hhmm(a.enviado.en)}
+            Enviado {diaSiNoEsHoy(a.enviado.en)}a las {hhmm(a.enviado.en)}
             {a.enviado.por ? ` por ${a.enviado.por}` : ''}
+            {a.menos ? ` · ${productos(a.menos)} menos que al enviarla` : ''}
           </div>
         )}
       </div>
