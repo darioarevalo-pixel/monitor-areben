@@ -145,6 +145,7 @@ import {
   PedidosWebSinArmar,
   ResumenCobro,
   TarjetaMedio,
+  nombreEnTarjeta,
   SiNo,
   AvisoCierre,
   DeteccionTransferencias,
@@ -2019,6 +2020,8 @@ pendientes
                         const modoOferta = hayFeria ? ofertaDe(reglas)[md] : null
                         const trabada = modoOferta === 'no'
                         const apagada = trabada || varios
+                        // Con la oferta aparte el % ⛔ vale para todo: se aclara abajo en vez de ir al lado del nombre.
+                        const conAclaracion = !!modoOferta && modoOferta !== 'descuento'
                         const cuenta = reglas?.medios ? (() => { try { return cuentaDe(medio, reglas) } catch { return 0 } })() : 0
                         // El % que se dice: el de las reglas comerciales si la Caja cobra con ellas (`pctDeMedio`), si no el de la cuenta.
                         // Si TODAS las prendas pagan el % de su campaña, ése es el que se dice; si es mixta, los dos (abajo).
@@ -2031,16 +2034,17 @@ pendientes
                             medio={medio}
                             activa={activa}
                             apagada={apagada}
+                            pct={trabada || conAclaracion ? 0 : (regla?.descuento ?? 0)}
                             monto={!trabada && totalPorMedio[medio] != null ? plata(totalPorMedio[medio]) : '—'}
                             title={trabada ? msjOferta(reglas) : varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined}
                             onElegir={() => setPagos([{ medio, base: '' }])}
                           >
-                              {esCredito(medio) ? <CuotasDeForma forma={medio} pct={trabada ? 0 : (regla?.descuento ?? 0)} pctPromo={trabada ? 0 : pctVisa} /> : <span style={{ fontSize: font.xs, color: color.mut }}>{regla?.nombre ?? '—'}</span>}
+                              {esCredito(medio) ? <CuotasDeForma forma={medio} pct={trabada ? 0 : (regla?.descuento ?? 0)} pctPromo={trabada ? 0 : pctVisa} /> : regla?.nombre !== nombreEnTarjeta(medio) && <span style={{ fontSize: font.xs, color: color.mut }}>{regla?.nombre ?? '—'}</span>}
                               {trabada ? (
                                 <span style={{ fontSize: font.xs, color: color.warningInk, fontWeight: weight.bold }}>No aplica a productos en oferta</span>
                               ) : (
                                 <>
-                                  {regla && regla.descuento > 0 && <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{regla.descuento}% de descuento{modoOferta && modoOferta !== 'descuento' ? ' (sin la oferta)' : ''}</span>}
+                                  {conAclaracion && regla && regla.descuento > 0 && <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{regla.descuento}% de descuento (sin la oferta)</span>}
                                   {(() => {
                                     const conPct = items.find((x) => 'oferta' in x && x.oferta && pctOfertaDeLinea('stunned', md, x.product_id) != null)
                                     const p = conPct ? pctOfertaDeLinea('stunned', md, conPct.product_id) : null

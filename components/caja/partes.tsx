@@ -85,8 +85,11 @@ export const ESTILO_MEDIO: Record<FormaCaja, { icono: 'efectivo' | 'transferenci
   credito_otra: { icono: 'tarjeta', fondo: color.bg2, tinta: color.ink2 },
 }
 
+/** Corto, para que el % entre al lado (Darío, 29-dic): «Débito» y «Crédito», ⛔ «Tarjeta de…». */
+export const nombreEnTarjeta = (f: FormaCaja) => (esCredito(f) ? 'Crédito' : f === 'debito' ? 'Débito' : NOMBRE_MEDIO[medioDeForma(f)])
+
 /** La tarjeta de una forma de pago: la MISMA en el cobro de la venta y en el del cambio (Bruno 24-dic). `children`: su cuenta, su % y sus avisos. */
-export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, children }: { medio: FormaCaja; activa: boolean; apagada: boolean; monto: string; title?: string; onElegir: () => void; children?: React.ReactNode }) {
+export function TarjetaMedio({ medio, activa, apagada, monto, pct = 0, title, onElegir, children }: { medio: FormaCaja; activa: boolean; apagada: boolean; monto: string; /** El % que baja: va al lado del nombre (Darío, 29-dic). */ pct?: number; title?: string; onElegir: () => void; children?: React.ReactNode }) {
   const estilo = ESTILO_MEDIO[medio]
   return (
     <button
@@ -97,7 +100,7 @@ export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, c
       title={title}
       className="caja-tarjeta"
       style={{
-        height: 'auto', display: 'flex', alignItems: 'center', gap: space[3], textAlign: 'left', padding: space[3], borderRadius: radius.lg,
+        height: 'auto', display: 'flex', alignItems: 'center', gap: space[2], textAlign: 'left', padding: space[3], borderRadius: radius.lg,
         border: `2px solid ${activa ? color.success : color.line}`,
         background: activa ? color.successBg : apagada ? color.bg : color.surface,
         cursor: apagada ? 'not-allowed' : 'pointer',
@@ -108,7 +111,10 @@ export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, c
         <Icono nombre={estilo.icono} size={22} />
       </span>
       <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: space[0.5] }}>
-        <span style={{ fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{esCredito(medio) ? 'Crédito' : NOMBRE_MEDIO[medioDeForma(medio)]}</span>
+        <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: `${space[0.5]}px ${space[1.5]}px` }}>
+          <span style={{ fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{nombreEnTarjeta(medio)}</span>
+          {pct > 0 && <Badge tone="success" style={{ fontSize: 11, padding: '1px 6px' }}>{pct}% OFF</Badge>}
+        </span>
         <LogosDeForma forma={medio} />
         {children}
       </span>

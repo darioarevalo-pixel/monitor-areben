@@ -112,7 +112,7 @@ describe('POS · las dos tarjetas de crédito', () => {
     promos = [PROMO]
     await abrirCobro()
     const [visa, otra] = creditos()
-    expect(visa.textContent).toContain('10% de descuento')
+    expect(visa.textContent).toContain('Crédito10% OFF')
     expect(visa.textContent).toContain('$9.000')
     expect(otra.textContent).toContain('Sin descuento')
     expect(otra.textContent).toContain('$10.000')
@@ -131,7 +131,7 @@ describe('POS · las dos tarjetas de crédito', () => {
     promos = []
     await abrirCobro()
     expect(creditos().map((b) => b.textContent!.includes('$10.000'))).toEqual([true, true])
-    expect(creditos().some((b) => b.textContent!.includes('escuento'))).toBe(false)
+    expect(creditos().some((b) => /escuento|OFF/.test(b.textContent!))).toBe(false)
   })
 
   it('las 6 cuotas se preguntan sólo con Visa / Mastercard', async () => {

@@ -555,9 +555,8 @@ export function ModalCobroCambio({ c, nombreCuenta, onCerrar }: { c: Cambio; nom
                 const total = c.totalPorMedio[m]
                 const pct = c.pctPorMedio[m]
                 return (
-                  <TarjetaMedio key={m} medio={m} activa={!c.varios && c.medio === m} apagada={c.varios} monto={total != null ? plata(total) : '—'} title={c.varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined} onElegir={() => c.setMedio(m)}>
+                  <TarjetaMedio key={m} medio={m} activa={!c.varios && c.medio === m} apagada={c.varios} pct={pct ?? 0} monto={total != null ? plata(total) : '—'} title={c.varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined} onElegir={() => c.setMedio(m)}>
                     {esCredito(m) && <CuotasDeForma forma={m} pct={pct ?? 0} pctPromo={pctVisa} />}
-                    {!!pct && <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{pct}% de descuento</span>}
                   </TarjetaMedio>
                 )
               }

@@ -295,7 +295,7 @@ describe('POS · auditoría 11-oct', () => {
     await montar(<CajaPOS />)
     disco.set('caja:cobradas:zattia', JSON.stringify(['b-otra-pestana']))
     await act(async () => boton('Continuar al cobro Alt+C').click())
-    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tarjeta de débito')) as HTMLButtonElement
+    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Débito')) as HTMLButtonElement
     await act(async () => debito.click())
     const fin = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Finalizar venta')) as HTMLButtonElement
     vi.mocked(confirmarVenta).mockClear()
@@ -315,7 +315,7 @@ describe('POS · auditoría 11-oct', () => {
     disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-cobrada', renglones: [PRENDA], email: '' }))
     await montar(<CajaPOS />)
     await act(async () => boton('Continuar al cobro Alt+C').click())
-    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tarjeta de débito')) as HTMLButtonElement
+    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Débito')) as HTMLButtonElement
     await act(async () => debito.click())
     const fin = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Finalizar venta')) as HTMLButtonElement
     await act(async () => fin.click())
@@ -373,7 +373,7 @@ describe('POS · A6: la pantalla se pone al día sola (Bruno, 12-oct)', () => {
     disco.set('caja:borrador:zattia', JSON.stringify({ id: 'b-rebote', renglones: [PRENDA], email: '' }))
     await montar(<CajaPOS />)
     await act(async () => boton('Continuar al cobro Alt+C').click())
-    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tarjeta de débito')) as HTMLButtonElement
+    const debito = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Débito')) as HTMLButtonElement
     await act(async () => debito.click())
     const fin = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Finalizar venta')) as HTMLButtonElement
     expect(fin.disabled).toBe(false)
@@ -410,7 +410,7 @@ describe('POS · un ticket de cambio por regalo (Bruno, 19-dic)', () => {
   }
 
   it('🔑 «Regalo» con 3 unidades: se reparten en el cobro y salen 3 tickets', async () => {
-    await cobrar('Tarjeta de débito', 'en_erp')
+    await cobrar('Débito', 'en_erp')
     expect(imprimirTicket).toHaveBeenCalledWith(expect.objectContaining({ numero: 90 }), expect.any(Number), 'regalo', [1, 2, 3])
   })
 
@@ -420,7 +420,7 @@ describe('POS · un ticket de cambio por regalo (Bruno, 19-dic)', () => {
   })
 
   it('🔑 la impresora de «Ventas»: PDF, Ticket o Ticket de regalo, y el de regalo se reparte', async () => {
-    const venta = await cobrar('Tarjeta de débito', 'en_erp')
+    const venta = await cobrar('Débito', 'en_erp')
     const { leerVentasTurno } = await import('@/lib/caja/cliente')
     vi.mocked(leerVentasTurno).mockResolvedValueOnce({ ventas: [venta] } as never)
     imprimirTicket.mockClear(); imprimirSegun.mockClear()
@@ -439,7 +439,7 @@ describe('POS · un ticket de cambio por regalo (Bruno, 19-dic)', () => {
   })
 
   it('«Ticket de cambio» de la última venta: con más de una unidad pregunta cuál va en cada uno', async () => {
-    await cobrar('Tarjeta de débito', 'en_erp')
+    await cobrar('Débito', 'en_erp')
     imprimirTicket.mockClear()
     await act(async () => boton('Imprimir ticket de cambio').click())
     expect(imprimirTicket).not.toHaveBeenCalled()
