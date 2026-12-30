@@ -54,7 +54,8 @@ const CUOTAS = 3
  * 🩱 `bikini` (26-nov): se vende SÓLO la bikini completa ⇒ el precio es el de la bikini (el de Tienda Nube, con su oferta), con
  * sus partes marcadas como en la Caja: la promo la cuenta como UNA unidad. `antes` = la lista de TN de la prenda o de la bikini.
  * 💳 `promoCreditoHoy` (Darío 23-dic, #0f8dbf2e): hay promo bancaria de crédito HOY en el mostrador. OBLIGATORIO: iba `false` fijo y
- * el tótem mostraba la lista mientras la Caja cobraba el −10 %. Como en la Caja, vale para cualquier tarjeta (`esDelBanco`).
+ * el tótem mostraba la lista mientras la Caja cobraba el −10 %. Es el precio con Visa / Mastercard (Darío 29-dic: Cabal, Amex y
+ * Naranja X ⛔ entran), y con promo el cuadro lo dice.
  */
 export function precioTotem(a: { product_id: number; size_id: number; precio: number | null; antes?: number | null; reglas: Reglas | null; hoy: string; categorias: string[]; promoCreditoHoy: boolean; bikini?: ConjuntoCaja | null }): PrecioTotem | null {
   if (!a.reglas?.medios) return null

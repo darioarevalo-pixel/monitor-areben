@@ -262,10 +262,16 @@ del monitor) (`sql/migrate-caja*.sql`, las 10 corridas en las dos) · respaldo d
   se probaron). Sin cuenta de oferta (BDI, todo `descuento`) es el reparto de siempre, con las formas en
   `no` fuera de la lista. ▶️ Oráculo pendiente: una venta real partida, y en GN los dos pagos a las
   cuentas de oferta sumando justo la oferta.
-- 🔑 **La cajera ve CUATRO formas de pago; la cuenta de GN es INTERNA** (Bruno, 4-oct). `cuentaDeMedio`
+- 💳 **El crédito son DOS tarjetas, siempre a la vista** (Darío, 29-dic; reporte #92ffeb5a): Visa / Mastercard (la de la promo del día y las
+  6 cuotas) y Cabal / Amex / Naranja X (⛔ promo, ⛔ 6 cuotas). `FormaCaja` de `lib/caja/formas.ts` lo traduce: `credito_otra` es sólo de la
+  PANTALLA, ⛔ viaja ni se guarda (el pago, el ticket y el cierre dicen crédito). Va con `esDelBanco: false` ⇒ la cuenta normal. Vale en la
+  venta, «Varios pagos», las dos marcas juntas, el cambio y `erp › Cambio`; el tótem dice «Visa / Mastercard» cuando hay promo. ⚠️ El servidor
+  ⛔ puede saber qué tarjeta es. En la oferta aparte el crédito es UNO (las dos van a la misma cuenta). Lo que dice «Tarjetas y cuotas»
+  (`TarjetasCredito.tsx`) está fijo salvo el %: si cambian las cuotas o Payway deja afuera otra tarjeta, se toca ahí.
+- 🔑 **La cajera ve la forma de pago; la cuenta de GN es INTERNA** (Bruno, 4-oct). `cuentaDeMedio`
   (`core.core.js`) la resuelve con `caja_config.reglas.medios` (`sql/migrate-caja-medios.sql`):
   Efectivo 12921 · Débito 20196 · Transferencia ⇒ `transferenciaA` · Crédito ⇒ 25172 (−10 %) sólo si la
-  Agenda tiene promo de crédito HOY **y** la cajera contesta que la tarjeta es de ese banco; 25173 «6
+  Agenda tiene promo de crédito HOY **y** la cajera eligió la tarjeta Visa / Mastercard; 25173 «6
   cuotas» si pasa $250.000 y lo pide; si no 25188 (lista).
   🔑 **La cuenta de GN de la TRANSFERENCIA sale de la cuenta de Mercado Pago en uso** (Bruno, 11-oct): la
   de Darío ⇒ Transferencia CG (20595), Areben Comercial ⇒ Transferencia (13015). El mapeo lo carga un admin

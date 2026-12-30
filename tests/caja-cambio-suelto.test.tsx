@@ -33,8 +33,8 @@ const GN = {
 }
 
 let h: Cambio
-function Harness({ store = 'zattia', erpLineas = ['stunned'], alCambio }: { store?: 'zattia' | 'bdi'; erpLineas?: string[]; alCambio: (c: Cambio) => void }) {
-  const c = useCambio({ store, config: { erp_lineas: erpLineas, reglas: null, politica_cambio: null } as never, precioDe: () => 15000, esStunned: (v) => String(v.sku).startsWith('STU'), enOferta: () => true })
+function Harness({ store = 'zattia', erpLineas = ['stunned'], reglas = null, promoCreditoHoy, alCambio }: { store?: 'zattia' | 'bdi'; erpLineas?: string[]; reglas?: unknown; promoCreditoHoy?: boolean; alCambio: (c: Cambio) => void }) {
+  const c = useCambio({ store, config: { erp_lineas: erpLineas, reglas, politica_cambio: null } as never, promoCreditoHoy, precioDe: () => 15000, esStunned: (v) => String(v.sku).startsWith('STU'), enOferta: () => true })
   useEffect(() => alCambio(c))
   return null
 }
@@ -51,7 +51,7 @@ afterEach(() => {
   act(() => raiz.unmount())
   document.body.innerHTML = ''
 })
-const montar = (o: { store?: 'zattia' | 'bdi'; erpLineas?: string[] } = {}) => act(async () => raiz.render(<Harness {...o} alCambio={(c) => { h = c }} />))
+const montar = (o: { store?: 'zattia' | 'bdi'; erpLineas?: string[]; reglas?: unknown; promoCreditoHoy?: boolean } = {}) => act(async () => raiz.render(<Harness {...o} alCambio={(c) => { h = c }} />))
 const hacer = (fn: () => void) => act(async () => void fn())
 const error = (fn: () => void) => { try { fn() } catch (e) { return (e as Error).message } return null }
 
@@ -206,6 +206,20 @@ describe('cambio suelto · el pedido al servidor', () => {
     await hacer(() => h.setEncargada({ persona: 'ana', pin: '1234' }))
     expect(h.sinPrecioDevuelta).toBe(true)
     expect(h.listo).toBe(false)
+  })
+
+  it('💳 las dos tarjetas de crédito (Darío, 29-dic): con promo, el 10 % va sólo en Visa / Mastercard', async () => {
+    const { REGLAS_INICIALES } = await import('@/lib/caja/core.core.js')
+    await montar({ reglas: REGLAS_INICIALES, promoCreditoHoy: true })
+    await hacer(() => h.devolverPrenda(REMERA))
+    await hacer(() => h.ponerPrecioDevuelta(claveDePrenda(7, 3), 5000))
+    await hacer(() => h.sumarNueva(OTRA_STU))
+    expect(h.diferencia).toBe(10000)
+    expect([h.totalPorMedio.credito, h.totalPorMedio.credito_otra]).toEqual([9000, 10000])
+    await hacer(() => h.setMedio('credito_otra'))
+    expect(h.cuenta).toBe(REGLAS_INICIALES.medios.credito.normal)
+    await hacer(() => h.setMedio('credito'))
+    expect(h.cuenta).toBe(REGLAS_INICIALES.medios.credito.promo)
   })
 
   it('🔑 sin ticket: viaja `sinTicket`, el precio de la cajera, el PIN y la encargada', async () => {

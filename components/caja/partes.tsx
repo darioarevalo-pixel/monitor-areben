@@ -8,6 +8,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
 import { CUENTA_GIFT, CUENTA_SALDO, MODOS_OFERTA, NOMBRE_MEDIO, msjOferta, ofertaDe } from '@/lib/caja/core.core.js'
+import { NOMBRE_FORMA, esCredito, medioDeForma, type FormaCaja } from '@/lib/caja/formas'
+import { LogosDeForma } from './TarjetasCredito'
 import { billetesDe } from '@/lib/caja/conteo.core.js'
 import { porFormaDePago } from '@/lib/caja/cierre.core.js'
 import { MARCA_CAJA, storeCaja } from '@/lib/caja/marca'
@@ -69,21 +71,22 @@ import { ConfirmDetalle, useConfirmar } from '@/components/ui/Confirm'
 export type Renglon = { variante: Variante; stock: Stock; cantidad: number; precio: number | null; fueraDeTn: boolean; foto: string | null; rebaja?: Rebaja | null; precioLista?: number | null; /** Qué contestó la cajera cuando se escaneó de nuevo (14-oct, `repetida.core.js`). */ repetida?: { si: number; no: number; en: string[] } | null; /** Se vende el exhibido (26-dic): al cobrar queda pendiente de exhibición. */ exhibido?: boolean; /** Falla del POS (25-nov): ya está en el ledger de Post-venta y falta descontar ⇒ el reintento ⛔ la carga de nuevo. */ fallaId?: number | null; fallaBarcode?: string | null; /** La parte de una bikini (Bruno 22-nov, `lib/caja/conjuntos.core.js`): las partes van juntas y su precio es el de TN. */ conjunto?: { variant_id: number; n: number; nombre: string } | null; /** 🎁 El código de la gift card que se carga con este renglón (`precio` = el monto). */ gift?: string; /** En un canje de BDI (22-dic): lo que ⛔ es funda sale en $0, con PIN y motivo (`canje-fundas.core.js`). */ bonificar?: boolean }
 /** La cajera elige la FORMA de pago; la cuenta de GN la resuelve `cuentaDeMedio` (Bruno, 4-oct). `base`: con «Varios pagos», lo que PAGA con ella (texto). */
 /** `oferta`: el pago es del reparto de la OFERTA (varios pagos con productos en oferta, 13-oct); van primero. */
-export type PagoUI = { medio: Medio | null; base: string; oferta?: boolean }
+export type PagoUI = { medio: FormaCaja | null; base: string; oferta?: boolean }
 
 /**
  * El color y el ícono de cada forma de pago en el cobro, como las tarjetas del POS de GN (prototipo del
  * 6-oct). Lo usan el cobro de la venta y el del cambio (Bruno 7-dic: «similar al de una venta normal»): Débito celeste y Crédito rosa (`app/tokens.css`), para que las dos tarjetas ⛔ se confundan.
  */
-export const ESTILO_MEDIO: Record<Medio, { icono: 'efectivo' | 'transferencia' | 'tarjeta'; fondo: string; tinta: string }> = {
+export const ESTILO_MEDIO: Record<FormaCaja, { icono: 'efectivo' | 'transferencia' | 'tarjeta'; fondo: string; tinta: string }> = {
   efectivo: { icono: 'efectivo', fondo: color.successBg, tinta: color.successInk },
   transferencia: { icono: 'transferencia', fondo: color.brandBg, tinta: color.brand },
   debito: { icono: 'tarjeta', fondo: 'var(--mo-info-bg)', tinta: 'var(--mo-info)' },
   credito: { icono: 'tarjeta', fondo: 'var(--mo-pink-bg)', tinta: 'var(--mo-pink)' },
+  credito_otra: { icono: 'tarjeta', fondo: color.bg2, tinta: color.ink2 },
 }
 
 /** La tarjeta de una forma de pago: la MISMA en el cobro de la venta y en el del cambio (Bruno 24-dic). `children`: su cuenta, su % y sus avisos. */
-export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, children }: { medio: Medio; activa: boolean; apagada: boolean; monto: string; title?: string; onElegir: () => void; children?: React.ReactNode }) {
+export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, children }: { medio: FormaCaja; activa: boolean; apagada: boolean; monto: string; title?: string; onElegir: () => void; children?: React.ReactNode }) {
   const estilo = ESTILO_MEDIO[medio]
   return (
     <button
@@ -105,7 +108,8 @@ export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, c
         <Icono nombre={estilo.icono} size={22} />
       </span>
       <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: space[0.5] }}>
-        <span style={{ fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{NOMBRE_MEDIO[medio]}</span>
+        <span style={{ fontSize: font.md, fontWeight: weight.semibold, color: color.ink }}>{esCredito(medio) ? 'Crédito' : NOMBRE_MEDIO[medioDeForma(medio)]}</span>
+        <LogosDeForma forma={medio} />
         {children}
       </span>
       <span style={{ fontSize: font.lg, fontWeight: weight.bold, color: color.ink, fontVariantNumeric: 'tabular-nums' }}>{monto}</span>
@@ -114,8 +118,8 @@ export function TarjetaMedio({ medio, activa, apagada, monto, title, onElegir, c
 }
 
 
-/** Las cuatro formas de pago que ve la cajera, en el orden del mostrador. */
-export const MEDIOS: Medio[] = ['efectivo', 'transferencia', 'debito', 'credito']
+/** Las formas de pago que ve la cajera, en el orden del mostrador. El crédito son dos tarjetas (`lib/caja/formas.ts`). */
+export const MEDIOS: FormaCaja[] = ['efectivo', 'transferencia', 'debito', 'credito', 'credito_otra']
 export const claveDe = (v: Variante) => `${v.product_id}_${v.size_id}`
 /** El renglón de una gift card: ⛔ tiene cantidad, precio ni descuento para tocar; se saca y se escanea de nuevo. */
 export function FilaGiftCard({ r, onSacar }: { r: Renglon; onSacar: () => void }) {
@@ -761,14 +765,16 @@ export function VariosPagos({
   /** El subtotal a precio de lista: contra eso se reparte. */
   subtotal?: number | null
   /** Lo que paga con una forma de pago ⇒ la parte del subtotal (null si ⛔ se puede). */
-  aBase: (medio: Medio, monto: number) => number | null
+  aBase: (medio: FormaCaja, monto: number) => number | null
   /** Las formas de pago que se ofrecen en este reparto (con oferta, 13-oct: ⛔ todas valen). */
-  medios?: Medio[]
+  medios?: FormaCaja[]
   /** Con menos pagos que esto ⛔ se ofrece eliminar: el reparto de la oferta o del resto puede ser de uno. */
   minimo?: number
   /** Con oferta son dos repartos: «La oferta» y «El resto». */
   titulo?: string
 }) {
+  // Sin las dos de crédito a elegir (la oferta: las dos van a la misma cuenta), es «Tarjeta de crédito» a secas.
+  const nombreDe = (f: FormaCaja) => (medios.includes('credito_otra') ? NOMBRE_FORMA[f] : NOMBRE_MEDIO[medioDeForma(f)])
   const nuevo = (): PagoUI => ({ medio: null, base: '', oferta: pagos[0]?.oferta })
   const cambiar = (i: number, cambio: Partial<PagoUI>) => setPagos(pagos.map((p, j) => (j === i ? { ...p, ...cambio } : p)))
   // Lo que se lleva el último: el subtotal menos lo que cubren los demás. ⛔ Es plata nueva: el cobro lo
@@ -804,11 +810,11 @@ export function VariosPagos({
         return (
           <div key={i} style={{ display: 'grid', gap: space[0.5] }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 150px 30px', gap: space[2], alignItems: 'center' }}>
-              <Select value={p.medio ?? ''} onChange={(e) => cambiar(i, { medio: (e.target.value || null) as Medio | null })} aria-label={`Forma de pago ${i + 1}`}>
+              <Select value={p.medio ?? ''} onChange={(e) => cambiar(i, { medio: (e.target.value || null) as FormaCaja | null })} aria-label={`Forma de pago ${i + 1}`}>
                 <option value="">Forma de pago…</option>
                 {medios.map((m) => (
                   <option key={m} value={m}>
-                    {NOMBRE_MEDIO[m]}
+                    {nombreDe(m)}
                   </option>
                 ))}
               </Select>
@@ -822,7 +828,7 @@ export function VariosPagos({
                   type="button"
                   className="caja-sacar"
                   onClick={() => setPagos(pagos.filter((_, j) => j !== i))}
-                  aria-label={`Eliminar el pago ${p.medio ? NOMBRE_MEDIO[p.medio] : 'sin forma de pago'}`}
+                  aria-label={`Eliminar el pago ${p.medio ? nombreDe(p.medio) : 'sin forma de pago'}`}
                   title="Eliminar este pago"
                   style={{ height: 30, width: 30, display: 'grid', placeItems: 'center', border: 0, background: 'transparent', borderRadius: radius.md, color: color.mut2, cursor: 'pointer' }}
                 >

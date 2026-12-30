@@ -29,12 +29,13 @@ import { buscarProducto, elegirVariante, leerConfig, type Candidato, type Config
 import { marcaParaPOS, usarMarcaCaja } from '@/lib/caja/marca'
 import type { MarcaErp } from '@/lib/erp/cliente'
 import { NOMBRE_MARCA } from '@/lib/erp/venta.core.js'
+import { NOMBRE_FORMA, medioDeForma } from '@/lib/caja/formas'
 import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, useCambio, type FilaVenta } from '@/components/caja/useCambio'
 import { DesestimarSaldo } from '@/components/caja/partesCambio'
 import { TalleQueVuelve, VentanaCambio } from '@/components/caja/VentanaBikini'
 
 /** Cómo se lee la forma de pago en pantalla, como en Cobros. */
-const NOMBRE_MEDIO_CAMBIO: Record<string, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito' }
+const NOMBRE_MEDIO_CAMBIO: Record<string, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: NOMBRE_FORMA.credito, credito_otra: NOMBRE_FORMA.credito_otra }
 
 /**
  * «Cambiar en el local» de una FALLA (parte 6c; Bruno 21-dic: «tiene que arrancar como falla de producto, y luego redireccionar a cambio de
@@ -327,7 +328,7 @@ export function CambioCaja({ ventaInicial = null, falla = null }: { ventaInicial
                 <Field label={saldoUsado > 0 ? 'Forma de pago del resto' : 'Forma de pago'}>
                   <Select value={c.medio} onChange={(e) => c.setMedio(e.target.value as typeof c.medio)} disabled={!!espera}>
                     <option value="">Elegir…</option>
-                    {MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m]).map((m) => <option key={m} value={m}>{NOMBRE_MEDIO_CAMBIO[m] ?? m}</option>)}
+                    {MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[medioDeForma(m)]).map((m) => <option key={m} value={m}>{NOMBRE_MEDIO_CAMBIO[m] ?? m}</option>)}
                   </Select>
                 </Field>
               )}

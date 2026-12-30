@@ -690,8 +690,8 @@ describe('POS · la oferta en varios pagos (Bruno, 13-oct)', () => {
     await act(async () => escribir(selects[0], 'efectivo'))
     await act(async () => escribir(document.querySelector('input[aria-label="Lo que paga con el pago 1"]') as HTMLInputElement, '6000'))
     await act(async () => escribir(selects[1], 'transferencia'))
-    // El resto: las cuatro, aunque débito y crédito ⛔ acepten oferta (Bruno, 13-oct).
-    expect([...selects[2].options].map((o) => o.value).filter(Boolean)).toEqual(['efectivo', 'transferencia', 'debito', 'credito'])
+    // El resto: todas (el crédito son dos tarjetas, Darío 29-dic), aunque débito y crédito ⛔ acepten oferta (Bruno, 13-oct).
+    expect([...selects[2].options].map((o) => o.value).filter(Boolean)).toEqual(['efectivo', 'transferencia', 'debito', 'credito', 'credito_otra'])
     await act(async () => escribir(selects[2], 'debito'))
     const fin = [...document.querySelectorAll('button')].find((b) => /^(Finalizar venta|Validar transferencia)/.test(b.textContent ?? '')) as HTMLButtonElement
     expect(fin.disabled).toBe(false)

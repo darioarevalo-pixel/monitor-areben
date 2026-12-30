@@ -165,7 +165,7 @@ describe('CajaTotem', () => {
   it('💳 con la promo de crédito en la Agenda, la tarjeta muestra el −10 % que cobra la Caja (#0f8dbf2e)', async () => {
     promosAgenda = [PROMO]
     const t = await escanear('7790001')
-    expect(t).toContain('Tarjeta$17.000−10%3 cuotas sin interés de $5.667')
+    expect(t).toContain('Visa / Mastercard$17.000−10%3 cuotas sin interés de $5.667')
     expect(t).toContain('Efectivo$16.100−15%')
   })
 

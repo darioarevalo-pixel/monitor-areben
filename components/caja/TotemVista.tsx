@@ -285,7 +285,7 @@ function Pagos({ p }: { p: Extract<PrecioTotem, { feria: false }> }) {
     <div className="totem-pagos">
       {p.tarjeta != null && (
         <div>
-          <span className="m">Tarjeta</span>
+          <span className="m">{p.pctTarjeta ? 'Visa / Mastercard' : 'Tarjeta'}</span>
           <b>{plata(p.tarjeta)}</b>
           <span className="f">{p.pctTarjeta ? <em className="totem-pct l">−{p.pctTarjeta}%</em> : null}{p.cuota != null ? `3 cuotas sin interés de ${plata(p.cuota)}` : ''}</span>
         </div>

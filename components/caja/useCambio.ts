@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { baseParaMonto, cuentaDeMedio, renglones } from '@/lib/caja/core.core.js'
 import { aNumero } from '@/lib/caja/textos'
+import { medioDeForma, respuestasDe, type FormaCaja } from '@/lib/caja/formas'
 import { hoyIso } from '@/lib/fechas/dia'
 import { exigirDevolucion } from '@/lib/caja/repetida.core.js'
 import { bikiniDePartes, conjuntoIncompleto, conjuntosConPieza, piezasSueltas, precioDeParte, tallesDeParte, type ConjuntoCaja } from '@/lib/caja/conjuntos.core.js'
@@ -29,8 +30,8 @@ import type { ComprobanteCambio } from '@/lib/caja/ticket'
 import { deVentas } from '@/lib/erp/ticket-erp'
 import { ETIQUETA_LINEA, esStunned as skuEsStunned, type Linea } from '@/lib/lineas'
 
-export type MedioCambio = 'efectivo' | 'transferencia' | 'debito' | 'credito'
-export const MEDIOS_CAMBIO: MedioCambio[] = ['efectivo', 'transferencia', 'debito', 'credito']
+export type MedioCambio = FormaCaja
+export const MEDIOS_CAMBIO: MedioCambio[] = ['efectivo', 'transferencia', 'debito', 'credito', 'credito_otra']
 /** Un pago de la diferencia, como los de «Varios pagos» de la venta: la forma de pago y lo que paga con ella (el último, el resto). */
 export type PagoCambio = { medio: MedioCambio | null; base: string }
 const CADA_MS = 5000
@@ -747,8 +748,7 @@ export function useCambio({ store, config, precioDe, esStunned, enOferta, stockD
   let cuenta: number | null = null
   let errorCobro: string | null = null
   // Las respuestas del crédito, como en la venta: la promo bancaria de HOY (Agenda) y las 6 cuotas.
-  const respuestas = { promoCreditoHoy, esDelBanco: true, seisCuotas: seisCuotas === true }
-  const cuentaDe = (m: MedioCambio) => cuentaDeMedio(m, { reglas: reglas as NonNullable<typeof reglas>, total: resto, ...respuestas }) as number
+  const cuentaDe = (m: MedioCambio) => cuentaDeMedio(medioDeForma(m), { reglas: reglas as NonNullable<typeof reglas>, total: resto, ...respuestasDe(m, { promoCreditoHoy, seisCuotas: seisCuotas === true }) }) as number
   const preguntaCuotas = !!reglas?.medios && resto > Number(reglas.medios.credito?.minSeisCuotas ?? Infinity) && pagos.some((p) => p.medio === 'credito')
   /** «Varios pagos»: lo que paga con una forma de pago ⇒ su parte de la diferencia (la vuelta de `cobro()`, como en la venta). */
   const filasDif = resto > 0 ? filasDeLaDiferencia(resto, filas) : []

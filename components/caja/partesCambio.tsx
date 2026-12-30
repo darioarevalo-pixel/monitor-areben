@@ -17,7 +17,9 @@ import { TalleQueVuelve, type Escaner } from '@/components/caja/VentanaBikini'
 import { VentanaTransferencia, hora } from '@/components/caja/EsperaTransferencia'
 import { titularesDe } from '@/lib/caja/otra-cuenta.core.js'
 import type { Cruce, PagoReciente, Stock, Variante } from '@/lib/caja/cliente'
-import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, type Cambio, type FilaVenta, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
+import { FORMAS_CREDITO, esCredito, medioDeForma } from '@/lib/caja/formas'
+import { CuotasDeForma, FilaCredito } from '@/components/caja/TarjetasCredito'
+import { MEDIOS_CAMBIO, buscarVentasDelCambio, numeroDeOrigen, porLineas, type Cambio, type FilaVenta, type MedioCambio, type Origen, type VentaOriginal } from '@/components/caja/useCambio'
 
 const tabular = { fontVariantNumeric: 'tabular-nums' as const }
 
@@ -547,19 +549,29 @@ export function ModalCobroCambio({ c, nombreCuenta, onCerrar }: { c: Cambio; nom
               </Button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: space[2] }}>
-              {MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m]).map((m) => {
+              {(() => {
+              const pctVisa = c.pctPorMedio.credito ?? 0
+              const tarjeta = (m: MedioCambio) => {
                 const total = c.totalPorMedio[m]
                 const pct = c.pctPorMedio[m]
                 return (
                   <TarjetaMedio key={m} medio={m} activa={!c.varios && c.medio === m} apagada={c.varios} monto={total != null ? plata(total) : '—'} title={c.varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined} onElegir={() => c.setMedio(m)}>
+                    {esCredito(m) && <CuotasDeForma forma={m} pct={pct ?? 0} pctPromo={pctVisa} />}
                     {!!pct && <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{pct}% de descuento</span>}
                   </TarjetaMedio>
                 )
-              })}
+              }
+              return (
+                <>
+                  {MEDIOS_CAMBIO.filter((m) => !esCredito(m) && reglas?.medios?.[medioDeForma(m)]).map(tarjeta)}
+                  {reglas?.medios?.credito && <FilaCredito pctPromo={pctVisa}>{FORMAS_CREDITO.map(tarjeta)}</FilaCredito>}
+                </>
+              )
+              })()}
             </div>
             {c.varios && (
               <VariosPagos pagos={c.pagos} setPagos={(p) => c.setPagos(p.map((x) => ({ medio: x.medio, base: x.base })))} montos={c.cobrado.pagos.filter((p) => p.cuenta !== 'saldo').map((p) => p.monto)}
-                subtotal={resto} aBase={(m, monto) => c.aBase(m, monto)} medios={MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[m])} />
+                subtotal={resto} aBase={(m, monto) => c.aBase(m, monto)} medios={MEDIOS_CAMBIO.filter((m) => reglas?.medios?.[medioDeForma(m)])} />
             )}
             {c.preguntaCuotas && <SiNo pregunta="¿En 6 cuotas?" valor={c.seisCuotas} onCambio={c.setSeisCuotas} />}
           </div>

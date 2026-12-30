@@ -97,7 +97,6 @@ import {
   type ListaNombre,
   type PrendaSinStock,
   type ProductoLista,
-  type Medio,
   type PedidosWeb,
   type Rebaja,
   type Reglas,
@@ -115,6 +114,8 @@ import { BandaFalla, PedidoFalla, RenglonesFalla } from '@/components/caja/parte
 import { useAltoDeArriba } from '@/components/caja/useAltoDeArriba'
 import { AparteDelCanje, BandaPublicidad, LineasPublicidad, type PublicidadUI } from '@/components/caja/partesPublicidad'
 import { aFavorDeCanje, cubreTodo, descuentoDePublicidad, faltaEnPublicidad, MAX_PERSONA } from '@/lib/caja/publicidad.core.js'
+import { FORMAS_CREDITO, esCredito, medioDeForma, respuestasDe, type FormaCaja } from '@/lib/caja/formas'
+import { CuotasDeForma, FilaCredito } from '@/components/caja/TarjetasCredito'
 import { cobroEnCero } from '@/lib/caja/cero.core.js'
 import { repartoDeFundas } from '@/lib/caja/canje-fundas.core.js'
 import { ModalPinYMotivo, ModalVentaEnCero } from '@/components/caja/VentaEnCero'
@@ -474,7 +475,7 @@ function POS() {
   // Lo que lee la gente de una cuenta: la forma de pago, ⛔ el nombre de la cuenta de GN.
   const nombreCuenta = useCallback((id: number) => nombreParaTicket(id, reglas), [reglas])
   // 🔑 La promo bancaria de crédito de HOY sale de la Agenda (la misma de la banda de promos). Con promo, el
-  // crédito va con el descuento sin preguntar de qué tarjeta es: la cajera sabe cuáles entran (Bruno, 14-oct).
+  // descuento va sólo en la tarjeta Visa / Mastercard; Cabal, Amex y Naranja X son la otra (Darío, 29-dic; `lib/caja/formas.ts`).
   const promoCredito = useMemo(
     // La MISMA pregunta que hace el servidor antes de aceptar la cuenta del −10 % (A6).
     () => promosDeCreditoEnMostrador(promos, hoyIso(), storeCaja()),
@@ -1069,8 +1070,10 @@ function POS() {
   const sinMedios = !!reglas && !reglas.medios
   const hayCredito = !giftCubre && pagos.some((p) => p.medio === 'credito')
   const preguntaCuotas = hayCredito && !!reglas?.medios && aPagarC != null && aPagarC > reglas.medios.credito.minSeisCuotas
-  const respuestas = { promoCreditoHoy: promoCredito.length > 0, esDelBanco: true, seisCuotas: seisCuotas === true }
-  const cuentaDe = (medio: Medio, rg: Reglas) => cuentaDeMedio(medio, { reglas: rg, total: aPagarC ?? 0, ...respuestas })
+  const respuestas = (forma: FormaCaja) => respuestasDe(forma, { promoCreditoHoy: promoCredito.length > 0, seisCuotas: seisCuotas === true })
+  const cuentaDe = (forma: FormaCaja, rg: Reglas) => cuentaDeMedio(medioDeForma(forma), { reglas: rg, total: aPagarC ?? 0, ...respuestas(forma) })
+  /** El % de Visa / Mastercard hoy: lo dicen la otra tarjeta de crédito («Sin descuento») y «Tarjetas y cuotas». */
+  const pctVisa = (() => { try { return reglas?.medios ? (pctDeMedio('credito', reglas, cuentaDe('credito', reglas)) ?? 0) : 0 } catch { return 0 } })()
   // 🔑 Productos de feria trabados (Bruno, 5-oct): la MISMA regla que exige el servidor (`exigirFeria`).
   const feriaIds = useMemo(() => idsDeFeria(reglas), [reglas])
   const hayFeria = !!filasC && subtotalDeFeria(filasC, reglas) > 0
@@ -1081,12 +1084,12 @@ function POS() {
   const repartoOferta = mediosAparte.length > 0
   const subFeria = filasC ? subtotalDeFeria(filasC, reglas) : 0
   const hayResto = !!filasC && subFeria < subtotal(filasC)
-  const mediosConOferta = hayFeria ? MEDIOS.filter((md) => ofertaDe(reglas)[md] !== 'no') : MEDIOS
+  const mediosConOferta = hayFeria ? MEDIOS.filter((f) => ofertaDe(reglas)[medioDeForma(f)] !== 'no') : MEDIOS
   const pagosOferta = pagos.filter((p) => p.oferta)
   const pagosResto = pagos.filter((p) => !p.oferta)
-  const variosIniciales = (medio: Medio | null): PagoUI[] =>
+  const variosIniciales = (medio: FormaCaja | null): PagoUI[] =>
     repartoOferta
-      ? [{ medio: medio && mediosAparte.includes(medio) ? medio : null, base: '', oferta: true }, { medio: null, base: '', oferta: true }, ...(hayResto ? [{ medio: null, base: '' }] : [])]
+      ? [{ medio: medio && mediosAparte.includes(medioDeForma(medio)) ? medioDeForma(medio) : null, base: '', oferta: true }, { medio: null, base: '', oferta: true }, ...(hayResto ? [{ medio: null, base: '' }] : [])]
       : [{ medio, base: '' }, { medio: null, base: '' }]
   // Si el pedido cambia de forma (entra o sale la oferta, o queda todo en oferta), el reparto se rearma.
   const formaVarios = `${repartoOferta}-${hayResto}`
@@ -1101,15 +1104,15 @@ function POS() {
     if (varios) setPagos(variosIniciales(null))
   }
   /** Los pagos de UNA forma de pago: con prendas de feria, la parte de feria va a su cuenta. */
-  const pagosDe = (medio: Medio, rg: Reglas) => (filasC ? pagosDeMedio(medio, { filas: filasC, reglas: rg, total: aPagarC ?? 0, ...respuestas }) : [{ cuenta: cuentaDe(medio, rg) }])
+  const pagosDe = (medio: FormaCaja, rg: Reglas) => (filasC ? pagosDeMedio(medioDeForma(medio), { filas: filasC, reglas: rg, total: aPagarC ?? 0, ...respuestas(medio) }) : [{ cuenta: cuentaDe(medio, rg) }])
 
   /** El total de cada forma de pago pagando todo con ella: lo que muestran las tarjetas. */
   const totalPorMedio = (() => {
-    const m: Partial<Record<Medio, number>> = {}
+    const m: Partial<Record<FormaCaja, number>> = {}
     if (!filasC?.length || !reglas?.medios) return m
     for (const medio of MEDIOS) {
       try {
-        m[medio] = dosMarcas && filas ? cobroDosMarcas({ partes: paraCobrar(filas), medio, reglas, respuestas }).c.total : cobro({ filas: filasC, pagos: pagosDe(medio, reglas), reglas, descuentoVenta: descuentoC }).total
+        m[medio] = dosMarcas && filas ? cobroDosMarcas({ partes: paraCobrar(filas), medio: medioDeForma(medio), reglas, respuestas: respuestas(medio) }).c.total : cobro({ filas: filasC, pagos: pagosDe(medio, reglas), reglas, descuentoVenta: descuentoC }).total
       } catch {
         /* sin regla: la tarjeta muestra — */
       }
@@ -1118,17 +1121,17 @@ function POS() {
   })()
 
   /** En el reparto de la oferta: lo que paga con una forma de pago ⇒ la parte de la oferta, a su cuenta de oferta. */
-  const aBaseOferta = (medio: Medio, monto: number): number | null => {
+  const aBaseOferta = (medio: FormaCaja, monto: number): number | null => {
     if (!filasC || !reglas?.medios) return null
     try {
-      return baseParaMonto({ filas: filasC, reglas, descuentoVenta: descuentoC, cuenta: cuentaDeOferta(medio, reglas), monto })
+      return baseParaMonto({ filas: filasC, reglas, descuentoVenta: descuentoC, cuenta: cuentaDeOferta(medioDeForma(medio), reglas), monto })
     } catch {
       return null
     }
   }
 
   /** «Varios pagos»: lo que paga con una forma de pago ⇒ la parte del subtotal que reparte `cobro()`. */
-  const aBase = (medio: Medio, monto: number): number | null => {
+  const aBase = (medio: FormaCaja, monto: number): number | null => {
     if (!filasC || !reglas?.medios) return null
     try {
       return baseParaMonto({ filas: filasC, reglas, descuentoVenta: descuentoC, cuenta: cuentaDe(medio, reglas), monto })
@@ -1149,18 +1152,19 @@ function POS() {
       if (restoGift?.cubre) return { c: cobroConGift({ filas, canjes: giftPagos, saldo, resto: restoGift, pagos: [], reglas: rg }), pedidos: [], error: null }
       if (pagos.some((p) => p.medio == null)) return { c: null, pedidos: [], error: null }
       if (dosMarcas) {
-        const r = cobroDosMarcas({ partes: paraCobrar(filas), medio: pagos[0].medio as Medio, reglas: rg, respuestas })
+        const forma = pagos[0].medio as FormaCaja
+        const r = cobroDosMarcas({ partes: paraCobrar(filas), medio: medioDeForma(forma), reglas: rg, respuestas: respuestas(forma) })
         return { c: r.c, pedidos: [], partes: r.partes, error: null }
       }
       // Un solo pago: el armado de la forma de pago (con la traba de feria). Varios: lo que repartió la cajera.
-      const conBase = (lista: PagoUI[], a: (medio: Medio, monto: number) => number | null) => lista.map((p) => ({ medio: p.medio as Medio, base: a(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }))
+      const conBase = (lista: PagoUI[], a: (medio: FormaCaja, monto: number) => number | null) => lista.map((p) => ({ medio: medioDeForma(p.medio as FormaCaja), base: a(p.medio as FormaCaja, aNumero(p.base) ?? 0) ?? 0, respuestas: respuestas(p.medio as FormaCaja) }))
       const pedidos = !varios
-        ? pagosDe(pagos[0].medio as Medio, rg)
+        ? pagosDe(pagos[0].medio as FormaCaja, rg)
         : repartoOferta
-          ? pagosDeVarios({ filas: filasC, reglas: rg, total: aPagarC ?? 0, ...respuestas, oferta: conBase(pagosOferta, aBaseOferta), resto: conBase(pagosResto, aBase) })
+          ? pagosDeVarios({ filas: filasC, reglas: rg, total: aPagarC ?? 0, ...respuestas('credito'), oferta: conBase(pagosOferta, aBaseOferta), resto: conBase(pagosResto, aBase) })
           : pagos.map((p, i) => {
-            const cuenta = cuentaDe(p.medio as Medio, rg)
-            return i === pagos.length - 1 ? { cuenta } : { cuenta, base: aBase(p.medio as Medio, aNumero(p.base) ?? 0) ?? 0 }
+            const cuenta = cuentaDe(p.medio as FormaCaja, rg)
+            return i === pagos.length - 1 ? { cuenta } : { cuenta, base: aBase(p.medio as FormaCaja, aNumero(p.base) ?? 0) ?? 0 }
           })
       return { c: restoGift ? cobroConGift({ filas, canjes: giftPagos, saldo, resto: restoGift, pagos: pedidos, reglas: rg }) : cobro({ filas, pagos: pedidos, reglas: rg, descuentoVenta }), pedidos, error: null }
     } catch (e) {
@@ -1196,7 +1200,7 @@ function POS() {
       cobro: c,
       gift: Math.round((usadoGift - (saldoPago?.monto ?? 0)) * 100) / 100,
       saldoFavor: saldoPago?.monto ?? 0,
-      medio: !varios && pagos[0]?.medio ? NOMBRE_MEDIO[pagos[0].medio] : null,
+      medio: !varios && pagos[0]?.medio ? NOMBRE_MEDIO[medioDeForma(pagos[0].medio)] : null,
       email: bor.email,
       ultima: ultima ? { numero: numeroDeLaVenta(ultima.venta), email: ultima.venta.email } : null,
     }),
@@ -2007,18 +2011,20 @@ pendientes
                       </Notice>
                     )}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: space[2] }}>
-                      {MEDIOS.map((medio) => {
+                      {(() => {
+                      const tarjeta = (medio: FormaCaja) => {
+                        const md = medioDeForma(medio)
                         const activa = !varios && pagos[0].medio === medio
                         // Lo que dice cada tarjeta con oferta sale de la configuración (Bruno, 12-oct: «es dinámico, obvio»).
-                        const modoOferta = hayFeria ? ofertaDe(reglas)[medio] : null
+                        const modoOferta = hayFeria ? ofertaDe(reglas)[md] : null
                         const trabada = modoOferta === 'no'
                         const apagada = trabada || varios
                         const cuenta = reglas?.medios ? (() => { try { return cuentaDe(medio, reglas) } catch { return 0 } })() : 0
                         // El % que se dice: el de las reglas comerciales si la Caja cobra con ellas (`pctDeMedio`), si no el de la cuenta.
                         // Si TODAS las prendas pagan el % de su campaña, ése es el que se dice; si es mixta, los dos (abajo).
-                        const pctsDeCampania = items.map((x) => pctDePrenda(reglas, medio, x.product_id))
+                        const pctsDeCampania = items.map((x) => pctDePrenda(reglas, md, x.product_id))
                         const todasConPct = pctsDeCampania.length > 0 && pctsDeCampania.every((p) => p != null)
-                        const regla = cuenta && reglas?.cuentas[cuenta] ? { ...reglas.cuentas[cuenta], descuento: todasConPct ? (pctsDeCampania[0] as number) : (pctDeMedio(medio, reglas, cuenta) ?? 0) } : undefined
+                        const regla = cuenta && reglas?.cuentas[cuenta] ? { ...reglas.cuentas[cuenta], descuento: todasConPct ? (pctsDeCampania[0] as number) : (pctDeMedio(md, reglas, cuenta) ?? 0) } : undefined
                         return (
                           <TarjetaMedio
                             key={medio}
@@ -2029,20 +2035,20 @@ pendientes
                             title={trabada ? msjOferta(reglas) : varios ? 'Con «Varios pagos», la forma de pago se elige en cada pago' : undefined}
                             onElegir={() => setPagos([{ medio, base: '' }])}
                           >
-                              <span style={{ fontSize: font.xs, color: color.mut }}>{regla?.nombre ?? '—'}</span>
+                              {esCredito(medio) ? <CuotasDeForma forma={medio} pct={trabada ? 0 : (regla?.descuento ?? 0)} pctPromo={trabada ? 0 : pctVisa} /> : <span style={{ fontSize: font.xs, color: color.mut }}>{regla?.nombre ?? '—'}</span>}
                               {trabada ? (
                                 <span style={{ fontSize: font.xs, color: color.warningInk, fontWeight: weight.bold }}>No aplica a productos en oferta</span>
                               ) : (
                                 <>
                                   {regla && regla.descuento > 0 && <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{regla.descuento}% de descuento{modoOferta && modoOferta !== 'descuento' ? ' (sin la oferta)' : ''}</span>}
                                   {(() => {
-                                    const conPct = items.find((x) => 'oferta' in x && x.oferta && pctOfertaDeLinea('stunned', medio, x.product_id) != null)
-                                    const p = conPct ? pctOfertaDeLinea('stunned', medio, conPct.product_id) : null
+                                    const conPct = items.find((x) => 'oferta' in x && x.oferta && pctOfertaDeLinea('stunned', md, x.product_id) != null)
+                                    const p = conPct ? pctOfertaDeLinea('stunned', md, conPct.product_id) : null
                                     return p != null && p !== regla?.descuento ? <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{p}% en Stunned en oferta</span> : null
                                   })()}
                                   {(() => {
-                                    const conPct = items.find((x) => pctDePrenda(reglas, medio, x.product_id) != null)
-                                    const p = conPct ? pctDePrenda(reglas, medio, conPct.product_id) : null
+                                    const conPct = items.find((x) => pctDePrenda(reglas, md, x.product_id) != null)
+                                    const p = conPct ? pctDePrenda(reglas, md, conPct.product_id) : null
                                     return conPct && p != null && p !== regla?.descuento ? <span style={{ fontSize: font.xs, color: color.successInk, fontWeight: weight.semibold }}>{p > 0 ? `${p}% en` : 'Sin descuento en'} {reglas?.pctDePrendas?.[String(conPct.product_id)]?.nombre}</span> : null
                                   })()}
                                   {modoOferta === 'recargo' && <span style={{ fontSize: font.xs, color: color.warningInk, fontWeight: weight.semibold }}>+{ofertaDe(reglas).recargo}% en productos en oferta</span>}
@@ -2050,11 +2056,18 @@ pendientes
                               )}
                           </TarjetaMedio>
                         )
-                      })}
+                      }
+                      return (
+                        <>
+                          {MEDIOS.filter((m) => !esCredito(m)).map(tarjeta)}
                       {/* 🎁 Bruno 18-dic: usar la gift card o el saldo a favor es una forma de pago más, «Gift card o DNI». */}
                       {storeCaja() === 'zattia' && !dosMarcas && !enCambio && !enFalla && !enPublicidad && (
                         <BotonGiftODni yaUsadas={(bor.gift ?? []).map((g) => g.codigo)} onUsar={(u) => setBor((b) => ({ ...b, gift: [...(b.gift ?? []), u] }))} />
                       )}
+                          <FilaCredito pctPromo={pctVisa}>{FORMAS_CREDITO.map(tarjeta)}</FilaCredito>
+                        </>
+                      )
+                      })()}
                     </div>
                     {varios &&
                       (repartoOferta ? (
@@ -2482,6 +2495,19 @@ pendientes
         .pos-renglones { flex: 1; min-height: 0; overflow: auto; }
         .caja-tarjeta { transition: border-color .12s, box-shadow .12s; }
         .caja-tarjeta:hover, .caja-tarjeta:focus-visible { border-color: ${color.brandBorder} !important; box-shadow: ${shadow.md}; }
+        .caja-fila-credito { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: ${space[2]}px; }
+        .caja-tarjeta:nth-child(3):has(+ .caja-credito) { grid-column: 1 / -1; }
+        .caja-tarjetas-info { width: 100%; border-collapse: collapse; font-size: ${font.base}px; color: ${color.ink}; }
+        .caja-tarjetas-info td { padding: 5px 6px; border-top: 1px solid ${color.line}; }
+        .caja-tarjetas-info tr:first-child td { border-top: 0; }
+        .caja-tarjetas-info td:nth-child(n+3) { white-space: nowrap; }
+        .caja-tarjetas-info td:nth-child(3) { font-weight: ${weight.semibold}; }
+        .caja-tarjetas-info b { color: ${color.successInk}; }
+        @media (max-width: 700px) {
+          .caja-tarjetas-info td:nth-child(2) { max-width: 92px; }
+          .caja-fila-credito > .caja-tarjeta { flex-direction: column; align-items: flex-start !important; gap: ${space[2]}px !important; }
+          .caja-fila-credito > .caja-tarjeta > span:nth-child(2) { flex: 1 1 auto !important; align-content: start; }
+        }
         .caja-sacar:hover { background: ${color.dangerBg} !important; color: ${color.danger} !important; }
         .pos-buscar { position: relative; flex: 1; min-width: 0; }
         .pos-buscar svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: ${color.mut}; pointer-events: none; }
