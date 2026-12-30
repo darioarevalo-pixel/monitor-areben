@@ -26,9 +26,13 @@ const PEDIDO = {
   productos: [{ linea_id: 555, product_id: 9, variant_id: 101, sku: 'A', nombre: 'STAR CASE', cantidad: 2, precio: 7990 }],
 }
 let editado: Record<string, unknown> | null
+let pago = 'paid'
+let sacadas: Record<string, unknown> | null = null
+let releido = 0
 const fetchFn = vi.fn(async (_url: string, init: { body: string }) => {
   const b = JSON.parse(init.body)
-  if (b.accion === 'cotizar' && b.tn_id) return new Response(JSON.stringify({ ok: true, pedido: PEDIDO, progresivo: { monto: 2397, texto: '15% OFF' } }))
+  if (b.accion === 'releer') { releido++; return new Response(JSON.stringify({ ok: true })) }
+  if (b.accion === 'cotizar' && b.tn_id) return new Response(JSON.stringify({ ok: true, pedido: { ...PEDIDO, pago }, progresivo: { monto: 2397, texto: '15% OFF' } }))
   if (b.accion === 'cotizar') return new Response(JSON.stringify({ ok: true, progresivo: { monto: b.lineas.length > 1 ? 2697 : 0, texto: null }, precios: { 202: 9990 } }))
   editado = b
   return new Response(JSON.stringify({ ok: true, pedido: { numero: 22861, total: b.total }, cupon: 100 }))
@@ -36,6 +40,8 @@ const fetchFn = vi.fn(async (_url: string, init: { body: string }) => {
 const pg = {
   query: vi.fn(async (sql: string) => {
     if (sql.includes('to_regclass')) return { rows: [{ hay: false }] }
+    if (sql.includes('tn_lineas')) return { rows: [sacadas ?? { lineas: null, total: null }] }
+    if (sql.includes("detalle->'regla'")) return { rows: sacadas ? [{ regla: { base: 7990, medio_pct: 10, medio_nombre: 'Transferencia', cupon_cliente: null } }] : [] }
     if (sql.includes('from venta_correccion')) return { rows: [] }
     if (sql.includes('from tn_variante')) return { rows: [{ variant_id: '101', sku: 'A', barcode: null }, { variant_id: '202', sku: 'B', barcode: null }] }
     if (sql.includes('from venta_linea')) return { rows: [{ id: 'L1', product_id: '1', size_id: '11', cantidad: 2, quedan: 2 }] }
@@ -55,6 +61,7 @@ const base = { marca: 'bdi', tienda: 'bdi', tn_id: 1907, venta_id: '11111111-111
 
 beforeEach(() => {
   editado = null
+  pago = 'paid'; sacadas = null; releido = 0
   h.alertas = []
   h.corregir.mockReset().mockResolvedValue({ ok: true, correccion: { numero: 7, total_despues: 0, diferencia: 0 }, ajuste: { numero: 3 } })
   h.ajuste.mockReset().mockResolvedValue({ ok: true, ajuste: { numero: 4 } })
@@ -155,6 +162,46 @@ describe('aplicarCambioTN', () => {
     const r = await aplicarCambioTN({ body: { ...base, motivo: 'Sin stock', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps)
     expect(r).toMatchObject({ status: 200, ajuste: null })
     expect(editado).not.toBeNull()
+  })
+
+  // Bruno 29-dic, Zattia #7914: Tienda Nube ⛔ deja editar un pedido devuelto en parte.
+  describe('devuelto en parte', () => {
+    const elimina = { ...base, motivo: 'Sin stock', notificar: true, cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }
+    it('Eliminar: la venta y el stock, ⛔ Tienda Nube; queda guardado qué salió y se relee el pedido', async () => {
+      pago = 'partially_refunded'
+      const r = await aplicarCambioTN({ body: elimina, usuario: 'Local' }, deps)
+      expect(r).toMatchObject({ status: 200, aviso: 'Revisá la devolución en Tienda Nube antes de devolver la plata.' })
+      expect(editado).toBeNull()
+      expect(releido).toBe(1)
+      expect(h.corregir.mock.calls.map((x) => x[2])).toEqual([{ seco: true }, { seco: false }])
+      expect(h.corregir.mock.calls[1][1]).toMatchObject({ sacar: [{ linea_id: 'L1', cantidad: 1 }], tn: { total: 7191, sin_stock: true, cupon: null, notificar: false, tn_lineas: [{ linea_id: 555, cantidad: 1 }] } })
+    })
+    it('⛔ entra otro producto, ni sin venta', async () => {
+      pago = 'partially_refunded'
+      expect((await aplicarCambioTN({ body: { ...elimina, agregar: [{ product_id: 8, variant_id: 202, cantidad: 1 }] }, usuario: 'x' }, deps)).status).toBe(409)
+      expect((await aplicarCambioTN({ body: { ...elimina, venta_id: null }, usuario: 'x' }, deps)).status).toBe(409)
+      expect(h.corregir).not.toHaveBeenCalled()
+      expect(h.ajuste).not.toHaveBeenCalled()
+    })
+    it('un segundo cambio parte de lo que quedó: ⛔ se puede sacar lo que ya salió', async () => {
+      pago = 'partially_refunded'
+      sacadas = { lineas: [{ linea_id: 555, cantidad: 1 }], total: 7191 }
+      const r = await aplicarCambioTN({ body: { ...elimina, cambiar: [{ linea_id: 555, cantidad: 0 }] }, usuario: 'x' }, deps)
+      expect(r).toMatchObject({ status: 400, error: 'El pedido no puede quedar sin productos.' })
+    })
+    it('un cambio normal ⛔ guarda renglones de Tienda Nube ni relee', async () => {
+      await aplicarCambioTN({ body: elimina, usuario: 'x' }, deps)
+      expect(editado).not.toBeNull()
+      expect(releido).toBe(0)
+      expect((h.corregir.mock.calls[1][1] as { tn: object }).tn).not.toHaveProperty('tn_lineas')
+    })
+  })
+  it('lo que Tienda Nube rechaza se dice sin su JSON', async () => {
+    fetchFn.mockImplementationOnce(async () => new Response(JSON.stringify({ ok: true, pedido: PEDIDO, progresivo: { monto: 0 } })))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: true, progresivo: { monto: 0 }, precios: {} })))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: false, error: { codigo: 'RECHAZADO', mensaje: 'Tienda Nube no lo aceptó: { "code": 422 }' } }), { status: 409 }))
+    expect(await aplicarCambioTN({ body: { ...base, motivo: 'Otro', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps))
+      .toMatchObject({ status: 409, error: 'Tienda Nube no aceptó el cambio.' })
   })
 
   it('si igual se cae después de Tienda Nube, lo dice (⛔ «no se pudo» a secas)', async () => {

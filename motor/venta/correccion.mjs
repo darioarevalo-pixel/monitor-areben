@@ -13,6 +13,7 @@ import { movimientoDe, mueveStock, porArmado } from './armar.mjs'
 import { costosDe } from './costo.mjs'
 import { guardarAjuste } from '../stock/ajuste.mjs'
 import { ajustarSinStock } from '../stock/sin-stock.mjs'
+import { aplicarSacadas, leerTnLineas } from '../tn/sacadas.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 import { cuentaDePagos, importeDe, productosVigentes } from './descuento.mjs'
 
@@ -358,6 +359,10 @@ async function productosDentro(db, { venta_id, motivo, usuario, ref, sacar, agre
   [v.empresa_id, v.marca, v.id, motivo, totalAntes, totalDespues, pesos(cobrado), diferencia, v.prueba, usuario, ref,
     // `cambio_tn`: la marca que leen la diferencia (`diferencia.core.mjs`) y su vista (sql/126).
     tn ? JSON.stringify(tn.detalle) : ml ? JSON.stringify({ cambio_tn: true, ml: { pack: String(ml.pack), orden: String(ml.orden), vuelta: ml.vuelta } }) : null])
+  if (tn?.detalle.tn_lineas) {
+    const [tienda, tnId] = String(v.origen_ref ?? '').split(':')
+    await aplicarSacadas((sql, p) => q(db, sql, p), tienda, [tnId])
+  }
   // TN de después del corte: el libro lo mueve el ARMADO del pedido (TN avisa la edición ⇒ `lib/tn/armado.mjs`), ⛔ la corrección.
   const { movimientos, avisos } = await escribirRenglones(db, v, k.id, nuevas, lineas, tn ? { mueveLibro: mueveStock(v) } : ml ? { mueveLibro: ml.vuelta === 'ya' } : {})
   if (ml) {
@@ -401,11 +406,15 @@ function leerTN(t) {
   const n = (x) => (x == null || x === '' ? null : pesos(x))
   const forma = t.forma == null ? null : texto(String(t.forma))
   if (forma && !['Transferencia', 'Efectivo'].includes(forma)) return falla('ENTRADA_INVALIDA', 'La forma de pago es Transferencia o Efectivo', 'tn.forma')
+  const tnLineas = t.tn_lineas == null ? null : leerTnLineas(t.tn_lineas)
+  if (t.tn_lineas != null && !tnLineas) return falla('ENTRADA_INVALIDA', 'Los renglones del pedido no son válidos', 'tn.tn_lineas')
   const detalle = { cambio_tn: true, pedido: t.pedido == null ? null : Number(t.pedido), sin_stock: t.sin_stock === true,
     bonificacion: n(t.bonificacion), forma, porcentaje: n(t.porcentaje), descuento_forma: n(t.descuento_forma), cupon: n(t.cupon), notificar: t.notificar === true,
     // El DESGLOSE de las reglas después del cambio (13-dic): Tienda Nube queda con un cupón sin código y sin el descuento de la forma de
     // pago ⇒ un segundo cambio ⛔ lo puede rehacer desde el pedido. `base` = productos − progresivo − cupón del cliente.
-    regla: leerRegla(t.regla) }
+    regla: leerRegla(t.regla),
+    // Pedido devuelto en parte: TN ⛔ se editó; cómo queda cada renglón de TN (`lib/tn/sacadas.mjs`).
+    ...(tnLineas ? { tn_lineas: tnLineas } : {}) }
   return { ok: true, tn: { total, sinStock: t.sin_stock === true, detalle } }
 }
 

@@ -29,6 +29,7 @@
  */
 import { cobrarDiferenciaEntrega, diferenciaDe } from '../venta/diferencia.mjs'
 import { DEVUELTA, PAGADA } from './cruce.mjs'
+import { ANULA_VENTA, devueltoEnParte } from '../venta/pago-tn.mjs'
 import { TIENDAS } from './orden.mjs'
 import { cargarOrdenesPorId } from './guardar.mjs'
 import { planDe } from './aplicar.mjs'
@@ -113,11 +114,11 @@ export function entregaDeEnvios({ id, tienda, pedido, cobrado, monto, cadete, fe
  */
 export function planEntrega({ orden, entrega, venta, pendiente = 0 }) {
   if (!orden) return { rechazo: { codigo: 'PEDIDO_DESCONOCIDO', mensaje: `El ERP todavía no tiene el pedido #${entrega.pedido}` } }
-  if (orden.status === 'cancelled' || DEVUELTA.has(orden.payment_status)) return { rechazo: { codigo: 'PEDIDO_CANCELADO', mensaje: `El pedido #${entrega.pedido} está cancelado o devuelto` } }
+  if (orden.status === 'cancelled' || ANULA_VENTA.has(orden.payment_status)) return { rechazo: { codigo: 'PEDIDO_CANCELADO', mensaje: `El pedido #${entrega.pedido} está cancelado o devuelto` } }
   if (venta && pendiente > 0) return planDiferencia(entrega, pendiente)
   const avisos = []
   if (entrega.monto != null && Math.abs(pesos(entrega.monto) - pesos(orden.total)) > 1 && entrega.forma_pago !== 'ya_pagado') avisos.push('MONTO_DISTINTO')
-  const pagaTN = PAGADA.has(orden.payment_status) && !!orden.pagada_en
+  const pagaTN = (PAGADA.has(orden.payment_status) || devueltoEnParte(orden)) && !!orden.pagada_en
   if (venta) {
     if (entrega.forma_pago !== 'ya_pagado') avisos.push('YA_TENIA_COBRO')
     return { cobrar: false, resultado: 'ya_tenia', avisos }
