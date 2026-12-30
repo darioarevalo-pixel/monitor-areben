@@ -24,7 +24,7 @@ import {
 import { cambiarEstadoFalla, confirmarFalla, crearFalla, eliminarFalla, leerFallas, recibirFalla, registrarVentaGN } from '@/lib/postventa/fallas/cliente'
 import { ESTADO_LABEL, UBICACION_LABEL, type FallaEstado, type FallaRow, type FallaUbicacion } from '@/lib/postventa/fallas/tipos'
 import { frasePorQue, ubicacionDeFalla } from '@/lib/postventa/fallas/core'
-import { EtiquetaFalla } from './EtiquetaFalla'
+import { EtiquetaFalla, type DeEtiqueta } from './EtiquetaFalla'
 import { EditarFalla } from './EditarFalla'
 import { Devoluciones } from '@/components/reclamos/Reclamos'
 import { ArmarCambio } from '@/components/reclamos/ArmarCambio'
@@ -124,7 +124,7 @@ function PostventaInner({ modo }: { modo: 'local' | 'admin' | 'deposito' }) {
   const [form, setForm] = useState({ ...FORM0 })
   const [fallaLibre, setFallaLibre] = useState(false) // Admin: cargar producto a mano (sin GN, sin descontar stock)
   const [filtro, setFiltro] = useState<'todas' | FallaEstado>('todas')
-  const [etiqueta, setEtiqueta] = useState<FallaRow | null>(null)
+  const [etiqueta, setEtiqueta] = useState<DeEtiqueta | null>(null)
   const [editando, setEditando] = useState<FallaRow | null>(null)
 
   const recargar = useCallback(async () => {
@@ -187,6 +187,7 @@ function PostventaInner({ modo }: { modo: 'local' | 'admin' | 'deposito' }) {
       }, usuario)
       setForm({ ...FORM0 })
       const etiq = barcode ? ` (etiqueta ${barcode})` : ''
+      let sinDescontar: string | null = null
       if (snap.product_id && snap.size_id && id) {
         const cred = await obtenerCred()
         if (!cred) {
@@ -195,10 +196,14 @@ function PostventaInner({ modo }: { modo: 'local' | 'admin' | 'deposito' }) {
           try {
             const { erpAjuste } = await registrarVentaGN(marca, { id, product_id: snap.product_id, size_id: snap.size_id, cantidad: snap.cantidad, sku: snap.sku, motivo: snap.motivo, barcode: barcode ?? null, ubicacion: snap.ubicacion, precio_lista: snap.precio_lista }, { usuario, cred })
             setMsg(erpAjuste ? `Falla cargada${etiq} — ajuste A-${erpAjuste} en Areben Gestión, stock −1.` : `Falla cargada${etiq} — venta $0 en GN, stock −1.`)
-          } catch (ve) { setError(`Falla cargada${etiq}, pero la venta en GN falló: ${(ve as Error).message}`) }
+          } catch (ve) { sinDescontar = `Falla cargada${etiq}, pero la venta en GN falló: ${(ve as Error).message}` }
         }
       } else { setMsg(`Falla cargada${etiq}.`) }
+      // La etiqueta se abre sola para imprimirla ahí mismo (reporte del Local, 30-dic).
+      if (barcode) setEtiqueta({ barcode, motivo: snap.motivo, producto: form.producto.trim(), variante: snap.variante, sku: snap.sku })
       await recargar()
+      // Después de `recargar`, que limpia el error: si ⛔ descontó el stock, se tiene que ver.
+      if (sinDescontar) setError(sinDescontar)
     } catch (e) { setError((e as Error).message) } finally { setGuardando(false) }
   }, [form, modo, fallaLibre, marca, usuario, recargar, decision])
 

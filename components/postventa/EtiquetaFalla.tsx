@@ -16,8 +16,11 @@ import type { FallaRow } from '@/lib/postventa/fallas/tipos'
 import { buildLibrePdf, imprimirPdf } from '@/lib/etiquetas/pdf'
 import { Button, color, useToast } from '@/components/ui'
 
+/** Lo que lleva la etiqueta: alcanza con lo que se acaba de cargar, sin esperar la lista. */
+export type DeEtiqueta = Pick<FallaRow, 'barcode' | 'motivo' | 'producto' | 'variante' | 'sku'>
+
 /** Las líneas de la etiqueta, en orden. Lo vacío no ocupa lugar (buildLibrePdf lo descarta). */
-function lineasDe(falla: FallaRow) {
+function lineasDe(falla: DeEtiqueta) {
   const variante = (falla.variante || '').trim()
   const sku = (falla.sku || '').trim()
   return [
@@ -27,7 +30,7 @@ function lineasDe(falla: FallaRow) {
   ]
 }
 
-export function EtiquetaFalla({ falla, onClose }: { falla: FallaRow; onClose: () => void }) {
+export function EtiquetaFalla({ falla, onClose }: { falla: DeEtiqueta; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
   const toast = useToast()

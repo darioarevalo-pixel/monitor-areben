@@ -15,6 +15,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import { cfgDeMarca } from './_recepciones-base.js'
+import { leerOnline } from './_erp-retiro-local.js'
 import { leerTodo } from '../lib/supabase/paginar.core.js'
 import { armarFilasStock, conApartadoMayorista, depositosALaVista, reservaDePedidos } from '../lib/erp/stock-lista.core.js'
 import { depositosDe } from '../motor/stock/deposito.mjs'
@@ -179,14 +180,17 @@ export async function pedidosParaStock({ marca }) {
 
 /**
  * @param {{ marca: string }} p
- * @param {{ conMotor: Function, pedidosParaStock: Function, leerInventario?: Function }} deps
+ * @param {{ conMotor: Function, pedidosParaStock: Function, leerInventario?: Function, leerOnline?: Function }} deps
  */
 export async function listaDeStock({ marca }, deps) {
   if (!MARCAS.includes(marca)) return { status: 400, error: 'Todavía no disponible.' }
-  const [libro, inventario, pedidos] = await Promise.all([
-    deps.conMotor(marca, 'El stock de Areben Gestión', (pg) => libroSumado(pg, marca)),
+  const leido = deps.conMotor(marca, 'El stock de Areben Gestión', (pg) => libroSumado(pg, marca))
+  const [libro, inventario, pedidos, online] = await Promise.all([
+    leido,
     (deps.leerInventario ?? leerInventario)(marca),
     deps.pedidosParaStock({ marca }),
+    // «Exclusivo online» (Zattia), sólo si hay pedidos cancelados. Es un aviso: si ⛔ se puede leer, ninguno.
+    leido.then((l) => (marca === 'zattia' && l.pedidosCancelados?.length ? (deps.leerOnline ?? leerOnline)() : null)).catch(() => null),
   ])
   if (libro.status) return libro
   const tn = reservaDePedidos({ ...pedidos, inventario, resueltos: libro.resueltos })
@@ -195,7 +199,7 @@ export async function listaDeStock({ marca }, deps) {
   const depositos = depositosALaVista(marca, libro.ubicaciones)
   return {
     filas: armarFilasStock({ marca, depositos, niveles: libro.niveles, ultimos: libro.ultimos, inventario, reservado, enBolsas }),
-    pedidosCancelados: conNombres(libro.pedidosCancelados, inventario),
+    pedidosCancelados: conNombres(libro.pedidosCancelados, inventario, online),
     aRecibir: ventasConNombres(libro.aRecibir, inventario),
     depositos,
     libroHasta: libro.hasta,
@@ -209,7 +213,7 @@ export async function listaDeStock({ marca }, deps) {
 }
 
 /** Los productos de cada pedido cancelado, con el nombre y la variante del espejo de GN (como la lista). */
-function conNombres(pedidos, inventario) {
+export function conNombres(pedidos, inventario, online = null) {
   const nombre = new Map()
   for (const r of inventario) {
     const k = `${r.product_id}/${r.size_id}`
@@ -220,7 +224,7 @@ function conNombres(pedidos, inventario) {
     lineas: p.lineas.map((l) => {
       const id = `${l.product_id}/${l.size_id}`
       const n = nombre.get(id)
-      return { ...l, id, nombre: n?.nombre ?? l.sku ?? `Producto ${l.product_id}`, talleNombre: n?.talleNombre ?? `Variante ${l.size_id}` }
+      return { ...l, id, nombre: n?.nombre ?? l.sku ?? `Producto ${l.product_id}`, talleNombre: n?.talleNombre ?? `Variante ${l.size_id}`, online: !!online?.has(String(l.product_id)) }
     }),
   }))
 }

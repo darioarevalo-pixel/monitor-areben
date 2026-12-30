@@ -72,6 +72,11 @@ El local carga la falla desde el POS de la Caja (estado «Falla»): cada rengló
 que «+Cargar falla», con motivo «Cargada en el POS» y la ubicación por `ubicacionDeFalla` (`lib/caja/falla-pos.ts`). Se ve igual en
 Fallas del local. El detalle, en `docs/secciones/caja.md`.
 
+## La etiqueta se abre sola (30-dic-2026)
+
+Al cargar una falla en Post-venta se abre la ventana de su etiqueta, con «Imprimir». Si quedó cargada pero ⛔ descontó el stock, se
+abre igual y el error queda en pantalla (antes lo borraba `recargar`).
+
 ## Reglas que el código no dice
 
 - 🔑 **La falla de una línea que YA ESTÁ EN EL ERP ⛔ va a GN** (Bruno 30-oct-2026): «está en el ERP» = fila en `erp_corte` y el
