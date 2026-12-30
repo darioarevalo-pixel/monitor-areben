@@ -660,8 +660,8 @@ Administración. «Verificar stock» queda SIEMPRE («si aparece hay que venderl
 largo de Tienda Nube por `action=ecommerce` (sólo si Envío Nube vinculó el HC: en el #7632, ⛔). Con Correo el código es obligatorio salvo
 «Sin código todavía» (queda en rojo, «Falta el código»). Andreani ⛔ se consulta: abre su página (`/envio/<n>`). La lectura se refresca al
 abrir la pantalla, de a 6 y a lo sumo 24, si pasaron 2 h (`HORAS_LECTURA`); «Demorado» = 7 días sin un paso nuevo.
-🔴 **⛔ Mueve stock ni plata**: «Recibir», «Entregado», «No volvió» sólo cierran la incidencia. Permiso `posventa` (cargar, código, cerrar y ver
-la lista): VACÍO = sólo Admin, hasta que Darío verifique las palabras (las A de la maqueta). Test `erp-posventa`.
+🔴 **⛔ Mueve stock ni plata**: «Recibir», «Entregado», «No volvió» sólo cierran la incidencia. Permisos: `posventa-ver` (la lista) y
+`posventa-cargar` (cargar, el código y los productos; Bruno 30-dic) = Local, Depósito y Administración; `posventa` (cerrar a mano) = Administración. Test `erp-posventa`.
 - 🎯 **Mayorista, sólo en Stunned (Bruno 28-dic: «armar todo como si fuese un punto de venta»; maqueta https://claude.ai/artifact/BHScHovkjTyZdyxkCJoq3C)**:
 `components/erp/mayorista/` (`MayoristaStunned` arma; `PuntoDeVenta`, `Cobro`, `ListaPedidos`, `FichaPedido`), puerta `api/_erp-mayorista.js`, núcleo
 `lib/erp/mayorista.core.js`; guarda el motor (`motor/pedido/`, sql/136 en la base de Zattia). El ítem del menú lleva `linea: 'stunned'`.

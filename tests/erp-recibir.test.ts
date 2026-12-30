@@ -77,8 +77,8 @@ describe('quién recibe', () => {
   it('la puerta es la del panel; adentro, `desarmar` (Local y Depósito) o `posventa` (Administración)', async () => {
     expect(permisoErpDe({ method: 'GET', vista: 'posventa-recibir' })).toBe('posventa-ver')
     expect(permisoErpDe({ method: 'POST', accion: 'posventa-recibir' })).toBe('posventa-ver')
-    // Cargar, editar y cerrar siguen siendo de Administración.
-    for (const a of ['posventa-cargar', 'posventa-codigo', 'posventa-cerrar', 'posventa-productos']) expect(permisoErpDe({ method: 'POST', accion: a })).toBe('posventa')
+    // Cerrar a mano sigue siendo de Administración.
+    expect(permisoErpDe({ method: 'POST', accion: 'posventa-cerrar' })).toBe('posventa')
     const body = { marca: 'zattia', origen: 'incidencia', id: '00000000-0000-4000-8000-000000000001', ref: 'recibir-1', donde: 'local', renglones: [{ n: 1, estado: 'vender' }] }
     const conMotor = vi.fn(async () => ({ ok: false, error: { codigo: 'CERRADA', mensaje: 'La incidencia ya está cerrada' } }))
     for (const [f, st] of [['local', 409], ['deposito', 409], ['administracion', 409], ['consulta', 403], ['mayorista', 403]] as const) {
