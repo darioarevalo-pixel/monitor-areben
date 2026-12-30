@@ -23,11 +23,11 @@ import { buildEtiquetasPdf, buildLibrePdf, imprimirPdf, type CtxEtiqueta } from 
 import { claveFormasDePago, FP_DEFAULT, type LineaEtiqueta, type VarianteEti } from '@/lib/etiquetas/tipos'
 import { buscarParaImprimir, etiquetaDeExhibir, rotuloEtiqueta, type EtiquetaExhibir } from '@/lib/reposicion/etiquetasExhibir'
 import { useEtiquetasTn } from '@/components/etiquetas/useEtiquetasTn'
-import { dibujoDeCampania, useEtiquetasCampania } from '@/components/etiquetas/useEtiquetasCampania'
+import { dibujoDeCampania, pdfPorPrenda, useEtiquetasCampania, type EstadoCampania } from '@/components/etiquetas/useEtiquetasCampania'
 import type { Producto } from '@/lib/etl/tipos'
 import { Button, color, font, Modal, space, useToast } from '@/components/ui'
 
-function leerFormasDePago(): LineaEtiqueta[] {
+export function leerFormasDePago(): LineaEtiqueta[] {
   try {
     const raw = localStorage.getItem(claveFormasDePago('zattia'))
     const l = raw ? (JSON.parse(raw) as LineaEtiqueta[]) : null
@@ -35,6 +35,29 @@ function leerFormasDePago(): LineaEtiqueta[] {
   } catch {
     return FP_DEFAULT
   }
+}
+
+/**
+ * El PDF de una prenda con precio, según lo que decidió `etiquetaDeExhibir`. Lo usan el armado, «Pendiente de exhibición» y la
+ * «Impresión rápida» de la Caja: una sola definición. `conFp: false` saca la de formas de pago.
+ *
+ * 🔑 La campaña de etiqueta POR PRENDA sale completa (nombre, barras, formas de pago), como en Etiquetas → Precio de campaña
+ * (reporte cb85b2c1, Lorena 26-dic: salía la de mesa, sin código de barras).
+ */
+export async function pdfDeExhibir(
+  e: Extract<EtiquetaExhibir, { tipo: 'campania' | 'precio' | 'rebajado' }>,
+  v: VarianteEti,
+  camp: Pick<EstadoCampania, 'rotuloDe' | 'porPid'>,
+  ctx: CtxEtiqueta,
+  { copias = 1, conFp = true }: { copias?: number; conFp?: boolean } = {},
+) {
+  if (e.tipo === 'campania') {
+    const rotulo = camp.rotuloDe(v.pid)
+    if (rotulo?.etiqueta?.porPrenda) return pdfPorPrenda(rotulo, v, camp.porPid[v.pid], copias, conFp ? undefined : 'prenda')
+    return buildLibrePdf(dibujoDeCampania(rotulo, e.precio, copias, ''))
+  }
+  const etiquetas = Array.from({ length: copias }, () => (conFp ? [v, { __fp: true as const }] : [v])).flat()
+  return buildEtiquetasPdf(etiquetas, e.tipo === 'rebajado' ? 'promo' : 'loc', { ...ctx, fpLines: leerFormasDePago() })
 }
 
 export type EtiquetasArmado = {
@@ -76,16 +99,13 @@ export function useEtiquetasArmado(allProductos: Producto[], campaniaId: string 
       if (e.tipo === 'sin-precio') return toast.error(`${v.name}: no tiene precio en Tienda Nube. No se imprime.`)
       if (e.tipo === 'campania-provisoria') return toast.error(`${v.name}: el precio de la campaña no está confirmado. Consultá antes de etiquetar.`)
       try {
-        const pdf =
-          e.tipo === 'campania'
-            ? await buildLibrePdf(dibujoDeCampania(camp.rotulo, e.precio, 1, ''))
-            : await buildEtiquetasPdf([v, { __fp: true }], e.tipo === 'rebajado' ? 'promo' : 'loc', { ...ctx, fpLines: leerFormasDePago() })
+        const pdf = await pdfDeExhibir(e, v, camp, ctx)
         if (pdf) imprimirPdf(pdf)
       } catch (err) {
         toast.error('No se pudo imprimir la etiqueta: ' + (err as Error).message)
       }
     },
-    [decidir, bloqueo, camp.rotulo, ctx, toast],
+    [decidir, bloqueo, camp, ctx, toast],
   )
 
   const imprimirInfo = useCallback(

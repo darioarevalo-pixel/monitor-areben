@@ -382,6 +382,8 @@ La Zebra está en la **misma compu** donde Lorena escanea (Darío). Sólo en la 
   campaña, con su precio (el dibujo de Etiquetas → Precio de campaña, `dibujoDeCampania`); precio
   regular → precio + formas de pago; en oferta en TN fuera de la campaña → precio rebajado + formas de pago.
   ⛔ Precio de campaña sin confirmar o sin precio: no imprime.
+- 🔑 **La campaña de etiqueta por prenda sale completa** (29-dic, reporte cb85b2c1): `pdfDeExhibir` usa `pdfPorPrenda`; antes salía siempre la de
+  mesa, sin código de barras. Lo comparte la Caja.
 - 🔴 **Con una campaña elegida, si sus precios no se leen ⛔ no se imprime nada**: la prenda saldría
   con el precio regular. Una campaña que terminó también bloquea → cambiarla en Configurar.
 - **Impresión rápida**: buscar por nombre / talle / SKU y reimprimir la etiqueta de información de
