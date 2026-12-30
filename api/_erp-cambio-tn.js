@@ -54,7 +54,7 @@ async function alMotor(cuerpo, { env = process.env, fetchFn = fetch, espera = 25
 const errorDelMotor = (r) => {
   if (r.cuerpo?.error?.codigo === 'RECHAZADO') {
     console.error(`[erp] cambio-tn: ${r.cuerpo.error.mensaje}`)
-    return { status: 409, error: 'Tienda Nube no aceptó el cambio del pedido.', codigo: 'RECHAZADO' }
+    return { status: 409, error: 'Tienda Nube no aceptó el cambio.', codigo: 'RECHAZADO' }
   }
   return otroError(r)
 }
@@ -168,8 +168,8 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   const pedido = conTotal(conDesglose(sinSacadas(leido.cuerpo.pedido, previo.sacadas ?? null), previo.regla ?? null), previo.total)
   if (!pedido.editable) return { status: 409, error: `El pedido ${pedido.numero} ya está empaquetado.`, codigo: 'EMPAQUETADO' }
   const soloVenta = devueltoEnParte(pedido)
-  if (soloVenta && !b.venta_id) return { status: 409, error: `El pedido ${pedido.numero} está devuelto en parte y no tiene venta.` }
-  if (soloVenta && agregar.length) return { status: 409, error: 'Tienda Nube no deja cambiar un pedido devuelto en parte: sólo se puede eliminar un producto.' }
+  if (soloVenta && !b.venta_id) return { status: 409, error: `El pedido ${pedido.numero} tiene una devolución parcial y no tiene venta.` }
+  if (soloVenta && agregar.length) return { status: 409, error: 'Devolución parcial en Tienda Nube: sólo se puede eliminar un producto.' }
   const cantidad = new Map(pedido.productos.map((p) => [p.linea_id, p.cantidad]))
   for (const c of cambiar) {
     if (!cantidad.has(Number(c.linea_id))) return { status: 409, error: 'Ese producto ya no está en el pedido de Tienda Nube: volvé a abrir la ventana.' }
@@ -291,7 +291,7 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     // El libro y el stock de la tienda, al instante; si ⛔ contesta, lo cubre la lectura de cada 2 h.
     const rl = await alMotor({ accion: 'releer', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
     if (rl.status !== 200) console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: no se pudo releer (${rl.status})`)
-    if (c.dif < -0.01) aviso = 'Ya se devolvió plata en Tienda Nube: mirá cuánto antes de devolver.'
+    if (c.dif < -0.01) aviso = 'Revisá la devolución en Tienda Nube antes de devolver la plata.'
   }
   if (sinAjuste.length) {
     const a = await ajustarNoEncontrado({ marca: b.marca, linea: b.tienda, incidencia, salen: sinAjuste, usuario, ref: `cambio:${b.venta_id}:${ref}`, detalle: `Producto no encontrado: cambio del pedido ${pedido.numero}` }, deps)

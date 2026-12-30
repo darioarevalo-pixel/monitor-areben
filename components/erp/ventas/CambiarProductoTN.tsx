@@ -203,7 +203,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
 
   return (
     <Capa onCerrar={onCerrar} titulo={<><Cu k="cambio" tono="br" /><div><div className="tt">{verbo}</div><div className="w">{ventaId ? `Venta ${ventaRef} · ` : ''}pedido {p.numero}</div></div></>}
-      extra={<>{enParte && <span className="pill t-in"><I k="baja" />Devuelto en parte</span>}<span className="pill t-wa"><I k="caja" />Por empaquetar</span></>}>
+      extra={<>{enParte && <span className="pill t-in"><I k="baja" />Devolución parcial</span>}<span className="pill t-wa"><I k="caja" />Por empaquetar</span></>}>
       <div className="pasos">{paso(1, 'Productos', p1, true)}<span className="flecha"><I k="flecha" c="ic14" /></span>{paso(2, 'Motivo', p2, p1)}<span className="flecha"><I k="flecha" c="ic14" /></span>{paso(3, 'Diferencia', !!p3 && p2, p2)}</div>
       <div className="cv">
         <div className="panel">
@@ -236,7 +236,7 @@ export function CambiarProductoTN({ marca, tienda, tnId, ventaId, ventaRef, elim
                 )) : <div style={{ fontSize: 13, color: 'var(--mo-mut)', padding: '8px 2px' }}>Ningún producto coincide con «{E.q}».</div>}
               </div>
             </div>
-          ) : enParte ? <div className="aviso">Este pedido ya tiene plata devuelta: podés eliminar un producto. En Tienda Nube el pedido no cambia.</div>
+          ) : enParte ? <div className="aviso">El pedido no cambia en Tienda Nube.</div>
             : <button className="mas" onClick={() => set((e) => ({ ...e, busca: 'nuevo', q: '' }))}><I k="mas" c="ic16" />Agregar productos</button>}
           {p1 && (
             <section style={{ borderTop: '1px solid var(--mo-line)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>

@@ -170,7 +170,7 @@ describe('aplicarCambioTN', () => {
     it('Eliminar: la venta y el stock, ⛔ Tienda Nube; queda guardado qué salió y se relee el pedido', async () => {
       pago = 'partially_refunded'
       const r = await aplicarCambioTN({ body: elimina, usuario: 'Local' }, deps)
-      expect(r).toMatchObject({ status: 200, aviso: 'Ya se devolvió plata en Tienda Nube: mirá cuánto antes de devolver.' })
+      expect(r).toMatchObject({ status: 200, aviso: 'Revisá la devolución en Tienda Nube antes de devolver la plata.' })
       expect(editado).toBeNull()
       expect(releido).toBe(1)
       expect(h.corregir.mock.calls.map((x) => x[2])).toEqual([{ seco: true }, { seco: false }])
@@ -201,7 +201,7 @@ describe('aplicarCambioTN', () => {
       .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: true, progresivo: { monto: 0 }, precios: {} })))
       .mockImplementationOnce(async () => new Response(JSON.stringify({ ok: false, error: { codigo: 'RECHAZADO', mensaje: 'Tienda Nube no lo aceptó: { "code": 422 }' } }), { status: 409 }))
     expect(await aplicarCambioTN({ body: { ...base, motivo: 'Otro', cambiar: [{ linea_id: 555, cantidad: 1 }], agregar: [] }, usuario: 'x' }, deps))
-      .toMatchObject({ status: 409, error: 'Tienda Nube no aceptó el cambio del pedido.' })
+      .toMatchObject({ status: 409, error: 'Tienda Nube no aceptó el cambio.' })
   })
 
   it('si igual se cae después de Tienda Nube, lo dice (⛔ «no se pudo» a secas)', async () => {
