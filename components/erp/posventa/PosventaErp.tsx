@@ -5,7 +5,8 @@
  * esperamos (de clientes y de proveedores), juntas por pedido, con lo que dice el Correo de cada una. Lo que se carga a mano: «Nueva
  * incidencia». Las palabras son las A de la maqueta: falta verificarlas con Darío (⛔ están en AREBEN-COMUN todavía).
  * 🏁 Bruno 23-dic (maqueta v6): lo ven también Local y Depósito («asi tambien ven todas y no buscan una por una»), y «Recibir» es escaneando
- * (`RecibirEscaneando`), para lo de otras pantallas y para la incidencia que tiene «Productos a recibir». Cargar, editar y cerrar, Administración.
+ * (`RecibirEscaneando`), para lo de otras pantallas y para la incidencia que tiene «Productos a recibir». Bruno 30-dic: cargan y corrigen también Local y Depósito
+ * (`posventa-cargar`); cerrar a mano, Administración.
  */
 import { precargarFichaDeVenta } from '@/lib/erp/ficha-precarga'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -115,7 +116,7 @@ const Marca = ({ m }: { m: string }) => (
   </span>
 )
 
-export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; onIr?: (a: AbrirPosventa) => void; irACaja?: React.ComponentProps<typeof FichaEnPanel>['irACaja'] }) {
+export default function PosventaErp({ marca, linea, puedeCargar, puedeCerrar, onIr, irACaja }: { marca: MarcaErp; linea: '' | 'zattia' | 'stunned'; puedeCargar: boolean; puedeCerrar: boolean; onIr?: (a: AbrirPosventa) => void; irACaja?: React.ComponentProps<typeof FichaEnPanel>['irACaja'] }) {
   // Bruno 21-dic: «ver y resolver ahi … lo mismo, pero centralizado» ⇒ la pantalla de origen se abre ACÁ (`ResolverPosventa`).
   // A recibir: Recibir / No volvió los hace quien desarma (Local y Depósito), igual que en Stock: sin permiso, apagados («Sin permiso»).
   const desarma = usePuedeErp(marca)('desarmar')
@@ -213,7 +214,7 @@ export default function PosventaErp({ marca, linea, puedeCargar, onIr, irACaja }
             </section>
           ))}
       {actual && <Detalle i={actual} grupo={(lista ?? []).filter((x) => x.id !== actual.id && x.marca === actual.marca && ((x.pedido && x.pedido === actual.pedido) || (x.proveedor && x.proveedor === actual.proveedor)))}
-        marca={marca} puedeCargar={puedeCargar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
+        marca={marca} puedeCargar={puedeCargar} puedeCerrar={puedeCerrar} ahora={ahora} onIr={onIr} onCerrar={() => setAbierta(null)} onGuardada={alGuardar} onOtra={setAbierta}
         desarma={desarma} onRecibir={(r) => { setRecibiendo(r); setAbierta(null) }} onResolver={(que) => { setResolver({ i: actual, que }); setAbierta(null) }} />}
       {recibiendo && <RecibirEscaneando marca={marca} origen={recibiendo.origen} id={recibiendo.id} onCerrar={() => setRecibiendo(null)}
         onHecho={(m) => { setRecibiendo(null); setHecho(m); setVuelta((n) => n + 1) }} />}
@@ -257,16 +258,18 @@ function Fila({ i, ahora, onAbrir }: { i: Incidencia; ahora: number; onAbrir: ()
   )
 }
 
-function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver, onRecibir, desarma }: {
-  i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
+function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, puedeCerrar: puedeCerrarla, ahora, onIr, onCerrar, onGuardada, onOtra, onResolver, onRecibir, desarma }: {
+  i: Incidencia; grupo: Incidencia[]; marca: MarcaErp; puedeCargar: boolean; puedeCerrar: boolean; ahora: number; onIr?: (a: AbrirPosventa) => void; onCerrar: () => void; onGuardada: (i: Incidencia) => void; onOtra: (id: string) => void
   onResolver: (que: 'venta' | 'reclamo' | AccionVuelta) => void; onRecibir: (r: { origen: OrigenRecibir; id: string }) => void; desarma: boolean
 }) {
   const { perfil } = useSesion()
   // Una fila de otra pantalla ⛔ se toca acá: se abre allá.
   const puedeCargar = puedeCargarla && !i.origen && i.estado !== 'cerrada'
+  // Cerrarla a mano (sin escanear) es de Administración; quien carga corrige el código y los productos (Bruno 30-dic).
+  const puedeCerrar = puedeCerrarla && puedeCargar
   // Lo que se recibe escaneando: lo de otra pantalla que ya se espera, o la cargada a mano con sus productos. Local, Depósito y Administración.
   const recibir = i.estado === 'cerrada' ? null : i.recibir ?? (!i.origen && i.envio === 'recibir' && i.lineas?.length ? { origen: 'incidencia' as const, id: i.id } : null)
-  const botonRecibir = recibir && (desarma || puedeCargarla) ? <Button variant="solid" tone="brand" onClick={() => onRecibir(recibir)}>Recibir</Button> : null
+  const botonRecibir = recibir && (desarma || puedeCerrarla) ? <Button variant="solid" tone="brand" onClick={() => onRecibir(recibir)}>Recibir</Button> : null
   const sinProductos = puedeCargar && i.envio === 'recibir' && !!i.lineas && !i.lineas.length && !!i.pedido
   const [prods, setProds] = useState<{ venta: string; lineas: string[] } | null>(null)
   const [cierre, setCierre] = useState<string | null>(null)
@@ -299,7 +302,7 @@ function Detalle({ i, grupo, marca, puedeCargar: puedeCargarla, ahora, onIr, onC
     : i.abrir?.a === 'reclamos' && i.abrir.id != null && puedeAbrirReclamo(perfil, marca) ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button><Button variant="solid" tone="brand" onClick={() => onResolver('reclamo')}>Abrir el reclamo</Button></>
     // El reclamo lo abre quien tiene Post-venta: a los demás ⛔ se les ofrece una pantalla que no ven.
     : i.origen ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{onIr && i.abrir && i.abrir.a !== 'reclamos' && <Button variant="solid" tone="brand" onClick={() => { onCerrar(); onIr(i.abrir!) }}>{botonAbrir(i)}</Button>}</>
-    : !puedeCargar ? <><Button variant="outline" onClick={onCerrar}>Cerrar</Button>{botonRecibir}</> : cierre ? (
+    : !puedeCerrar ? <>{editable && i.codigo && <Button variant="outline" style={{ marginRight: 'auto' }} onClick={() => setCodigo(i.codigo ?? '')}>Editar</Button>}<Button variant="outline" onClick={onCerrar}>Cerrar</Button>{botonRecibir}</> : cierre ? (
     <><Button variant="outline" onClick={() => setCierre(null)}>Cancelar</Button>
       <Button variant="solid" tone={cierre === 'no_volvio' ? 'danger' : 'brand'} loading={guardando} disabled={pideNota && !nota.trim()} onClick={() => void guardar('posventa-cerrar', { cierre, nota: nota.trim() || null })}>{CIERRE_TEXTO[cierre as keyof typeof CIERRE_TEXTO]}</Button></>
   ) : (

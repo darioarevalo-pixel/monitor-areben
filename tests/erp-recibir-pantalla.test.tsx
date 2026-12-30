@@ -83,13 +83,20 @@ it('Administración elige a dónde llegó; la devolución usada pide qué se hac
 
 const inc = { id: 'i1', marca: 'zattia', tipo: 'retorno', envio: 'recibir', estado: 'abierta', pedido: '#7632', cliente: 'Ana', proveedor: null, producto: 'CORPIÑO · M', motivo: null, nota: null, responsable: 'local', transporte: 'cadete', codigo: null,
   sin_codigo: false, correo: null, correo_leido_en: null, ultimo_movimiento_en: null, usuario: 'x', creado_en: '2026-12-20T12:00:00Z', andreani: null, lineas: [{ n: 1, linea_id: 'l1', nombre: 'CORPIÑO · M', cantidad: 1 }], recepciones: [] }
-const panel = async (i: object, puedeCargar: boolean) => {
+const panel = async (i: object, puedeCerrar: boolean, puedeCargar = puedeCerrar) => {
   m.lista.mockResolvedValue({ incidencias: [i] })
   const { default: PosventaErp } = await import('@/components/erp/posventa/PosventaErp')
-  await pintar(<PosventaErp marca="zattia" linea="" puedeCargar={puedeCargar} />)
+  await pintar(<PosventaErp marca="zattia" linea="" puedeCargar={puedeCargar} puedeCerrar={puedeCerrar} />)
   await act(async () => { document.querySelector<HTMLElement>('[role=button]')!.click() }); await act(async () => {})
 }
-it('el Local ve el caso y recibe; ⛔ carga, edita ni cierra', async () => {
+it('Local y Depósito cargan, corrigen el código y reciben; ⛔ cierran a mano (Bruno 30-dic)', async () => {
+  await panel({ ...inc, transporte: 'correo', codigo: 'HC-582849934-AR' }, false, true)
+  for (const b of ['Nueva incidencia', 'Editar', 'Recibir']) expect(botones(b), b).toHaveLength(1)
+  for (const b of ['Cerrar incidencia', 'No volvió']) expect(botones(b), b).toHaveLength(0)
+  await clic('Editar'); m.accion.mockResolvedValue({ ok: true, incidencia: inc })
+  await clic('Guardar'); expect(m.accion.mock.calls[0][0]).toBe('posventa-codigo')
+})
+it('sin permiso de cargar: ve el caso y recibe; ⛔ carga, edita ni cierra', async () => {
   await panel(inc, false)
   for (const b of ['Nueva incidencia', 'Editar', 'Cerrar incidencia', 'No volvió']) expect(botones(b), b).toHaveLength(0)
   await clic('Recibir')
