@@ -23,6 +23,7 @@ import { componenteDe } from '@/components/secciones/registro'
 import { esDeMarca, esKeyValida, keyDeRuta, KEYS_CROSS_MARCA, KEYS_OCULTAS, tituloDesde } from '@/lib/nav'
 import { esAdmin, marcasConAcceso, puedeVer, puedeVerAlguna } from '@/lib/permisos'
 import { Cargando } from '@/components/secciones/Cargando'
+import { veArebot } from '@/lib/preguntas/core.core.js'
 import { personaDelEquipo } from '@/lib/agenda/equipo'
 
 /**
@@ -33,6 +34,9 @@ import { personaDelEquipo } from '@/lib/agenda/equipo'
  * ⚠️ El 2º argumento va como objeto literal inline — Turbopack lo exige en build.
  */
 const PanelWhatsApp = dynamic(() => import('@/components/panel/PanelWhatsApp').then((m) => m.PanelWhatsApp), { loading: Cargando })
+
+/** Arebot: aparte, porque en la primera etapa lo ven pocos (`veArebot`). */
+const BotonPreguntas = dynamic(() => import('@/components/preguntas/BotonPreguntas').then((m) => m.BotonPreguntas), { ssr: false })
 
 /** El POS de la Caja (`/pos`, fase C): con `dynamic` por lo mismo, arrastra el cobro entero. */
 const CajaPOS = dynamic(() => import('@/components/caja/CajaPOS').then((m) => m.CajaPOS), { loading: Cargando })
@@ -256,6 +260,7 @@ export default function Seccion() {
         <ConfirmProvider>
           <CajaPOS />
           <BotonReportes seccion="pos" admin={esAdmin(perfil)} lado="izquierda" />
+          {veArebot(perfil) && <BotonPreguntas seccion="pos" admin={esAdmin(perfil)} lado="izquierda" />}
         </ConfirmProvider>
       </ToastProvider>
     )
@@ -272,6 +277,7 @@ export default function Seccion() {
         <ConfirmProvider>
           <Erp ruta={Array.isArray(partes) ? partes.slice(1) : []} />
           <BotonReportes seccion="erp" admin={esAdmin(perfil)} />
+          {veArebot(perfil) && <BotonPreguntas seccion="erp" admin={esAdmin(perfil)} />}
         </ConfirmProvider>
       </ToastProvider>
     )
@@ -303,6 +309,7 @@ export default function Seccion() {
           <CartelNovedad />
           <Guia />
           <BotonReportes seccion={key} admin={esAdmin(perfil)} />
+          {veArebot(perfil) && <BotonPreguntas seccion={key} admin={esAdmin(perfil)} />}
         </ConfirmProvider>
       </ToastProvider>
     )
@@ -347,6 +354,7 @@ export default function Seccion() {
           <Guia />
           {/* «Ayuda / problemas» (Bruno, 12-oct): fijo abajo a la derecha, estés donde estés. */}
           <BotonReportes seccion={key} admin={esAdmin(perfil)} />
+          {veArebot(perfil) && <BotonPreguntas seccion={key} admin={esAdmin(perfil)} />}
           <div className="shell-main">
             {/* Topbar: solo existe abajo de 900px (la regla vive en globals.css). Es la
                 puerta al menú cuando el sidebar se convirtió en cajón. */}
