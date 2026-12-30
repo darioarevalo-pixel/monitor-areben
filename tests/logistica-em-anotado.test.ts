@@ -90,6 +90,25 @@ describe('aplicar', () => {
     await m.anotar(125, 556, null)
     await m.anotar(125, null, null)
     expect(await m.leerAnotado(125)).toBe(null)
-    expect(await m.barrer()).toMatchObject({ cargado: 1 })
+    expect(await m.barrer({ estados: async () => null })).toMatchObject({ cargado: 1 })
+  })
+
+  it('el cron: anulado se borra, sin mandar a preparar no se pregunta, mandado se carga', async () => {
+    const m = await import('../api/_logistica-em.js')
+    for (const n of [189, 190, 191]) await m.anotar(n, 500 + n, null)
+    const estados = async () => ({ 189: { anulado: true, mandado: false }, 190: { anulado: false, mandado: false }, 191: { anulado: false, mandado: true } })
+    expect(await m.barrer({ estados })).toMatchObject({ anulados: 1, sinMandar: 1, cargado: 1 })
+    expect(await m.leerAnotado(189)).toBe(null)
+    expect((await m.leerAnotado(190)).estado).toBe('anotado')
+    expect((await m.leerAnotado(191)).estado).toBe('cargado')
+    expect(llamadas.filter((l) => l.ruta.endsWith('/refresh')).map((l) => l.ruta)).toEqual(['/orders/wholesale/191/refresh'])
+  })
+
+  it('el cron: si el ERP no contesta, no borra nada y prueba como siempre', async () => {
+    const m = await import('../api/_logistica-em.js')
+    llego = false
+    await m.anotar(189, 555, null)
+    expect(await m.barrer({ estados: async () => null })).toMatchObject({ anulados: 0, todavia: 1 })
+    expect((await m.leerAnotado(189)).estado).toBe('anotado')
   })
 })

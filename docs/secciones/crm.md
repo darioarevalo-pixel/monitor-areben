@@ -398,6 +398,8 @@ espera el pago). En la hoja del pedido, debajo de «Envío», va **«EM»**: se 
   `lib/crm/em-anotado.core.js`. Acciones `em-anotado` / `em-anotar` (admin) por `recurso=logistica`.
 - Se carga: al enviar a preparación (`api/_erp-pedido.js`, `waitUntil`, ~10 s), al anotar si ya estaba, y el cron de vercel.json
   cada 10 min (`tarea=em-anotados`, CRON_SECRET). ⛔ Pisa un EM que ya estaba: queda `estado: 'error'` y la hoja lo dice.
+- El cron mira antes el pedido en el ERP (30-dic, pedido de Ger): anulado ⇒ borra la nota; sin mandar a preparar ⇒ ⛔ le pregunta
+  a Logística. Si el ERP no contesta, no borra nada.
 - Ya cargado, se cambia desde Logística (la tarjeta de la ficha). Tests: `tests/logistica-em-anotado.test.ts`.
 
 ## Pendiente

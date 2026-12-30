@@ -9,7 +9,9 @@
 // Cuándo se carga en Logística (`aplicar`):
 //   1. Al mandar a preparar (`api/_erp-pedido.js`), por detrás, unos 20 s.
 //   2. Al anotarlo, si el pedido ya estaba en Logística.
-//   3. El cron de vercel.json (cada 10 min) recorre las notas sin cargar: lo que quedó afuera de 1 entra acá.
+//   3. El cron de vercel.json (cada 10 min) recorre las notas sin cargar: lo que quedó afuera de 1 entra acá. 🔑 Primero mira
+//      los pedidos en el ERP (30-dic, Ger: el 189 anulado se pidió 2.377 veces): anulado ⇒ se borra la nota; sin mandar a
+//      preparar ⇒ ⛔ se le pregunta a Logística, que todavía no lo puede tener.
 // Lo que no se puede cargar (otro EM ya cargado, pedido cerrado o anulado) queda con `estado: 'error'` y el motivo, para
 // que la hoja lo muestre. ⛔ Nunca pisa un EM que ya estaba.
 import { createHmac } from 'node:crypto';
@@ -133,15 +135,53 @@ export async function aplicarConEspera(numero, esperar = (ms) => new Promise((r)
   return r;
 }
 
-/** El cron: las notas sin cargar se prueban; las viejas cargadas o con error se limpian. */
-export async function barrer() {
+/**
+ * Cómo están en el ERP los pedidos de las notas: `{ [numero]: { anulado, mandado } }`, o null si no se pudo leer.
+ * @param {string[]} numeros
+ */
+async function estadosDelErp(numeros) {
+  try {
+    const { conMotor } = await import('./_caja-atar.js');
+    const r = await conMotor('bdi', 'Los EM anotados', async (pg) => ({
+      filas: (await pg.query(
+        `select numero::text, anulado_en is not null as anulado, a_preparar_en is not null as mandado
+         from pedido_mayorista where marca = 'bdi' and numero::text = any($1)`, [numeros])).rows,
+    }));
+    if (!Array.isArray(r?.filas)) return null;
+    return Object.fromEntries(r.filas.map((f) => [f.numero, { anulado: f.anulado, mandado: f.mandado }]));
+  } catch (e) {
+    console.warn('[logistica-em] los pedidos del ERP:', e?.message);
+    return null;
+  }
+}
+
+/**
+ * El cron: las notas sin cargar se prueban; las viejas cargadas o con error se limpian. Si el ERP no contesta, no se borra
+ * nada y se prueba como siempre.
+ */
+export async function barrer(deps = {}) {
   const { blobs } = await list({ prefix: PREFIJO, limit: 200, ...conToken() });
   const limite = Date.now() - OLVIDAR_MS;
-  const hechos = { cargado: 0, todavia: 0, error: 0, limpiados: 0 };
+  const hechos = { cargado: 0, todavia: 0, error: 0, limpiados: 0, anulados: 0, sinMandar: 0 };
+  const notas = [];
   for (const b of blobs) {
     const nota = await leerUrl(b.url).catch(() => null);
-    if (!nota) continue;
+    if (nota) notas.push({ b, nota });
+  }
+  const anotados = notas.filter((x) => x.nota.estado === 'anotado').map((x) => String(x.nota.numero));
+  const erp = anotados.length ? await (deps.estados || estadosDelErp)(anotados) : null;
+  for (const { b, nota } of notas) {
     if (nota.estado === 'anotado') {
+      const p = erp?.[String(nota.numero)];
+      if (p?.anulado) {
+        await del(b.url, conToken());
+        hechos.anulados++;
+        continue;
+      }
+      if (p && !p.mandado) {
+        hechos.sinMandar++;
+        continue;
+      }
       const r = await aplicar(nota.numero);
       if (r in hechos) hechos[r]++;
     } else if (Date.parse(nota.cargadoEn || nota.en) < limite) {
