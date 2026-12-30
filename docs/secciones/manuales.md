@@ -32,6 +32,17 @@ tests `tests/manuales.test.ts` y `tests/markdown.test.ts`.
   capturas caigan en `manuales/` y no mezcladas con las miniaturas de Fundas. ⛔ **Antes de tocar ese
   archivo, `docs/secciones/ingresos.md`.**
 
+## 🔴 Un cambio en cómo se trabaja actualiza su manual
+
+Bruno, 30-dic-2026: «es importante que cada cambio que haya se actualice el manual». Arebot contesta **sólo** con los manuales
+publicados: uno viejo le hace decir algo falso al equipo, con toda seguridad.
+
+1. Antes de publicar un cambio que el equipo ve: `node scripts/manual.mjs --listar` y buscar los que nombran ese botón, esa pantalla o ese paso.
+2. El texto corregido va **junto con el cambio**: se le muestra a Bruno y, con su OK, se carga con `--editar` (conserva `publicado`)
+   apenas el cambio está en producción. ⛔ Antes: diría algo que todavía no pasa.
+3. Si ningún manual lo cubre y es algo que se hace todos los días, se propone uno nuevo.
+4. En el PR va una línea: qué manual se actualizó, o «ningún manual lo nombra».
+
 ## Reglas que el código no dice
 
 - 🔑 **El mismo manual se lee en TRES lugares**, y lo que se le agregue al cuerpo aparece en los

@@ -4,14 +4,16 @@ import { MAX_CARACTERES_MANUALES, agruparRevision, armarPedido, claveDePregunta,
 const M = [{ id: 'm1', titulo: 'Abrir y cerrar la caja', cuerpo: 'Tocá «Cerrar caja».' }, { id: 'm2', titulo: 'Imprimir etiquetas', cuerpo: 'Entrá a Etiquetas.' }]
 const contesta = (d: unknown, stop = 'end_turn') => ({ stop_reason: stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(d) }] })
 
-describe('quién ve Arebot (1ª etapa)', () => {
-  it('el local de Zattia y los admin; nadie más', () => {
+describe('quién ve Arebot', () => {
+  it('todo el personal; ⛔ una cuenta sin función ni a quien le sacaron Manuales', () => {
     const p = (funcion: string[], cuenta: string | null, admin = false) => ({ name: 'x', admin, cuenta, acceso: {}, funcion })
     expect(veArebot(p(['local'], 'zattia'))).toBe(true)
     expect(veArebot(p([], null, true))).toBe(true)
-    expect(veArebot(p(['local'], 'bdi'))).toBe(false)
-    expect(veArebot(p(['deposito'], 'zattia'))).toBe(false)
-    expect(veArebot(p(['local', 'administracion'], null))).toBe(false)
+    expect(veArebot(p(['local'], 'bdi'))).toBe(true)
+    expect(veArebot(p(['deposito'], null))).toBe(true)
+    expect(veArebot(p(['marketing'], 'zattia'))).toBe(true)
+    expect(veArebot(p([], null))).toBe(false)
+    expect(veArebot({ ...p(['local'], 'bdi'), acceso: { bdi: { '-manuales': true } } })).toBe(false)
     expect(veArebot(null)).toBe(false)
   })
 })
