@@ -142,8 +142,9 @@ variante de internas pasada por parámetro.
 - 🔴 **`ventas.ts` pega a `https://monitorareben.vercel.app/api/crear-venta` por URL ABSOLUTA.**
   Desde `localhost` o desde un preview, crear una venta **crea una venta REAL en Gestión Nube de
   producción**. No hay entorno de prueba: la única forma de ejercerlo sin ensuciar es el test con
-  `fetch` mockeado. Su CORS abierto es a propósito y no se puede sacar (Reclamos y Fallas también
-  le pegan absoluto).
+  `fetch` mockeado. Su CORS es a propósito y no se puede sacar (Reclamos y Fallas también
+  le pegan absoluto). 🔴 Va con `apiFetch`, que manda `x-monitor-auth`: `corsOrigenPropio` lo tiene que permitir, o el navegador corta la
+  venta desde monitor.arebensrl.com con «error de conexión» (28-dic-2026, #c79b91c9).
 - 🔑 **La venta sale por lo PREPARADO, no por lo pedido — decisión de Bruno.** Se piden 10, se
   encuentran 7, la venta va por 7 y la devolución espera 7. Lo no encontrado no se vende, así que
   tampoco se devuelve.

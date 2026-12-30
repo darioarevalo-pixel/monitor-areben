@@ -56,6 +56,9 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   - 🆕 **29-dic: se cierra también con NADA escaneado** (`cierraSinEscanear`): cada renglón contestado y al menos uno «No encontrada» ⇒ `transferido`
     sin transferencia, y abre su alerta como siempre. Todo «Pendiente» ⛔ cierra; lo de un mayorista de Stunned tampoco.
   - **Descartar la preparación la devuelve a «Para preparar»** con la lista como se mandó (`enviado.pedido`).
+  - 🔴 **La lista sin empezar se muestra, se imprime y se prepara con lo de AHORA** (Lorena 30-dic-2026, #762ebbb7: se preparó la de ayer y nada estaba).
+    `listaAlDia` (`api/_repo-al-dia.js`) saca lo que desde el envío se escaneó en Logística, lo de un pedido cancelado o un cambio cerrado, y lo que ya ⛔
+    hay en el Depósito. ⛔ Suma nada. Si no queda nada, ⛔ se muestra. La tarjeta dice el día si no es de hoy. Sólo Zattia y Stunned, «llevar».
   - `enviado` = `{ por, en, pedido }`: quién mandó, cuándo y la lista. `creado_en` pasa a ser cuándo se EMPEZÓ a preparar
     (el historial y el correo miden abrir → cerrar). Migración: `sql/migrate-repo-armado-para-preparar.sql` (las dos bases);
     sin ella todo anda salvo «Enviar a preparar», que avisa. Por eso el handler lee con `select('*')`.
@@ -420,6 +423,10 @@ dice cuáles van a la **bolsa de pedidos**.
   9-dic el libro baja al escanear, pero Tienda Nube sigue diciendo «sin empaquetar»: se descontaba dos veces y la lista volvía a pedir lo ya
   llevado (medido: 23 renglones de más en un mes; #7871). `pedidos-web` manda `fuera` (la vista `tn_pedido_libro`, por pedido y variante) y
   `cruzar` cuenta sólo lo que falta. Sin poder leer la vista ⇒ 502, ⛔ una lista que pide de más callada.
+- 🔴 **Lo ya LLEVADO para un pedido ⛔ paga una deuda vieja del Local** (Lorena 30-dic-2026, #7939). Con el Local en −2 por algo viejo, llevar 1 lo
+  dejaba en −1 y el pedido se volvía a pedir. `pedidos-web` manda `llevado` (`llevadoAntes`, `api/_repo-al-dia.js`: qué unidad de qué pedido viajó en qué
+  T-n, y cuánto debía el Local justo antes) y `sumarDeudaVieja` lo compensa mientras el pedido siga sin preparar. «A revisar» sigue mostrando el negativo.
+  Un ajuste posterior de la variante lleva la deuda a 0. Sin poder leerlo pide de más, ⛔ de menos.
 - 🔑 **Cuántas = la menor entre el negativo del Local y lo que hay en pedidos sin armar** (`lib/reposicion/paraPedido.ts`).
   Pedido con stock en el Local: se saca de ahí.
 - 🔴 **Negativo sin pedido = «A revisar», ⛔ se repone** (Darío, 12-nov-2026; reemplaza «va al perchero» del 1-nov): la prenda
