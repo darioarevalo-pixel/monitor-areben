@@ -1,5 +1,5 @@
 /**
- * **El MCP de Areben**: Claude consulta stock y ventas y carga solicitudes de Sesión de fotos, conteos, ingresos del taller y ajustes, con la CLAVE de cada persona.
+ * **El MCP de Areben**: Claude consulta stock, ventas y solicitudes de fotos, y carga solicitudes de Sesión de fotos, conteos, ingresos del taller y ajustes, con la CLAVE de cada persona.
  *
  *   POST /api/mcp   (reescritura de `vercel.json` a `?recurso=mcp`)   Authorization: Bearer mcp_…
  *
@@ -21,6 +21,7 @@ import { ETIQUETA_LINEA, LINEAS, baseDeLinea } from '../lib/lineas.core.js'
 import { claveDeCabecera, coincide, marcasDe, motivoDeRechazo, LARGO_PREFIJO } from '../lib/mcp/claves.core.js'
 import { TOPE, queSeAgota, stockPara, ventasPara } from '../lib/mcp/lecturas.core.js'
 import { armarSolicitudFotos, resumenDe, TOPE_CANTIDAD } from '../lib/mcp/solicitud-fotos.core.js'
+import { ESTADOS_FOTOS, solicitudesPara } from '../lib/mcp/ver-fotos.core.js'
 import { PREFIJO_REF, TIPOS, UBICACIONES, MOTIVOS_AJUSTE, aRecontar, ajusteDeCarga, armarCarga, claveDe, como, depositoDeCarga, recontar, refDe, resumenDeCarga, variantesPedidas } from '../lib/mcp/carga-stock.core.js'
 
 const VERSIONES = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -220,6 +221,25 @@ const HERRAMIENTAS = {
       const dias = diasDe(a, 14), buscar = buscarDe(a), pagina = paginaDe(a)
       const [filas, v] = await Promise.all([filasDeStock(a.marca), renglonesVendidos(a.marca, dias)])
       return { desde: v.desde, hasta: v.hasta, ...queSeAgota(filas, v.renglones, { marca: a.marca, buscar, dias, pagina }) }
+    },
+  },
+  ver_solicitudes_fotos: {
+    permisos: ['fotos:ver'], annotations: LEE,
+    description: 'Las solicitudes de Sesión de fotos de una marca, de la más nueva a la más vieja: cada producto con su color o talle y cantidad, cuántas unidades salieron, cuántas volvieron y si entraron a Local o a Depósito, y quién la cerró y cuándo. Para «las que cerré hoy», mandá hoy en cerrada_desde y mirá cerrada_por (es el nombre del usuario del monitor). Si no dice la marca, fijate en todas. No se puede editar ni cerrar desde acá.',
+    inputSchema: esquema({
+      marca: MARCA,
+      estado: { type: 'string', enum: Object.keys(ESTADOS_FOTOS), description: 'pendiente: falta preparar. preparada: salió y falta recibir. cerrada: se recibió. Si no se manda, todas.' },
+      cerrada_desde: { type: 'string', description: 'Cerradas desde este día inclusive, AAAA-MM-DD o «hoy»' },
+      cerrada_hasta: { type: 'string', description: 'Cerradas hasta este día inclusive, AAAA-MM-DD o «hoy»' },
+      buscar: { type: 'string', description: 'Palabras del motivo, o del nombre, color, talle o SKU de un producto' },
+      pagina: { type: 'integer', minimum: 1, description: 'Si quedaron_afuera es mayor a 0, pedí lo mismo con la página siguiente antes de dar la lista por completa.' },
+    }, ['marca']),
+    correr: async (a) => {
+      const buscar = buscarDe(a), pagina = paginaDe(a)
+      const lista = datosDe(await base(a.marca).from('solicitudes').select('datos').eq('store', a.marca).eq('kind', 'sesionfotos').order('creado', { ascending: false }).limit(1000), 'solicitudes')
+      const r = solicitudesPara(lista.map((f) => f.datos), { ...a, buscar, pagina, ahora: Date.now() })
+      if (r.error) throw new Aviso(r.error)
+      return r
     },
   },
   preparar_solicitud_fotos: {

@@ -9,7 +9,7 @@
  * Estados: Pendiente → Preparada → Cerrada. Cada lado: Sin preparar → «x de n» → Preparada.
  */
 
-import { refSalida as refSalidaJs, devolucionesErpDe, enSalida as enSalidaJs, faltaRecibir as faltaRecibirJs, ladoDe as ladoDeJs, ladosConItems as ladosConItemsJs } from './pos.core.js'
+import { refSalida as refSalidaJs, devolucionesErpDe, enSalida as enSalidaJs, estadoPos as estadoPosJs, faltaRecibir as faltaRecibirJs, porRecibir as porRecibirJs, ladoDe as ladoDeJs, ladosConItems as ladosConItemsJs } from './pos.core.js'
 import { resolverItem } from './escaneo'
 import type { Cambio, ItemSolicitud, Origen, Solicitud } from './tipos'
 
@@ -78,26 +78,15 @@ const dev = (s: SolicitudPos, it: ItemSolicitud) => n((s.devuelto || {})[it.vid]
 export const topePrep = (s: SolicitudPos, it: ItemSolicitud): number => Math.max(0, it.qty - noEnc(s, it))
 
 /** Unidades que faltan recibir (de los lados `vis`, o de todos). */
-export function porRecibir(s: SolicitudPos, vis?: Origen[]): number {
-  return (s.items || []).filter((i) => !vis || vis.includes(i.origen)).reduce((a, i) => a + faltaRecibir(s, i), 0)
-}
+export const porRecibir = (s: SolicitudPos, vis?: Origen[]): number => porRecibirJs(s, vis)
 
 /** ¿Algún lado tiene salida? (con salida ⛔ se elimina la solicitud). */
 export function conSalida(s: SolicitudPos): boolean {
   return (['deposito', 'local'] as Origen[]).some((o) => ladoDe(s, o).salidas.length > 0) || !!(s.ventas && Object.keys(s.ventas).length)
 }
 
-/**
- * El estado de la solicitud, para Marketing y Administración. Las de antes: `devuelta` (volvió todo) es Cerrada, y `cargada`
- * (con salida) es Preparada si salieron todos los lados.
- */
-export function estadoPos(s: SolicitudPos): EstadoPos {
-  if (s.estado === 'cerrada' || s.estado === 'devuelta') return 'cerrada'
-  const lados = ladosConItems(s)
-  if (!lados.length || !lados.every((o) => ladoDe(s, o).cerrada)) return 'pendiente'
-  // Cerraron todos: si no hay nada por recibir (volvió todo, o no salió nada), se cerró sola.
-  return porRecibir(s) > 0 ? 'preparada' : 'cerrada'
-}
+/** El estado de la solicitud, para Marketing y Administración (la regla, en el núcleo: también la lee el MCP). */
+export const estadoPos = (s: SolicitudPos): EstadoPos => estadoPosJs(s)
 
 /**
  * El estado que ve quien trabaja UN lado (Local o Depósito): su parte. Lo ve en Preparadas apenas cierra lo suyo, y en
