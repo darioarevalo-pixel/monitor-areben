@@ -12,7 +12,12 @@ const pdf = {
   buildLibrePdf: vi.fn(async (..._a: unknown[]) => ({ libre: true })),
   imprimirPdf: vi.fn(),
 }
+const papel = vi.hoisted(() => ({ paginas: [] as { alto: number; ops: { k: string; txt?: string; codigo?: string }[] }[] }))
 vi.mock('@/lib/etiquetas/pdf', () => pdf)
+vi.mock('@/lib/rollo80', async (orig) => ({
+  ...(await orig<object>()),
+  abrirRollo: async () => ({ medir: (t: string) => [t], documento: (p: typeof papel.paginas) => { papel.paginas = p; return { rollo: true } } }),
+}))
 vi.mock('@/components/etiquetas/useEtiquetasTn', () => ({ useEtiquetasTn: () => ({ tnProducts: [], tnIdx: {}, cargando: false, leidoEn: 0, refrescar: async () => {} }) }))
 vi.mock('@/lib/tn', async (orig) => ({ ...(await orig<object>()), matchTn: () => null }))
 vi.mock('@/components/caja/partes', () => ({ Foto: () => null }))
@@ -143,6 +148,46 @@ describe('escanear', () => {
     expect(labels).toMatchObject([{ id: '1_1' }, { __fp: true }])
     expect(ctx).toMatchObject({ rotuloPromo: { izq: 'OFERTAS' } })
     expect(ctx.precioDe(VARS[0])).toBe(9990)
+  })
+})
+
+describe('«Bolsa», en el rollo de 80 mm', () => {
+  const claves = () => papel.paginas.map((p) => p.ops.find((o) => o.k === 'barras')?.codigo)
+  beforeEach(() => { papel.paginas = [] })
+  it('🔑 escanear cualquier color imprime UNA con el código de producto, sin formas de pago; y aunque ⛔ haya precios', async () => {
+    red.minorista = { ok: false, body: { error: 'sin conexión' } }
+    await montar()
+    await clic('Bolsa')
+    expect(boton('Formas de pago').disabled).toBe(true)
+    await escanear('RTO0001BL')
+    // La primera vez carga el generador de barras.
+    await act(async () => { await vi.waitFor(() => expect(pdf.imprimirPdf).toHaveBeenCalledWith({ rollo: true })) })
+    expect(claves()).toEqual(['RTO-0001'])
+    expect(pdf.buildEtiquetasPdf).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Enviado a imprimir: bolsa RTO-0001 · TOP ZOE')
+  })
+  it('🔑 escanear la etiqueta de una bolsa la reimprime, también con el lector en castellano; con «Precio» ⛔', async () => {
+    await montar()
+    await escanear('RTO-0001')
+    expect(pdf.imprimirPdf).not.toHaveBeenCalled()
+    await clic('Bolsa')
+    await escanear('RTO-0001'); await escanear("RTO'0001")
+    expect(pdf.imprimirPdf).toHaveBeenCalledTimes(2)
+  })
+  it('por nombre sale una fila por producto, ⛔ una por color, con su cantidad', async () => {
+    await montar()
+    await clic('Bolsa')
+    await escribir('zoe')
+    expect([...document.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') || '').startsWith('Imprimir «'))).toHaveLength(1)
+    await clic('Uno más: «TOP ZOE»')
+    await clic('Imprimir «TOP ZOE»')
+    expect(claves()).toEqual(['RTO-0001', 'RTO-0001'])
+  })
+  it('el código baja de cuerpo hasta entrar en un renglón, y la hoja ⛔ es más baja que ancha', async () => {
+    const { armarBolsa80 } = await import('@/lib/etiquetas/bolsa80')
+    const p = armarBolsa80({ clave: 'STU-REM-0001', nombre: 'x' }, (t, tam) => (tam > 30 ? [t, t] : [t]))
+    expect(p.ops[0]).toMatchObject({ txt: 'STU-REM-0001', tam: 30 })
+    expect(p.alto).toBeGreaterThan(80)
   })
 })
 

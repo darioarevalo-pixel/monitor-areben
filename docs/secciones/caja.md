@@ -926,6 +926,9 @@ Etiquetas sin salir de la Caja: `components/caja/ImpresionRapida.tsx` + `lib/caj
 - 🔴 **La etiqueta tiene que salir IGUAL que en Etiquetas** (Darío): mismas variantes (`resolverScan`, huérfanas, bikinis), mismos precios
   (`conPreciosDelErp` + `conPreciosDeBikini`) y mismo PDF. ⛔ Hacer otro dibujo. Los de las tarjetas son sólo para elegir.
 - 🔴 Si ⛔ se leyeron los precios, las bikinis o la campaña de Configurar, ⛔ sale la de precio. Lo escaneado mientras cargan espera y sale solo.
+- 🔑 **«Bolsa» sale en el rollo de 80 mm** (Darío, 29-dic: las bolsas del depósito del local tienen portaguía, ⛔ hace falta adhesivo):
+  `lib/etiquetas/bolsa80.ts`. Dice lo mismo que la de 10 × 15 (código de producto · barras · nombre), una por PRODUCTO, con el dibujo armado para
+  80 mm. ⛔ Mira precios. Escanear la etiqueta de una bolsa la reimprime. La impresora la elige quien imprime, en el cuadro de Chrome.
 - «Formas de pago» arranca tildada en cada apertura. El texto es el de ESTA compu (Etiquetas → Precio).
 - ⛔ Anota la etiqueta como hecha (`etiquetas_impresas`): la cola «Para reetiquetar» la sigue pidiendo.
 - `pdfDeExhibir` (`EtiquetasArmado.tsx`) lo comparten el armado, «Pendiente de exhibición» y esto: la campaña **por prenda** sale completa, con barras

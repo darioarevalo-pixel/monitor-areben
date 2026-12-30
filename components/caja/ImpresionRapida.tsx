@@ -7,6 +7,7 @@
  * 🔑 Las variantes, los precios y el dibujo son los de Etiquetas (`resolverScan`, `conPreciosDelErp`, `conPreciosDeBikini`,
  * `buildEtiquetasPdf`): la etiqueta tiene que salir IGUAL que en Monitor › Etiquetas. 🔴 Si algo de eso ⛔ se pudo leer, ⛔ se
  * imprime la de precio.
+ * «Bolsa» es otra cosa: el rollo de 80 mm y una por PRODUCTO (`lib/etiquetas/bolsa80.ts`).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -20,6 +21,7 @@ import { useMinoristaErp } from '@/components/etiquetas/useMinoristaErp'
 import { buscarRapida } from '@/lib/caja/impresionRapida'
 import type { Variante } from '@/lib/caja/cliente'
 import type { Producto } from '@/lib/etl/tipos'
+import { bolsaDe, pdfBolsa80, unaPorBolsa, varianteDeBolsa } from '@/lib/etiquetas/bolsa80'
 import { conPreciosDeBikini, variantesComoBikini } from '@/lib/etiquetas/bikinis.core.js'
 import { conPreciosDelErp, construirPrecios, resolverScan, variantesEtiquetables } from '@/lib/etiquetas/core'
 import { buildEtiquetasPdf, imprimirPdf, type CtxEtiqueta } from '@/lib/etiquetas/pdf'
@@ -31,7 +33,7 @@ const MAX_COPIAS = 50
 const ESPERA_MS = 20_000
 const $ = (n: number) => '$' + Math.round(n).toLocaleString('es-AR')
 const rotuloDe = (v: VarianteEti) => [v.name, v.size].filter(Boolean).join(' · ')
-type Tipo = 'precio' | 'info'
+type Tipo = 'precio' | 'info' | 'bolsa'
 
 /** `datos` es el catálogo que la Caja ya tiene cargado: `allProductos`, `allVariantes` y las huérfanas (producto recién cargado). */
 type Props = {
@@ -112,7 +114,11 @@ export function ImpresionRapida({ datos, fotoDe, onCerrar }: Props) {
       const v = elegir(a.vars)
       if (!v) throw new Error(noEsta)
       let pdf
-      if (tipo === 'info') pdf = await buildEtiquetasPdf(Array.from({ length: copias }, () => v), 'dep', a.ctx)
+      const bolsa = tipo === 'bolsa' ? bolsaDe(v) : null
+      if (tipo === 'bolsa') {
+        if (!bolsa) throw new Error(`${v.name}: no tiene SKU. No se imprime.`)
+        pdf = await pdfBolsa80(bolsa, copias)
+      } else if (tipo === 'info') pdf = await buildEtiquetasPdf(Array.from({ length: copias }, () => v), 'dep', a.ctx)
       else {
         if (a.error) throw new Error(`No se pudieron leer los precios (${a.error}). No se imprime hasta resolverlo.`)
         const e = a.decidir(v.pid)
@@ -122,7 +128,7 @@ export function ImpresionRapida({ datos, fotoDe, onCerrar }: Props) {
       }
       if (!pdf || !montada.current) return
       imprimirPdf(pdf)
-      setDice({ tono: 'ok', t: `Enviado a imprimir: ${rotuloDe(v)}${copias > 1 ? ` ×${copias}` : ''}` })
+      setDice({ tono: 'ok', t: `Enviado a imprimir: ${bolsa ? `bolsa ${bolsa.clave} · ${v.name}` : rotuloDe(v)}${copias > 1 ? ` ×${copias}` : ''}` })
     } catch (e) {
       setDice({ tono: 'mal', t: (e as Error).message })
     } finally {
@@ -134,20 +140,29 @@ export function ImpresionRapida({ datos, fotoDe, onCerrar }: Props) {
   const q = texto.trim()
   // Con alguna letra: mientras el lector tipea números ⛔ se abre la lista.
   const conLetra = q.length > 1 && /\p{L}/u.test(q)
-  const hallados = useMemo(() => (conLetra ? buscarRapida(vars, q) : { lista: [], mas: false }), [vars, q, conLetra])
+  const hallados = useMemo(() => {
+    if (!conLetra) return { lista: [], mas: false }
+    if (tipo !== 'bolsa') return buscarRapida(vars, q)
+    // Se junta por producto ANTES de cortar: doce colores de uno ⛔ tapan a los demás.
+    const bolsas = unaPorBolsa(buscarRapida(vars, q, Infinity).lista)
+    return { lista: bolsas.slice(0, 12), mas: bolsas.length > 12 }
+  }, [vars, q, conLetra, tipo])
+  // La etiqueta de una bolsa también se escanea, para reimprimirla.
+  const delLector = (vs: VarianteEti[]) => resolverScan(vs, q) ?? (tipo === 'bolsa' ? varianteDeBolsa(vs, q) : null)
   // El lector tipea y manda Enter: un código exacto imprime UNA. ⛔ Un nombre: con Enter no sale nada, se elige en la lista.
   const leer = () => {
     if (!q || ocupado.current) return
-    const esNombre = !resolverScan(vars, q) && hallados.lista.length > 0
+    const esNombre = !delLector(vars) && hallados.lista.length > 0
     if (esNombre) return
     setTexto('')
     setCant({})
-    void imprimir((vs) => resolverScan(vs, q), 1, `Ningún producto coincide con «${q}». Si es nuevo, tocá «Actualizar productos» en la Caja.`)
+    void imprimir(delLector, 1, `Ningún producto coincide con «${q}». Si es nuevo, tocá «Actualizar productos» en la Caja.`)
   }
   // Apretar un botón ⛔ le roba el foco al campo del lector.
   const sinFoco = (e: React.MouseEvent) => e.preventDefault()
   const n = (v: VarianteEti) => cant[v.id] ?? 1
   const poner = (v: VarianteEti, x: number) => setCant((c) => ({ ...c, [v.id]: Math.min(MAX_COPIAS, Math.max(1, x)) }))
+  const nombreDe = (v: VarianteEti) => (tipo === 'bolsa' ? v.name : rotuloDe(v))
   const muestra = hallados.lista[0] ?? null
   const etiquetaMuestra = muestra ? decidir(muestra.pid) : null
   const rotulo = 'Escanear o buscar por nombre y talle'
@@ -157,8 +172,8 @@ export function ImpresionRapida({ datos, fotoDe, onCerrar }: Props) {
       <div style={{ display: 'grid', gap: space[3] }}>
         <div className="ir-eti">
           <div role="radiogroup" aria-label="Etiqueta">
-            {([['precio', 'Precio'], ['info', 'Información de producto']] as const).map(([k, t]) => (
-              <button key={k} type="button" role="radio" aria-checked={tipo === k} onMouseDown={sinFoco} onClick={() => setTipo(k)}>
+            {([['precio', 'Precio'], ['info', 'Información de producto'], ['bolsa', 'Bolsa']] as const).map(([k, t]) => (
+              <button key={k} type="button" role="radio" aria-checked={tipo === k} onMouseDown={sinFoco} onClick={() => { setTipo(k); setCant({}) }}>
                 <Dibujo que={k} v={muestra} e={etiquetaMuestra} />
                 <span><i aria-hidden />{t}</span>
               </button>
@@ -189,20 +204,20 @@ export function ImpresionRapida({ datos, fotoDe, onCerrar }: Props) {
                 <div style={{ width: 36, flex: 'none' }}><Foto src={foto} ancho={36} proporcion="1 / 1" /></div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b style={{ fontSize: font.base }}>{v.name}</b>
-                  <div style={{ fontSize: font.sm, color: color.mut }}>{[v.size, v.sku].filter(Boolean).join(' · ')}</div>
+                  <div style={{ fontSize: font.sm, color: color.mut }}>{tipo === 'bolsa' ? bolsaDe(v)?.clave : [v.size, v.sku].filter(Boolean).join(' · ')}</div>
                 </div>
-                {!cargando && !error && <b style={{ fontSize: font.sm, whiteSpace: 'nowrap' }}>{precioDe(e)}</b>}
+                {tipo !== 'bolsa' && !cargando && !error && <b style={{ fontSize: font.sm, whiteSpace: 'nowrap' }}>{precioDe(e)}</b>}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: space[1], marginLeft: 'auto' }}>
-                <Button size="sm" variant="outline" aria-label={`Uno menos: «${rotuloDe(v)}»`} disabled={n(v) <= 1} onMouseDown={sinFoco} onClick={() => poner(v, n(v) - 1)}>−</Button>
+                <Button size="sm" variant="outline" aria-label={`Uno menos: «${nombreDe(v)}»`} disabled={n(v) <= 1} onMouseDown={sinFoco} onClick={() => poner(v, n(v) - 1)}>−</Button>
                 <b style={{ minWidth: 22, textAlign: 'center' }}>{n(v)}</b>
-                <Button size="sm" variant="outline" aria-label={`Uno más: «${rotuloDe(v)}»`} disabled={n(v) >= MAX_COPIAS} onMouseDown={sinFoco} onClick={() => poner(v, n(v) + 1)}>+</Button>
-                <Button size="sm" variant="solid" tone="brand" aria-label={`Imprimir «${rotuloDe(v)}»`} onMouseDown={sinFoco} onClick={() => void imprimir((vs) => vs.find((x) => x.id === v.id) ?? null, n(v), 'Ese producto ya no está en la lista.')}>Imprimir</Button>
+                <Button size="sm" variant="outline" aria-label={`Uno más: «${nombreDe(v)}»`} disabled={n(v) >= MAX_COPIAS} onMouseDown={sinFoco} onClick={() => poner(v, n(v) + 1)}>+</Button>
+                <Button size="sm" variant="solid" tone="brand" aria-label={`Imprimir «${nombreDe(v)}»`} onMouseDown={sinFoco} onClick={() => void imprimir((vs) => vs.find((x) => x.id === v.id) ?? null, n(v), 'Ese producto ya no está en la lista.')}>Imprimir</Button>
               </div>
             </div>
           )
         })}
-        {hallados.mas && <span style={{ fontSize: font.sm, color: color.mut }}>Hay más: agregá el talle o el color.</span>}
+        {hallados.mas && <span style={{ fontSize: font.sm, color: color.mut }}>{tipo === 'bolsa' ? 'Hay más: escribí más del nombre.' : 'Hay más: agregá el talle o el color.'}</span>}
       </div>
     </Modal>
   )
@@ -240,6 +255,17 @@ function Dibujo({ que, v, e, ancho, fp }: { que: Tipo | 'fp'; v?: VarianteEti | 
     const alto = (l: LineaEtiqueta) => (FS_FP[l.tam] ?? 8) * 0.42
     let y = Math.max(1.2, (25 - ls.reduce((a, l) => a + alto(l), 0) - 0.8 * (ls.length - 1)) / 2)
     ls.forEach((l, i) => { o.push(txt(l.texto, FS_FP[l.tam] ?? 8, y, !!l.bold, `f${i}`)); y += alto(l) + 0.8 })
+  } else if (que === 'bolsa') {
+    // La hoja de 80 × 82, a escala del alto de las otras.
+    const nombre = (v?.name || 'Remera Dusted').toUpperCase()
+    o.push(txt((v && bolsaDe(v)?.clave) || 'RRE-0070', 13, 3.6, true, 'c'))
+    o.push(<g key="b" transform="translate(15.2 0) scale(.445 1)">{BARRAS.map(([x, w]) => <rect key={x} x={x} y={9.6} width={w} height={7.9} />)}</g>)
+    o.push(txt(nombre.length > 17 ? `${nombre.slice(0, 16)}…` : nombre, 5.4, 19, true, 'n'))
+    return (
+      <svg viewBox="0 0 50 25" aria-hidden style={{ display: 'block', width: '100%', flex: 'none', fontFamily: 'Helvetica, Arial, sans-serif', fill: '#111' }}>
+        <rect x={12.6} y={0.2} width={24.8} height={24.6} rx={0.8} fill="#fff" stroke={color.line2} strokeWidth={0.3} />{o}
+      </svg>
+    )
   } else {
     const c = que === 'precio' ? CHICA : GRANDE
     const fijo = c.enc + c.nameH + c.a + c.varH + c.b + c.c + c.skuH
@@ -265,10 +291,10 @@ function Dibujo({ que, v, e, ancho, fp }: { que: Tipo | 'fp'; v?: VarianteEti | 
 
 const ESTILO = `
   .ir-eti { display: grid; gap: ${space[2]}px; }
-  .ir-eti [role=radiogroup] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: ${space[2]}px; }
+  .ir-eti [role=radiogroup] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: ${space[2]}px; }
   .ir-eti button { height: auto; border: 1.5px solid ${color.line2}; border-radius: ${radius.xl}px; background: ${color.bg2}; color: ${color.ink}; cursor: pointer; font-family: inherit; font-size: ${font.base}px; font-weight: ${weight.semibold}; text-align: left; }
   .ir-eti [role=radio] { display: grid; gap: ${space[2]}px; padding: 10px; align-content: start; }
-  .ir-eti [role=radio] span { display: flex; align-items: center; gap: ${space[2]}px; }
+  .ir-eti [role=radio] span { display: flex; align-items: center; line-height: 1.2; gap: ${space[2]}px; }
   .ir-eti i { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid ${color.mut2}; background: #fff; color: transparent; }
   .ir-eti [role=radio] i { border-radius: 50%; }
   .ir-eti .ir-fp { display: flex; align-items: center; gap: ${space[2]}px; padding: ${space[2]}px 10px; }
