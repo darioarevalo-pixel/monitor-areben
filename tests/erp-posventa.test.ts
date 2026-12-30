@@ -114,6 +114,16 @@ describe('las filas de otras pantallas', () => {
     expect(enPestania(f, 'revisar')).toBe(true)
     expect(filaDeFalla({ ...f, estado: 'aceptada', lineas: [] }).etapa).toBe('Aceptada')
   })
+  it('la falla aceptada ⛔ dice «Para revisar»: dice su paso, desde cuándo y el botón que sigue (Bruno 30-dic, BDI #22850)', () => {
+    const f = { id: 'f2', marca: 'bdi', venta_id: 'v2', venta_numero: 34451, estado: 'aceptada', uso: 'se_usa', entrega: 'otra_provincia', fotos: ['https://x/f.jpg'], eventos: [], pedido: '22850',
+      lineas: [{ nombre: 'CLEAR MAGSAFE · iPhone 17 Pro', cantidad: 1 }], creado_en: '2026-12-28T12:00:00Z', revisado_en: '2026-12-30T11:00:00Z', actualizado_en: '2026-12-31T12:00:00Z' }
+    const ver = (x: object) => { const i = filaDeFalla({ ...f, ...x }); return [estadoDe(i).texto, i.desde, i.boton, enPestania(i, 'revisar')] }
+    expect(ver({ estado: 'revisar', revisado_en: null })).toEqual(['Para revisar', f.creado_en, 'Revisar falla', true])
+    expect(ver({})).toEqual(['Aceptada', f.revisado_en, 'Enviar propuesta', true])
+    expect(ver({ ofrecida_en: '2026-12-30T12:00:00Z' })).toEqual(['Propuesta enviada', '2026-12-30T12:00:00Z', 'Cargar respuesta', true])
+    expect(ver({ ofrecida_en: '2026-12-30T12:00:00Z', respuesta: 'no_contesta' })).toEqual(['No contesta', f.actualizado_en, 'Cargar respuesta', true])
+    expect(ver({ estado: 'resuelta', respuesta: 'dinero', ofrecida_en: '2026-12-30T12:00:00Z' })).toEqual(['Pendiente de devolución de dinero', f.creado_en, 'Completar devolución', true])
+  })
   it('el reclamo en tránsito (CB-0051) ⇒ «A recibir» con su código de vuelta; el borrador ⇒ «Para revisar»', () => {
     const r = filaDeReclamo({ id: 51, orden_tn: '21134', cliente: 'Giuliana Toto', motivo: 'otro', estado: 'en_transito', compensacion: 'otro_producto', via_retorno: 'andreani',
       seguimiento_vuelta: '360003093028640', items: [{ producto: 'SHINY CASE (iPhone 13)' }], created_at: '2026-09-07T14:01:37Z' }, 'bdi')

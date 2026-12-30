@@ -1764,7 +1764,7 @@ export type Incidencia = {
   responsable: string | null; transporte: 'correo' | 'andreani' | 'cadete' | 'otro' | null; codigo: string | null; sin_codigo: boolean
   correo: LecturaCorreo | null; correo_leido_en: string | null; ultimo_movimiento_en: string | null; usuario: string | null; creado_en: string; andreani: string | null
   /** Sólo en las filas de otras pantallas: de dónde vienen, su número allá, en qué están allá y dónde se abren. */
-  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero' | 'devolucion' | 'no_encontrado' | 'cambio_producto'; ref?: string; etapa?: string; abrir?: AbrirPosventa
+  origen?: 'reclamo' | 'cambio_envio' | 'falla_envio' | 'a_recibir' | 'reclamo_tercero' | 'devolucion' | 'no_encontrado' | 'cambio_producto'; ref?: string; etapa?: string; desde?: string; boton?: string | null; abrir?: AbrirPosventa
   /** A recibir: la venta y los depósitos, para la MISMA ventana de Stock (Bruno 21-dic: «lo mismo, pero centralizado»). */
   vuelta?: VentaARecibir; depositos?: string[]
   /** Los productos que se esperan en una cargada a mano (sql/133), y lo ya recibido. */
