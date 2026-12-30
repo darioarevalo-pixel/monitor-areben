@@ -145,6 +145,8 @@ ya tienen ficha:
   de tocar `components/modelos/`, `lib/modelos/`, `api/_modelos.js` o `sql/migrate-modelos.sql`.
   ⛔ **`lib/modelos/core.core.js` NO es sólo de esta sección**: de ahí saca `lib/sesionfotos/modelo.ts`
   la normalización del talle y de la altura, que salen a la descripción del producto.
+- Arebot (el bot que contesta con los manuales; botón en todas las pantallas) → **leer `docs/secciones/arebot.md`** antes de
+  tocar `components/preguntas/`, `lib/preguntas/` o `api/_preguntas.js`. 🔴 Gasta plata, y cambiar las instrucciones pide volver a probar con la IA.
 - Alertas (la bandeja de administración, sólo admin) → **leer `docs/secciones/alertas.md`** antes de tocar
   `components/alertas/`, `lib/alertas/` o `api/_alertas.js`. ⛔ **Las «No encontrado» salen de LEER los armados
   transferidos**, no de la transferencia: no se toca el armado para abrir una alerta.

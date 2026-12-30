@@ -117,6 +117,11 @@
   --mo-mov-ajuste-bg: #fef3c7;
   --mo-mov-deshace-fg: #9d174d;
   --mo-mov-deshace-bg: #fce7f3;
+  /* Arebot, el personaje del bot de consultas (Bruno, 30-dic-2026): los ojos encendidos, el buzo y el fondo de su panel. */
+  --mo-arebot-luz: #7ee7f7;
+  --mo-arebot-buzo: #6d5cf0;
+  --mo-arebot-claro: #6257ee;
+  --mo-arebot-hondo: #2e2589;
   /* Mayorista (CRM): mismo criterio, es una etiqueta de identidad y tiene que
      distinguirse del acento de la app para leerse como categoría de cliente. */
   --mo-mayorista-fg: #6d28d9;

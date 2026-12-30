@@ -1312,3 +1312,106 @@ a.apps-item:hover {
 }
 .erp-hoja-item[aria-current='page'] { color: var(--mo-brand); font-weight: 600; background: var(--mo-brand-bg); }
 
+
+/* ══ Arebot (30-dic-2026) ═════════════════════════════════════
+   El panel va al costado y ⛔ tapa toda la pantalla, para seguir los pasos mirándola (en la Caja quedan a la vista los
+   botones de arriba). En el celular, entera. */
+.mo-boton-preguntas {
+  position: fixed; bottom: 74px; z-index: 150; display: inline-flex; align-items: center; height: 56px; min-width: 56px; padding: 0;
+  border: 2px solid var(--mo-surface); border-radius: 999px; cursor: pointer; font: 700 15px/1 inherit; font-family: inherit; color: var(--mo-surface);
+  background: linear-gradient(145deg, var(--mo-arebot-claro), var(--mo-brand)); box-shadow: 0 6px 18px rgba(67, 56, 202, .42);
+}
+.arebot-asoma { width: 52px; height: 52px; flex: none; overflow: hidden; border-radius: 999px; display: grid; place-items: end center; }
+.mo-boton-preguntas:focus-visible { outline: 3px solid var(--mo-brand); outline-offset: 3px; }
+.mo-preguntas {
+  position: fixed; z-index: 160; bottom: 16px; right: 16px; width: 420px; height: min(570px, calc(100dvh - 32px));
+  display: flex; flex-direction: column; overflow: hidden; color: var(--mo-ink); font-size: 15px;
+  background: var(--mo-surface); border-radius: 20px; box-shadow: 0 24px 60px rgba(16, 24, 40, .32), 0 0 0 1px rgba(16, 24, 40, .06);
+  transform-origin: bottom right; animation: arebot-abre .22s cubic-bezier(.2, .9, .3, 1.15);
+}
+.mo-preguntas[data-lado='izquierda'] { right: auto; left: 16px; transform-origin: bottom left; }
+.arebot-cabecera { flex: none; color: var(--mo-surface); background: radial-gradient(120% 160% at 12% 0%, var(--mo-arebot-claro), var(--mo-brand) 55%, var(--mo-arebot-hondo)); }
+.arebot-marca { display: flex; align-items: flex-end; gap: 10px; height: 72px; padding: 0 12px 0 14px; }
+.arebot-marca > span { flex: 1; align-self: center; display: grid; gap: 2px; }
+.arebot-marca b { font-size: 19px; line-height: 1.1; }
+.arebot-marca small { font-size: 13px; opacity: .92; }
+.arebot-cerrar { align-self: center; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .14); color: inherit; cursor: pointer; }
+.arebot-cerrar:hover { background: rgba(255, 255, 255, .26); }
+.arebot-pestanias { display: flex; gap: 20px; padding: 0 16px; background: rgba(16, 24, 40, .2); }
+.arebot-pestanias button { height: 44px; padding: 0; display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-size: 14px; font-weight: 600; color: inherit; opacity: .85; cursor: pointer; }
+.arebot-pestanias button[aria-selected='true'] { opacity: 1; border-color: var(--mo-arebot-luz); }
+.arebot-cuenta { min-width: 20px; padding: 2px 6px; border-radius: 99px; background: var(--mo-surface); color: var(--mo-brand); font-size: 12px; line-height: 16px; }
+.arebot-cabecera button:focus-visible { outline: 2px solid var(--mo-arebot-luz); outline-offset: -2px; }
+.mo-preguntas-cuerpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; display: grid; gap: 18px; align-content: start; background: linear-gradient(var(--mo-brand-bg), var(--mo-bg) 180px); }
+
+.arebot-inicio { display: grid; gap: 8px; justify-items: center; text-align: center; }
+.arebot-inicio > .arebot { margin: -4px 0 -2px; border-bottom: 3px solid var(--mo-brand-border); }
+.arebot-inicio h2 { margin: 6px 0 0; font-size: 22px; line-height: 1.15; }
+.arebot-inicio p { margin: 0 0 8px; color: var(--mo-mut); font-size: 14px; }
+.mo-preguntas-ejemplo {
+  width: 100%; min-height: 50px; padding: 7px 12px 7px 8px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--mo-line); border-radius: 14px; background: var(--mo-surface);
+  color: var(--mo-ink); font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; text-align: left; cursor: pointer; transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.mo-preguntas-ejemplo > span { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--mo-brand-bg2); color: var(--mo-brand); }
+.mo-preguntas-ejemplo:hover { border-color: var(--mo-brand); transform: translateY(-1px); box-shadow: var(--mo-sh-md); }
+
+.arebot-turno { display: grid; gap: 12px; scroll-margin-top: 14px; }
+.arebot-pregunta { justify-self: end; max-width: 86%; padding: 10px 14px; border-radius: 18px 18px 5px 18px; background: var(--mo-brand); color: var(--mo-surface); font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.arebot-fila { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 8px; align-items: start; }
+.arebot-avatar { width: 36px; height: 36px; display: grid; place-items: end center; overflow: hidden; border-radius: 50%; background: var(--mo-brand-bg2); }
+.arebot-respuesta { display: grid; gap: 10px; padding: 14px; border-radius: 5px 18px 18px 18px; background: var(--mo-surface); box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px var(--mo-line); animation: arebot-sube .24s ease-out; }
+.arebot-texto, .arebot-texto p, .arebot-texto li { font-size: 14px !important; line-height: 1.5 !important; color: var(--mo-ink); }
+.arebot-texto ol { list-style: none; margin: 8px 0 !important; padding: 0 !important; counter-reset: paso; display: grid; gap: 10px; }
+.arebot-texto ol > li { counter-increment: paso; position: relative; margin: 0 !important; padding: 1px 0 0 34px; }
+.arebot-texto ol > li::before { content: counter(paso); position: absolute; left: 0; top: 0; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: var(--mo-brand-bg2); color: var(--mo-brand); font-size: 13px; font-weight: 700; line-height: 1; }
+.arebot-manual { min-height: 48px; padding: 6px 12px 6px 6px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--mo-brand-border); border-radius: 12px; background: var(--mo-brand-bg); color: var(--mo-brand); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer; }
+.arebot-manual > span:nth-child(2) { flex: 1; display: grid; }
+.arebot-manual small { font-size: 12px; font-weight: 500; color: var(--mo-mut); }
+.arebot-manual-icono { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--mo-brand); color: var(--mo-surface); }
+.arebot-manual:hover { background: var(--mo-brand-bg2); }
+.arebot-voto { min-height: 36px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--mo-line); font-size: 14px; color: var(--mo-mut); }
+.arebot-voto b { margin-right: auto; color: var(--mo-ink2); font-weight: 600; }
+.arebot-voto button { height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--mo-line2); border-radius: 99px; background: var(--mo-surface); color: var(--mo-ink2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.arebot-voto button:hover { border-color: var(--mo-brand); color: var(--mo-brand); }
+.arebot-puntos { width: max-content; display: flex; gap: 5px; padding: 15px 16px; }
+.arebot-puntos i { width: 8px; height: 8px; border-radius: 50%; background: var(--mo-brand); animation: arebot-punto 1s infinite; }
+.arebot-puntos i:nth-child(2) { animation-delay: .15s; } .arebot-puntos i:nth-child(3) { animation-delay: .3s; }
+
+.arebot-entrada { flex: none; display: grid; gap: 6px; padding: 10px 12px 12px; background: var(--mo-surface); border-top: 1px solid var(--mo-line); }
+.arebot-entrada > div { display: flex; align-items: flex-end; gap: 6px; padding: 5px; border: 1.5px solid var(--mo-line2); border-radius: 16px; }
+.arebot-entrada > div:focus-within { border-color: var(--mo-brand); box-shadow: 0 0 0 3px var(--mo-ring); }
+.arebot-entrada textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 110px; field-sizing: content; padding: 9px 8px; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; font-size: 16px; line-height: 1.35; }
+.arebot-entrada button[type='submit'] { height: 40px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--mo-brand); color: var(--mo-surface); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.arebot-entrada button[type='submit']:disabled { background: var(--mo-bg2); color: var(--mo-mut); cursor: default; }
+.arebot-nueva { justify-self: start; height: 32px; padding: 0 6px; display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--mo-brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+.arebot-gasto { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--mo-surface); box-shadow: 0 0 0 1px var(--mo-line); font-size: 14px; }
+.arebot-gasto > i { width: 100%; height: 7px; overflow: hidden; border-radius: 9px; background: var(--mo-bg2); }
+.arebot-gasto > i > i { display: block; height: 100%; border-radius: 9px; background: var(--mo-brand); }
+.arebot-ficha { display: grid; gap: 8px; padding: 14px; border-radius: 16px; background: var(--mo-surface); box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px var(--mo-line); }
+.arebot-vacio { display: grid; justify-items: center; gap: 10px; padding: 24px 0; color: var(--mo-mut); font-size: 14px; }
+
+.arebot { display: block; overflow: visible; flex: none; }
+.arebot-ojos { transform-box: fill-box; transform-origin: center; animation: arebot-parpadea 4.6s infinite; }
+.arebot-cabeza { transform-origin: 32px 46px; }
+.arebot[data-gesto='pensando'] .arebot-cabeza { animation: arebot-piensa 1.5s ease-in-out infinite; }
+.arebot[data-gesto='pensando'] .arebot-ojos { animation: arebot-mira 1.5s ease-in-out infinite; }
+.arebot[data-gesto='pensando'] .arebot-antena { animation: arebot-late .75s ease-in-out infinite alternate; }
+.arebot[data-gesto='contento'] .arebot-cabeza { animation: arebot-salta .45s ease-out 2; }
+.arebot[data-gesto='duda'] .arebot-cabeza { transform: rotate(-6deg); }
+.arebot-mano { transform-origin: 50px 58px; animation: arebot-saluda .5s ease-in-out 6 alternate; }
+.mo-boton-preguntas:hover .arebot-cabeza { animation: arebot-salta .45s ease-out; }
+@keyframes arebot-parpadea { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+@keyframes arebot-piensa { 50% { transform: rotate(5deg); } }
+@keyframes arebot-mira { 0%, 100% { transform: translate(-2px, -2px); } 50% { transform: translate(2px, -2px); } }
+@keyframes arebot-late { to { opacity: .35; } }
+@keyframes arebot-salta { 40% { transform: translateY(-4px); } }
+@keyframes arebot-saluda { from { transform: rotate(-10deg); } to { transform: rotate(14deg); } }
+@keyframes arebot-punto { 0%, 60%, 100% { transform: none; opacity: .4; } 30% { transform: translateY(-4px); opacity: 1; } }
+@keyframes arebot-abre { from { opacity: 0; transform: scale(.9) translateY(12px); } }
+@keyframes arebot-sube { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 860px) {
+  .mo-preguntas, .mo-preguntas[data-lado='izquierda'] { inset: 0; width: auto; height: auto; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
+  body:has(.erp-app) .mo-boton-preguntas { bottom: calc(130px + env(safe-area-inset-bottom)) !important; }
+}
+@media (prefers-reduced-motion: reduce) { .mo-preguntas, .mo-preguntas *, .mo-boton-preguntas * { animation: none !important; transition: none !important; } }
