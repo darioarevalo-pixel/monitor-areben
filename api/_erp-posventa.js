@@ -1,6 +1,6 @@
 /**
  * POSVENTA en Areben Gestión (Bruno 21-dic-2026; maqueta https://claude.ai/artifact/RhE5QPUjgGuvmYgu7tTMyc). ⛔ Archivo `_`: NO es una ruta;
- * lo monta `api/_erp.js`, que ya pidió el permiso (`posventa-ver` para leer, `posventa` para cargar y cerrar).
+ * lo monta `api/_erp.js`, que ya pidió el permiso (`posventa-ver` para leer, `posventa-cargar` para cargar, el código y los productos, `posventa` para cerrar).
  *
  *   GET  ?recurso=erp&vista=posventa&marca=…[&leer=1]   las incidencias abiertas; con `leer`, antes le pregunta al Correo por las que lo piden
  *   GET  ?recurso=erp&vista=posventa&marca=…&cerradas=1  lo que terminó en los últimos DIAS_CERRADAS días (pestaña «Cerradas», Bruno 21-dic)
