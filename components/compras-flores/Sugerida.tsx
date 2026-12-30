@@ -102,6 +102,7 @@ function Contestar({ g, que, onGuardar, onCerrar }: { g: EnLista; que: Contesto;
 export type Acciones = {
   onCantidad: (g: EnLista, variante: string, n: number) => void
   onLlevar: (g: EnLista) => void
+  onSacar: (g: EnLista) => void
   onLargo: (g: EnLista, largo: boolean) => void
   onContestar: (g: EnLista, respuesta: Respuesta, variantes: (string | null)[]) => void
 }
@@ -159,9 +160,10 @@ function Detalle({ g, proveedor, reglas, dias, acciones }: { g: EnLista; proveed
           {que && <Contestar key={que} g={g} que={que} onCerrar={() => setQue(null)} onGuardar={(vs) => { setQue(null); acciones.onContestar(g, que, vs) }} />}
           {tiene ? (
             <>
-              <Button variant={g.llevar ? 'outline' : 'solid'} tone="brand" fullWidth aria-pressed={g.llevar} disabled={!g.elegidas} onClick={() => acciones.onLlevar(g)}>
+              <Button variant="solid" tone="brand" fullWidth disabled={!g.elegidas} onClick={() => acciones.onLlevar(g)}>
                 {g.llevar ? '✓ ' : ''}Llevar{g.elegidas ? ` · ${g.elegidas} u.${g.costo ? ` · ${pesos(g.elegidas * g.costo)}` : ''}` : ''}
               </Button>
+              {g.llevar && <Button variant="outline" fullWidth onClick={() => acciones.onSacar(g)}>Sacar</Button>}
               {!que && <div className="cf-dos">{(Object.keys(CONTESTO) as Contesto[]).map((k) => <Button key={k} variant="outline" onClick={() => setQue(k)}>{CONTESTO[k]}</Button>)}</div>}
             </>
           ) : (
@@ -213,13 +215,24 @@ export function Sugerida({ proveedor, reglas, lista, plan, onDias, acciones }: {
 
   // Al abrir uno se cierra el de arriba: el renglón tocado queda en el mismo lugar de la pantalla.
   const fijo = useRef<{ id: string; y: number } | null>(null)
+  const hueco = useRef<HTMLDivElement>(null)
   const lugar = (id: string) => document.getElementById(`cf-r-${id}`)?.getBoundingClientRect().top
   const sostener = (id: string) => { const y = lugar(id); fijo.current = y === undefined ? null : { id, y } }
   useLayoutEffect(() => {
     const f = fijo.current
     fijo.current = null
     const y = f ? lugar(f.id) : undefined
-    if (f && y !== undefined) document.querySelector('.shell-content')?.scrollBy(0, y - Math.max(f.y, 70))
+    if (!f || y === undefined || !hueco.current) return
+    const contenido = document.querySelector('.shell-content')
+    const queda = Math.max(f.y, 70)
+    hueco.current.style.height = '0px'
+    contenido?.scrollBy(0, (lugar(f.id) ?? y) - queda)
+    // Al cerrar el último la página se acorta y ⛔ alcanza a deslizarse: lo que falta se agrega abajo.
+    const falta = Math.ceil((lugar(f.id) ?? queda) - queda)
+    if (falta > 0) {
+      hueco.current.style.height = `${falta}px`
+      contenido?.scrollBy(0, falta)
+    }
   })
 
   return (
@@ -258,7 +271,7 @@ export function Sugerida({ proveedor, reglas, lista, plan, onDias, acciones }: {
                 {abierto === g.id && (
                   <Detalle g={g} proveedor={proveedor} reglas={reglas} dias={plan.dias} acciones={{
                     ...acciones,
-                    onLlevar: (x) => { sostener(x.id); if (!x.llevar) setAbierto(null); acciones.onLlevar(x) },
+                    onLlevar: (x) => { sostener(x.id); setAbierto(null); acciones.onLlevar(x) },
                   }} />
                 )}
               </Renglon>
@@ -266,6 +279,7 @@ export function Sugerida({ proveedor, reglas, lista, plan, onDias, acciones }: {
           </div>
         </section>
       ))}
+      <div ref={hueco} aria-hidden />
       <Lightbox src={foto?.foto ?? null} alt={foto?.nombre} onCerrar={() => setFoto(null)} />
     </>
   )

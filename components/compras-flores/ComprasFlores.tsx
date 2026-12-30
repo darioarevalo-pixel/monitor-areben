@@ -11,10 +11,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSesion } from '@/components/SesionProvider'
 import { Button, Esqueleto, Notice, useConfirmar, useToast } from '@/components/ui'
 import { almacenActivo } from '@/lib/almacen'
-import { errorDeCompra, esDelProveedor, facturasPendientes, hoyEnArgentina, pesos, prepararCompra, repartirPago } from '@/lib/compras-flores/core'
+import { errorDeCompra, esDelProveedor, facturasPendientes, hoyEnArgentina, pesos, prepararCompra } from '@/lib/compras-flores/core'
 import type { Compra, ProductoDeProveedor, ProductoMarcado, ProveedorDeCompra } from '@/lib/compras-flores/tipos'
 import { pasarACompra, reglasDe, respuestasDe } from '@/lib/compra-sugerida/core'
-import { armarLista, costoDe, paraLaCompra, planVacio, productosDe, type EnLista } from '@/lib/compra-sugerida/lista'
+import { armarLista, conCostos, conProductos, costoDe, paraLaCompra, planVacio, productosDe, type EnLista } from '@/lib/compra-sugerida/lista'
 import type { PlanDeCompra, ProductoConRitmo, Respuesta } from '@/lib/compra-sugerida/tipos'
 import { nuevoId } from '@/lib/prm/core'
 import { DetalleDeCompra, Pendientes, Reclamar, Viaje } from './Compras'
@@ -139,9 +139,19 @@ function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
 
   function marcar(x: ProductoDeProveedor) {
     if (!enCurso) return
+    if (marcados.has(x.id)) return sacar(x.id)
     const { f } = enCurso
-    const productos = marcados.has(x.id) ? f.productos.filter((p) => p.id !== x.id) : [...f.productos, { id: x.id, nombre: x.nombre, foto: x.fotos?.[0] ?? null }]
-    cambiarEnCurso({ ...enCurso, f: { ...f, productos } })
+    cambiarEnCurso({ ...enCurso, f: conProductos(f, [...f.productos, { id: x.id, nombre: x.nombre, foto: x.fotos?.[0] ?? null }]) })
+  }
+
+  /** Sale de la compra y también de Compra sugerida: si no, al volver de ahí entraría de nuevo. */
+  function sacar(id: string) {
+    if (!enCurso) return
+    const { f } = enCurso
+    cambiarEnCurso({ ...enCurso, f: conProductos(f, f.productos.filter((p) => p.id !== id)), pasados: enCurso.pasados?.filter((x) => x !== id) })
+    const p = proveedorDe(f)
+    const plan = p && planes[p.clave]
+    if (p && plan?.llevar.includes(id)) cambiarPlan(p.clave, { llevar: plan.llevar.filter((x) => x !== id), cantidades: Object.fromEntries(Object.entries(plan.cantidades).filter(([k]) => k !== id)) })
   }
 
   /** Suma productos con cantidades a la compra del proveedor, o empieza una. El total los sigue, salvo que se haya escrito otro. */
@@ -151,9 +161,7 @@ function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
     const base = enLaCompra ?? { f: nueva(p), editando: false }
     const { f } = base
     const productos = pasarACompra(f.productos, elegidos, deSugerida ? base.pasados : [])
-    const sigue = !f.total || f.total === Math.round(costoDe(f.productos))
-    const total = sigue ? Math.round(costoDe(productos)) : f.total
-    cambiarEnCurso({ ...base, f: { ...f, productos, total, pagos: repartirPago(f.pagos, total) }, pasados: deSugerida ? elegidos.map((x) => x.id) : base.pasados })
+    cambiarEnCurso({ ...base, f: conProductos(f, productos), pasados: deSugerida ? elegidos.map((x) => x.id) : base.pasados })
     if (enLaCompra) return volver(pila.length - 1 - pila.findIndex((x) => x.v === 'form'))
     ir({ v: 'form' })
   }
@@ -179,9 +187,9 @@ function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
         const hay = Object.values(cantidades).some((x) => x > 0)
         cambiarPlan(p.clave, { cantidades: { ...plan.cantidades, [g.id]: cantidades }, llevar: hay ? [...sinLlevar(g.id), g.id] : sinLlevar(g.id) })
       },
-      onLlevar: (g: EnLista) => cambiarPlan(p.clave, g.llevar
-        ? { llevar: sinLlevar(g.id), cantidades: sinCambios(g.id) }
-        : { llevar: [...sinLlevar(g.id), g.id], cantidades: { ...plan.cantidades, [g.id]: g.cantidades } }),
+      // «Llevar» siempre lo suma: con la cantidad cambiada ya estaba elegido, y tocarlo lo sacaba (Bruno, 26-dic). Para sacarlo, «Sacar».
+      onLlevar: (g: EnLista) => cambiarPlan(p.clave, { llevar: [...sinLlevar(g.id), g.id], cantidades: { ...plan.cantidades, [g.id]: g.cantidades } }),
+      onSacar: (g: EnLista) => cambiarPlan(p.clave, { llevar: sinLlevar(g.id), cantidades: sinCambios(g.id) }),
       onLargo: (g, largo) => cambiarPlan(p.clave, { largos: largo ? [...plan.largos.filter((x) => x !== g.id), g.id] : plan.largos.filter((x) => x !== g.id), cantidades: sinCambios(g.id) }),
       onContestar: (g, respuesta, variantes) => {
         // Lo que ⛔ se eligió a mano vuelve a seguir a la sugerencia.
@@ -195,7 +203,8 @@ function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
   function elegir(p: ProveedorDeCompra) {
     if (enForm && enCurso) {
       const mismo = esDelProveedor(enCurso.f, p)
-      cambiarEnCurso({ ...enCurso, f: { ...enCurso.f, proveedor: p.nombre, proveedor_erp_id: p.erp_id, proveedor_local_id: p.local_id, productos: mismo ? enCurso.f.productos : [] }, pasados: mismo ? enCurso.pasados : [] })
+      const f = mismo ? enCurso.f : conProductos(enCurso.f, [])
+      cambiarEnCurso({ ...enCurso, f: { ...f, proveedor: p.nombre, proveedor_erp_id: p.erp_id, proveedor_local_id: p.local_id }, pasados: mismo ? enCurso.pasados : [] })
       // Hasta el formulario, que quedó abajo.
       return volver(pila.length - 1 - pila.findIndex((x) => x.v === 'form'))
     }
@@ -241,7 +250,8 @@ function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
 
   async function editar(c: Compra) {
     if (enCurso && enCurso.f.id !== c.id && !(await confirmar({ titulo: `¿Descartar la compra sin guardar a ${enCurso.f.proveedor}?`, mensaje: `Se abre la de ${c.proveedor}.`, ok: 'Descartar', tono: 'danger' }))) return
-    cambiarEnCurso({ f: c, editando: true })
+    const suyos = new Map(proveedorDe(c)?.productos.map((x) => [x.id, x.costo]))
+    cambiarEnCurso({ f: conCostos(c, (id) => buscar(id)?.costo ?? suyos.get(id)), editando: true })
     ir({ v: 'form' })
   }
 
@@ -281,7 +291,7 @@ function Seccion({ persona, admin }: { persona: string; admin: boolean }) {
       const p = proveedorDe(enCurso.f)
       return (
         <>{cabecera(enCurso.editando ? 'Editar compra' : 'Nueva compra')}
-          <Formulario f={enCurso.f} proveedor={p} error={error} guardando={guardando} onCambiar={(f) => cambiarEnCurso({ ...enCurso, f })} onMarcar={marcar}
+          <Formulario f={enCurso.f} proveedor={p} error={error} guardando={guardando} onCambiar={(f) => cambiarEnCurso({ ...enCurso, f })} onMarcar={marcar} onSacar={sacar}
             onAbrirProducto={(x) => irAProducto(p, x)} onVerProductos={() => p && ir({ v: 'proveedor', clave: p.clave })}
             onCambiarProveedor={() => ir({ v: 'elegir' })} onSugerida={p && productosDe(d.ritmos, reglas(p), p.nombre) ? () => ir({ v: 'sugerida', clave: p.clave }) : undefined}
             onRepartir={p ? () => ir({ v: 'repartir', clave: p.clave }) : undefined} onGuardar={() => void guardarEnCurso()} />

@@ -58,6 +58,12 @@ Qué y cuánto pedirle a cada proveedor. Maqueta aprobada por Bruno el 25-dic-20
   «Discontinuado», ⛔.
 - 🔑 **En camino** = una compra con cantidades de la que ⛔ entró nada, hasta 45 días. Al entrar algo del producto, el resto es
   faltante. Lo pedido por fuera de esta pantalla ⛔ se ve y se vuelve a sugerir.
+- 🔑 **«Llevar» siempre suma; para sacarlo, «Sacar»** (reporte del 26-dic). Cambiar la cantidad ya lo marca, y con un solo botón
+  tocar «Llevar» después lo sacaba.
+- 🔑 **El total sigue a los productos** (`conProductos`): al pasarlos, al sacar uno y al cambiar de proveedor. Escrito a mano ⛔ se
+  toca. El costo ⛔ se guarda con la compra: al editarla se toma el de hoy (`conCostos`); si cambió, el total queda como estaba.
+- 🔑 Lo que se saca de la compra sale también de Compra sugerida: si no, volvía a entrar.
+- El proceso entero se prueba en `tests/compras-flores-proceso.test.tsx`.
 - La web de Natural y de Contamina ⛔ se lee: a veces muestra stock que no hay.
 
 ## Pendiente
