@@ -813,7 +813,8 @@ export type PedidoCancelado = {
   empaquetado_en: 'logistica' | 'tienda_nube'
   /** De dónde salió al empaquetarse (`DEPOSITO_ONLINE`): el «Vuelve a» de entrada. */
   deposito: string
-  lineas: Array<{ id: string; product_id: number; size_id: number; sku: string | null; nombre: string; talleNombre: string; unidades: number }>
+  /** `online`: es Exclusivo online (Zattia), no se exhibe. */
+  lineas: Array<{ id: string; product_id: number; size_id: number; sku: string | null; nombre: string; talleNombre: string; unidades: number; online?: boolean }>
 }
 /** `cantidad` (opcional): cuántas unidades; sin ella, todas las que quedan. Un producto partido va en dos filas (motor sql/099). */
 export type ResolucionPaquete = { product_id: number; size_id: number; accion: 'desempaquetado' | 'no_encontrado'; deposito: string | null; cantidad?: number }
