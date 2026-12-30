@@ -21,12 +21,12 @@ describe('el orden del recorrido: por posición y las bikinis juntas', () => {
       p('BOMBACHA JULIET RIVIERA', 'BKB-0008-S', 'S'),
       p('BOMBACHA JULIET CANDY', 'BKB-0009-S', 'S'),
     ]
-    expect([...lista].sort(cmpRecorrido).map((x) => x.sku)).toEqual(['BKB-0009-S', 'BKB-0009-L', 'BKC-0009-M', 'BKB-0008-S', 'BKB-0008-M', 'BKC-0008-S'])
+    expect([...lista].sort(cmpRecorrido).map((x) => x.sku)).toEqual(['BKB-0009-S', 'BKC-0009-M', 'BKB-0009-L', 'BKB-0008-S', 'BKC-0008-S', 'BKB-0008-M'])
   })
 
   it('un SKU mal cargado ⛔ separa el conjunto (CORPIÑO TAYRA NEGRO tiene SKU BKB-0002)', () => {
     const lista = [p('CORPIÑO TAYRA - NEGRO', 'BKB-0002-NG-S', 'S', '6-2'), p('BOMBACHA REBECCA VICHY', 'BKB-0020-S', 'S', '6-2'), p('BOMBACHA TAYRA - NEGRO', 'BKB-0002-NG-M', 'M', '6-2')]
-    expect([...lista].sort(cmpRecorrido).map((x) => x.name)).toEqual(['BOMBACHA REBECCA VICHY', 'BOMBACHA TAYRA - NEGRO', 'CORPIÑO TAYRA - NEGRO'])
+    expect([...lista].sort(cmpRecorrido).map((x) => x.name)).toEqual(['BOMBACHA REBECCA VICHY', 'CORPIÑO TAYRA - NEGRO', 'BOMBACHA TAYRA - NEGRO'])
   })
 
   it('primero la posición; lo demás por SKU; lo sin posición, al final', () => {
@@ -75,7 +75,13 @@ describe('«Ordenar por»: grupo o posición', () => {
     expect(lista.map((x) => x.name)).toEqual(antes)
   })
 
-  it('se elige sólo con los dos grupos', () => {
+  it('🔑 por variante: todos los S, después los M…; lo que tiene número y lo que ⛔ tiene talle, al final; adentro, por posición', () => {
+    const v = (name: string, size: string, ubic: string, paraPedido = 0) => ({ name, sku: name, size, ubic, paraPedido })
+    const r = ordenarLista([v('BUZO', 'XL', '7-3'), v('BUZO', 'S', '7-3'), v('BLUSA', 'NEGRO', '2-1'), v('MINI', '38', '1-1'), v('REMERA', 'M', '7-1', 1), v('BODY', 'Blanco - S', '9-3'), v('MINI', '36', '1-1'), v('REMERA', 'S', '7-1'), v('BLUSA', 'BLANCO', '4-5')], 'variante', (x) => x.ubic)
+    expect(r.map((x) => `${x.name} ${x.size}`)).toEqual(['REMERA S', 'BUZO S', 'BODY Blanco - S', 'REMERA M', 'BUZO XL', 'MINI 36', 'MINI 38', 'BLUSA NEGRO', 'BLUSA BLANCO'])
+  })
+
+  it('sólo con los dos grupos se ofrece «Grupo»', () => {
     expect(tieneDosGrupos(lista)).toBe(true)
     expect(tieneDosGrupos(lista.filter((x) => x.paraPedido))).toBe(false)
     expect(tieneDosGrupos(lista.filter((x) => !x.paraPedido))).toBe(false)

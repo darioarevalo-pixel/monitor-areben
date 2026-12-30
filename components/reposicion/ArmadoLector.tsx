@@ -51,7 +51,7 @@ import {
 } from '@/lib/reposicion/armado'
 import { codigoPedido } from '@/lib/erp/mayorista.core.js'
 import { esLugar } from '@/lib/reposicion/exhibicion'
-import { conTitulos, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
+import { conTitulos, eligeOrden, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
 import { leerEncargadas } from '@/lib/erp/cliente'
 import { avisar, prepararSonido } from '@/lib/sonido'
 import { bolsaDeLectura } from '@/lib/reposicion/solicitud'
@@ -422,9 +422,8 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
     setVerCompletas(true)
     toast.aviso(falta)
   }
-  // Por grupo o por posición, lo que se elija; siempre con las dos piezas de cada bikini seguidas (`orden.ts`).
+  // Por grupo, por posición o por variante, lo que se elija (`orden.ts`).
   const ordenar = (ls: LineaPedido[]) => (devolucion ? ls : ordenarLista(ls, orden, (l) => ubicDe[l.vid] || l.ubic || ''))
-  const eligeOrden = !devolucion && tieneDosGrupos(pedido)
   const grupos = devolucion ? [] : [...GRUPOS_REPOSICION, GRUPO_EXHIBICION].map((g) => ({ titulo: g.titulo, lineas: pedido.filter((l) => tituloDeLinea(l) === g.titulo) })).filter((g) => g.lineas.length)
   const cuenta = (ls: LineaPedido[]) => ({ e: ls.reduce((s, l) => s + Math.min(l.cant, escaneos[l.vid] || 0), 0), p: ls.reduce((s, l) => s + l.cant, 0) })
   const [info, setInfo] = useState(false)
@@ -604,10 +603,11 @@ export function ArmadoLector({ armado, inv, allProductos, campaniaEtiqueta, esca
                   <span style={{ fontSize: font.sm, color: color.mut }}>
                     {fundas && rModelo ? `${modelo}: ${rModelo.escaneadas} de ${rModelo.pedidas} escaneados` : `${r.escaneadas} de ${r.pedidas} escaneados`}
                   </span>
-                  {eligeOrden && (
+                  {!devolucion && eligeOrden(pedido) && (
                     <span style={{ marginLeft: 'auto' }}>
                       <OrdenarPor
                         orden={orden}
+                        conGrupo={tieneDosGrupos(pedido)}
                         onOrden={(o) => {
                           onOrden(o)
                           setTimeout(() => inputRef.current?.focus(), 0)

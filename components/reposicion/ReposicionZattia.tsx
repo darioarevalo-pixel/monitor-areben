@@ -38,7 +38,7 @@ import { conIngresos, DIAS_AVISO, fechaCorta, listaPreparacion, listoParaLocal, 
 import { filasDevolucionBdi, grupoBdi } from '@/lib/reposicion/devolucionBdi'
 import { reposicionPDFFilas } from '@/lib/reposicion/pdf'
 import { escaneoDe, escaneoPorDefecto } from '@/lib/reposicion/escaneo'
-import { conTitulos, guardarOrden, leerOrden, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
+import { conTitulos, eligeOrden, guardarOrden, leerOrden, ordenarLista, tieneDosGrupos, type OrdenLista } from '@/lib/reposicion/orden'
 import { agregar, buscarParaAgregar, filasManual, maximoAgregar, type Agregados } from '@/lib/reposicion/manual'
 import { conBolsa, pedidoDevolucion, propuesta, ROTULO_PRIORIDAD, vendidasPorProducto, type GrupoPropuesta } from '@/lib/reposicion/solicitud'
 import type { Producto } from '@/lib/etl/tipos'
@@ -587,8 +587,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   const imprimirA4 = (s: SentidoArmado, pedido: LineaPedido[], lin: LineaZ = linea) =>
     reposicionPDFFilas(
       // Al papel va sólo lo que se hace (Darío, 11-oct): ni stock ni ventas, ni «para exhibir» (lo avisa el escaneo).
-      // Por posición ⛔ hay títulos (saldrían repetidos): el pedido lo dice el renglón. Con el número, siempre.
-      enRecorrido(s, lin, pedido).map((l) => ({ nota: l.exhib ? `Lugar: ${l.exhib.lugar || '______'}` : s === 'llevar' && l.paraPedido && (l.nros?.length || (orden === 'posicion' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (conTitulos(pedido, orden) ? tituloDeLinea(l) : undefined) : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
+      // Por posición o variante ⛔ hay títulos (saldrían repetidos): el pedido lo dice el renglón. Con el número, siempre.
+      enRecorrido(s, lin, pedido).map((l) => ({ nota: l.exhib ? `Lugar: ${l.exhib.lugar || '______'}` : s === 'llevar' && l.paraPedido && (l.nros?.length || (orden !== 'grupo' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (conTitulos(pedido, orden) ? tituloDeLinea(l) : undefined) : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
       lin,
       lin === linea ? rep.lastUpdate : null,
       s === 'llevar' ? 'Reposición del local' : numeroMayorista(s) != null ? `${rotuloDe(s)} · Al Depósito` : 'Devolución al depósito',
@@ -990,7 +990,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
           papel={papelDe(imprimir.sentido, imprimir.pedido, imprimir.linea)}
           onA4={() => imprimirA4(imprimir.sentido, imprimir.pedido, imprimir.linea)}
           etiquetas={imprimir.sentido === 'devolver' && imprimir.linea !== 'bdi' ? { n: empaquetados(imprimir.pedido), imprimir: () => imprimirEtiquetasDevolucion(imprimir.pedido, imprimir.linea) } : null}
-          orden={imprimir.sentido === 'llevar' && tieneDosGrupos(imprimir.pedido) ? { valor: orden, elegir: elegirOrden } : null}
+          orden={imprimir.sentido === 'llevar' && eligeOrden(imprimir.pedido) ? { valor: orden, conGrupo: tieneDosGrupos(imprimir.pedido), elegir: elegirOrden } : null}
           onCerrar={() => setImprimir(null)}
         />
       )}
