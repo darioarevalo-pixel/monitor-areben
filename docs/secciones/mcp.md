@@ -28,5 +28,13 @@ permisos segun cada persona … desde aca sabemos quien es ese usuario y que hac
 - **Ver las solicitudes de fotos** (`fotos:ver`, `lib/mcp/ver-fotos.core.js`, 30-dic-2026, pedido de Lorena: «las que cerré hoy»): sólo lectura y permiso aparte
   de `fotos:crear`. Estado, lo que salió y a dónde volvió = los de la pantalla (`pos.core.js`). Quién cerró y cuándo es `recibio`: las de antes del
   12-dic ⛔ lo tienen y lo dice. La marca es la de la SOLICITUD (una de Zattia puede traer productos de Stunned).
+- **El día a día del stock** (30-dic-2026, para Lorena; `lib/mcp/ver-operacion.core.js`), sólo lectura, un permiso cada uno: `movimientos:ver`, `ajustes:ver`,
+  `reposicion:ver` (también los «No encontrado»), `transferencias:ver`, `agenda:ver` y `cancelados:ver`. Las reglas son las de cada pantalla.
+  - 🔴 El cliente viene en las filas de movimientos de venta y de pedidos cancelados: ⛔ sale. La nota de una transferencia, sólo si es suya. En las tareas se tapa el monto.
+  - 🔑 «Lo suyo» (ajustes y tareas) necesita saber cómo firma en el monitor: `USUARIO_DEL_MONITOR` (`claves.core.js`), escrito a mano. Sin eso ⛔ ve tareas.
+  - Las tareas usan la regla de «Hoy» (`lib/agenda/pendientes.core.js`) y sólo lo que le llega a ELLA. ⛔ Se tildan por acá.
+- **Transferir de Local a Depósito** (`transferencia:cargar`, `lib/mcp/transferencia.core.js`): preparar + confirmar. Un solo sentido (al Local se lleva por Reposición).
+  Al confirmar queda RECIBIDA, como la Reposición al armar: en camino ⛔ se podría vender. 🔴 El motor sólo avisa si falta stock; acá se frena.
+  `origen_ref` = `mcp:<borrador>`: si se corta o se confirma dos veces, sigue desde donde quedó.
 - **Sumar una herramienta**: una entrada en `HERRAMIENTAS` con su permiso; a quien ya tiene clave se le suma con `cambiar`, ⛔ hace falta otra. Si escribe: preparar + confirmar.
 - Claves: `node scripts/mcp-clave.mjs crear|cambiar|baja|lista|registro`. Tablas: `node scripts/apply-mcp.mjs` (antes de publicar).
