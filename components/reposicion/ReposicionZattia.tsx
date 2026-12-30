@@ -124,11 +124,12 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     () => aplicarCats(construirInv(rep.rawInv, prodById, tnIdx ?? indexarTn([]), rep.s7, vv ?? {}), cfg.catsOff).filter((it) => esStunned(it.sku) === (linea === 'stunned')),
     [rep.rawInv, prodById, tnIdx, rep.s7, vv, cfg.catsOff, linea],
   )
-  // «Ordenar por» (Bruno 15-dic-2026): uno solo para la preparación y los papeles; se recuerda en esta compu.
-  const [orden, setOrden] = useState<OrdenLista>(leerOrden)
-  const elegirOrden = (o: OrdenLista) => {
-    setOrden(o)
-    guardarOrden(o)
+  // «Ordenar por» (Bruno 15-dic-2026): el mismo en la preparación y los papeles; se recuerda en esta compu, uno POR MARCA.
+  const [ordenes, setOrdenes] = useState<Partial<Record<LineaZ, OrdenLista>>>({})
+  const ordenDe = (lin: LineaZ) => ordenes[lin] ?? leerOrden(lin)
+  const elegirOrden = (lin: LineaZ, o: OrdenLista) => {
+    setOrdenes((x) => ({ ...x, [lin]: o }))
+    guardarOrden(lin, o)
   }
   // Los pedidos web sin preparar (Zattia 1-nov-2026, Stunned 12-nov): dicen qué negativos del Local son de un pedido. Se piden
   // A LA PAR del stock (15-dic-2026: antes salían después y la lista se reacomodaba). `undefined` = leyendo · `null` = no se
@@ -554,7 +555,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
   /** La posición de un renglón: la de hoy si es de esta línea; si no, la que quedó en el pedido al mandarlo. */
   const posDe = (lin: LineaZ, l: LineaPedido) => (lin === linea ? ubicDe[l.vid] : '') || l.ubic || ''
   /** Reposición: en el orden elegido, el mismo de la preparación (`orden.ts`). La Devolución, como viene. */
-  const enRecorrido = (s: SentidoArmado, lin: LineaZ, pedido: LineaPedido[]) => (s === 'llevar' ? ordenarLista(pedido, orden, (l) => posDe(lin, l)) : pedido)
+  const enRecorrido = (s: SentidoArmado, lin: LineaZ, pedido: LineaPedido[]) => (s === 'llevar' ? ordenarLista(pedido, ordenDe(lin), (l) => posDe(lin, l)) : pedido)
   const rotuloDe = (s: SentidoArmado) => { const n = numeroMayorista(s); return n != null ? `Mayorista ${codigoPedido(n)}` : s === 'devolver' ? 'Devolución' : 'Reposición' }
   const papelDe = (s: SentidoArmado, pedido: LineaPedido[], lin: LineaZ = linea): PapelRollo => {
     // Lo de un mayorista va todo en UNA bolsa, la del número: ⛔ «En bolsa / Libre» por renglón.
@@ -588,7 +589,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
     reposicionPDFFilas(
       // Al papel va sólo lo que se hace (Darío, 11-oct): ni stock ni ventas, ni «para exhibir» (lo avisa el escaneo).
       // Por posición o variante ⛔ hay títulos (saldrían repetidos): el pedido lo dice el renglón. Con el número, siempre.
-      enRecorrido(s, lin, pedido).map((l) => ({ nota: l.exhib ? `Lugar: ${l.exhib.lugar || '______'}` : s === 'llevar' && l.paraPedido && (l.nros?.length || (orden !== 'grupo' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (conTitulos(pedido, orden) ? tituloDeLinea(l) : undefined) : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
+      enRecorrido(s, lin, pedido).map((l) => ({ nota: l.exhib ? `Lugar: ${l.exhib.lugar || '______'}` : s === 'llevar' && l.paraPedido && (l.nros?.length || (ordenDe(lin) !== 'grupo' && tieneDosGrupos(pedido))) ? avisoBolsa(l.nros) : undefined, ubic: s === 'llevar' ? posDe(lin, l) : '', name: l.name, size: l.size, sku: l.sku, mover: l.cant, grupo: s === 'llevar' ? (conTitulos(pedido, ordenDe(lin)) ? tituloDeLinea(l) : undefined) : lin === 'bdi' ? 'Devolución' : l.bolsa ? 'En bolsa' : 'Libre' })),
       lin,
       lin === linea ? rep.lastUpdate : null,
       s === 'llevar' ? 'Reposición del local' : numeroMayorista(s) != null ? `${rotuloDe(s)} · Al Depósito` : 'Devolución al depósito',
@@ -614,8 +615,8 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
         allProductos={allProductos}
         campaniaEtiqueta={cfg.campaniaEtiqueta ?? null}
         escaneo={escaneoDe(cfg, linea, enPreparacion.sentido)}
-        orden={orden}
-        onOrden={elegirOrden}
+        orden={ordenDe(enPreparacion.linea)}
+        onOrden={(o) => elegirOrden(enPreparacion.linea, o)}
         fotoDe={fotoDe}
         onSalir={() => {
           setPreparando(null)
@@ -990,7 +991,7 @@ export function ReposicionZattia({ allProductos }: { allProductos: Producto[] })
           papel={papelDe(imprimir.sentido, imprimir.pedido, imprimir.linea)}
           onA4={() => imprimirA4(imprimir.sentido, imprimir.pedido, imprimir.linea)}
           etiquetas={imprimir.sentido === 'devolver' && imprimir.linea !== 'bdi' ? { n: empaquetados(imprimir.pedido), imprimir: () => imprimirEtiquetasDevolucion(imprimir.pedido, imprimir.linea) } : null}
-          orden={imprimir.sentido === 'llevar' && eligeOrden(imprimir.pedido) ? { valor: orden, conGrupo: tieneDosGrupos(imprimir.pedido), elegir: elegirOrden } : null}
+          orden={imprimir.sentido === 'llevar' && eligeOrden(imprimir.pedido) ? { valor: ordenDe(imprimir.linea), conGrupo: tieneDosGrupos(imprimir.pedido), elegir: (o) => elegirOrden(imprimir.linea, o) } : null}
           onCerrar={() => setImprimir(null)}
         />
       )}

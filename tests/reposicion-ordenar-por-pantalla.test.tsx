@@ -12,6 +12,7 @@ vi.mock('@/lib/sonido', () => ({ avisar: () => {}, prepararSonido: () => {} }))
 vi.mock('@/components/etiquetas/useEtiquetasTn', () => ({ useEtiquetasTn: () => ({ tnProducts: [], tnIdx: {}, cargando: false, leidoEn: 0, refrescar: async () => {} }) }))
 
 const { ArmadoLector } = await import('@/components/reposicion/ArmadoLector')
+const { guardarOrden, leerOrden } = await import('@/lib/reposicion/orden')
 const { ToastProvider } = await import('@/components/ui/Toast')
 
 const l = (n: number, name: string, ubic: string, paraPedido = 0) => ({ vid: `${n}_1`, pid: String(n), sid: '1', sku: `S-${n}`, barcode: `77900${n}`, name, size: 'S', cant: 2, exhibir: false, ubic, paraPedido })
@@ -81,5 +82,21 @@ describe('preparación › Ordenar por', () => {
     expect(boton('Grupo')).toBeUndefined()
     expect(boton('Posición')).toBeDefined()
     expect(boton('Variante')).toBeDefined()
+  })
+})
+
+describe('el orden se recuerda por marca (Bruno 30-dic-2026)', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('🔑 elegir en Stunned ⛔ cambia Zattia ni BDI', () => {
+    guardarOrden('zattia', 'posicion')
+    guardarOrden('stunned', 'variante')
+    expect((['zattia', 'stunned', 'bdi'] as const).map(leerOrden)).toEqual(['posicion', 'variante', 'grupo'])
+  })
+
+  it('la marca que todavía ⛔ eligió toma el de antes, que era uno para todas', () => {
+    localStorage.setItem('monitor_repo_orden', 'posicion')
+    guardarOrden('stunned', 'grupo')
+    expect((['zattia', 'stunned'] as const).map(leerOrden)).toEqual(['posicion', 'grupo'])
   })
 })

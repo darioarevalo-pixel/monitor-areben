@@ -79,7 +79,8 @@ Diseño aprobado: prototipo https://claude.ai/artifact/At5PiVonU5wBjcN8T5ZgCg ·
   salían repetidos, porque se ordenaba sólo por posición). `ordenarLista` (`orden.ts`) para la preparación, el A4 y el de 80 mm:
   **Grupo** (como viene) = primero Pedidos y después Reposición, cada uno por posición y con su título; **Posición** = una sola
   pasada, ⛔ sin títulos (el pedido lo dice la marca; en el A4, la nota «Pedido: a la bolsa»). Se elige en la preparación y en
-  Imprimir y se recuerda por compu (`monitor_repo_orden`). «Grupo» sólo se ofrece si la lista tiene de los dos.
+  Imprimir y se recuerda por compu y **por marca** (`monitor_repo_orden:<línea>`, 30-dic: el depósito de Stunned está por talle y el de
+  Zattia por posición; la clave vieja, sin marca, vale para la que todavía ⛔ eligió). «Grupo» sólo se ofrece si la lista tiene de los dos.
   **Variante** (30-dic-2026, Lorena la pidió para Stunned): del S al XL y adentro por posición, para todas las marcas. Bruno: «que se pueda
   seleccionar … no desarrollar algo a medida de una sola persona» ⇒ un pedido de orden nuevo es una opción acá, ⛔ un orden fijo.
 - **Dos grupos**: **Pedidos** y **Reposición** (`GRUPOS_REPOSICION`). «Para exhibir» ⛔ es grupo: es una marca de la línea.
