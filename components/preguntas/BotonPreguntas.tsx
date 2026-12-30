@@ -158,7 +158,7 @@ export function BotonPreguntas({ seccion, admin, lado = 'derecha' }: { seccion: 
     <>
       {!abierto && (
         <button type="button" className="mo-boton-reportes mo-boton-preguntas" title="Preguntar a JulIA" aria-label="Preguntar a JulIA" onPointerDown={() => { antes.current = document.activeElement as HTMLElement | null }} onClick={() => setAbierto(true)} style={{ [lado === 'derecha' ? 'right' : 'left']: 12 }}>
-          <span className="arebot-asoma"><Arebot size={54} /></span>
+          <span className="arebot-asoma"><Arebot size={52} /></span>
           <span className="mo-boton-reportes-texto">{NOMBRE}</span>
         </button>
       )}
@@ -166,7 +166,7 @@ export function BotonPreguntas({ seccion, admin, lado = 'derecha' }: { seccion: 
         <aside className="mo-preguntas" data-lado={lado} aria-label="JulIA" onKeyDown={(e) => { if (e.key === 'Escape' && !manual) cerrar() }}>
           <header className="arebot-cabecera">
             <div className="arebot-marca">
-              <Arebot size={64} gesto={gesto} />
+              <span className="arebot-asoma"><Arebot size={52} gesto={gesto} /></span>
               <span><b>{NOMBRE}</b><small>{esperando ? 'Leyendo…' : 'Contesta con los manuales'}</small></span>
               <button type="button" className="arebot-cerrar" aria-label="Cerrar JulIA" onClick={cerrar}><Icono nombre="cruz" size={16} /></button>
             </div>
@@ -201,7 +201,7 @@ export function BotonPreguntas({ seccion, admin, lado = 'derecha' }: { seccion: 
                   <div key={i} ref={i === turnos.length - 1 ? ultima : undefined} className="arebot-turno">
                     <div className="arebot-pregunta">{t.pregunta}</div>
                     <div className="arebot-fila">
-                      <span className="arebot-avatar"><Arebot size={34} gesto={gestoDe(t)} /></span>
+                      <span className="arebot-avatar"><Arebot size={36} gesto={gestoDe(t)} /></span>
                       {!t.r && !t.error && <div className="arebot-respuesta arebot-puntos" role="status" aria-label="Leyendo…"><i /><i /><i /></div>}
                       {t.error && <div className="arebot-respuesta"><Notice tone="danger">{t.error}</Notice><div><Button size="sm" variant="outline" onClick={() => enviar(t.pregunta)}>Reintentar</Button></div></div>}
                       {t.r && <Respuesta t={t} onManual={abrirManual} onVoto={(voto) => setTurnos((l) => l.map((x, j) => (j === i ? { ...x, voto } : x)))} />}

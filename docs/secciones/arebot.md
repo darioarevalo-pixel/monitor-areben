@@ -3,7 +3,7 @@
 🔑 El equipo la ve como **JulIA** (Bruno, 30-dic: un nombre de persona que termine en «ia»). Nació como Arebot y así quedaron los archivos,
 las clases y `veArebot`: ⛔ se renombran por prolijidad.
 
-⛔ Es una sección: es el botón con la cara de robot, arriba del «!» de reportar, en todas las pantallas. El equipo pregunta
+⛔ Es una sección: es el botón con la cara de JulIA, arriba del «!» de reportar, en todas las pantallas. El equipo pregunta
 cómo se hace algo y contesta la IA **sólo con los manuales publicados** (Bruno, 28 al 30-dic-2026).
 
 ## Dónde vive
