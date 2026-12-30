@@ -298,4 +298,20 @@ describe('la plata a devolver de un «Cambiar producto»', () => {
       expect(vistas).toHaveLength(hay ? 1 : 0)
     }
   })
+  it('devuelta o dejada a favor, pasa a «Cerradas» diciendo cómo terminó', async () => {
+    const c = { id: 'x1', venta_id: 'v1', marca: 'zattia', que: 'devolucion', monto: 14390, monto_lista: null as number | null, cerrado_en: '2026-12-30T15:00:00Z', cambio_en: d.cambio_en, motivo: 'Sin stock', usuario: 'X', sale: d.sale }
+    const pg = { query: async (sql: string) => {
+      if (sql.includes("to_regclass('venta_diferencia')")) return { rows: [{ hay: true }] }
+      if (sql.includes('from venta_diferencia x')) return { rows: [c, { ...c, id: 'x2', que: 'saldo', monto: 13000, monto_lista: 14390, cerrado_en: '2026-12-29T15:00:00Z' }] }
+      if (sql.includes('to_regclass')) return { rows: [{ hay: false }] }
+      if (sql.includes('from venta v left join cliente')) return { rows: [{ id: 'v1', numero: 33867, pedido: '7914', cliente: 'Ana', ocurrida_en: '2026-12-28T13:50:01Z' }] }
+      return { rows: [] }
+    } }
+    const { datosPosventaCerradas } = await import('../api/_erp-posventa.js')
+    const r = await datosPosventaCerradas({ marca: 'zattia' }, { conMotor: async (_m: string, _e: string, fn: (pg: unknown) => unknown) => fn(pg), reclamosCerrados: async () => [] }) as { cerradas: Parameters<typeof estadoDe>[0][]; faltan: string[] }
+    expect(r.faltan).toEqual([])
+    expect(r.cerradas.map((i) => estadoDe(i, AHORA).texto)).toEqual(['Devolución completada · $ 14.390', 'Saldo a favor · $ 14.390'])
+    expect(r.cerradas.every((i) => enPestania(i, 'cerradas', AHORA) && !enPestania(i, 'revisar', AHORA))).toBe(true)
+    expect(r.cerradas[0]).toMatchObject({ estado: 'cerrada', pedido: '7914', producto: 'SHORT KAOS · 36', abrir: { a: 'venta', id: 'v1', numero: 33867 } })
+  })
 })
