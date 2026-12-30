@@ -24,9 +24,9 @@ import { CIERRES_DE, RESPONSABLES, TIPOS_DE, TRANSPORTES, antiguedad, codigoCorr
 type Envio = Exclude<Incidencia['envio'], 'revisar'>
 /** Las filas de otras pantallas (parte 2): de dónde vienen y el botón que las abre allá. ⛔ Se cierran acá. */
 const ORIGEN_TEXTO: Record<string, string> = { reclamo: 'Reclamos', cambio_envio: 'Cambio con envío', falla_envio: 'Falla con envío', a_recibir: 'Pedidos cancelados › A recibir', reclamo_tercero: 'Redespacho', devolucion: 'Devolución', no_encontrado: 'Preparación' }
-/** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla ya la dice (A recibir decía «A recibir» dos veces). */
-const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) ? i.etapa : null].filter(Boolean).join(' · ')
-const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' || i.origen === 'no_encontrado' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
+/** «Viene de»: pantalla · referencia · etapa; la etapa se omite si la pantalla o el estado ya la dicen (A recibir decía «A recibir» dos veces). */
+const vieneDe = (i: Incidencia) => [ORIGEN_TEXTO[i.origen!], i.ref, i.etapa && !ORIGEN_TEXTO[i.origen!]?.endsWith(i.etapa) && estadoDe(i).clave !== 'en-curso' ? i.etapa : null].filter(Boolean).join(' · ')
+const botonAbrir = (i: Incidencia) => (i.estado === 'cerrada' && i.abrir?.a === 'venta' ? 'Abrir la venta' : i.origen === 'falla_envio' && i.etapa === PENDIENTE_DEVOLUCION ? 'Completar devolución' : i.origen === 'falla_envio' ? i.boton ?? 'Revisar falla' : i.origen === 'cambio_envio' || i.origen === 'reclamo_tercero' || i.origen === 'devolucion' || i.origen === 'no_encontrado' ? 'Abrir la venta' : i.origen === 'a_recibir' ? 'Abrir en A recibir' : 'Abrir en Reclamos')
 
 /** El dibujo y los colores de cada tipo (maqueta v3). */
 const PATH: Record<string, string> = {
@@ -46,7 +46,7 @@ const TONO: Record<string, [string, string]> = {
 }
 /** Color y paso de la pista de cada estado. */
 const ESTADO: Record<string, [string, string, number]> = {
-  camino: ['#eff8ff', '#175cd3', 2], sucursal: ['#fffaeb', '#b54708', 3], vuelve: ['#fdf2fa', '#c11574', 3], entregado: ['#ecfdf3', '#067647', 3],
+  camino: ['#eff8ff', '#175cd3', 2], 'en-curso': ['#eff8ff', '#175cd3', 0], sucursal: ['#fffaeb', '#b54708', 3], vuelve: ['#fdf2fa', '#c11574', 3], entregado: ['#ecfdf3', '#067647', 3],
   demorado: ['#fef3f2', '#d92d20', 1], revisar: ['#fffaeb', '#b54708', 0], devolver: ['#fef3f2', '#d92d20', 0], cerrada: ['#ecfdf3', '#067647', 3], falta: ['#fef3f2', '#d92d20', 0], 'sin-datos': ['#f2f4f7', '#475467', 1],
 }
 const MARCA: Record<string, [string, string]> = { bdi: ['BDI', '#0ea5e9'], zattia: ['Zattia', '#ec4899'], stunned: ['Stunned', '#65a30d'] }
@@ -69,7 +69,7 @@ const larga = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-d
 function cuandoDe(i: Incidencia, clave: string, ahora: number) {
   const ult = i.correo?.historia?.[0]?.fecha
   if (clave === 'cerrada') return corta(i.cerrado_en ?? i.creado_en, ahora)
-  if (i.envio === 'revisar') return `desde ${corta(i.creado_en, ahora)}`
+  if (i.envio === 'revisar') return `desde ${corta(i.desde ?? i.creado_en, ahora)}`
   if (clave === 'demorado' && i.ultimo_movimiento_en) return `último ${corta(i.ultimo_movimiento_en, ahora)}`
   if (ult) return corta(ult, ahora)
   if (clave === 'falta') return `cargada ${corta(i.creado_en, ahora)}`.replace(/ hoy \d\d:\d\d$/, ' hoy')
