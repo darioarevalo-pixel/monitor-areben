@@ -1646,7 +1646,7 @@ export type PedidoTN = {
   cupon: { monto: number; codigo: string | null; tipo: string | null; valor: number | null }
   productos: ProductoPedidoTN[]
   /** Un pedido ya cambiado: la base de las reglas del cambio anterior; sin ella, `sinDesglose` (⛔ se puede cambiar). */
-  baseReglas?: number; sinDesglose?: boolean
+  baseReglas?: number; sinDesglose?: boolean; /** Ya salió algo sólo en Areben Gestión (devuelto en parte). */ sacadas?: boolean
 }
 export type DatosCambioTN = {
   pedido: PedidoTN; progresivo: { monto: number; texto: string | null }

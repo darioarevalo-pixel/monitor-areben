@@ -16,12 +16,13 @@
  *      como cupon»). Si TN ⛔ lo acepta, NADA se escribe.
  *   2. La venta (si hay: un pedido sin pagar ⛔ tiene): `corregirProductos` con `tn`, MISMO número, total del «Ahora»; con «Sin stock»
  *      el ajuste en la ubicación de la venta. Sin venta y con «Sin stock», el ajuste solo. El producto que falta queda en 0 (motor `stock/sin-stock.mjs`).
+ *   ⚠️ Pedido DEVUELTO EN PARTE (Bruno 29-dic, #7914): TN ⛔ lo deja editar ⇒ el paso 1 ⛔ corre: sólo «Eliminar», en la venta y el stock.
  *   3. La «Alerta de stock» (Bruno 13-dic): si después del ajuste quedan unidades en CUALQUIER ubicación ⇒ Alertas + tarea de Lorena.
  * La cuenta se rehace acá con el MISMO núcleo que la ventana (`lib/erp/cambio-tn.core.js`): ⛔ se confía en el total del navegador.
  */
 import { deTN, indiceDe, listaPublicada } from './_erp-catalogo-tn.js'
 import { listaDeStock } from './_erp-stock.js'
-import { conDesglose, cuentasCambio, MOTIVOS } from '../lib/erp/cambio-tn.core.js'
+import { conDesglose, cuentasCambio, devueltoEnParte, MOTIVOS, sinSacadas } from '../lib/erp/cambio-tn.core.js'
 import { ajustarNoEncontrado, incidenciaParaStock } from './_erp-no-encontrado.js'
 import { separarNoEncontrados } from '../lib/erp/no-encontrado.core.js'
 import { alertasSinStock } from './_erp-alerta-sin-stock.js'
@@ -49,7 +50,15 @@ async function alMotor(cuerpo, { env = process.env, fetchFn = fetch, espera = 25
     return { status: 503, cuerpo: { error: 'Tienda Nube no respondió: mirá el pedido en Tienda Nube antes de volver a intentar.' } }
   }
 }
-const errorDelMotor = (r) => ({ status: r.status === 409 ? 409 : r.status === 400 ? 400 : 503, error: r.cuerpo?.error?.mensaje ?? r.cuerpo?.error ?? 'No se pudo: volvé a intentar.', codigo: r.cuerpo?.error?.codigo })
+/** Lo que Tienda Nube rechazó llega con su JSON: queda en el log, ⛔ en la pantalla. */
+const errorDelMotor = (r) => {
+  if (r.cuerpo?.error?.codigo === 'RECHAZADO') {
+    console.error(`[erp] cambio-tn: ${r.cuerpo.error.mensaje}`)
+    return { status: 409, error: 'Tienda Nube no aceptó el cambio del pedido.', codigo: 'RECHAZADO' }
+  }
+  return otroError(r)
+}
+const otroError = (r) => ({ status: r.status === 409 ? 409 : r.status === 400 ? 400 : 503, error: r.cuerpo?.error?.mensaje ?? r.cuerpo?.error ?? 'No se pudo: volvé a intentar.', codigo: r.cuerpo?.error?.codigo })
 
 /** El desglose del último cambio de esta venta (motor `detalle.regla`), o null. */
 const SQL_REGLA = `select detalle->'regla' as regla from venta_correccion where venta_id = $1 and detalle->'regla' is not null and detalle->'regla' <> 'null'::jsonb order by creada_en desc limit 1`
@@ -59,6 +68,11 @@ const SQL_REGLA = `select detalle->'regla' as regla from venta_correccion where 
  * Tienda Nube ⛔ se entera ⇒ un segundo cambio tiene que partir de ÉSTE, ⛔ del del pedido (se perdía la bonificación).
  */
 const SQL_TOTAL = `select total_despues::float as total from venta_correccion where venta_id = $1 and exists (select 1 from venta_correccion d where d.venta_id = $1 and to_jsonb(d)->>'tipo' = 'diferencia') order by creada_en desc, id desc limit 1`
+/** Lo que salió del pedido sólo en Areben Gestión (motor `lib/tn/sacadas.mjs`) y el total que quedó, o null. */
+const SQL_SACADAS = `select (select jsonb_agg(x) from venta_correccion k cross join lateral jsonb_array_elements(k.detalle->'tn_lineas') x
+    where k.venta_id = $1 and jsonb_typeof(k.detalle->'tn_lineas') = 'array') as lineas,
+  (select total_despues::float from venta_correccion where venta_id = $1 order by creada_en desc, id desc limit 1) as total`
+const sacadasDe = async (pg, ventaId) => { const r = (await pg.query(SQL_SACADAS, [ventaId])).rows[0]; return r?.lineas?.length ? r : null }
 const conTotal = (pedido, total) => (total == null ? pedido : { ...pedido, total })
 /**
  * Lo que abre la ventana. El catálogo: las variantes PUBLICADAS de la tienda (el espejo `tn_variante`), cada una con su variante del ERP y
@@ -76,7 +90,8 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
       const venta = venta_id && UUID.test(venta_id) ? (await pg.query(`select numero, estado, deposito from venta where id = $1`, [venta_id])).rows[0] ?? null : null
       const regla = venta ? (await pg.query(SQL_REGLA, [venta_id])).rows[0]?.regla ?? null : null
       const total = venta ? (await pg.query(SQL_TOTAL, [venta_id])).rows[0]?.total ?? null : null
-      return { filas, venta, regla, total, indice }
+      const sacadas = venta ? await sacadasDe(pg, venta_id) : null
+      return { filas, venta, regla, total, sacadas, indice }
     }),
     listaDeStock({ marca }, deps),
   ])
@@ -90,7 +105,7 @@ export async function datosCambioTN({ marca, tienda, tn_id, venta_id }, deps) {
   }
   const items = catalogo.filas.map((f) => ({ ...f, ...stockDe(f.erp) }))
   const porId = new Map(items.map((i) => [i.variant_id, i]))
-  const pedido = conTotal(conDesglose(leido.cuerpo.pedido, catalogo.regla), catalogo.total)
+  const pedido = conTotal(conDesglose(sinSacadas(leido.cuerpo.pedido, catalogo.sacadas), catalogo.regla), catalogo.total)
   return {
     pedido: { ...pedido, productos: pedido.productos.map((p) => { const i = porId.get(p.variant_id); return { ...p, erp: i?.erp ?? null, valores: i?.valores ?? [], nombreProducto: i?.nombre ?? p.nombre, porUbicacion: i?.porUbicacion ?? {}, disponible: i?.disponible ?? 0 } }) },
     progresivo: leido.cuerpo.progresivo,
@@ -147,10 +162,14 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   const leido = await alMotor({ accion: 'cotizar', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
   if (leido.status !== 200) return errorDelMotor(leido)
   const previo = b.venta_id ? await deps.conMotor(b.marca, 'Cambiar producto · desglose', async (pg) => ({
-    regla: (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null, total: (await pg.query(SQL_TOTAL, [b.venta_id])).rows[0]?.total ?? null })) : {}
+    regla: (await pg.query(SQL_REGLA, [b.venta_id])).rows[0]?.regla ?? null, total: (await pg.query(SQL_TOTAL, [b.venta_id])).rows[0]?.total ?? null,
+    sacadas: await sacadasDe(pg, b.venta_id) })) : {}
   if (previo.status) return previo
-  const pedido = conTotal(conDesglose(leido.cuerpo.pedido, previo.regla ?? null), previo.total)
+  const pedido = conTotal(conDesglose(sinSacadas(leido.cuerpo.pedido, previo.sacadas ?? null), previo.regla ?? null), previo.total)
   if (!pedido.editable) return { status: 409, error: `El pedido ${pedido.numero} ya está empaquetado.`, codigo: 'EMPAQUETADO' }
+  const soloVenta = devueltoEnParte(pedido)
+  if (soloVenta && !b.venta_id) return { status: 409, error: `El pedido ${pedido.numero} está devuelto en parte y no tiene venta.` }
+  if (soloVenta && agregar.length) return { status: 409, error: 'Tienda Nube no deja cambiar un pedido devuelto en parte: sólo se puede eliminar un producto.' }
   const cantidad = new Map(pedido.productos.map((p) => [p.linea_id, p.cantidad]))
   for (const c of cambiar) {
     if (!cantidad.has(Number(c.linea_id))) return { status: 409, error: 'Ese producto ya no está en el pedido de Tienda Nube: volvé a abrir la ventana.' }
@@ -226,7 +245,8 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
       }
       const r = await corregirProductos(pg, { venta_id: b.venta_id, motivo: b.motivo, usuario, ref, sacar, agregar: entra,
         tn: { total: c.ahora, sin_stock: ajusta, pedido: pedido.numero, bonificacion: c.bonificacion || null, forma: c.forma, porcentaje: c.porcentaje,
-          descuento_forma: c.descForma || null, cupon, notificar: b.notificar === true, regla: c.regla } }, { seco })
+          ...(soloVenta ? { tn_lineas: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })) } : {}),
+          descuento_forma: c.descForma || null, cupon, notificar: !soloVenta && b.notificar === true, regla: c.regla } }, { seco })
       if (!r.ok) return { status: 409, error: r.error?.mensaje ?? 'No se pudo cambiar la venta.' }
       return { correccion: r.correccion, ajuste: r.ajuste ?? null }
     }
@@ -246,7 +266,8 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
   if (ensayo?.status) return ensayo
 
   // 1. TIENDA NUBE. Si ⛔ lo acepta, ⛔ se escribe nada.
-  const ed = await alMotor({ tienda: b.tienda, tn_id: Number(b.tn_id), cambiar: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })),
+  // Devuelto en parte: TN ⛔ se toca.
+  const ed = soloVenta ? { status: 200, cuerpo: { pedido: { numero: pedido.numero, total: c.ahora } } } : await alMotor({ tienda: b.tienda, tn_id: Number(b.tn_id), cambiar: cambiar.map((x) => ({ linea_id: Number(x.linea_id), cantidad: x.cantidad })),
     agregar: agregar.map((a) => ({ product_id: Number(a.product_id), variant_id: Number(a.variant_id), cantidad: a.cantidad })),
     total: c.ahora, notificar: b.notificar === true, motivo: `Cambio de producto (${b.motivo}) desde Areben Gestión` }, { ...deps, espera: 40_000 })
   if (ed.status !== 200) return errorDelMotor(ed)
@@ -259,12 +280,19 @@ export async function aplicarCambioTN({ body, usuario }, deps) {
     return { status: 500, error: 'no se pudo guardar.' }
   })
   if (escrito?.status) {
+    if (soloVenta) return { status: escrito.status, error: `No se pudo cambiar la venta: ${escrito.error}` }
     console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: TN cambió pero Areben Gestión no: ${escrito.error}`)
     return { status: 409, error: `El pedido ${pedido.numero} de Tienda Nube ya cambió, pero la venta no: ${escrito.error}`, parcial: true }
   }
   correccion = escrito.correccion
   ajuste = escrito.ajuste
   let aviso = tn.aviso ?? null
+  if (soloVenta) {
+    // El libro y el stock de la tienda, al instante; si ⛔ contesta, lo cubre la lectura de cada 2 h.
+    const rl = await alMotor({ accion: 'releer', tienda: b.tienda, tn_id: Number(b.tn_id) }, deps)
+    if (rl.status !== 200) console.error(`[erp] cambio-tn ${b.tienda} ${pedido.numero}: ⛔ se releyó (${rl.status})`)
+    if (c.dif < -0.01) aviso = 'Ya se devolvió plata en Tienda Nube: mirá cuánto antes de devolver.'
+  }
   if (sinAjuste.length) {
     const a = await ajustarNoEncontrado({ marca: b.marca, linea: b.tienda, incidencia, salen: sinAjuste, usuario, ref: `cambio:${b.venta_id}:${ref}`, detalle: `Producto no encontrado: cambio del pedido ${pedido.numero}` }, deps)
     if (a && 'error' in a) aviso = [aviso, `El ajuste de stock no se hizo: ${a.error}`].filter(Boolean).join(' ')
