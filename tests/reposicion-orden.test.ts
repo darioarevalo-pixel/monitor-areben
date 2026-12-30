@@ -33,6 +33,19 @@ describe('el orden del recorrido: por posición y las bikinis juntas', () => {
     const lista = [p('TOP AMOK', 'TOP-0002-U', 'U', ''), p('CORPIÑO MADDIE SKY', 'BKC-0031-S', 'S', '5-4'), p('MINI ZENIT', 'PSY-0005-38', '38', '5-2'), p('BOMBACHA MADDIE SKY', 'BKB-0031-S', 'S', '5-4'), p('BERMUDA SEOUL', 'PSY-0001-40', '40', '5-2')]
     expect([...lista].sort(cmpRecorrido).map((x) => x.name)).toEqual(['BERMUDA SEOUL', 'MINI ZENIT', 'BOMBACHA MADDIE SKY', 'CORPIÑO MADDIE SKY', 'TOP AMOK'])
   })
+
+  // Lorena, 30-dic-2026: «ordenar la repo de Stunned por talle». Salía L · M · S · XL.
+  it('🔑 los talles de un producto van del S al XL, con y sin posición', () => {
+    for (const ubic of ['7-2', '']) {
+      const lista = ['L', 'M', 'S', 'XL'].flatMap((t) => [p('REMERA GRAPH', `STU-REM-0021-${t}`, t, ubic), p('REMERA CIRCLE BROWN', `STU-REM-0016-${t}`, t, ubic)])
+      expect([...lista].sort(cmpRecorrido).map((x) => x.sku)).toEqual(['0016', '0021'].flatMap((n) => ['S', 'M', 'L', 'XL'].map((t) => `STU-REM-${n}-${t}`)))
+    }
+  })
+
+  it('los talles en número, de menor a mayor', () => {
+    const lista = ['40', '36', '38'].map((t) => p('MINI ZENIT', `PSY-0005-${t}`, t))
+    expect([...lista].sort(cmpRecorrido).map((x) => x.size)).toEqual(['36', '38', '40'])
+  })
 })
 
 // Lorena, 15-dic-2026: los títulos salían Reposición · Pedidos · Reposición. Los renglones son los de su captura.

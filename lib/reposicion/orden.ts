@@ -6,7 +6,8 @@
  *    posicion, estan las bikinis y los corpinos en la misma bolsa, entonces tienen que estar al lado en la lista»): dentro
  *    de la posición, la BOMBACHA y el CORPIÑO del mismo conjunto van seguidos, bombacha primero, cada uno por talle. Hasta
  *    acá salían por SKU: todas las BKB-… y después todas las BKC-….
- * 3. Lo demás, por SKU, como siempre.
+ * 3. Lo demás, por SKU y, dentro del producto, **los talles del S al XL** (Lorena, 30-dic-2026, por Stunned): el SKU termina en
+ *    el talle, y comparado como texto salía L · M · S · XL.
  *
  * 📏 **El conjunto sale del NOMBRE** (sin la primera palabra: «BOMBACHA JULIET RIVIERA» ↔ «CORPIÑO JULIET RIVIERA»), ⛔ del
  * SKU. Medido el 12-dic-2026 en Zattia (68 productos): por nombre se emparejan 29 conjuntos y los sueltos son colores que
@@ -44,16 +45,23 @@ export type Recorrible = { ubic?: string | null; name: string; sku?: string | nu
 
 const cmpTexto = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' })
 
-/** Dentro de una misma posición: las dos piezas de un conjunto seguidas; lo demás, por SKU. */
+/** El SKU sin el talle del final («STU-REM-0016-XL» → «STU-REM-0016»). Si ⛔ termina en su talle, entero. */
+const skuSinTalle = (x: Recorrible) => {
+  const sku = String(x.sku || '').trim()
+  const fin = `-${normal(x.size || '')}`
+  return (fin.length > 1 && sku.toUpperCase().endsWith(fin) ? sku.slice(0, -fin.length) : sku) || '~'
+}
+
+/** Dentro de una misma posición: las dos piezas de un conjunto seguidas; lo demás, por SKU y del S al XL. */
 export function cmpDentroDePosicion(a: Recorrible, b: Recorrible): number {
   const ca = conjuntoDe(a.name)
   const cb = conjuntoDe(b.name)
   // La pieza de bikini se ordena por su conjunto, en el lugar de los SKU «BK…»: así queda donde estaban las bikinis.
-  const ka = ca ? `BK ${ca.clave}` : String(a.sku || '~')
-  const kb = cb ? `BK ${cb.clave}` : String(b.sku || '~')
+  const ka = ca ? `BK ${ca.clave}` : skuSinTalle(a)
+  const kb = cb ? `BK ${cb.clave}` : skuSinTalle(b)
   return (
     cmpTexto(ka, kb) ||
-    (ca && cb ? ca.pieza - cb.pieza || pesoTalle(a.size || '') - pesoTalle(b.size || '') : 0) ||
+    (ca && cb ? ca.pieza - cb.pieza || pesoTalle(a.size || '') - pesoTalle(b.size || '') : cmpTexto(a.name, b.name) || pesoTalle(a.size || '') - pesoTalle(b.size || '')) ||
     cmpTexto(String(a.sku || '~'), String(b.sku || '~')) ||
     cmpTexto(a.name, b.name) ||
     pesoTalle(a.size || '') - pesoTalle(b.size || '')

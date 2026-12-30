@@ -153,7 +153,7 @@ columna.
   A4 de Lorena: producto · talle · cuánto · una casilla (tilde / cruz / número, **en palabras**:
   Helvetica no tiene ✓ ni ✗). El rollo de 80 mm: «PRODUCTO · variante» y «SKU · posición» a la izquierda, la cantidad a la derecha (⛔ «Listo» desde el 12-dic-2026).
 - 🔑 **Orden:** la Devolución **por SKU**, que es como está ordenado el depósito del local. La Reposición
-  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas (`orden.ts`); sin posición, al final. Con pedidos,
+  **por posición** del depósito (la del ERP) y, dentro, las bikinis juntas y cada producto del S al XL (`orden.ts`, Lorena 30-dic-2026); sin posición, al final. Con pedidos,
   por grupo o por posición, a elección («Ordenar por», arriba).
 - 🔑 **OUTLET («SIN CAMBIO») y ACCESORIO** son «todo exhibido» por el nombre: no tienen categoría en
   GN. Una marca por producto les gana. «Por categoría» se sacó de la pantalla (TN mezcla «BEST
