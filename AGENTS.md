@@ -145,7 +145,7 @@ ya tienen ficha:
   de tocar `components/modelos/`, `lib/modelos/`, `api/_modelos.js` o `sql/migrate-modelos.sql`.
   ⛔ **`lib/modelos/core.core.js` NO es sólo de esta sección**: de ahí saca `lib/sesionfotos/modelo.ts`
   la normalización del talle y de la altura, que salen a la descripción del producto.
-- Arebot (el bot que contesta con los manuales; botón en todas las pantallas) → **leer `docs/secciones/arebot.md`** antes de
+- JulIA, en el código `arebot` (el bot que contesta con los manuales; botón en todas las pantallas) → **leer `docs/secciones/arebot.md`** antes de
   tocar `components/preguntas/`, `lib/preguntas/` o `api/_preguntas.js`. 🔴 Gasta plata, y cambiar las instrucciones pide volver a probar con la IA.
 - Alertas (la bandeja de administración, sólo admin) → **leer `docs/secciones/alertas.md`** antes de tocar
   `components/alertas/`, `lib/alertas/` o `api/_alertas.js`. ⛔ **Las «No encontrado» salen de LEER los armados
@@ -224,7 +224,7 @@ ya tienen ficha:
   se escribe**: a quién le llega, los ~600 caracteres, y que se cuenta **qué se incorporó y cómo se
   usa**, nunca cómo está hecho por detrás — el nombre en criollo primero y el término técnico entre
   paréntesis. ⛔ **Lo que es para admin no lleva novedad.**
-- 🔴 **Un cambio en cómo se trabaja actualiza su manual** (Bruno 30-dic): Arebot contesta con ellos → **leer `docs/secciones/manuales.md`**.
+- 🔴 **Un cambio en cómo se trabaja actualiza su manual** (Bruno 30-dic): JulIA contesta con ellos → **leer `docs/secciones/manuales.md`**.
 - Manuales → **leer `docs/secciones/manuales.md`** antes de tocar `components/manuales/`,
   `lib/manuales/`, `lib/markdown/`, `components/ui/Markdown.tsx` o `components/ui/BarraFormato.tsx`. ⛔ **El parser NO es de Manuales**:
   lo comparten Novedades, la Guía y la Agenda —incluidos los pasos de la promo bancaria que se leen

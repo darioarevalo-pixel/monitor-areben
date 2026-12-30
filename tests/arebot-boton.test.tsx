@@ -26,7 +26,7 @@ beforeEach(async () => {
   buscador = document.body.appendChild(document.createElement('input')); buscador.focus()
   caja = document.body.appendChild(document.createElement('div')); root = createRoot(caja)
   act(() => root.render(<BotonPreguntas seccion="pos" admin={false} />)); await asentar()
-  act(() => { boton('Preguntar a Arebot').dispatchEvent(new Event('pointerdown', { bubbles: true })); boton('Preguntar a Arebot').click() })
+  act(() => { boton('Preguntar a JulIA').dispatchEvent(new Event('pointerdown', { bubbles: true })); boton('Preguntar a JulIA').click() })
   await asentar()
 })
 afterEach(() => { act(() => root.unmount()); caja.remove(); buscador.remove(); vi.restoreAllMocks() })
@@ -47,7 +47,7 @@ it('al cerrar, el foco vuelve a donde estaba; el equipo ⛔ ve «Para revisar» 
   expect(document.activeElement).toBe(campo())
   expect(document.body.textContent).not.toContain('Para revisar')
   expect(h.leerRevision).not.toHaveBeenCalled()
-  act(() => boton('Cerrar Arebot').click()); await asentar()
+  act(() => boton('Cerrar JulIA').click()); await asentar()
   expect(document.activeElement).toBe(buscador)
 })
 it('🔴 sin la IA conectada ⛔ sale el botón', async () => {

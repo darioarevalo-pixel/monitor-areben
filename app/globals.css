@@ -1347,6 +1347,8 @@ a.apps-item:hover {
 .arebot-inicio { display: grid; gap: 8px; justify-items: center; text-align: center; }
 .arebot-inicio > .arebot { margin: -4px 0 -2px; border-bottom: 3px solid var(--mo-brand-border); }
 .arebot-inicio h2 { margin: 6px 0 0; font-size: 22px; line-height: 1.15; }
+.arebot-ia { color: var(--mo-arebot-luz); }
+.arebot-inicio .arebot-ia { color: var(--mo-brand); }
 .arebot-inicio p { margin: 0 0 8px; color: var(--mo-mut); font-size: 14px; }
 .mo-preguntas-ejemplo {
   width: 100%; min-height: 50px; padding: 7px 12px 7px 8px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--mo-line); border-radius: 14px; background: var(--mo-surface);
@@ -1396,7 +1398,7 @@ a.apps-item:hover {
 .arebot-cabeza { transform-origin: 32px 46px; }
 .arebot[data-gesto='pensando'] .arebot-cabeza { animation: arebot-piensa 1.5s ease-in-out infinite; }
 .arebot[data-gesto='pensando'] .arebot-ojos { animation: arebot-mira 1.5s ease-in-out infinite; }
-.arebot[data-gesto='pensando'] .arebot-antena { animation: arebot-late .75s ease-in-out infinite alternate; }
+.arebot[data-gesto='pensando'] .arebot-aros { animation: arebot-late .75s ease-in-out infinite alternate; }
 .arebot[data-gesto='contento'] .arebot-cabeza { animation: arebot-salta .45s ease-out 2; }
 .arebot[data-gesto='duda'] .arebot-cabeza { transform: rotate(-6deg); }
 .arebot-mano { transform-origin: 50px 58px; animation: arebot-saluda .5s ease-in-out 6 alternate; }

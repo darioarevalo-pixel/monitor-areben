@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Arebot (Bruno, 28 al 30-dic-2026): el equipo pregunta cómo se hace algo y contesta el bot con los manuales publicados.
+ * JulIA, en el código Arebot (Bruno, 28 al 30-dic-2026): el equipo pregunta cómo se hace algo y contesta el bot con los manuales publicados.
  * Panel al costado, ⛔ ventana: se sigue viendo la pantalla mientras se hacen los pasos. Lo que ⛔ sabe, o lo que alguien marca
  * como incorrecto, queda en «Para revisar» (sólo admin); la respuesta que se guarda ahí es la que usa después.
  */
@@ -16,6 +16,8 @@ import { arebotActivo, descartar, leerRevision, preguntar, responder, valorar, t
 type Turno = { pregunta: string; r?: Contestada; error?: string; voto?: 'si' | 'no' | 'enviado' }
 
 /** Tres preguntas para arrancar, según la pantalla. */
+/** En la letra del monitor la «l» y la «I» son iguales: sin el color, «JulIA» se lee «JuIIA». */
+const NOMBRE = <>Jul<span className="arebot-ia">IA</span></>
 const EJEMPLOS: Record<string, { icono: NombreIcono; q: string }[]> = {
   pos: [
     { icono: 'impresora', q: 'No me sale el ticket' },
@@ -155,18 +157,18 @@ export function BotonPreguntas({ seccion, admin, lado = 'derecha' }: { seccion: 
   return (
     <>
       {!abierto && (
-        <button type="button" className="mo-boton-reportes mo-boton-preguntas" title="Preguntar a Arebot" aria-label="Preguntar a Arebot" onPointerDown={() => { antes.current = document.activeElement as HTMLElement | null }} onClick={() => setAbierto(true)} style={{ [lado === 'derecha' ? 'right' : 'left']: 12 }}>
+        <button type="button" className="mo-boton-reportes mo-boton-preguntas" title="Preguntar a JulIA" aria-label="Preguntar a JulIA" onPointerDown={() => { antes.current = document.activeElement as HTMLElement | null }} onClick={() => setAbierto(true)} style={{ [lado === 'derecha' ? 'right' : 'left']: 12 }}>
           <span className="arebot-asoma"><Arebot size={54} /></span>
-          <span className="mo-boton-reportes-texto">Arebot</span>
+          <span className="mo-boton-reportes-texto">{NOMBRE}</span>
         </button>
       )}
       {abierto && (
-        <aside className="mo-preguntas" data-lado={lado} aria-label="Arebot" onKeyDown={(e) => { if (e.key === 'Escape' && !manual) cerrar() }}>
+        <aside className="mo-preguntas" data-lado={lado} aria-label="JulIA" onKeyDown={(e) => { if (e.key === 'Escape' && !manual) cerrar() }}>
           <header className="arebot-cabecera">
             <div className="arebot-marca">
               <Arebot size={64} gesto={gesto} />
-              <span><b>Arebot</b><small>{esperando ? 'Leyendo…' : 'Contesta con los manuales'}</small></span>
-              <button type="button" className="arebot-cerrar" aria-label="Cerrar Arebot" onClick={cerrar}><Icono nombre="cruz" size={16} /></button>
+              <span><b>{NOMBRE}</b><small>{esperando ? 'Leyendo…' : 'Contesta con los manuales'}</small></span>
+              <button type="button" className="arebot-cerrar" aria-label="Cerrar JulIA" onClick={cerrar}><Icono nombre="cruz" size={16} /></button>
             </div>
             {admin && <div role="tablist" className="arebot-pestanias">{pestania('preguntas', 'Preguntas')}{pestania('revisar', 'Para revisar', rev?.lista.length)}</div>}
           </header>
@@ -190,7 +192,7 @@ export function BotonPreguntas({ seccion, admin, lado = 'derecha' }: { seccion: 
                 {turnos.length === 0 && (
                   <div className="arebot-inicio">
                     <Arebot size={132} saluda />
-                    <h2>Hola, soy Arebot</h2>
+                    <h2>Hola, soy {NOMBRE}</h2>
                     <p>¿Cómo se hace…? Preguntá con tus palabras.</p>
                     {(EJEMPLOS[seccion ?? ''] ?? EJEMPLOS['']).map((x) => <button key={x.q} type="button" className="mo-preguntas-ejemplo" onClick={() => enviar(x.q)}><span><Icono nombre={x.icono} size={18} /></span>{x.q}</button>)}
                   </div>
