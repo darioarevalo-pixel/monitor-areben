@@ -17,6 +17,7 @@
 
 import { ubicCmp } from './core'
 import { grupoDe, GRUPOS_REPOSICION, tituloDeLinea } from './paraPedido'
+import type { LineaZ } from './porVentas'
 
 const PIEZA = /^(BOMBACHA|CORPIÑO|CORPINO)\s+(.+)$/
 
@@ -120,19 +121,23 @@ export const conTitulos = (lineas: { paraPedido?: number; exhib?: unknown }[], o
 
 const CLAVE_ORDEN = 'monitor_repo_orden'
 
-/** Lo último que se eligió en esta compu; si no hay nada (o no se puede leer), por grupo. */
-export function leerOrden(): OrdenLista {
+/**
+ * Lo último que se eligió en esta compu PARA ESA MARCA (Bruno 30-dic-2026: el depósito de Stunned está por talle y el de Zattia por
+ * posición; con uno solo, elegir en una cambiaba la otra). La marca que todavía no eligió toma el de antes, que era uno para todas; sin
+ * nada (o si no se puede leer), por grupo.
+ */
+export function leerOrden(linea: LineaZ): OrdenLista {
   try {
-    const o = localStorage.getItem(CLAVE_ORDEN)
+    const o = localStorage.getItem(`${CLAVE_ORDEN}:${linea}`) ?? localStorage.getItem(CLAVE_ORDEN)
     return o === 'posicion' || o === 'variante' ? o : 'grupo'
   } catch {
     return 'grupo'
   }
 }
 
-export function guardarOrden(orden: OrdenLista) {
+export function guardarOrden(linea: LineaZ, orden: OrdenLista) {
   try {
-    localStorage.setItem(CLAVE_ORDEN, orden)
+    localStorage.setItem(`${CLAVE_ORDEN}:${linea}`, orden)
   } catch {
     /* sin lugar o bloqueado: vale para esta vez */
   }
