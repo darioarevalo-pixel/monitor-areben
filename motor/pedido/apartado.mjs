@@ -124,3 +124,40 @@ export async function apartadoPorCambiosDe(db, marca, deposito) {
 export async function apartadoFueraDeTN(db, marca, deposito) {
   return sumarApartado(await apartadoMayoristaDe(db, marca, deposito), await apartadoPorCambiosDe(db, marca, deposito))
 }
+
+/**
+ * CUÁNDO cambió por última vez lo apartado fuera de Tienda Nube, por 'pid:sid' (Ger 30-dic): apartar ⛔ mueve el libro ni toca un pedido de
+ * TN, y sin esto `GET /stock` cambiaba `reserved` con el `updated_at` viejo ⇒ `updated_since` ⛔ lo traía.
+ * Mayoristas: el que aparta (sin preparar), por su versión, y el anulado, por cuándo se anuló. Del preparado en adelante manda el libro. ⛔ la
+ * versión de todos: un pago de la clienta mueve la de TODOS sus pedidos (sql/071). Lo que se SACÓ de un pedido o de un cambio sale de su historial.
+ * Puede traer de más (el pedido cambió y ese talle no); ⛔ de menos.
+ */
+export async function cambiosFueraDeTN(db, marca) {
+  const out = new Map()
+  if (!marca) return out
+  const sumar = (filas) => {
+    for (const f of filas) {
+      const k = `${Number(f.product_id)}:${Number(f.size_id)}`, y = out.get(k)
+      if (f.cuando && (!y || new Date(f.cuando) > new Date(y))) out.set(k, f.cuando)
+    }
+  }
+  const [t] = await q(db, `select count(*) filter (where column_name in ('venta_id', 'actualizado_en')) = 2 as hay, to_regclass('public.pedido_mayorista_cambio') is not null as historial
+    from information_schema.columns where table_schema = 'public' and table_name = 'pedido_mayorista'`)
+  if (t.hay) {
+    sumar(await q(db, `with p as (select id, lineas, anulado_en, preparado_en, despachado_en, actualizado_en from pedido_mayorista where marca = $1 and venta_id is not null),
+        l as (select lineas, coalesce(anulado_en, actualizado_en) as cuando from p where anulado_en is not null or (preparado_en is null and despachado_en is null)
+          ${t.historial ? "union all select c.antes->'lineas', c.cuando from pedido_mayorista_cambio c join p on p.id = c.pedido_id" : ''})
+      select r.product_id, r.size_id, max(l.cuando) as cuando
+      from l cross join lateral jsonb_to_recordset(case when jsonb_typeof(l.lineas) = 'array' then l.lineas else '[]' end) as r(product_id bigint, size_id bigint)
+      where r.size_id is not null group by 1, 2`, [marca]))
+  }
+  if (await hayCambioEnvio(db)) {
+    sumar(await q(db, `select l.product_id, l.size_id, max(c.actualizado_en) as cuando from cambio_envio c join cambio_envio_linea l on l.cambio_id = c.id and l.lado = 'entra'
+      where c.marca = $1 and not c.prueba group by 1, 2`, [marca]))
+    const [h] = await q(db, `select to_regclass('cambio_envio_pago') is not null as hay`)
+    if (h.hay) sumar(await q(db, `select (x->>'product_id')::bigint as product_id, (x->>'size_id')::bigint as size_id, max(e.en) as cuando
+      from cambio_envio_pago e join cambio_envio c on c.id = e.cambio_id cross join lateral jsonb_array_elements(case when jsonb_typeof(e.detalle->'productos') = 'array' then e.detalle->'productos' else '[]' end) x
+      where c.marca = $1 and not c.prueba and e.que = 'sacado' and x->>'size_id' is not null group by 1, 2`, [marca]))
+  }
+  return out
+}

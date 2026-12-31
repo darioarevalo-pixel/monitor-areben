@@ -284,7 +284,7 @@ export const sacarDelCambio = (db, e) => con121(db, () => sobre(db, e, {}, async
   const p = (await unCambio(db, l.c.id)).plata, debe = p.diferencia?.lista ?? 0
   if (p.cubierto > debe + 0.5 || p.pagado.diferencia > (p.diferencia?.monto ?? 0) + 0.5) return falla('YA_COBRADO', 'Ya se cobró: no se puede sacar')
   await tocado(db, l.c.id)
-  await anotar(db, l, x, { que: 'sacado', detalle: { productos: [{ nombre: linea.nombre, cantidad: linea.cantidad, precio: linea.precio }] } })
+  await anotar(db, l, x, { que: 'sacado', detalle: { productos: [{ product_id: Number(linea.product_id), size_id: Number(linea.size_id), nombre: linea.nombre, cantidad: linea.cantidad, precio: linea.precio }] } })
   return { ok: true }
 }))
 const con121 = async (db, fn) => ((await hayVuelta(db)) ? fn() : falla('FALTA_LA_TABLA', 'Todavía no disponible.'))

@@ -44,10 +44,10 @@ export function diferenciaConForma(lista, forma) {
 export const VENTA_DE_CAMBIO = 'cambio-envio:'
 /**
  * 🔒 Las marcas cuyos cambios con envío SALEN a Logística. En las demás «Enviar a preparar» ⛔ envía y `GET /internal-orders` ⛔ los muestra.
- * Logística avisa que salieron desde el 22-dic (`channel: exchange`). Se empieza por Stunned; Zattia espera que Ger confirme que lee lo que
- * sale del Local. Cada marca se suma con el sí de Bruno. Sin marca ⇒ apagado. `CAMBIOS_A_LOGISTICA=si` es sólo para las pruebas.
+ * Logística avisa que salieron desde el 22-dic (`channel: exchange`). Stunned desde el 22-dic; BDI y Zattia desde el 31-dic (Ger confirmó el
+ * 23-dic que lee lo que sale del Local de Zattia). Cada marca se suma con el sí de Bruno. Sin marca ⇒ apagado. `CAMBIOS_A_LOGISTICA=si` es sólo para las pruebas.
  */
-export const MARCAS_EN_LOGISTICA = Object.freeze(['stunned'])
+export const MARCAS_EN_LOGISTICA = Object.freeze(['stunned', 'bdi', 'zattia'])
 export const cambiosEnLogistica = (marca, env = globalThis.process?.env) => MARCAS_EN_LOGISTICA.includes(marca) || env?.CAMBIOS_A_LOGISTICA === 'si'
 
 /** El código de la etiqueta, sin espacios y en mayúsculas; null si ⛔ parece uno. */

@@ -22,10 +22,10 @@ const deLasPrendas = () => h.query.mock.calls.find((c) => /l\.cantidad::int from
 afterEach(() => { vi.unstubAllEnvs(); h.query.mockReset() })
 
 describe('los pedidos que lee Reposición', () => {
-  it('🔒 con la salida a Logística apagada pide sólo los que se retiran en el local; en BDI ⛔ pregunta', async () => {
+  it('los que se retiran en el local, con su cartel; en Zattia, desde el 31-dic, también los enviados a preparar; en BDI ⛔ pregunta', async () => {
     h.query.mockImplementation(async (sql: string) => ({ rows: /tn_pedido_libro/.test(sql) ? [] : [{ numero: 1002, camino: 'retira', sku: 'C', nombre: 'C', cantidad: 1 }] }))
     expect((await pedidos('zattia')).prendas.map((x) => x.numero)).toEqual([7758, 'CB-1002 · Retira en el local'])
-    expect(deLasPrendas()[1]).toEqual(['zattia', false])
+    expect(deLasPrendas()[1]).toEqual(['zattia', true])
     h.query.mockClear(); await pedidos('bdi', 'bdi'); expect(deLasPrendas()).toBeUndefined()
   })
   it('prendida, suma los de la marca con su número; en BDI ⛔', async () => {

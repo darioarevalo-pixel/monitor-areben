@@ -335,11 +335,11 @@ export const ESQUEMAS = Object.freeze({
     barcode: n('string', 'Código de barras.'),
     available: s('integer', '«Disponible», lo que se puede vender: `physical + in_bags − reserved`. Puede ser negativo.'),
     physical: s('integer', '«Físico»: la suma de `by_warehouse`. Incluye lo reservado (sigue en el estante) y no incluye lo que está en bolsas. Puede ser negativo.'),
-    reserved: s('integer', '«Reservado»: lo que apartan los pedidos de Tienda Nube abiertos que todavía no se armaron, pagados o no. Está dentro de `physical`.'),
+    reserved: s('integer', '«Reservado»: lo que apartan los pedidos de Tienda Nube abiertos que todavía no se armaron, pagados o no, los pedidos mayoristas sin preparar y los cambios con envío en curso. Está dentro de `physical`.'),
     in_bags: s('integer', '«En bolsas»: pedidos de Tienda Nube cancelados que se habían armado y todavía no se desarmaron. No está en `physical`, pero se puede vender.'),
     by_warehouse: { type: 'array', description: 'Todos los depósitos activos del negocio, también los que tienen 0.', items: { $ref: '#/components/schemas/ExtStockWarehouse' } },
     last_movement_at: instanteS('«Último movimiento»: cuándo ocurrió el último movimiento del libro de stock. `null` si nunca tuvo.'),
-    updated_at: instanteS('El último cambio de cualquiera de estos números: un movimiento de stock (cuando se registró) o un pedido de Tienda Nube que nombra la variante (cuando Tienda Nube lo actualizó). Es lo que usa `updated_since`. `null` si nunca tuvo ninguno.'),
+    updated_at: instanteS('El último cambio de cualquiera de estos números: un movimiento de stock (cuando se registró), un pedido de Tienda Nube que nombra la variante (cuando Tienda Nube lo actualizó), o un pedido mayorista o un cambio con envío que la reserva o la libera. Es lo que usa `updated_since`. `null` si nunca tuvo ninguno.'),
   }),
   ExtStockPage: pagina('Una página de stock.', 'ExtStock'),
   ExtInternalOrderLine: cerrado('Un renglón que SALE del depósito, para escanear.', {
