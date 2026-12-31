@@ -1,8 +1,8 @@
 {
   "motor": "areben-motor",
   "version": "0.1.0",
-  "commit": "295bb6bb1473de3b787ae7460e5174a0df086d01",
-  "traido_en": "2026-12-30T00:21:43.264Z",
+  "commit": "ee2f937821b0f34f18063ce720853c2c3e551f1c",
+  "traido_en": "2026-12-31T13:35:04.783Z",
   "archivos": {
     "alerta.mjs": "e2d00e0be58bee0ef40e79efc0a0e68effdcf164ebceeb04d18a734acb66d225",
     "arca/arca.core.js": "2c3cd4368a7657caae7124f865ed8f4c8c3b15cd46d632fec203524d7bfd2ae8",
@@ -100,8 +100,8 @@
     "venta/correccion.mjs": "6aa8f5187a6ef805a3b62b71277687d9808b74f92f2f2f592aef0f1e82347558",
     "venta/costo.mjs": "a69abcd98a827783f88dc9c3a22705710f7b349e050a9a5c11045e5d452d6fbb",
     "venta/descuento.mjs": "77c838a1a7b6336a3c53e19610752308b432ea95af497c38638ee666da8aa7cd",
-    "venta/devolucion-compra.core.mjs": "ac9f652cd8165018f5d81572e967cc03c7e66a1142ca781a6aae471fd82cdec3",
-    "venta/devolucion-compra.mjs": "09b1c96024cad2acbe86cb963a8a2c1221acd68b320956e6883600a75fb5fd63",
+    "venta/devolucion-compra.core.mjs": "994231cdfe26cb7cc43ce1e52a5aa4046ae230b10a4db563e3a140cd534459c8",
+    "venta/devolucion-compra.mjs": "9977425a7dff7b2fee5190ec8ec149727e8316327dbcf540c2705650eadfdee3",
     "venta/devolucion.core.mjs": "fb8cf4bd3357b27aa1fc34ea8a63c897686d9369e237dc318fe053439aee6ae2",
     "venta/diferencia.core.mjs": "85cdaf1f54386584ea6df72c78e98d0c300a126e6450b919e0d344da7680d25e",
     "venta/diferencia.mjs": "4cf2472cf43aa88c4ea0d3c753d87c509ffe35115597e0beb0c364fcd39788ea",

@@ -179,3 +179,65 @@ describe('la clienta ya lo tiene y Tienda Nube no lo sabe (Bruno 22-dic, #7742: 
     for (const mal of ['2026-02-31', '', null, '16/12/2026']) expect(recibidaCargada(mal, x).recibida).toBeNull()
   })
 })
+
+describe('«No la recibió» (Bruno 31-dic, #7866: salió, no llegó para las fiestas y ya no lo quiere)', () => {
+  const LINEA = '8efd6094-a8c8-4dd2-8a64-c4d19414cc55'
+  type Caso = { estado_tn?: string; cobrado?: number; quedan?: number; enCambio?: boolean; envio?: Record<string, unknown> | null; correo?: string }
+  /** La base y Tienda Nube de mentira, con los números medidos del #7866. `escrito`: lo que se inserta y se actualiza. */
+  const armar = ({ estado_tn = 'despachado', cobrado = 34948.23, quedan = 1, enCambio = false, envio = { estado: 'shipped', tracking: '1978170LMT5AI22601', opcion: 'Correo Argentino' } }: Caso = {}) => {
+    const escrito: Array<[string, unknown[]]> = []
+    const query = async (sql: string, p: unknown[] = []) => {
+      if (/^\s*(insert|update)/.test(sql)) escrito.push([sql, p])
+      if (/for update of v/.test(sql)) return { rows: [{ id: VENTA, empresa_id: 'areben', marca: 'zattia', numero: 33566, tipo: 'venta', estado: 'confirmada', origen: 'tn', prueba: false, ocurrida_en: new Date('2026-12-22T22:40:00Z'), subtotal: 31490, total: 34948.23, envio: 6607.23, envio_costo: 6607.23, envio_tipo: 'pickup', estado_tn }] }
+      if (/string_agg/.test(sql)) return { rows: [{ id: VENTA, marca: 'zattia', numero: 33566, estado: 'confirmada', tipo: 'venta', origen: 'tn', ocurrida_en: new Date('2026-12-22T22:40:00Z'), subtotal: 31490, total: 34948.23, tienda: 'zattia', tn_id: '1', numero_tn: '7866', estado_tn, envio_tipo: 'pickup', envio: 6607.23, envio_costo: 6607.23, medio: 'Pago Nube' }] }
+      if (/from venta_linea l/.test(sql) && /linea_origen_id = any/.test(sql)) return { rows: [] }
+      if (/from venta_linea l/.test(sql)) return { rows: [{ id: LINEA, n: 1, nombre: 'FALDA NAIROBI', talle: 'BLANCO', product_id: '1', size_id: '1', cantidad: 1, precio: 31490, importe: 31490, costo: 9000, costo_unitario: 9000, online: 31490, promocional: 31490, quedan }] }
+      if (/from cambio_envio where/.test(sql)) return { rows: enCambio ? [{}] : [] }
+      if (/to_regclass|information_schema/.test(sql)) return { rows: [{ hay: true, hay_plataforma: false }] }
+      return { rows: /sum\(monto\)/.test(sql) ? [{ total: cobrado, comision: 0, plataforma: 0, sin_comision: 0 }] : [] }
+    }
+    const fetchFn = async (url: string) => (/correo/i.test(String(url)) ? { ok: false, text: async () => '' } : { ok: true, status: 200, json: async () => ({ envio }) })
+    return { escrito, deps: { env: { ERP_LLAVE_MONITOR: 'x' }, fetchFn, ahora: () => Date.parse('2026-12-31T15:00:00Z'), conMotor: async (_m: string, _q: string, f: (pg: unknown) => unknown) => f({ query }) } }
+  }
+  const leer = async (c?: Caso) => (await datosDevolucion({ marca: 'zattia', id: VENTA }, armar(c).deps as never)) as Record<string, unknown>
+  const crear = async (a: ReturnType<typeof armar>, x: Record<string, unknown> = {}) => accionDevolucion({ accion: 'devolucion-crear', body: { marca: 'zattia', ventaId: VENTA, ref: 'r', no_recibida: true, lineas: [], ...x }, usuario: 'Local', puede: () => true }, a.deps as never) as Promise<Record<string, unknown>>
+
+  it('se ofrece con el código, el transporte y el total con el envío', async () => {
+    expect((await leer()).sinRecibir).toEqual({ via: 'correo', seguimiento: '1978170LMT5AI22601', situacion: null, retira: true, total: 34948.23, envio: 6607.23, productos: 28341 })
+    expect((await leer({ envio: { estado: 'shipped', tracking: 'A1', opcion: 'Andreani a sucursal' } })).sinRecibir).toMatchObject({ via: 'andreani' })
+    expect((await leer({ cobrado: 30000 })).sinRecibir).toMatchObject({ total: 30000 })
+  })
+  it('⛔ se ofrece si no salió, ya se entregó, no se sabe qué paquete esperar, no está entero o tiene un cambio en curso', async () => {
+    for (const c of [{ estado_tn: 'listo' }, { estado_tn: 'entregado' }, { envio: { estado: 'delivered', despachado_en: '2026-12-29T12:00:00Z', tracking: 'X', opcion: 'Correo Argentino' } }, { envio: null }, { envio: { estado: 'shipped', opcion: 'Cadetería' } }, { quedan: 0 }, { enCambio: true }, { cobrado: 0 }] as Caso[])
+      expect((await leer(c)).sinRecibir, JSON.stringify(c)).toBeNull()
+  })
+  it('se guarda «A recibir» con todo el paquete, sin fecha ni propuesta; el servidor lo controla de nuevo', async () => {
+    const a = armar()
+    await crear(a)
+    const de = (re: RegExp) => a.escrito.find(([s]) => re.test(s))?.[1] ?? []
+    const [, , , , , , numeros, detalle] = de(/insert into devolucion_compra /)
+    expect(JSON.parse(String(numeros))).toMatchObject({ pagado: 34948.23, productos: 28341, envio: 6607.23, vuelve: true, opciones: [] })
+    expect(JSON.parse(String(detalle))).toMatchObject({ no_recibida: true, recibida: null, vence: null })
+    expect(de(/estado = 'vuelve'/).slice(1)).toEqual(['correo', '1978170LMT5AI22601'])
+    expect(a.escrito.filter(([s]) => /insert into devolucion_compra_linea/.test(s))).toHaveLength(1)
+    const mal = armar({ estado_tn: 'entregado', envio: null })
+    expect(await crear(mal)).toMatchObject({ status: 409, codigo: 'FRENO' })
+    expect(mal.escrito).toEqual([])
+    // Sin la marca sigue pidiendo la fecha.
+    expect(await crear(armar(), { no_recibida: undefined, lineas: [LINEA] })).toMatchObject({ status: 400, error: 'Falta la fecha en que la recibió.' })
+  })
+  it('en la ficha y en Posventa: Solicitud → Recibir → la plata, con el monto; la tarea dice que va con el envío', async () => {
+    const d = dev({ estado: 'vuelve', no_recibida: true, vuelve: true, via: 'correo', seguimiento: 'HC1', nota: 'Era para las fiestas', etiqueta_en: '2026-12-31T12:00:00Z', numeros: { ...dev().numeros, pagado: 34948.23, vuelve: true } })
+    expect(pasosDevolucion(d).map((p: { k: string }) => p.k)).toEqual(['solicitud', 'recibir', 'devolucion'])
+    expect(botonDevolucion(d)).toMatchObject({ abre: 'recibir' })
+    expect(filaDeDevolucion(d)).toMatchObject({ envio: 'recibir', codigo: 'HC1', transporte: 'correo', motivo: 'No la recibió · Era para las fiestas', monto: null })
+    const pendiente = { ...d, estado: 'pendiente', recibido: { donde: 'deposito', como: 'bien' } }
+    expect(filaDeDevolucion(pendiente)).toMatchObject({ etapa: PENDIENTE_DEVOLUCION, responsable: 'administracion', monto: 34948.23 })
+    expect(filaDeDevolucionCerrada({ ...d, estado: 'devuelta' }).motivo).toBe('No la recibió · Era para las fiestas')
+    const abrirTarea = vi.fn()
+    await pedir('devolucion-recibir', () => true, { conMotor: conMotor({ ok: true, ya_existia: false, pasa: 'pendiente', devolucion: pendiente }), abrirTarea, cerrarTarea: vi.fn() })
+    expect(abrirTarea).toHaveBeenCalledWith(expect.objectContaining({ monto: 34948.23, conEnvio: true }), expect.anything())
+    const t = tareaDeDevolucionCompra({ marca: 'zattia', ventaId: VENTA, numero: 33566, pedido: '7866', monto: 34948.23, medio: 'Pago Nube', usuario: null, motivo: null, hoy: '2026-12-31', conEnvio: true })
+    expect(t.cuerpo).toContain('Devolvé $ 34.948 por Pago Nube, el total con el envío. El pedido no se cancela.')
+  })
+})

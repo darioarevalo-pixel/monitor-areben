@@ -1727,6 +1727,8 @@ export type Devolucion = {
   vuelve?: boolean | null; via: 'correo' | 'andreani' | 'local' | null; seguimiento: string | null; etiqueta_costo: number | null
   /** Desde cuándo se espera el producto: a los 20 días sin llegar, se cancela sola. */
   etiqueta_en?: string | null
+  /** «No la recibió» (Bruno 31-dic): vuelve el mismo paquete que salió; `numeros.pagado` es el total, con el envío. */
+  no_recibida?: boolean
   recibido: { donde: 'local' | 'deposito'; deposito?: string; como: 'bien' | 'usado' | 'falla'; decision?: 'reenviar' | 'parte' | 'todo' | null; monto?: number | null; nota?: string | null; en?: string; por?: string; ajuste?: number
     /** «Reenviar sin devolver»: cómo salió (o que la retira en el local). */
     reenvio?: { via: 'correo' | 'andreani' | 'local'; codigo: string | null; costo: number | null; en?: string; por?: string } } | null
@@ -1739,6 +1741,8 @@ export type DatosDevolucion = {
   venta: { id: string; numero: number; pedido: string | null; marca: string }; recibida: string | null; vence: string | null; freno: string | null; medio: string
   /** Tienda Nube ⛔ la da por entregada (o sin fecha): quien la carga confirma que la clienta ya la tiene y pone el día (Bruno 22-dic). `comprada`: desde cuándo se acepta. */
   confirmar?: boolean; comprada?: string
+  /** Salió y ⛔ figura entregado: se puede elegir «No la recibió». Lo que se devuelve es el total, con el envío. */
+  sinRecibir?: { via: 'correo' | 'andreani'; seguimiento: string | null; situacion: string | null; retira: boolean; productos: number; envio: number; total: number } | null
   envio: number; envioCosto: number; local: boolean; cobro: { total: number; comision: number; plataforma: number; sin_comision?: number } | null
   /** Por unidad; `quedan`: las unidades que se pueden devolver. El costo, sólo para los admins. */
   productos: Array<{ linea_id: string; nombre: string; pagado: number; lista: number; costo: number | null; sale?: boolean; quedan: number

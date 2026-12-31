@@ -389,7 +389,7 @@ type Paso = { k: string; t: string; ok: boolean; abre?: string | null; pide?: st
  */
 export function CompletarDevolucion({ f, ventaRef, onCerrar, onHecho }: { f: FallaEnvio; ventaRef: string; onCerrar: () => void; onHecho: (aviso: string, f: FallaEnvio) => void }) {
   const [tipo, setTipo] = useState<'completa' | 'parcial'>(tipoDevolucionDe(f))
-  const [monto, setMonto] = useState(String(montoADevolver(f) ?? ''))
+  const [monto, setMonto] = useState(String(Math.round(montoADevolver(f) ?? 0) || ''))
   const [forma, setForma] = useState<string | null>(null)
   const [nota, setNota] = useState('')
   const [trabajando, setTrabajando] = useState(false)

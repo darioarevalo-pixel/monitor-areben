@@ -269,6 +269,11 @@ mismo molde. ⛔ se copian en la pantalla nueva (Ajustes y Stock ya las usan).
   - **A favor:** plata (lo que pagó de más, con el descuento de la compra ⇒ «Pendiente de devolución» + tarea de Administración, que la registra por Transferencia o Pago Nube; con tarjeta, por donde pagó) o saldo a precio de LISTA. Devuelta ⇒ la venta es «Cobrada», ⛔ «Devuelta». ⛔ frena el envío.
   - **Contabilidad:** el cobro es un `venta_pago` más (la devolución, negativo). 🔴 Por eso se lo excluye por id donde se cruza por venta y total (Caja, `esperarTransferencia`, `_caja-atar`); en efectivo entra al cierre del día en que se cobró (`diferenciasEnEfectivo`).
   - **La lista:** en Pendientes están también las de otro mes (`fueraDelPeriodo`: ⛔ suman a lo vendido). ¿? Bonificar con el pedido ya empaquetado: Tienda Nube ⛔ deja editarlo ⇒ manda el ERP y el total de TN queda distinto (falta que Bruno lo confirme).
+- 🆕 **Devolución › «NO LA RECIBIÓ» (Bruno 31-dic, #7866):** el pedido salió, ⛔ llegó y la clienta ya ⛔ lo quiere. En la ventana de «Devolución», con el pedido
+  `despachado` y sin entrega, se elige «Ya la recibió» / «No la recibió» (`sinRecibir` de `api/_erp-devolucion.js`). Vuelve ENTERO el mismo paquete: nace `vuelve` con el
+  código y el transporte de IDA, ⛔ propuesta, etiqueta ni plazo, y cuando se recibe se devuelve el **TOTAL con el envío** (`numeros.pagado`, ⛔ más de lo cobrado).
+  La marca vive en `detalle.no_recibida` (⛔ migración). 🔴 `etiqueta_en` ahí es cuándo se CARGÓ (la 127 lo exige en `vuelve`) y ⛔ se cancela a los 20 días.
+  ⛔ Se ofrece: sin código ni transporte conocido, con algo ya cambiado o devuelto, o con un cambio o redespacho en curso. Tests: `tests/erp-devolucion.test.ts`.
 - Anular (con motivo, sólo admin) y la NC de una anulada facturada siguen como antes, desde la ficha (`anularVenta` del
   motor por pg; 🔴 sin `DATABASE_URL_<MARCA>` en Vercel contesta 409). 🔑 «Prueba» = corre en paralelo con GN y ⛔ movió el libro.
 

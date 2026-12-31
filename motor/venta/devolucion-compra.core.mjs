@@ -18,6 +18,8 @@
  *     Con falla: pasa a Administración. «Reenviar sin devolver» sigue ABIERTA hasta que sale o la retira (Bruno 22-dic, sql/131).
  *   · Un CONJUNTO (la bikini) se devuelve ENTERO (Bruno 22-dic): `conjuntoPartido` de `conjuntos.mjs`.
  *   · Administración devuelve a mano, con la misma forma de pago, SÓLO lo de los productos (⛔ el envío), y la registra.
+ *   · «NO LA RECIBIÓ» (Bruno 31-dic, #7866): el pedido salió, ⛔ llegó y ya ⛔ lo quiere. Vuelve ENTERO el mismo paquete: ⛔ hay cupón, etiqueta
+ *     ni plazo de 30 días. Nace «A recibir» y, cuando llega, se devuelve el TOTAL con el envío. ⛔ Se cancela sola: los tiempos son del correo.
  * Lo que vuelve se cuenta a COSTO (Bruno 21-dic: ⛔ «recuperar la funda para vender a lista»).
  */
 import { DEVOLUCIONES, FORMAS_DEVOLUCION, gananciaDe, LIMITE_CUPON, REGLA_FALLA } from './falla-envio.core.mjs'
@@ -56,6 +58,15 @@ export function pagadoDeLineas(lineas, { subtotal, total, envio = 0 }) {
   const productos = Math.max(0, Number(total) - (Number(envio) || 0))
   const f = Number(subtotal) > 0 ? Math.min(1, productos / Number(subtotal)) : 1
   return lineas.map((l) => r2(Number(l.importe) * f))
+}
+
+/**
+ * «No la recibió»: lo que se devuelve, el TOTAL con el envío. ⛔ Más de lo que de verdad pagó (📏 31-dic: 2 de 787 ventas online cobraron distinto).
+ * @param {{ total: number, cobrado: number, envio?: number }} x  @returns {{ total: number, envio: number, productos: number }}
+ */
+export function totalSinRecibir({ total, cobrado, envio = 0 }) {
+  const t = r2(Math.max(0, Math.min(Number(total) || 0, Number(cobrado) || 0))), e = r2(Math.min(t, Math.max(0, Number(envio) || 0)))
+  return { total: t, envio: e, productos: r2(t - e) }
 }
 
 /** El plazo: hasta 30 días desde que la recibió. Sin fecha de entrega, ⛔ se frena (la dice Tienda Nube). */
@@ -148,7 +159,7 @@ export const cancelaDevolucion = (d) => !CERRADAS.includes(d?.estado) && !d?.rec
 
 /** ¿Venció? Esperando el producto más de 20 días desde la etiqueta. */
 export function vencidaDev(d, ahora = Date.now()) {
-  if (d?.estado !== 'vuelve' || d.recibido || d.recepciones?.length) return false
+  if (d?.estado !== 'vuelve' || d.recibido || d.recepciones?.length || d.no_recibida) return false
   const t = Date.parse(d.etiqueta_en ?? '')
   return Number.isFinite(t) && ahora - t > DIAS_CANCELA * DIA
 }
@@ -232,7 +243,7 @@ export function frenoDevueltaDev(d, { tipo, monto, forma }) {
   if (d.estado !== 'pendiente') return 'Esta devolución no tiene plata para devolver.'
   if (!DEVOLUCIONES[tipo]) return 'Falta si fue completa o parcial.'
   if (!(Number(monto) > 0)) return 'Falta el monto.'
-  if (Number(monto) > (Number(d.numeros?.pagado) || 0) + 0.5) return 'Es más de lo que pagó por los productos.'
+  if (Number(monto) > (Number(d.numeros?.pagado) || 0) + 0.5) return d.no_recibida ? 'Es más de lo que pagó.' : 'Es más de lo que pagó por los productos.'
   if (!FORMAS_DEVOLUCION.includes(forma)) return 'Falta la forma de pago.'
   return null
 }

@@ -4,8 +4,10 @@
  *
  *   GET  ?recurso=erp&vista=devolucion&marca=…&id=<venta>[&lineas=<id>,<id>]   lo que abre «Devolución»: productos, plazo, forma de pago y
  *        las opciones calculadas para lo elegido (`numeros`; sin `lineas`, todo)
+ *        `sinRecibir` ({ via, seguimiento, situacion, retira, productos, envio, total } o null): se puede cargar «No la recibió»
  * El permiso de cada paso lo pide la puerta (`PERMISO_DE_ACCION` de `lib/permisos.core.js`): cambiar · desarmar (recibir) · revisar-falla.
- *   POST { accion: 'devolucion-crear', marca, ventaId, ref, lineas: [<id de línea>], nota?, recibida? }          (permiso `cambiar`)
+ *   POST { accion: 'devolucion-crear', marca, ventaId, ref, lineas: [<id de línea>], nota?, recibida?, no_recibida? }   (permiso `cambiar`)
+ *        `no_recibida: true` (Bruno 31-dic): el paquete que salió vuelve entero ⇒ «A recibir», por el total con el envío; ⛔ pide `recibida`
  *        `recibida` (AAAA-MM-DD): sólo si la lectura pidió `confirmar`: Tienda Nube ⛔ la da por entregada y quien la carga dice que ya la tiene
  *   POST { accion: 'devolucion-propuesta', marca, id, ref, cupon? }       el monto lo cambia Administración       (`cambiar`)
  *   POST { accion: 'devolucion-responder', marca, id, ref, respuesta, monto?, vuelve? }   el cupón lo crea Resorty (`cambiar`)
@@ -22,10 +24,11 @@
  */
 import { fechasDe } from './_erp-cambio-envio.js'
 import { LINEAS_DE } from './_erp-cambio-envio-plata.js'
+import { SITUACION } from './_erp-redespacho.js'
 import { abrirTareaDevolucionCompra, cerrarTareaDevolucionCompra } from './_erp-tarea-devolucion.js'
 import { devolucionSinCostos, numerosSinCostos, recibidaCargada, tipoPorMonto } from '../lib/erp/devolucion.core.js'
 import { conjuntosDe } from '../motor/venta/conjuntos.mjs'
-import { CERRADAS, conPromocional, opcionesDe, pagadoDeLineas, plazoDeDevolucion } from '../motor/venta/devolucion-compra.core.mjs'
+import { CERRADAS, conPromocional, opcionesDe, pagadoDeLineas, plazoDeDevolucion, totalSinRecibir } from '../motor/venta/devolucion-compra.core.mjs'
 import { cuponResorty } from '../motor/venta/falla-cupon.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -73,7 +76,9 @@ async function leer(marca, id, deps) {
       where d.venta_id = $1 and d.estado <> 'cancelada' group by 1`, [id])).rows : []
     const abierta = hay ? (await pg.query(`select 1 from devolucion_compra where venta_id = $1 and estado <> all($2) limit 1`, [id, CERRADAS])).rows.length > 0 : false
     const [c] = (await pg.query(`select coalesce(sum(monto), 0)::float as total, coalesce(sum(comision), 0)::float as comision from venta_pago where venta_id = $1`, [id])).rows
-    return { v, lineas, usadas: new Map(usadas.map((x) => [x.id, x.n])), abierta, cobro: c }
+    const { hayCambioEnvio } = await import('../motor/pedido/apartado.mjs')
+    const enCambio = (await hayCambioEnvio(pg)) && (await pg.query(`select 1 from cambio_envio where venta_id = $1 and estado = 'en_curso' limit 1`, [id])).rows.length > 0
+    return { v, lineas, enCambio, usadas: new Map(usadas.map((x) => [x.id, x.n])), abierta, cobro: c }
   })
   if (r.status) return r
   return { ...r, f: await fechasDe(r.v, deps) }
@@ -96,6 +101,19 @@ function productosDe(r) {
   }).filter((p) => p.quedan > 0)
 }
 
+/**
+ * «No la recibió» (Bruno 31-dic, #7866): salió, ⛔ figura entregado y vuelve ENTERO ⇒ por dónde fue y cuánto se devuelve; si no, null. Un pedido
+ * sin código ni transporte conocido (cadetería, o Tienda Nube ⛔ contestó) tampoco: ⛔ se sabe qué paquete esperar.
+ */
+function sinRecibirDe(r, recibida) {
+  const { v, f } = r
+  if (v.estado_tn !== 'despachado' || recibida || r.enCambio) return null
+  const via = /andreani/i.test(String(f.envio ?? '')) ? 'andreani' : f.tracking || /correo/i.test(String(f.envio ?? '')) ? 'correo' : null
+  if (!via || !r.lineas.length || r.lineas.some((l) => Number(l.quedan) !== Number(l.cantidad) || r.usadas.get(l.id))) return null
+  const t = totalSinRecibir({ total: v.total, cobrado: r.cobro?.total, envio: v.envio })
+  return t.total > 0 ? { via, seguimiento: f.tracking ?? null, situacion: SITUACION[f.correo] ?? null, retira: v.envio_tipo === 'pickup', ...t } : null
+}
+
 export async function datosDevolucion({ marca, id, lineas = null, numeros = false }, deps) {
   if (!UUID.test(String(id || ''))) return mal('Venta inválida')
   const r = await leer(marca, id, deps)
@@ -111,7 +129,7 @@ export async function datosDevolucion({ marca, id, lineas = null, numeros = fals
   const cobro = Number(r.cobro?.total) > 0 ? { total: Number(r.cobro.total), comision: Number(r.cobro.comision) || 0, plataforma: 0, sin_comision: 0 } : null
   const n = elegidos.length ? opcionesDe({ marca: r.v.marca, lineas: elegidos.map((p) => ({ ...p, cantidad: p.quedan })), envio: Number(r.v.envio) || 0, envioCosto: Number(r.v.envio_costo) || 0, local, cobro }) : null
   return {
-    venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, recibida, vence: plazo.vence, freno: frenoDe(r.v, confirmar ? { freno: null } : plazo, r.abierta), confirmar, comprada: r.v.ocurrida_en,
+    venta: { id: r.v.id, numero: r.v.numero, pedido: r.v.numero_tn, marca: r.v.marca }, recibida, vence: plazo.vence, freno: frenoDe(r.v, confirmar ? { freno: null } : plazo, r.abierta), confirmar, comprada: r.v.ocurrida_en, sinRecibir: sinRecibirDe(r, recibida),
     medio: r.v.medio ?? '', envio: Number(r.v.envio) || 0, envioCosto: numeros ? Number(r.v.envio_costo) || 0 : 0, local, cobro: numeros ? cobro : null,
     productos: numeros ? productos : productos.map((p) => ({ ...p, costo: null })), numeros: numeros ? n : numerosSinCostos(n),
   }
@@ -139,14 +157,18 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
     // Lo cargado a mano manda sobre la fecha propuesta: el plazo se mira con ésa.
     if (d.freno) return mal(d.freno, 409, 'FRENO')
     let { recibida, vence } = d
-    if (d.confirmar) {
+    const sin = body.no_recibida === true
+    if (sin && !d.sinRecibir) return mal('Este pedido no se puede cargar como «No la recibió».', 409, 'FRENO')
+    if (sin) recibida = vence = null
+    else if (d.confirmar) {
       const c = recibidaCargada(body.recibida, { venta: d.comprada, ahora: deps.ahora?.() ?? Date.now() })
       if (c.error) return mal(c.error)
       const p = plazoDeDevolucion({ recibida: c.recibida }, deps.ahora?.() ?? Date.now())
       if (p.freno) return mal(p.freno, 409, 'FRENO')
       recibida = c.recibida; vence = p.vence
     }
-    const pide = Array.isArray(body.lineas) ? body.lineas.map((x) => String(x).toLowerCase()) : []
+    // «No la recibió»: van todos los productos, ⛔ los que diga la ventana.
+    const pide = sin ? d.productos.map((p) => p.linea_id) : Array.isArray(body.lineas) ? body.lineas.map((x) => String(x).toLowerCase()) : []
     const lineas = []
     for (const lid of pide) {
       const p = d.productos.find((x) => x.linea_id === lid)
@@ -155,7 +177,7 @@ export async function accionDevolucion({ accion, body, usuario, puede, numeros =
     }
     if (!lineas.length) return mal('Falta qué devuelve.')
     return salida(await deps.conMotor(marca, 'Devolución · crear', (pg) => m.crearDevolucion(pg, { ref: ref(body), marca, venta_id: id, usuario, nota: body.nota, medio: d.medio,
-      detalle: { recibida, vence }, lineas })))
+      detalle: { recibida, vence }, lineas, ...(sin ? { no_recibida: { via: d.sinRecibir.via, seguimiento: d.sinRecibir.seguimiento } } : {}) })))
   }
   const id = String(body.id || '')
   if (!UUID.test(id)) return mal('Devolución inválida')
@@ -180,7 +202,7 @@ async function tareaDe(accion, r, deps) {
   const d = r.devolucion
   if (r.pasa === 'pendiente') {
     const monto = d.respuesta === 'plata' ? (await import('../motor/venta/devolucion-compra.core.mjs')).montoADevolver(d) : 0
-    if (monto > 0) await (deps.abrirTarea ?? abrirTareaDevolucionCompra)({ marca: d.marca, ventaId: d.venta_id, numero: d.venta_numero, pedido: d.pedido, monto, medio: d.medio, usuario: d.usuario, motivo: d.nota }, deps)
+    if (monto > 0) await (deps.abrirTarea ?? abrirTareaDevolucionCompra)({ marca: d.marca, ventaId: d.venta_id, numero: d.venta_numero, pedido: d.pedido, monto, medio: d.medio, usuario: d.usuario, motivo: d.nota, conEnvio: d.no_recibida === true }, deps)
   }
   if (accion === 'devolucion-devuelta' || accion === 'devolucion-cancelar') await (deps.cerrarTarea ?? cerrarTareaDevolucionCompra)({ ventaId: d.venta_id }, deps)
 }
