@@ -268,6 +268,8 @@ ya tienen ficha:
   reloj de AFUERA: los crons de GitHub de este repo llegan horas tarde.
 - Parte de BDI (el mail de Darío, 8 h lun-sáb) → **leer `docs/secciones/parte-bdi.md`** antes de tocar
   `lib/parte-bdi/` o `api/_parte-bdi.js`. ⛔ **Las importaciones de antes del 13-oct se leen de las órdenes**, no del libro.
+- Aviso de fotos de Zattia (mail diario) → **leer `docs/secciones/fotos-zattia.md`** antes de tocar
+  `lib/fotos-zattia/` o `api/_fotos-zattia.js`. ⛔ **`sharp` se importa adentro de la función**, nunca arriba.
 - Productos caducados → **leer `docs/secciones/caducados.md`** antes de tocar `components/caducados/`
   o `lib/caducados.ts`. ⛔ **La pestaña de TN incluye lo desactivado en GN**, y un gemelo de nombre
   vendido dentro de los 30 días (el plazo de cambio) frena la publicación.

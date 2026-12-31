@@ -33,6 +33,7 @@ import alertas from './_alertas.js';
 import agenda from './_agenda.js';
 import vigiaErp from './_vigia-erp.js';
 import parteBdi from './_parte-bdi.js';
+import fotosZattia from './_fotos-zattia.js';
 import cajaAtar from './_caja-atar.js';
 import relojDevolucion from './_erp-devolucion.js';
 import relojMayorista from './_erp-mayorista-vencer.js';
@@ -284,6 +285,7 @@ const RECURSOS = {
   // El vigía de erp.arebensrl.com, sin sesión: lo llama el cron de vercel.json con CRON_SECRET.
   'vigia-erp': vigiaErp,
   'parte-bdi': parteBdi,
+  'fotos-zattia': fotosZattia,
   // Ata a su pago de MP las ventas de la Caja cobradas con comprobante (4-dic). Sin sesión: el cron, con CRON_SECRET.
   'caja-atar': cajaAtar,
   'erp-devolucion': relojDevolucion,
