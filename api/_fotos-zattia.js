@@ -1,7 +1,7 @@
 // El aviso diario de fotos de Zattia (Darío, 31-dic-2026): publicados con la foto del proveedor (borde
 // verde) y colores a la venta sin foto. La regla es `lib/fotos-zattia/core.js`; el dibujo, `html.core.js`.
 //
-//   GET ?recurso=fotos-zattia&tarea=correo   (el reloj de `vercel.json`, todos los días 8:05 AR = 11:05 UTC)
+//   GET ?recurso=fotos-zattia&tarea=correo   (el reloj de `vercel.json`, lunes a viernes 8:05 AR = 11:05 UTC)
 //       &simulacro=1  → devuelve lo que diría, ⛔ manda
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js`. Se defiende con `CRON_SECRET`, como el parte de
