@@ -73,7 +73,7 @@ export default async function handler(req, res) {
     const c = armarAvisoFotos(m)
     if (String(q.simulacro || '') === '1') return res.status(200).json({ ok: true, simulacro: true, ms: Date.now() - inicio, sinMirar: m.sinMirar, asunto: c.asunto, texto: c.texto })
     if (!m.conVerde.length && !m.sinFoto.length && !m.sinMirar) return res.status(200).json({ ok: true, nada: true })
-    const para = String(process.env.MAIL_FOTOS_ZATTIA_A || 'darioarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
+    const para = String(process.env.MAIL_FOTOS_ZATTIA_A || 'candela.luis@arebensrl.com,darioarevalo@arebensrl.com').split(',').map((x) => x.trim()).filter(Boolean)
     const r = await pedirAvisoInterno({ url: process.env.MAILER_URL, key: process.env.MAILER_TICKET_KEY, fetch }, { para, asunto: c.asunto, html: c.html, texto: c.texto })
     if (!r.ok && !r.configurado) return res.status(503).json({ error: 'Falta la conexión con Mailer (MAILER_URL / MAILER_TICKET_KEY) en Vercel.' })
     if (!r.ok) return res.status(502).json({ error: r.motivo })
