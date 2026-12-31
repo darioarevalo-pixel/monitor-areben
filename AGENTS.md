@@ -147,6 +147,7 @@ ya tienen ficha:
   la normalización del talle y de la altura, que salen a la descripción del producto.
 - JulIA, en el código `arebot` (el bot que contesta con los manuales; botón en todas las pantallas) → **leer `docs/secciones/arebot.md`** antes de
   tocar `components/preguntas/`, `lib/preguntas/` o `api/_preguntas.js`. 🔴 Gasta plata, y cambiar las instrucciones pide volver a probar con la IA.
+- JulIA en Telegram → **leer `docs/secciones/julia-telegram.md`** antes de tocar `lib/julia-telegram/` o `api/_julia-telegram.js`. 🔴 Puerta sin sesión.
 - Alertas (la bandeja de administración, sólo admin) → **leer `docs/secciones/alertas.md`** antes de tocar
   `components/alertas/`, `lib/alertas/` o `api/_alertas.js`. ⛔ **Las «No encontrado» salen de LEER los armados
   transferidos**, no de la transferencia: no se toca el armado para abrir una alerta.
