@@ -103,7 +103,8 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
   const [error, setError] = useState<string | null>(null)
   const [elegidos, setElegidos] = useState<Record<string, boolean>>({})
   const [nota, setNota] = useState('')
-  const [laTiene, setLaTiene] = useState(false)
+  const [recibida, setRecibida] = useState<'si' | 'no' | null>(null)
+  const nombre = useContext(ClientaFalla)
   const [recibio, setRecibio] = useState('')
   const [trabajando, setTrabajando] = useState(false)
   const [ref] = useState(nuevaRef)
@@ -134,30 +135,48 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
   const n = !d || !clave ? null : todo ? d.numeros : pedidos[clave] ?? null
   // Tienda Nube ⛔ dice cuándo la recibió: lo confirma quien la carga, con el día (Bruno 22-dic). El servidor lo mira de nuevo.
   const pide = !!d?.confirmar && !d.freno
+  const laTiene = recibida === 'si'
+  // «No la recibió» (Bruno 31-dic, #7866): vuelve el paquete ENTERO que salió, sin cupón ni etiqueta, y se devuelve el total con el envío.
+  const sin = pide && recibida === 'no' ? d?.sinRecibir ?? null : null
   const cargada = pide && recibio ? recibidaCargada(recibio, { venta: d?.comprada }) : null
   const plazo = plazoDeDevolucion({ recibida: pide ? cargada?.recibida ?? null : d?.recibida ?? null })
-  const falta = pide && (!laTiene || !cargada?.recibida || !!plazo.freno)
+  const falta = pide && !sin && (!laTiene || !cargada?.recibida || !!plazo.freno)
   const aviso = pide && laTiene ? cargada?.error ?? plazo.freno : null
   const guardar = async () => {
     setTrabajando(true); setError(null)
-    try { onHecho('Solicitud guardada: falta enviarle la propuesta.', (await accionDevolucion('devolucion-crear', marca, { ventaId, ref, lineas: lineas.map((l) => l.linea_id), nota: nota.trim() || null, ...(pide ? { recibida: recibio } : {}) })).devolucion) }
+    try { onHecho(sin ? 'Solicitud guardada: A recibir.' : 'Solicitud guardada: falta enviarle la propuesta.', (await accionDevolucion('devolucion-crear', marca, { ventaId, ref, lineas: (sin ? productos : lineas).map((l) => l.linea_id), nota: nota.trim() || null, ...(sin ? { no_recibida: true } : pide ? { recibida: recibio } : {}) })).devolucion) }
     catch (e) { setError((e as Error).message) } finally { setTrabajando(false) }
   }
   return (
-    <Dialogo titulo={`Devolución · venta ${ventaRef}`} icono="retorno" ok="Guardar solicitud" traba={!d || !!d.freno || !lineas.length || falta} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
+    <Dialogo titulo={`Devolución · venta ${ventaRef}`} icono="retorno" ok="Guardar solicitud" traba={!d || !!d.freno || (!sin && !lineas.length) || falta} trabajando={trabajando} error={error} onCerrar={onCerrar} onOk={() => void guardar()}>
       {!d && !error && <div className="mut">Leyendo…</div>}
       {d && <>
         {d.freno && <div className="recalc wa" role="alert">{d.freno}</div>}
         {pide && <>
           <div className="recalc wa" role="alert">Sin fecha de entrega en Tienda Nube.</div>
-          <label className="fe-prod" style={{ fontWeight: 600 }}>
-            <input type="checkbox" checked={laTiene} onChange={(e) => setLaTiene(e.target.checked)} />
-            <span className="nom">Ya la recibió</span></label>
+          {d.sinRecibir
+            ? <Tiles op={[['si', 'Ya la recibió', 'casa', 'ok'], ['no', 'No la recibió', 'camion', 'wa']]} valor={recibida} poner={setRecibida} />
+            : <label className="fe-prod" style={{ fontWeight: 600 }}>
+              <input type="checkbox" checked={laTiene} onChange={(e) => setRecibida(e.target.checked ? 'si' : null)} />
+              <span className="nom">Ya la recibió</span></label>}
           {laTiene && <div><span className="lbl">La recibió</span>
             <div className="campo"><input type="date" aria-label="La recibió" min={d.comprada ? dia(d.comprada) : undefined} max={dia()} value={recibio} onChange={(e) => setRecibio(e.target.value)} /></div></div>}
           {aviso && <div className="recalc wa" role="alert">{aviso}</div>}
         </>}
-        <div className="cuentas">
+        {sin && <>
+          <div className="cuentas">
+            <div className="r"><span>{VIAS[sin.via]}</span><span>{[sin.seguimiento, sin.situacion].filter(Boolean).join(' · ') || '—'}</span></div>
+            <div className="r"><span>Pagó con</span><b>{formaDeVuelta(d.medio)}</b></div>
+          </div>
+          <div><span className="lbl">Qué vuelve</span><div className="adx">{productos.map((p) => <span key={p.linea_id} className="pill t-in">{p.quedan > 1 ? `${p.nombre} × ${p.quedan}` : p.nombre}</span>)}</div></div>
+          <div className="cuentas">
+            <div className="r"><span>Productos</span><span>{plata(sin.productos)}</span></div>
+            <div className="r"><span>Envío</span><span>{plata(sin.envio)}</span></div>
+            <div className="r"><b>Se devuelve cuando llegue</b><b>{plata(sin.total)}</b></div>
+          </div>
+          <Mensaje titulo="Mensaje para la clienta" texto={mensajeDevolucion('no_recibida', { nombre, marca: d.venta.marca, monto: sin.total, via: sin.via, codigo: sin.seguimiento, retira: sin.retira })} />
+        </>}
+        {(!pide || laTiene || !d.sinRecibir) && <><div className="cuentas">
           {!pide && <div className="r"><span>La recibió</span><span>{d.recibida ? fecha(d.recibida) : '—'}</span></div>}
           {plazo.vence && <div className="r"><span>Se pide hasta</span><span>{fecha(plazo.vence)}</span></div>}
           <div className="r"><span>Pagó con</span><b>{formaDeVuelta(d.medio)}</b></div>
@@ -174,7 +193,7 @@ export function NuevaDevolucion({ marca, ventaId, ventaRef, onCerrar, onHecho }:
               <span className="num">{plata(f.pagado)}{f.lista > f.pagado + 0.5 && <small className="mut" style={{ display: 'block', textDecoration: 'line-through' }}>{plata(f.lista)}</small>}</span>
             </label>))}
         </div>
-        {n && <><SinCosto n={n} /><SeOfrece n={n} cupon={n.cupon.monto} /></>}
+        {n && <><SinCosto n={n} /><SeOfrece n={n} cupon={n.cupon.monto} /></>}</>}
         <div><span className="lbl">Motivo de la clienta</span><div className="campo"><input autoComplete="off" maxLength={500} aria-label="Motivo de la clienta" value={nota} onChange={(e) => setNota(e.target.value)} /></div></div>
       </>}
     </Dialogo>
@@ -354,7 +373,7 @@ export function ReenviarDevolucion({ d, ventaRef, onCerrar, onHecho }: { d: Devo
  */
 export function CompletarDevolucionV({ d, ventaRef, onCerrar, onHecho }: { d: Devolucion; ventaRef: string; onCerrar: () => void; onHecho: Hecho }) {
   const nombre = useContext(ClientaFalla)
-  const [monto, setMonto] = useState(String(montoADevolver(d)))
+  const [monto, setMonto] = useState(String(Math.round(montoADevolver(d))))
   const [forma, setForma] = useState<string | null>(formaDeVuelta(d.medio))
   const [nota, setNota] = useState('')
   const [trabajando, setTrabajando] = useState(false)
@@ -388,7 +407,7 @@ export function TarjetaDevolucion({ d, puede, abrir, onCancelar }: { d: Devoluci
   const ahora = pasos.findIndex((p) => !p.ok)
   const titulo = d.estado === 'cupon' ? 'Devolución · Cupón emitido' : d.estado === 'devuelta' ? `Devolución · ${DEVOLUCIONES[(d.devuelto?.tipo ?? tipoDevolucionDev(d)) as 'completa' | 'parcial']}` : d.estado === 'cancelada' ? 'Devolución cancelada' : d.estado === 'reenviada' ? 'Devolución · Reenviado sin devolver' : 'Devolución'
   const v = vuelveDev(d)
-  const dato = [plata(d.numeros.pagado), d.respuesta === 'plata' ? (v ? (d.via ? VIAS[d.via] : 'Vuelve') : v === false ? 'No vuelve' : null) : null, d.seguimiento, d.nota && `«${d.nota}»`].filter(Boolean).join(' · ')
+  const dato = [d.no_recibida && 'No la recibió', plata(d.numeros.pagado), d.respuesta === 'plata' ? (v ? (d.via ? VIAS[d.via] : 'Vuelve') : v === false ? 'No vuelve' : null) : null, d.seguimiento, d.nota && `«${d.nota}»`].filter(Boolean).join(' · ')
   const dias = diasEsperandoDev(d) as number
   return (
     <section className="seg-c" aria-label="Devolución">

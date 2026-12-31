@@ -3,6 +3,7 @@
  * (`falla-envio.mjs`): cada paso en una transacción con la devolución tomada, un evento inmutable por paso y la `ref` repetida devuelve lo que ya quedó.
  *
  *   crearDevolucion      el Local la carga: la venta, los productos y el motivo. Se calculan las opciones con sus números. Queda «Solicitada».
+ *                        `no_recibida` (Bruno 31-dic): el paquete que salió vuelve entero ⇒ nace «A recibir», por el total con el envío.
  *   propuestaDevolucion  se le envió la propuesta (el cupón para que se quede; Administración cambia el monto).
  *   responderDevolucion  lo que eligió: el CUPÓN (lo crea Resorty, como la falla: ⛔ código a mano) o la plata (vuelve o ⛔, según la regla).
  *   etiquetaDevolucion   el Local emite y paga la etiqueta (o la trae al local). Desde acá cuentan los 20 días.
@@ -19,6 +20,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { enTransaccion } from './cambio-envio.mjs'
+import { hayCambioEnvio } from '../pedido/apartado.mjs'
 import { conjuntoPartido } from './conjuntos.mjs'
 import { fuentePagos } from './pagos-fuente.mjs'
 import { insertarMovimientos } from './registrar.mjs'
@@ -27,7 +29,7 @@ import { faltaRecibir, leerRenglones, peorEstado, unidades } from '../posventa/r
 import { entraRecibido, guardarRecepcion, hayRecepcion, recepcionesDe, vezDe } from '../posventa/recepcion.mjs'
 import {
   CERRADAS, DECISIONES, DONDES, cancelaDevolucion, conPromocional, depositoDe, frenoDevueltaDev, frenoEtiquetaDev, frenoPropuestaDev, frenoRecibirDev, frenoReenviarDev, frenoRespuestaDev, frenoRevisarDev,
-  opcionesDe, pagadoDeLineas, vencidaDev, DIAS_CANCELA,
+  opcionesDe, pagadoDeLineas, totalSinRecibir, vencidaDev, DIAS_CANCELA,
 } from './devolucion-compra.core.mjs'
 
 const q = async (db, sql, p = []) => (await db.query(sql, p)).rows
@@ -45,7 +47,7 @@ export const hayDevolucionCompra = async (db) => (await q(db, `select to_regclas
 
 const SQL_DEV = `select d.id::text, d.marca, d.venta_id::text, d.estado, d.nota, d.medio, d.numeros, d.detalle, d.respuesta, d.vuelve, d.via, d.seguimiento,
     d.etiqueta_costo::float, d.etiqueta_en, d.recibido, d.cupon, d.devuelto, d.ref, d.prueba, d.usuario, d.creado_en, d.actualizado_en,
-    v.numero::int as venta_numero, v.ocurrida_en as venta_cuando, o.numero::text as pedido, cl.nombre as cliente
+    coalesce((d.detalle->>'no_recibida')::boolean, false) as no_recibida, v.numero::int as venta_numero, v.ocurrida_en as venta_cuando, o.numero::text as pedido, cl.nombre as cliente
   from devolucion_compra d join venta v on v.id = d.venta_id
     left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text left join cliente cl on cl.id = v.cliente_id`
 
@@ -92,6 +94,8 @@ async function lineasEnDevolucion(db, ids) {
  * La carga el Local. `e`: `{ ref, marca, venta_id, usuario, nota?, medio?, detalle?: { recibida, vence }, lineas: [{ linea_id, cantidad?, nombre }] }`.
  * El monitor controla antes el plazo de 30 días (la fecha de entrega sale de Tienda Nube) y lo deja en `detalle`. Lo pagado, con el descuento de la
  * compra repartido y SIN el envío; la lista y el promocional, los vigentes cuando se vendió. Un conjunto va entero.
+ * `no_recibida: { via: 'correo' | 'andreani', seguimiento? }`: la clienta ⛔ la recibió. Todos los productos, el envío de IDA como el de vuelta y el
+ * total en `numeros.pagado`. `etiqueta_en` = cuándo se cargó (la tabla lo pide para «A recibir»): desde ahí se cuenta la espera, ⛔ la cancelación.
  */
 export async function crearDevolucion(db, e) {
   const ref = texto(e?.ref, 120), usuario = texto(e?.usuario, 100), marca = texto(e?.marca, 20)
@@ -102,11 +106,13 @@ export async function crearDevolucion(db, e) {
   const pide = Array.isArray(e?.lineas) ? e.lineas : []
   if (!pide.length || pide.length > MAX_LINEAS || !pide.every((l) => UUID.test(String(l?.linea_id ?? '')) && (l.cantidad == null || (Number.isSafeInteger(Number(l.cantidad)) && Number(l.cantidad) > 0)) && texto(l.nombre, 200)))
     return falla('ENTRADA_INVALIDA', 'Falta qué devuelve', 'lineas')
+  const sin = e?.no_recibida ?? null
+  if (sin && !['correo', 'andreani'].includes(sin.via)) return falla('ENTRADA_INVALIDA', 'Falta por dónde vuelve', 'no_recibida')
   if (!(await hayDevolucionCompra(db))) return falla('FALTA_LA_TABLA', 'Todavía no disponible.')
 
   return enTransaccion(db, async () => {
     const [v] = await q(db, `select v.id::text, v.empresa_id, v.marca, v.numero::int, v.tipo, v.estado, v.origen, v.prueba, v.ocurrida_en, v.subtotal::float, v.total::float, v.detalle,
-        o.envio::float, o.envio_costo::float, o.envio_tipo
+        o.envio::float, o.envio_costo::float, o.envio_tipo, o.estado as estado_tn
       from venta v left join tn_orden o on v.origen = 'tn' and v.origen_ref = o.tienda || ':' || o.tn_id::text where v.id = $1 for update of v`, [e.venta_id])
     if (!v || (v.marca !== marca && !(marca === 'zattia' && v.marca === 'stunned'))) return falla('NO_ENCONTRADA', 'Esa venta no existe')
     const [ya] = await q(db, 'select id::text, venta_id::text from devolucion_compra where ref = $1', [ref])
@@ -115,6 +121,10 @@ export async function crearDevolucion(db, e) {
     if (v.origen !== 'tn' || v.tipo !== 'venta') return falla('NO_ES_DE_LA_TIENDA', `La venta ${v.numero} no es de Tienda Nube`)
     const [abierta] = await q(db, `select 1 from devolucion_compra where venta_id = $1 and estado <> all($2) limit 1`, [v.id, CERRADAS])
     if (abierta) return falla('YA_ABIERTA', `La venta ${v.numero} ya tiene una devolución abierta`)
+    if (sin) {
+      if (v.estado_tn !== 'despachado') return falla('NO_SALIO', 'El pedido no está enviado')
+      if ((await hayCambioEnvio(db)) && (await q(db, `select 1 from cambio_envio where venta_id = $1 and estado = 'en_curso' limit 1`, [v.id])).length) return falla('CON_CAMBIO', `La venta ${v.numero} tiene un cambio o un redespacho en curso`)
+    }
 
     const lineas = await q(db, `select l.id::text, l.product_id::text, l.size_id::text, l.sku, l.cantidad, l.precio::float, l.importe::float, l.costo_unitario::float,
         (select p.precio::float from producto_precio p where p.marca = $2 and p.product_id = l.product_id and p.lista = 'online' and p.vigente_desde <= $3
@@ -138,6 +148,11 @@ export async function crearDevolucion(db, e) {
     }
     const partido = conjuntoPartido(v, lineas, new Map(lineas.map((l) => [l.id, filas.filter((f) => f.venta_linea_id === l.id).reduce((s, f) => s + f.cantidad, 0)])))
     if (partido) return falla('CONJUNTO_PARTIDO', `${partido}: el conjunto se devuelve completo`, 'lineas')
+    // El paquete vuelve entero. Sobre lo que le QUEDA a la venta: lo cambiado en la Caja ya ⛔ está ahí.
+    if (sin) {
+      const cambiado = await q(db, `select 1 from venta_linea l join venta c on c.id = l.venta_id where l.linea_origen_id = any($1::uuid[]) and c.estado = 'confirmada' limit 1`, [lineas.map((l) => l.id)])
+      if (cambiado.length || lineas.some((l) => filas.filter((f) => f.venta_linea_id === l.id).reduce((s, f) => s + f.cantidad, 0) !== l.cantidad)) return falla('PAQUETE_PARTIDO', 'El paquete vuelve entero: van todos los productos', 'lineas')
+    }
     // Lo cobrado en la venta, con su comisión real y lo que se quedó Tienda Nube (sql/061), para la ganancia (como la falla).
     const fuente = await fuentePagos(db)
     const [{ hay_plataforma }] = await q(db, `select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = $1 and column_name = 'costo_plataforma') as hay_plataforma`, [fuente])
@@ -145,18 +160,23 @@ export async function crearDevolucion(db, e) {
         coalesce(sum(monto) filter (where comision is null and monto > 0 and medio in ('debito', 'credito', 'mp', 'pagonube')), 0)::float as sin_comision from ${fuente} where venta_id = $1`, [v.id])
     const cobro = { total: r2(c.total), comision: r2(c.comision), plataforma: r2(c.plataforma), sin_comision: r2(c.sin_comision) }
     const local = v.envio_tipo === 'pickup' && !(Number(v.envio) > 0)
-    const numeros = opcionesDe({ marca: v.marca, lineas: filas, envio: Number(v.envio) || 0, envioCosto: Number(v.envio_costo) || 0, local, cobro })
+    const calculado = opcionesDe({ marca: v.marca, lineas: filas, envio: Number(v.envio) || 0, envioCosto: Number(v.envio_costo) || 0, local, cobro })
+    const t = sin ? totalSinRecibir({ total: v.total, cobrado: cobro.total, envio: v.envio }) : null
+    if (t && !(t.total > 0)) return falla('SIN_COBRO', `La venta ${v.numero} no tiene plata para devolver`)
+    const numeros = t ? { ...calculado, pagado: t.total, productos: t.productos, envio: t.envio, vuelve: true, por: 'No la recibió.', ofrece: [], opciones: [] } : calculado
     const id = randomUUID()
-    const detalle = { recibida: texto(e.detalle?.recibida, 40), vence: texto(e.detalle?.vence, 40), envio: Number(v.envio) || 0, envio_costo: Number(v.envio_costo) || 0, local, cobro }
+    const detalle = { recibida: texto(e.detalle?.recibida, 40), vence: texto(e.detalle?.vence, 40), envio: Number(v.envio) || 0, envio_costo: Number(v.envio_costo) || 0, local, cobro, ...(sin ? { no_recibida: true } : {}) }
     await q(db, `insert into devolucion_compra (id, empresa_id, marca, venta_id, nota, medio, numeros, detalle, ref, prueba, usuario)
       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)`,
     [id, v.empresa_id, v.marca, v.id, texto(e.nota, 500), texto(e.medio, 100), JSON.stringify(numeros), JSON.stringify(detalle), ref, v.prueba, usuario])
+    const seguimiento = sin ? texto(sin.seguimiento, 60)?.toUpperCase() ?? null : null
+    if (sin) await q(db, `update devolucion_compra set estado = 'vuelve', respuesta = 'plata', vuelve = true, via = $2, seguimiento = $3, etiqueta_en = now() where id = $1`, [id, sin.via, seguimiento])
     for (const [i, f] of filas.entries()) {
       await q(db, `insert into devolucion_compra_linea (devolucion_id, n, venta_linea_id, product_id, size_id, sku, nombre, cantidad, pagado, lista, costo, sale)
         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [id, i + 1, f.venta_linea_id, f.product_id, f.size_id, f.sku, f.nombre, f.cantidad, f.pagado, f.lista, f.costo, f.sale])
     }
-    await evento(db, { id, prueba: v.prueba }, { que: 'solicitud', detalle: { nota: texto(e.nota, 500) }, ref, usuario })
+    await evento(db, { id, prueba: v.prueba }, { que: 'solicitud', detalle: { nota: texto(e.nota, 500), ...(sin ? { no_recibida: true, via: sin.via, codigo: seguimiento } : {}) }, ref, usuario })
     return { ok: true, ya_existia: false, devolucion: await unaDevolucion(db, id) }
   })
 }
@@ -394,7 +414,7 @@ export const cancelarDevolucion = (db, e) => sobreDevolucion(db, e, async (d, x)
  */
 export async function cancelarVencidas(db, marcas, { ahora = Date.now() } = {}) {
   if (!(await hayDevolucionCompra(db))) return []
-  const filas = await q(db, `select id::text, marca, estado, etiqueta_en, recibido from devolucion_compra where marca = any($1) and estado = 'vuelve' and recibido is null`, [marcas])
+  const filas = await q(db, `select id::text, marca, estado, etiqueta_en, recibido, coalesce((detalle->>'no_recibida')::boolean, false) as no_recibida from devolucion_compra where marca = any($1) and estado = 'vuelve' and recibido is null`, [marcas])
   const hechas = []
   for (const d of filas.filter((x) => vencidaDev(x, ahora))) {
     const r = await cancelarDevolucion(db, { id: d.id, marca: d.marca, usuario: 'Areben Gestión', ref: `vencida:${d.id}`, sola: true,

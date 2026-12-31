@@ -19,7 +19,7 @@ import { SALE_DE } from '../lib/erp/redespacho.core.js'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mal = (error, status = 400, codigo) => ({ status, error, ...(codigo ? { codigo } : {}) })
 const delMotor = (r) => mal(`${String(r.error.mensaje).replace(/\.$/, '')}.`, r.error.codigo === 'NO_ENCONTRADA' ? 404 : 409, r.error.codigo)
-const SITUACION = { volvio: 'Vuelve al remitente', retiro: 'Espera en sucursal', trabado: 'Trabado en el Correo', 'en-camino': 'En camino' }
+export const SITUACION = { volvio: 'Vuelve al remitente', retiro: 'Espera en sucursal', trabado: 'Trabado en el Correo', 'en-camino': 'En camino' }
 
 /** Por qué esta venta ⛔ se redespacha, o null. */
 export function frenoRedespacho(v, f) {
