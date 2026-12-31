@@ -14,6 +14,7 @@
 // 2. 🔴 **El que ve Arebot lo dice `veArebot`**, la misma función que usa la pantalla.
 // 3. ⛔ Recibe instrucciones del navegador: sólo la pregunta. El pedido se arma acá, con los manuales de la base.
 // 4. El autor sale de la sesión, ⛔ del body.
+// 🔑 `api/_julia-telegram.js` usa las mismas funciones: la JulIA de Telegram y la del monitor son una (Bruno, 31-dic).
 // 5. ⛔ Sin SDK, como `_tn-desc-ia.js`: es un `fetch`. Es el ÚNICO archivo que sabe con qué IA se habla.
 import { createClient } from '@supabase/supabase-js';
 import { exigirUsuario } from './_auth.js';
@@ -30,17 +31,17 @@ const NO_SE_PUDO = 'No se pudo: volvé a intentar.';
 const TODAVIA_NO = 'Todavía no disponible.';
 
 /** Un error que ya sabe qué se le dice a la persona. `detalle`: sólo para un admin y el registro. */
-class Aviso extends Error {
+export class Aviso extends Error {
   constructor(status, mensaje, detalle = '') { super(mensaje); this.status = status; this.detalle = detalle; }
 }
 
-const cfgMaestra = () => ({
+export const cfgMaestra = () => ({
   url: process.env.SUPABASE_URL || 'https://srqzzffmiiescffabtlc.supabase.co',
   key: process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY,
 });
 
 /** El resultado de una consulta, o el error dicho. Sin la tabla (falta el SQL) ⇒ «Todavía no disponible.» */
-function datos({ data, error }) {
+export function datos({ data, error }) {
   if (!error) return data;
   const m = String(error.message || '');
   if (/bot_preguntas|bot_gasto_desde/.test(m) && /does not exist|schema cache|could not find/i.test(m)) throw new Aviso(503, TODAVIA_NO, 'Falta correr sql/migrate-bot-preguntas.sql en la base de BDI.');
@@ -68,7 +69,7 @@ async function llamar(cuerpo, clave) {
   return { j, uso: costoDe(j.usage) };
 }
 
-async function preguntar(sb, b, yo) {
+export async function preguntar(sb, b, yo) {
   let p;
   try { p = preguntaValida(b); } catch (e) { throw new Aviso(400, e.message); }
   const clave = process.env.ANTHROPIC_API_KEY;
@@ -102,7 +103,7 @@ async function preguntar(sb, b, yo) {
   return { id, estado: r.estado, respuesta: r.respuesta, guias: r.guias, revisada: r.revisadas.length > 0 };
 }
 
-async function valorar(sb, b, yo) {
+export async function valorar(sb, b, yo) {
   const fila = datos(await sb.from('bot_preguntas').select('id, autor, revision').eq('id', b.id).maybeSingle());
   if (!fila || fila.autor !== yo) throw new Aviso(404, 'Esa pregunta no existe.');
   if (typeof b.sirvio !== 'boolean') throw new Aviso(400, 'Falta si fue útil.');
@@ -116,7 +117,7 @@ async function valorar(sb, b, yo) {
 const pendientes = async (sb) => datos(await sb.from('bot_preguntas').select('id, creado_en, autor, seccion, pregunta, respuesta, falta, util, detalle, revisadas').eq('revision', 'pendiente').order('creado_en', { ascending: false }).limit(500)) || [];
 
 /** Cierra la elegida y las que preguntan lo mismo. Con `correcta`, esa respuesta es la que usa después. */
-async function cerrar(sb, b, yo, correcta) {
+export async function cerrar(sb, b, yo, correcta) {
   const todas = await pendientes(sb), fila = todas.find((f) => f.id === b.id);
   if (!fila) throw new Aviso(409, 'Esa pregunta ya se revisó.');
   const mismas = todas.filter((f) => f.id === fila.id || claveDePregunta(f.pregunta) === claveDePregunta(fila.pregunta));

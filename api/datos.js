@@ -38,6 +38,7 @@ import cajaAtar from './_caja-atar.js';
 import relojDevolucion from './_erp-devolucion.js';
 import relojMayorista from './_erp-mayorista-vencer.js';
 import mpAviso from './_mp-aviso.js';
+import juliaTelegram from './_julia-telegram.js';
 import syncTn from './_sync-tn.js';
 import metaRentabilidad from './_meta-rentabilidad.js';
 import envios from './_envios.js';
@@ -295,6 +296,9 @@ const RECURSOS = {
   // búsqueda. 🔴 Sin sesión: lo llama MP, con la firma de la clave de cada cuenta. ⚠️ Cada cuenta de MP tiene cargada
   // `/api/datos?recurso=mp-aviso&cuenta=<id>`: cambiarle el nombre apaga los avisos sin que falle nada acá.
   'mp-aviso': mpAviso,
+  // JulIA en Telegram. 🔴 Sin sesión: lo llama Telegram, con el secreto de la cabecera, y el cron con CRON_SECRET. ⚠️ Telegram tiene
+  // cargada `/api/datos?recurso=julia-telegram`: cambiarle el nombre la deja muda sin que falle nada acá.
+  'julia-telegram': juliaTelegram,
   // El MCP: Claude lee y carga con la CLAVE de cada persona. 🔴 Sin sesión del monitor: la clave es la puerta (`_mcp.js`).
   // Lo llaman por `/api/mcp` (reescritura de `vercel.json`): cambiarle el nombre desconecta a todos.
   mcp,
