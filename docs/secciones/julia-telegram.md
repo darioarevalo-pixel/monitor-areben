@@ -7,7 +7,7 @@ colaborativo, no tenemos automatizaciones»). ⛔ Es una sección del monitor: �
 ## Dónde vive
 
 `api/_julia-telegram.js` por `datos.js?recurso=julia-telegram` (Telegram y el cron de `vercel.json`) · `lib/julia-telegram/core.core.js` (la regla,
-pura) · tablas `julia_*` en la base de BDI (`sql/migrate-julia-telegram.sql`) · `scripts/julia-telegram.mjs` (conectar, estado, desconectar) ·
+pura) · tablas `julia_*` en la base de BDI (`sql/migrate-julia-telegram.sql` y `migrate-julia-sistemas.sql`) · `scripts/julia-telegram.mjs` (conectar, estado, desconectar) ·
 tests `julia-telegram-core` y `julia-telegram-handler`. 🔑 **La IA, el tope de US$ 10 y lo que aprende son los de `api/_preguntas.js`**: es una sola
 JulIA ⇒ leer también `arebot.md`. Maqueta: https://claude.ai/artifact/PmftXc26gn3rArtXbQYP88
 
@@ -18,6 +18,9 @@ JulIA ⇒ leer también `arebot.md`. Maqueta: https://claude.ai/artifact/PmftXc2
 - **Lo que contesta Lorena espera su OK** para que JulIA lo aprenda («inicialmente, luego vamos viendo»).
 - Horario hábil de 9 a 19 h. Lunes a sábado es supuesto de la sesión.
 - ⛔ «Tomar / la tomó». Las palabras salen de JulIA, la Agenda y `AREBEN-COMUN.md`.
+- **Un tema por LUGAR, ⛔ por asunto** (1-ene-2027: en el local hay una persona por turno): Local Zattia, Local BDI y Depósito, responde Lorena; Marketing y
+  Producción, Bruno. Los dos turnos comparten tema. Empieza Local Zattia, una semana.
+- **En Sistemas responde el responsable de cada sistema** (Ger, Bruno o Darío): quien pregunta elige cuál con un botón; la lista se carga con `/sistemas`.
 - Sistemas: lo del monitor va a «Reportar un problema»; Ingresos y Logística (Ger), a Tablero. ⛔ Hecho todavía: hoy queda como pregunta.
 
 ## Reglas que el código no dice

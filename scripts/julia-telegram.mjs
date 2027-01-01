@@ -26,7 +26,7 @@ if (verbo === 'conectar') {
   const yo = await tg('getMe')
   if (!yo.can_read_all_group_messages) console.warn('⚠️ El modo privacidad está activo: en el grupo lee todo sólo si es administradora.')
   await tg('setWebhook', { url: `${base}/api/datos?recurso=julia-telegram`, secret_token: secreto, allowed_updates: ['message', 'callback_query'], max_connections: 10 })
-  await tg('setMyCommands', { commands: [{ command: 'pendientes', description: 'Preguntas pendientes' }], scope: { type: 'all_private_chats' } })
+  await tg('setMyCommands', { commands: [{ command: 'pendientes', description: 'Preguntas pendientes' }, { command: 'sistemas', description: 'Responsable de cada sistema' }], scope: { type: 'all_private_chats' } })
   console.log(`Conectada: @${yo.username}`)
   console.log(`Primer alta: https://t.me/${yo.username}?start=${createHmac('sha256', secreto).update('julia-alta').digest('hex').slice(0, 32)}`)
 } else if (verbo === 'estado') {
