@@ -17,7 +17,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Aviso, cerrar, cfgMaestra, preguntar, valorar } from './_preguntas.js';
 import { MAX_CORRECTA, preguntaValida } from '../lib/preguntas/core.core.js';
 import {
-  TEMAS, avisoPrivado, avisoQueToca, contestacion, enlaceA, esPregunta, esc, leerDato, leerPedido, nombreTema, paraRevisar, pedirTexto, pendientes,
+  SISTEMAS, TEMAS, avisoPrivado, avisoQueToca, contestacion, enlaceA, esPregunta, esc, faltaSistema, leerDato, leerPedido, nombreTema, paraRevisar, pedirTexto, pendientes,
   puedeCerrar, puedeResponder, recortar, tarjeta, teclado,
 } from '../lib/julia-telegram/core.core.js';
 
@@ -60,8 +60,9 @@ async function contexto() {
   const cfg = cfgMaestra();
   if (!cfg.url || !cfg.key) throw new Error('faltan credenciales de Supabase');
   const sb = createClient(cfg.url, cfg.key);
-  const [personas, temas] = await Promise.all([sb.from('julia_personas').select('*').then(leer), sb.from('julia_temas').select('*').then(leer)]);
-  const ctx = { sb, personas: personas || [], temas: temas || [] };
+  const [personas, temas, sistemas] = await Promise.all(['julia_personas', 'julia_temas', 'julia_sistemas'].map((t) => sb.from(t).select('*').then(leer)));
+  // Un tema que ya ⛔ existe en el código (los del 31-dic eran por asunto) ⛔ atiende: se vuelve a cargar con /tema.
+  const ctx = { sb, personas: personas || [], temas: (temas || []).filter((t) => Object.hasOwn(TEMAS, t.tema)), sistemas: sistemas || [] };
   ctx.persona = (id) => ctx.personas.find((p) => Number(p.telegram_id) === Number(id)) || null;
   ctx.nombre = (id) => ctx.persona(id)?.nombre || '—';
   ctx.revisa = ctx.personas.find((p) => p.revisa && p.activo) || null;
@@ -92,7 +93,8 @@ async function abrirPregunta(c, { tema, autor, texto, mensaje, motivo = null, bo
   const m = await mandar(enHilo(p.chat_id, Number(p.hilo_id)), tarjeta(p, c.nombre, c.revisa?.telegram_id ?? null), responderA(mensaje));
   p.tarjeta_id = m.message_id;
   leer(await c.sb.from('julia_preguntas').update({ tarjeta_id: m.message_id }).eq('numero', p.numero));
-  if (Number(p.responsable) !== Number(autor.telegram_id)) await avisar(c, p.responsable, 'Nueva pregunta', p);
+  // En Sistemas se avisa cuando se sabe de cuál es; si nadie lo dice, a las 4 horas le llega al responsable del tema.
+  if (!faltaSistema(p) && Number(p.responsable) !== Number(autor.telegram_id)) await avisar(c, p.responsable, 'Nueva pregunta', p);
   return p;
 }
 
@@ -140,6 +142,7 @@ async function enPrivado(c, m, yo) {
     const abiertas = leer(await c.sb.from('julia_preguntas').select('*').eq('estado', 'sin_respuesta')) || [];
     return mandar(chat, pendientes(abiertas, yo, c.nombre));
   }
+  if (/^\/sistemas\b/.test(texto) && yo.revisa) return mandar(chat, listaSistemas(c));
   if (!texto || texto.startsWith('/')) return null;
   await tg('sendChatAction', { ...chat, action: 'typing' }).catch(anotar);
   const r = await consultar(c, texto, null, yo);
@@ -147,6 +150,11 @@ async function enPrivado(c, m, yo) {
   if (!r) return mandar(chat, { text: 'No se pudo: volvé a intentar.' }, responderA(m.message_id));
   return mandar(chat, elegirTema(c, r.id), responderA(m.message_id));
 }
+/** Quién responde por cada sistema; sin cargar, el responsable del tema. */
+const listaSistemas = (c) => {
+  const de = (k) => c.sistemas.find((s) => s.sistema === k)?.responsable;
+  return { text: `<b>Sistemas</b> · Responsable\n\n${Object.entries(SISTEMAS).map(([k, n]) => `${esc(n)}: ${de(k) ? esc(c.nombre(de(k))) : '—'}`).join('\n')}`, reply_markup: teclado(Object.entries(SISTEMAS).map(([k, n]) => [n, `z:${k}`])) };
+};
 const elegirTema = (c, id) => ({ text: `${NO_ESTA} ¿A qué tema va?`, reply_markup: teclado(c.temas.filter((t) => !TEMAS[t.tema]?.mudo).map((t) => [nombreTema(t.tema), `t:${t.tema}:${id}`])) });
 
 /** Lo que alguien escribió contestando a «Responder» o «Editar respuesta». */
@@ -232,6 +240,18 @@ async function boton(c, cb) {
     await tg('editMessageText', { chat_id: chat, message_id: msg.message_id, ...HTML, text: `<b>${nombreTema(x)}</b> · Responsable: ${esc(c.nombre(y))}` });
     return cartel(cb);
   }
+  if (d.accion === 'z') {
+    if (!yo.revisa || !Object.hasOwn(SISTEMAS, x)) return cartel(cb, SIN_ACCESO);
+    const editar = (m) => tg('editMessageText', { chat_id: chat, message_id: msg.message_id, ...HTML, ...m });
+    if (!y) await editar({ text: `<b>${esc(SISTEMAS[x])}</b> · Responsable`, reply_markup: teclado(c.personas.filter((p) => p.activo).map((p) => [p.nombre, `z:${x}:${p.telegram_id}`])) });
+    else {
+      if (!c.persona(y)?.activo) return cartel(cb, SIN_ACCESO);
+      leer(await c.sb.from('julia_sistemas').upsert({ sistema: x, responsable: Number(y) }));
+      c.sistemas = [...c.sistemas.filter((s) => s.sistema !== x), { sistema: x, responsable: Number(y) }];
+      await editar(listaSistemas(c));
+    }
+    return cartel(cb);
+  }
   if (d.accion === 'u' || d.accion === 't') {
     if (!UUID.test(y || '')) return cartel(cb);
     const fila = leer(await c.sb.from('bot_preguntas').select('id, autor, pregunta').eq('id', y).maybeSingle());
@@ -255,7 +275,7 @@ async function boton(c, cb) {
     return abrirPregunta(c, { tema, autor: yo, texto: fila.pregunta, mensaje: msg.reply_to_message?.message_id ?? null, motivo: 'Respuesta incorrecta.', bot: y });
   }
 
-  const p = await unaPregunta(c, d.accion === 'k' ? y : x);
+  const p = await unaPregunta(c, d.accion === 'k' || d.accion === 'y' ? y : x);
   if (!p) return cartel(cb);
   if (d.accion === 'k') {
     if (!yo.revisa) return cartel(cb, SIN_ACCESO);
@@ -277,6 +297,13 @@ async function boton(c, cb) {
     return cartel(cb);
   }
   let q = null;
+  if (d.accion === 'y') {
+    if (!faltaSistema(p) || !Object.hasOwn(SISTEMAS, x)) return cartel(cb, 'Ya cambió.');
+    // Al que pregunta ⛔ se le asigna la suya: queda en el responsable del tema.
+    const suyo = c.sistemas.find((s) => s.sistema === x)?.responsable;
+    const responsable = suyo && Number(suyo) !== Number(p.autor) && c.persona(suyo)?.activo ? suyo : p.responsable;
+    q = await cambiar(c, p, 'sin_respuesta', { sistema: x, responsable });
+  }
   if (d.accion === 'a' && c.revisa) q = await cambiar(c, p, 'sin_respuesta', { responsable: c.revisa.telegram_id, espera_desde: ahora, avisos: 0 });
   if (d.accion === 'g') q = await cambiar(c, p, 'sin_respuesta', { urgente: true });
   if (d.accion === 's') q = await cambiar(c, p, 'respondida', { estado: 'resuelta' });
@@ -284,7 +311,7 @@ async function boton(c, cb) {
   if (!q) return cartel(cb, 'Ya cambió.');
   await pintar(c, q);
   await cartel(cb);
-  if (d.accion === 'a') await avisar(c, q.responsable, 'Nueva pregunta', q);
+  if (d.accion === 'a' || (d.accion === 'y' && Number(q.responsable) !== Number(q.autor))) await avisar(c, q.responsable, 'Nueva pregunta', q);
   if (d.accion === 'g') for (const id of new Set([Number(q.responsable), Number(c.revisa?.telegram_id ?? q.responsable)])) if (id !== Number(yo.telegram_id)) await avisar(c, id, 'Urgente', q);
   return null;
 }

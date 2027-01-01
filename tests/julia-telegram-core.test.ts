@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { avisoQueToca, contestacion, enlaceA, esPregunta, horasHabiles, leerDato, leerPedido, pedirTexto, recortar, tarjeta, teclado } from '../lib/julia-telegram/core.core.js'
 
-const P = { numero: 127, tema: 'posventa', autor: 1, texto: 'Falta <uno>', responsable: 2, estado: 'sin_respuesta', urgente: false, motivo: null, respuesta: null, avisos: 0, espera_desde: '2026-12-31T12:00:00Z' }
+const P = { numero: 127, tema: 'local-zattia', autor: 1, texto: 'Falta <uno>', responsable: 2, estado: 'sin_respuesta', urgente: false, motivo: null, respuesta: null, avisos: 0, espera_desde: '2026-12-31T12:00:00Z' }
 const nombre = (id: number) => ({ 1: 'Local', 2: 'Lorena', 3: 'Bruno' })[id] ?? '—'
 /** Hora de Argentina. */
 const ar = (t: string) => `${t}:00-03:00`
@@ -39,7 +39,7 @@ describe('los mensajes', () => {
   })
   it('ningún dato de botón pasa los 64 bytes de Telegram', () => {
     const id = '00000000-0000-4000-8000-000000000001'
-    for (const d of [`t:produccion:${id}`, `u:0:${id}`, 'c:novedades:9007199254740991']) { expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64); expect(leerDato(d)).not.toBeNull() }
+    for (const d of [`t:local-zattia:${id}`, 'y:produccion:9007199254740991', `u:0:${id}`, 'c:novedades:9007199254740991']) { expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64); expect(leerDato(d)).not.toBeNull() }
     expect(teclado([['a', '1'], ['b', '2'], ['c', '3']]).inline_keyboard.map((f) => f.length)).toEqual([2, 1])
   })
   it('lo que pide escribir se reconoce al volver, y un texto parecido de la pregunta ⛔ lo confunde', () => {
