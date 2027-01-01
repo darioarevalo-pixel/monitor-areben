@@ -43,6 +43,7 @@ async function tg(metodo, cuerpo) {
   return j.result;
 }
 const HTML = { parse_mode: 'HTML', link_preview_options: { is_disabled: true } };
+const NO_FUE = 'La foto no se pudo enviar.';
 const responderA = (id) => (id ? { reply_parameters: { message_id: id, allow_sending_without_reply: true } } : {});
 /** El tema General ⛔ lleva `message_thread_id`: mandarlo en 0 rechaza el mensaje. */
 const enHilo = (chat, hilo) => ({ chat_id: chat, ...(hilo ? { message_thread_id: hilo } : {}) });
@@ -97,7 +98,12 @@ async function avisar(c, id, titulo, p) {
 }
 
 /** Deja la pregunta con su responsable. Al que pregunta ⛔ se le asigna la suya: va al que revisa. */
-async function abrirPregunta(c, { tema, autor, texto, mensaje, motivo = null, bot = null, privado = null }) {
+/** ¿Trae una foto, un video, un audio o un archivo? */
+const trae = (m) => !!m && ['photo', 'video', 'document', 'voice', 'audio', 'video_note'].some((k) => m[k]);
+/** La foto viaja con su pregunta: del lugar a Areben Trabajo, y la de la respuesta al revés. Dice si llegó. */
+const copiar = (m, donde, numero, a) => tg('copyMessage', { ...donde, from_chat_id: m.chat.id, message_id: m.message_id, caption: `Pregunta ${numero}`, ...responderA(a) }).then(() => true, (e) => { anotar(e); return false; });
+
+async function abrirPregunta(c, { tema, autor, texto, mensaje, motivo = null, bot = null, privado = null, origen = null }) {
   const elegido = tema.responsable && Number(tema.responsable) !== Number(autor.telegram_id) && c.persona(tema.responsable)?.activo ? tema.responsable : c.revisa?.telegram_id;
   if (!elegido) throw new Error('no hay quién revise: falta el primer alta');
   const lugar = privado ? { chat_id: privado, hilo_id: 0 } : { chat_id: tema.chat_id, hilo_id: tema.hilo_id };
@@ -115,6 +121,7 @@ async function abrirPregunta(c, { tema, autor, texto, mensaje, motivo = null, bo
   }
   const m = await mandar(enHilo(p.chat_id, Number(p.hilo_id)), vistaDe(c, p, p.central_id ? 'lugar' : 'unica'), responderA(mensaje));
   p.tarjeta_id = m.message_id;
+  if (p.central_id && trae(origen) && !await copiar(origen, enHilo(p.central_chat, Number(p.central_hilo)), p.numero, p.central_id)) await mandar(enHilo(p.chat_id, Number(p.hilo_id)), { text: NO_FUE }, responderA(mensaje)).catch(anotar);
   leer(await c.sb.from('julia_preguntas').update({ tarjeta_id: m.message_id }).eq('numero', p.numero));
   // En Sistemas se avisa cuando se sabe de cuál es; si nadie lo dice, a las 4 horas le llega al responsable del tema.
   if (!faltaSistema(p) && Number(p.responsable) !== Number(autor.telegram_id) && !(p.central_id && await estaEn(p.central_chat, p.responsable))) await avisar(c, p.responsable, 'Nueva pregunta', p);
@@ -157,7 +164,7 @@ async function desconocido(c, de, lugar = null) {
 }
 
 async function enPrivado(c, m, yo) {
-  const texto = String(m.text || '').trim(), chat = { chat_id: m.chat.id };
+  const texto = String(m.text || m.caption || '').trim(), chat = { chat_id: m.chat.id };
   const alta = /^\/start\s+([0-9a-f]{32})$/.exec(texto);
   if (alta && !c.revisa && igual(alta[1], codigoDeAlta(process.env.TELEGRAM_SECRETO))) {
     leer(await c.sb.from('julia_personas').upsert({ telegram_id: m.from.id, nombre: recortar(m.from.first_name || 'Bruno', 80), activo: true, revisa: true }));
@@ -166,7 +173,7 @@ async function enPrivado(c, m, yo) {
   if (!yo?.activo) { await desconocido(c, m.from); return mandar(chat, { text: SIN_ACCESO }); }
 
   const pedido = m.reply_to_message?.from?.is_bot ? leerPedido(m.reply_to_message.text) : null;
-  if (pedido && texto) return escribio(c, pedido, texto, yo, chat);
+  if (pedido && (texto || trae(m))) return escribio(c, pedido, texto, yo, chat, m);
   if (/^\/(start|pendientes)\b/.test(texto)) {
     const abiertas = leer(await c.sb.from('julia_preguntas').select('*').eq('estado', 'sin_respuesta')) || [];
     return mandar(chat, pendientes(abiertas, yo, c.nombre));
@@ -187,9 +194,10 @@ const listaSistemas = (c) => {
 const elegirTema = (c, id) => ({ text: `${NO_ESTA} ¿A qué tema va?`, reply_markup: teclado(c.temas.filter((t) => !TEMAS[t.tema]?.mudo).map((t) => [nombreTema(t.tema), `t:${t.tema}:${id}`])) });
 
 /** Lo que alguien escribió contestando a «Responder» o «Editar respuesta». */
-async function escribio(c, pedido, texto, yo, donde) {
+async function escribio(c, pedido, texto, yo, donde, m) {
   const p = await unaPregunta(c, pedido.numero);
   if (!p) return null;
+  if (!texto) return mandar(donde, { text: 'Falta el texto: escribilo en el mismo mensaje.' }, responderA(m.message_id));
   // Escrita en el mismo lugar donde se preguntó, ya se ve: ⛔ se repite.
   const publicar = !esAhi(p, donde.chat_id, donde.message_thread_id ?? 0);
   if (pedido.que === 'editar') {
@@ -200,6 +208,7 @@ async function escribio(c, pedido, texto, yo, donde) {
   const q = await guardarRespuesta(c, p, yo, texto, publicar);
   if (!q) return mandar(donde, { text: `La pregunta ${p.numero} ya está respondida.` });
   if (q.fallo) return mandar(donde, { text: 'No se pudo enviar: volvé a intentar.' });
+  if (publicar && trae(m) && !await copiar(m, enHilo(p.chat_id, Number(p.hilo_id)), p.numero, p.mensaje_id)) return mandar(donde, { text: `El texto se envió. ${NO_FUE}` });
   return publicar ? mandar(donde, { text: `Respuesta enviada a ${esc(lugarDe(c, p))}.` }) : null;
 }
 
@@ -220,9 +229,9 @@ async function seMudo(c, de, a) {
 async function enCentral(c, m, yo, hilo, texto) {
   if (!yo?.activo) return desconocido(c, m.from, 'Areben Trabajo');
   const a = m.reply_to_message && !m.reply_to_message.forum_topic_created ? m.reply_to_message : null;
-  if (!a?.from?.is_bot || !texto || texto.startsWith('/')) return null;
+  if (!a?.from?.is_bot || !(texto || trae(m)) || texto.startsWith('/')) return null;
   const pedido = leerPedido(a.text);
-  if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo));
+  if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo), m);
   const p = leer(await c.sb.from('julia_preguntas').select('*').eq('central_chat', m.chat.id).eq('central_id', a.message_id).maybeSingle());
   return p?.estado === 'sin_respuesta' ? mandar(enHilo(m.chat.id, hilo), { text: `No se envió. Para que le llegue a ${esc(lugarDe(c, p))}, tocá «Responder» en la pregunta.` }, responderA(m.message_id)) : null;
 }
@@ -240,26 +249,33 @@ async function enGrupo(c, m, yo) {
   if (!tema && c.central.some((t) => esAhi(t, m.chat.id, hilo))) return enCentral(c, m, yo, hilo, texto);
   if (!tema || TEMAS[tema.tema]?.mudo) return null;
   if (!yo?.activo) return desconocido(c, m.from, nombreTema(tema.tema));
-  if (!texto || texto.startsWith('/')) return null;
+  if (!(texto || trae(m)) || texto.startsWith('/')) return null;
 
   // 🔑 En un grupo con temas TODO mensaje «contesta» al que creó el tema: ésa ⛔ es una respuesta a alguien.
   const a = m.reply_to_message && !m.reply_to_message.forum_topic_created ? m.reply_to_message : null;
   if (a) {
     const pedido = a.from?.is_bot ? leerPedido(a.text) : null;
-    if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo));
+    if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo), m);
     // Contestarle a la persona, o a la tarjeta, como en cualquier chat: si es el responsable, vale como respuesta.
     const abiertas = leer(await c.sb.from('julia_preguntas').select('*').eq('chat_id', m.chat.id).eq('estado', 'sin_respuesta')) || [];
     const p = abiertas.find((x) => [Number(x.mensaje_id), Number(x.tarjeta_id)].includes(a.message_id));
-    if (p && puedeResponder(p, yo) && Number(p.autor) !== Number(yo.telegram_id)) return guardarRespuesta(c, p, yo, texto, false);
+    if (p && texto && puedeResponder(p, yo) && Number(p.autor) !== Number(yo.telegram_id)) return guardarRespuesta(c, p, yo, texto, false);
+    // Lo que agrega el lugar contestando su pregunta (una foto, un dato) también les llega a los responsables.
+    if (p?.central_id && (a.from?.is_bot || Number(p.autor) === Number(yo.telegram_id))) {
+      const alla = enHilo(p.central_chat, Number(p.central_hilo));
+      const fue = (!texto || await mandar(alla, { text: `<b>${esc(yo.nombre)}</b> · Pregunta ${p.numero}\n${esc(recortar(texto, 3500))}` }, responderA(p.central_id)).then(() => true, (e) => { anotar(e); return false; }))
+        && (!trae(m) || await copiar(m, alla, p.numero, p.central_id));
+      return mandar(enHilo(m.chat.id, hilo), { text: fue ? `Agregado a la pregunta ${p.numero}.` : 'No se pudo enviar: volvé a intentar.' }, responderA(m.message_id));
+    }
     if (!a.from?.is_bot) return null; // Charla entre dos personas.
   }
   if (!esPregunta(texto)) return null;
-  if (!TEMAS[tema.tema]?.ia) return abrirPregunta(c, { tema, autor: yo, texto, mensaje: m.message_id });
+  if (!TEMAS[tema.tema]?.ia) return abrirPregunta(c, { tema, autor: yo, texto, mensaje: m.message_id, origen: m });
 
   await tg('sendChatAction', { ...enHilo(m.chat.id, hilo), action: 'typing' }).catch(anotar);
   const r = await consultar(c, texto, nombreTema(tema.tema), yo);
   if (r?.estado === 'contestada') return mandar(enHilo(m.chat.id, hilo), contestacion(r), responderA(m.message_id));
-  return abrirPregunta(c, { tema, autor: yo, texto, mensaje: m.message_id, motivo: r ? NO_ESTA : null, bot: r?.id ?? null });
+  return abrirPregunta(c, { tema, autor: yo, texto, mensaje: m.message_id, origen: m, motivo: r ? NO_ESTA : null, bot: r?.id ?? null });
 }
 
 async function boton(c, cb) {
@@ -323,7 +339,7 @@ async function boton(c, cb) {
       if (!tema || yaAbierta.length) return cartel(cb);
       // Con Areben Trabajo, la respuesta le vuelve a su privado: puede ⛔ estar en el grupo de ese lugar.
       if (c.central.some((k) => k.tema === x)) {
-        await abrirPregunta(c, { tema, autor: yo, texto: fila.pregunta, mensaje: msg.reply_to_message?.message_id ?? null, motivo: NO_ESTA, bot: y, privado: chat });
+        await abrirPregunta(c, { tema, autor: yo, texto: fila.pregunta, mensaje: msg.reply_to_message?.message_id ?? null, motivo: NO_ESTA, bot: y, privado: chat, origen: msg.reply_to_message ? { ...msg.reply_to_message, chat: { id: chat } } : null });
         await cerrarBotones(msg, `Pregunta enviada a ${nombreTema(x)}.`);
         return cartel(cb);
       }

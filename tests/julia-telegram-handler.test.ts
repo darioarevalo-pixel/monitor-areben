@@ -293,6 +293,23 @@ describe('un grupo por lugar y Areben Trabajo', () => {
     expect(P()[0]).toMatchObject({ chat_id: LOCAL, hilo_id: 0, central_chat: GRUPO }); expect(a(LUGAR)).toEqual([])
     await enTema(BRUNO, 'Sí.', ZATTIA, delBot(`Responder · Pregunta ${P()[0].numero}\nx`)); expect(a(LOCAL).at(-1)!.text).toContain('Sí.'); expect(a(LUGAR)).toEqual([])
   })
+  const FOTO = { photo: [{ file_id: 'f' }] }, copias = (chat: number) => enviados.filter((e) => e.metodo === 'copyMessage' && e.chat_id === chat)
+  it('la foto de la pregunta llega a Areben Trabajo, y la de la respuesta al lugar', async () => {
+    const m = await enLugar(LOCAL, '', { ...FOTO, caption: '¿Esto es una falla?' }); expect(copias(GRUPO)).toEqual([expect.objectContaining({ from_chat_id: LUGAR, message_id: expect.any(Number), message_thread_id: ZATTIA, reply_parameters: expect.objectContaining({ message_id: P()[0].central_id }) })])
+    const r = (mas: Fila) => llega({ message: { message_id: ++mid, from: de(BRUNO), chat: { id: GRUPO, type: 'supergroup' }, is_topic_message: true, message_thread_id: ZATTIA, ...FOTO, reply_to_message: delBot(`Responder · Pregunta ${P()[0].numero}\nx`), ...mas } })
+    await r({}); expect(P()[0].estado).toBe('sin_respuesta'); expect(a(GRUPO).at(-1)!.text).toContain('Falta el texto')
+    await r({ caption: 'Sí, mirá.' }); expect(P()[0].respuesta).toBe('Sí, mirá.'); expect(copias(LUGAR)[0]).toMatchObject({ from_chat_id: GRUPO, reply_parameters: { message_id: m } })
+  })
+  it('lo que agrega el lugar contestando su pregunta también les llega; ⛔ abre otra', async () => {
+    const m = await enLugar(LOCAL, '¿Y si falta uno?'), suya = { message_id: m, from: de(LOCAL), text: 'x' }
+    await enLugar(LOCAL, '', { ...FOTO, reply_to_message: suya }); expect(copias(GRUPO)).toHaveLength(1); expect(a(LUGAR).at(-1)!.text).toBe(`Agregado a la pregunta ${P()[0].numero}.`)
+    await enLugar(LOCAL, 'Es el negro', { reply_to_message: { ...delBot('x'), message_id: P()[0].tarjeta_id } }); expect(a(GRUPO).at(-1)!.text).toContain('Es el negro'); expect(P()).toHaveLength(1)
+  })
+  it('🔴 si la foto ⛔ llegó, se avisa en el lugar', async () => {
+    rechaza = (x) => (x === 'copyMessage' ? 'Forbidden' : null); await enLugar(LOCAL, '', { ...FOTO, caption: '¿Esto es una falla?' })
+    expect(P()).toHaveLength(1); expect(a(LUGAR).at(-1)!.text).toBe('La foto no se pudo enviar.')
+  })
+  it('una foto suelta, sin texto, ⛔ gasta ni se registra', async () => { await enLugar(LOCAL, '', FOTO); expect(ia).not.toHaveBeenCalled(); expect(P()).toEqual([]) })
   it('/tema en el grupo de un lugar: se pregunta ahí, se recibe donde estaba, y ⛔ se nombra al responsable', async () => {
     t.julia_temas = [{ tema: 'local-zattia', chat_id: GRUPO, hilo_id: ZATTIA, responsable: DARIO }]
     await enLugar(BRUNO, '/tema@areben_julia_bot'); await aLugar(BRUNO, 'c:local-zattia')
