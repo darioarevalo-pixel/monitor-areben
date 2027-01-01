@@ -2,6 +2,7 @@
 // con responsable, estado y aviso si nadie contesta.
 //
 //   POST ?recurso=julia-telegram                 ← lo llama Telegram por cada mensaje y cada botón
+//   Cada lugar pregunta en su grupo y «Areben Trabajo», el de los responsables, recibe lo que ⛔ sabe; la respuesta vuelve al lugar (1-ene-2027).
 //   GET  ?recurso=julia-telegram&tarea=avisos    ← el cron, cada 15 min: 4 horas hábiles al responsable, 8 al que revisa
 //
 // ⛔ Archivo `_`: NO es una ruta, entra por `api/datos.js`. Tablas `julia_*`, base de BDI (⛔ tiene marca). Ficha: `docs/secciones/julia-telegram.md`.
@@ -17,7 +18,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Aviso, cerrar, cfgMaestra, preguntar, valorar } from './_preguntas.js';
 import { MAX_CORRECTA, preguntaValida } from '../lib/preguntas/core.core.js';
 import {
-  SISTEMAS, TEMAS, avisoPrivado, avisoQueToca, contestacion, enlaceA, esPregunta, esc, faltaSistema, leerDato, leerPedido, nombreTema, paraRevisar, pedirTexto, pendientes,
+  SISTEMAS, TEMAS, avisoPrivado, avisoQueToca, botonesSistema, contestacion, enlaceA, esPregunta, esc, faltaSistema, leerDato, leerPedido, nombreTema, paraRevisar, pedirTexto, pendientes,
   puedeCerrar, puedeResponder, recortar, tarjeta, teclado,
 } from '../lib/julia-telegram/core.core.js';
 
@@ -60,12 +61,14 @@ async function contexto() {
   const cfg = cfgMaestra();
   if (!cfg.url || !cfg.key) throw new Error('faltan credenciales de Supabase');
   const sb = createClient(cfg.url, cfg.key);
-  const [personas, temas, sistemas] = await Promise.all(['julia_personas', 'julia_temas', 'julia_sistemas'].map((t) => sb.from(t).select('*').then(leer)));
+  const [personas, temas, sistemas, central] = await Promise.all(['julia_personas', 'julia_temas', 'julia_sistemas', 'julia_central'].map((t) => sb.from(t).select('*').then(leer)));
   // Un tema que ya ⛔ existe en el código (los del 31-dic eran por asunto) ⛔ atiende: se vuelve a cargar con /tema.
-  const ctx = { sb, personas: personas || [], temas: (temas || []).filter((t) => Object.hasOwn(TEMAS, t.tema)), sistemas: sistemas || [] };
+  const ctx = { sb, personas: personas || [], temas: (temas || []).filter((t) => Object.hasOwn(TEMAS, t.tema)), sistemas: sistemas || [], central: (central || []).filter((t) => Object.hasOwn(TEMAS, t.tema)) };
   ctx.persona = (id) => ctx.personas.find((p) => Number(p.telegram_id) === Number(id)) || null;
   ctx.nombre = (id) => ctx.persona(id)?.nombre || '—';
   ctx.revisa = ctx.personas.find((p) => p.revisa && p.activo) || null;
+  /** A quiénes se les puede asignar: el que revisa y los que hoy son responsables de algo. */
+  ctx.equipo = [...new Set([ctx.revisa?.telegram_id, ...ctx.temas.map((t) => t.responsable), ...ctx.sistemas.map((s) => s.responsable)].filter(Boolean).map(Number))].filter((id) => ctx.persona(id)?.activo);
   return ctx;
 }
 const unaPregunta = async (c, numero) => leer(await c.sb.from('julia_preguntas').select('*').eq('numero', Number(numero)).maybeSingle());
@@ -74,27 +77,47 @@ async function cambiar(c, p, desde, campos) {
   const filas = leer(await c.sb.from('julia_preguntas').update(campos).eq('numero', p.numero).eq('estado', desde).select('*'));
   return filas?.[0] || null;
 }
-const pintar = (c, p) => (p.tarjeta_id ? tg('editMessageText', { chat_id: p.chat_id, message_id: p.tarjeta_id, ...HTML, ...tarjeta(p, c.nombre, c.revisa?.telegram_id ?? null) }).catch((e) => { if (!/not modified/.test(e.message)) anotar(e); }) : null);
-const enlace = (p) => enlaceA(p.chat_id, Number(p.hilo_id), p.tarjeta_id || p.mensaje_id);
+const vistaDe = (c, p, vista) => tarjeta(p, c.nombre, c.revisa?.telegram_id ?? null, vista, c.equipo);
+/** Las dos tarjetas dicen siempre lo mismo: la del lugar y la de Areben Trabajo. */
+const pintar = (c, p) => Promise.all([[p.chat_id, p.tarjeta_id, p.central_chat ? 'lugar' : 'unica'], [p.central_chat, p.central_id, 'central']].filter(([, id]) => id)
+  .map(([chat, id, vista]) => tg('editMessageText', { chat_id: chat, message_id: id, ...HTML, ...vistaDe(c, p, vista) }).catch((e) => { if (!/not modified/.test(e.message)) anotar(e); })));
+const enlace = (p) => (p.central_id ? enlaceA(p.central_chat, Number(p.central_hilo), p.central_id) : enlaceA(p.chat_id, Number(p.hilo_id), p.tarjeta_id || p.mensaje_id));
+/** Cómo se llama el lugar donde preguntó: en privado, la persona. */
+const lugarDe = (c, p) => (Number(p.chat_id) > 0 ? c.nombre(p.autor) : nombreTema(p.tema));
+const esAhi = (x, chat, hilo) => Number(x.chat_id) === Number(chat) && Number(x.hilo_id) === Number(hilo);
+/** ¿Está en Areben Trabajo? Ahí ya la ve, nombrada: ⛔ se le manda además el privado. Ante la duda, se le manda. */
+const estaEn = (chat, id) => tg('getChatMember', { chat_id: chat, user_id: Number(id) }).then((m) => ['creator', 'administrator', 'member', 'restricted'].includes(m?.status), () => false);
 
 /** El aviso privado. Telegram ⛔ deja escribirle a quien nunca le habló a JulIA: ahí se la nombra en el tema. */
 async function avisar(c, id, titulo, p) {
   try { await mandar({ chat_id: Number(id) }, avisoPrivado(titulo, p, c.nombre, enlace(p))); return true; } catch (e) { anotar(e); }
-  try { await mandar(enHilo(p.chat_id, Number(p.hilo_id)), { text: `<a href="tg://user?id=${Number(id)}">${esc(c.nombre(id))}</a> · ${esc(titulo)} · Pregunta ${p.numero}` }, responderA(p.tarjeta_id)); return true; } catch (e) { anotar(e); return false; }
+  // En el grupo de un lugar ⛔ se reclama a nadie: eso va a Areben Trabajo.
+  const [chat, hilo, tarjetaId] = p.central_id ? [p.central_chat, p.central_hilo, p.central_id] : [p.chat_id, p.hilo_id, p.tarjeta_id];
+  try { await mandar(enHilo(chat, Number(hilo)), { text: `<a href="tg://user?id=${Number(id)}">${esc(c.nombre(id))}</a> · ${esc(titulo)} · Pregunta ${p.numero}` }, responderA(tarjetaId)); return true; } catch (e) { anotar(e); return false; }
 }
 
 /** Deja la pregunta con su responsable. Al que pregunta ⛔ se le asigna la suya: va al que revisa. */
-async function abrirPregunta(c, { tema, autor, texto, mensaje, motivo = null, bot = null }) {
+async function abrirPregunta(c, { tema, autor, texto, mensaje, motivo = null, bot = null, privado = null }) {
   const elegido = tema.responsable && Number(tema.responsable) !== Number(autor.telegram_id) && c.persona(tema.responsable)?.activo ? tema.responsable : c.revisa?.telegram_id;
   if (!elegido) throw new Error('no hay quién revise: falta el primer alta');
+  const lugar = privado ? { chat_id: privado, hilo_id: 0 } : { chat_id: tema.chat_id, hilo_id: tema.hilo_id };
+  const central = c.central.find((t) => t.tema === tema.tema && !esAhi(t, lugar.chat_id, lugar.hilo_id));
   const p = leer(await c.sb.from('julia_preguntas').insert({
-    tema: tema.tema, chat_id: tema.chat_id, hilo_id: tema.hilo_id, mensaje_id: mensaje, autor: autor.telegram_id, texto: recortar(texto, 3500), motivo, responsable: elegido, bot_pregunta: bot,
+    tema: tema.tema, ...lugar, mensaje_id: mensaje, autor: autor.telegram_id, texto: recortar(texto, 3500), motivo, responsable: elegido, bot_pregunta: bot,
   }).select('*').single());
-  const m = await mandar(enHilo(p.chat_id, Number(p.hilo_id)), tarjeta(p, c.nombre, c.revisa?.telegram_id ?? null), responderA(mensaje));
+  // Primero a los responsables: si falla el aviso en el lugar, la pregunta igual les llegó.
+  if (central) {
+    try {
+      const k = await mandar(enHilo(central.chat_id, Number(central.hilo_id)), vistaDe(c, p, 'central'));
+      Object.assign(p, { central_chat: central.chat_id, central_hilo: central.hilo_id, central_id: k.message_id });
+      leer(await c.sb.from('julia_preguntas').update({ central_chat: p.central_chat, central_hilo: p.central_hilo, central_id: p.central_id }).eq('numero', p.numero));
+    } catch (e) { anotar(e); }
+  }
+  const m = await mandar(enHilo(p.chat_id, Number(p.hilo_id)), vistaDe(c, p, p.central_id ? 'lugar' : 'unica'), responderA(mensaje));
   p.tarjeta_id = m.message_id;
   leer(await c.sb.from('julia_preguntas').update({ tarjeta_id: m.message_id }).eq('numero', p.numero));
   // En Sistemas se avisa cuando se sabe de cuál es; si nadie lo dice, a las 4 horas le llega al responsable del tema.
-  if (!faltaSistema(p) && Number(p.responsable) !== Number(autor.telegram_id)) await avisar(c, p.responsable, 'Nueva pregunta', p);
+  if (!faltaSistema(p) && Number(p.responsable) !== Number(autor.telegram_id) && !(p.central_id && await estaEn(p.central_chat, p.responsable))) await avisar(c, p.responsable, 'Nueva pregunta', p);
   return p;
 }
 
@@ -109,7 +132,13 @@ async function guardarRespuesta(c, p, yo, texto, publicar) {
   const respuesta = String(texto).trim();
   const q = await cambiar(c, p, 'sin_respuesta', { estado: 'respondida', respuesta: recortar(respuesta, 3500), respondio: yo.telegram_id });
   if (!q) return null;
-  if (publicar) await mandar(enHilo(p.chat_id, Number(p.hilo_id)), { text: `<b>${esc(yo.nombre)}</b> · Pregunta ${p.numero}\n${esc(q.respuesta)}` }, responderA(p.mensaje_id));
+  if (publicar) {
+    try { await mandar(enHilo(p.chat_id, Number(p.hilo_id)), { text: `<b>${esc(yo.nombre)}</b> · Pregunta ${p.numero}\n${esc(q.respuesta)}` }, responderA(p.mensaje_id)); } catch (e) {
+      // 🔴 Si ⛔ le llegó a quien preguntó, ⛔ está respondida.
+      anotar(e); await cambiar(c, p, 'respondida', { estado: 'sin_respuesta', respuesta: null, respondio: null });
+      return { fallo: true };
+    }
+  }
   await pintar(c, q);
   // Sólo lo que preguntó la IA y ⛔ supo: es lo que después usa para contestar.
   if (q.bot_pregunta && c.revisa) {
@@ -120,11 +149,11 @@ async function guardarRespuesta(c, p, yo, texto, publicar) {
 }
 
 /** Alguien que ⛔ está dado de alta: se anota una vez y se le pregunta al que revisa. */
-async function desconocido(c, de) {
+async function desconocido(c, de, lugar = null) {
   if (de.is_bot || c.persona(de.id)) return;
   const nombre = recortar([de.first_name, de.last_name].filter(Boolean).join(' ') || String(de.id), 80);
   leer(await c.sb.from('julia_personas').insert({ telegram_id: de.id, nombre }));
-  if (c.revisa) await mandar({ chat_id: Number(c.revisa.telegram_id) }, { text: `<b>Nueva persona</b>\n${esc(nombre)}${de.username ? ` · @${esc(de.username)}` : ''}`, reply_markup: teclado([['Dar acceso', `p:1:${de.id}`], ['Descartar', `p:0:${de.id}`]]) });
+  if (c.revisa) await mandar({ chat_id: Number(c.revisa.telegram_id) }, { text: `<b>Nueva persona</b>${lugar ? ` · ${esc(lugar)}` : ''}\n${esc(nombre)}${de.username ? ` · @${esc(de.username)}` : ''}`, reply_markup: teclado([['Dar acceso', `p:1:${de.id}`], ['Descartar', `p:0:${de.id}`]]) });
 }
 
 async function enPrivado(c, m, yo) {
@@ -137,7 +166,7 @@ async function enPrivado(c, m, yo) {
   if (!yo?.activo) { await desconocido(c, m.from); return mandar(chat, { text: SIN_ACCESO }); }
 
   const pedido = m.reply_to_message?.from?.is_bot ? leerPedido(m.reply_to_message.text) : null;
-  if (pedido && texto) return escribio(c, pedido, texto, yo, chat, true);
+  if (pedido && texto) return escribio(c, pedido, texto, yo, chat);
   if (/^\/(start|pendientes)\b/.test(texto)) {
     const abiertas = leer(await c.sb.from('julia_preguntas').select('*').eq('estado', 'sin_respuesta')) || [];
     return mandar(chat, pendientes(abiertas, yo, c.nombre));
@@ -158,9 +187,11 @@ const listaSistemas = (c) => {
 const elegirTema = (c, id) => ({ text: `${NO_ESTA} ¿A qué tema va?`, reply_markup: teclado(c.temas.filter((t) => !TEMAS[t.tema]?.mudo).map((t) => [nombreTema(t.tema), `t:${t.tema}:${id}`])) });
 
 /** Lo que alguien escribió contestando a «Responder» o «Editar respuesta». */
-async function escribio(c, pedido, texto, yo, donde, publicar) {
+async function escribio(c, pedido, texto, yo, donde) {
   const p = await unaPregunta(c, pedido.numero);
   if (!p) return null;
+  // Escrita en el mismo lugar donde se preguntó, ya se ve: ⛔ se repite.
+  const publicar = !esAhi(p, donde.chat_id, donde.message_thread_id ?? 0);
   if (pedido.que === 'editar') {
     if (!yo.revisa) return mandar(donde, { text: SIN_ACCESO });
     return mandar(donde, { text: esc(await aprender(c, p, yo, texto)) });
@@ -168,7 +199,8 @@ async function escribio(c, pedido, texto, yo, donde, publicar) {
   if (!puedeResponder(p, yo)) return mandar(donde, { text: `Responde ${esc(c.nombre(p.responsable))}.` });
   const q = await guardarRespuesta(c, p, yo, texto, publicar);
   if (!q) return mandar(donde, { text: `La pregunta ${p.numero} ya está respondida.` });
-  return publicar ? mandar(donde, { text: 'Guardado.' }) : null;
+  if (q.fallo) return mandar(donde, { text: 'No se pudo enviar: volvé a intentar.' });
+  return publicar ? mandar(donde, { text: `Respuesta enviada a ${esc(lugarDe(c, p))}.` }) : null;
 }
 
 /** El OK de Bruno: desde acá la usa JulIA, en Telegram y en el monitor. Es el mismo «Para revisar» del monitor. */
@@ -178,23 +210,43 @@ async function aprender(c, p, yo, texto) {
   try { await cerrar(c.sb, { id: p.bot_pregunta }, yo.nombre, correcta); return 'Guardado.'; } catch (e) { if (e instanceof Aviso) return e.message; throw e; }
 }
 
+/** Telegram cambia el número de un grupo cuando lo agranda (por ejemplo, al hacer administradora a JulIA). */
+async function seMudo(c, de, a) {
+  for (const tabla of ['julia_temas', 'julia_central', 'julia_preguntas']) leer(await c.sb.from(tabla).update({ chat_id: a }).eq('chat_id', de));
+  leer(await c.sb.from('julia_preguntas').update({ central_chat: a }).eq('central_chat', de));
+}
+
+/** En Areben Trabajo se responde SÓLO con «Responder»: lo que se hablan entre ellos ⛔ le puede llegar al lugar. */
+async function enCentral(c, m, yo, hilo, texto) {
+  if (!yo?.activo) return desconocido(c, m.from, 'Areben Trabajo');
+  const a = m.reply_to_message && !m.reply_to_message.forum_topic_created ? m.reply_to_message : null;
+  if (!a?.from?.is_bot || !texto || texto.startsWith('/')) return null;
+  const pedido = leerPedido(a.text);
+  if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo));
+  const p = leer(await c.sb.from('julia_preguntas').select('*').eq('central_chat', m.chat.id).eq('central_id', a.message_id).maybeSingle());
+  return p?.estado === 'sin_respuesta' ? mandar(enHilo(m.chat.id, hilo), { text: `No se envió. Para que le llegue a ${esc(lugarDe(c, p))}, tocá «Responder» en la pregunta.` }, responderA(m.message_id)) : null;
+}
+
 async function enGrupo(c, m, yo) {
+  if (m.migrate_to_chat_id) return seMudo(c, m.chat.id, m.migrate_to_chat_id);
   const hilo = m.is_topic_message ? Number(m.message_thread_id) : 0;
   const texto = String(m.text || m.caption || '').trim();
   if (/^\/tema(@\w+)?$/.test(texto)) {
     if (!yo?.activo || !yo.revisa) return null;
+    if (m.chat.is_forum && !hilo) return mandar({ chat_id: m.chat.id }, { text: 'Escribilo adentro de un tema.' });
     return mandar(enHilo(m.chat.id, hilo), { text: '¿Qué tema es?', reply_markup: teclado(Object.entries(TEMAS).map(([k, t]) => [t.nombre, `c:${k}`])) });
   }
-  const tema = c.temas.find((t) => Number(t.chat_id) === m.chat.id && Number(t.hilo_id) === hilo);
+  const tema = c.temas.find((t) => esAhi(t, m.chat.id, hilo));
+  if (!tema && c.central.some((t) => esAhi(t, m.chat.id, hilo))) return enCentral(c, m, yo, hilo, texto);
   if (!tema || TEMAS[tema.tema]?.mudo) return null;
-  if (!yo?.activo) return desconocido(c, m.from);
+  if (!yo?.activo) return desconocido(c, m.from, nombreTema(tema.tema));
   if (!texto || texto.startsWith('/')) return null;
 
   // 🔑 En un grupo con temas TODO mensaje «contesta» al que creó el tema: ésa ⛔ es una respuesta a alguien.
   const a = m.reply_to_message && !m.reply_to_message.forum_topic_created ? m.reply_to_message : null;
   if (a) {
     const pedido = a.from?.is_bot ? leerPedido(a.text) : null;
-    if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo), false);
+    if (pedido) return escribio(c, pedido, texto, yo, enHilo(m.chat.id, hilo));
     // Contestarle a la persona, o a la tarjeta, como en cualquier chat: si es el responsable, vale como respuesta.
     const abiertas = leer(await c.sb.from('julia_preguntas').select('*').eq('chat_id', m.chat.id).eq('estado', 'sin_respuesta')) || [];
     const p = abiertas.find((x) => [Number(x.mensaje_id), Number(x.tarjeta_id)].includes(a.message_id));
@@ -228,10 +280,19 @@ async function boton(c, cb) {
   if (d.accion === 'c') {
     if (!yo.revisa || !Object.hasOwn(TEMAS, x)) return cartel(cb, SIN_ACCESO);
     if (!y) {
-      // El tema se muda si ya estaba en otro lado, y el lugar deja de ser del tema que tenía.
-      leer(await c.sb.from('julia_temas').delete().eq('chat_id', chat).eq('hilo_id', hilo));
-      leer(await c.sb.from('julia_temas').upsert({ tema: x, chat_id: chat, hilo_id: hilo, responsable: c.temas.find((t) => t.tema === x)?.responsable ?? null }));
-      if (TEMAS[x].mudo) await cerrarBotones(msg, nombreTema(x));
+      // Adentro de un tema es Areben Trabajo; en un grupo sin temas, el de un lugar. Se muda si ya estaba en otro lado, y el lugar deja
+      // de ser del tema que tenía. Sin grupo propio, se pregunta en el mismo tema de Areben Trabajo.
+      const ya = c.temas.find((t) => t.tema === x), fila = { tema: x, chat_id: chat, hilo_id: hilo };
+      if (hilo) {
+        leer(await c.sb.from('julia_central').delete().eq('chat_id', chat).eq('hilo_id', hilo));
+        leer(await c.sb.from('julia_central').upsert(fila));
+      }
+      if (!hilo || !ya || (Number(ya.chat_id) === chat && Number(ya.hilo_id))) {
+        leer(await c.sb.from('julia_temas').delete().eq('chat_id', chat).eq('hilo_id', hilo));
+        leer(await c.sb.from('julia_temas').upsert({ ...fila, responsable: ya?.responsable ?? null }));
+      }
+      // Los responsables se eligen en Areben Trabajo, ⛔ delante del lugar.
+      if (TEMAS[x].mudo || !hilo) await cerrarBotones(msg, nombreTema(x));
       else await tg('editMessageText', { chat_id: chat, message_id: msg.message_id, ...HTML, text: `<b>${nombreTema(x)}</b> · Responsable`, reply_markup: teclado(c.personas.filter((p) => p.activo).map((p) => [p.nombre, `c:${x}:${p.telegram_id}`])) });
       return cartel(cb);
     }
@@ -260,6 +321,12 @@ async function boton(c, cb) {
     if (d.accion === 't') {
       const tema = c.temas.find((t) => t.tema === x);
       if (!tema || yaAbierta.length) return cartel(cb);
+      // Con Areben Trabajo, la respuesta le vuelve a su privado: puede ⛔ estar en el grupo de ese lugar.
+      if (c.central.some((k) => k.tema === x)) {
+        await abrirPregunta(c, { tema, autor: yo, texto: fila.pregunta, mensaje: msg.reply_to_message?.message_id ?? null, motivo: NO_ESTA, bot: y, privado: chat });
+        await cerrarBotones(msg, `Pregunta enviada a ${nombreTema(x)}.`);
+        return cartel(cb);
+      }
       const m = await mandar(enHilo(tema.chat_id, Number(tema.hilo_id)), { text: `<b>${esc(yo.nombre)}</b>\n${esc(fila.pregunta)}` });
       await abrirPregunta(c, { tema, autor: yo, texto: fila.pregunta, mensaje: m.message_id, motivo: NO_ESTA, bot: y });
       await cerrarBotones(msg, `Pregunta enviada a ${nombreTema(x)}.`);
@@ -270,7 +337,7 @@ async function boton(c, cb) {
     await tg('editMessageReplyMarkup', { chat_id: chat, message_id: msg.message_id }).catch(anotar);
     await cartel(cb, 'Guardado.');
     if (x === '1') return null;
-    const tema = c.temas.find((t) => Number(t.chat_id) === chat && Number(t.hilo_id) === hilo);
+    const tema = c.temas.find((t) => esAhi(t, chat, hilo));
     if (!tema) return mandar({ chat_id: chat }, elegirTema(c, y));
     return abrirPregunta(c, { tema, autor: yo, texto: fila.pregunta, mensaje: msg.reply_to_message?.message_id ?? null, motivo: 'Respuesta incorrecta.', bot: y });
   }
@@ -296,15 +363,23 @@ async function boton(c, cb) {
     await mandar(hilo || msg.chat.type !== 'private' ? enHilo(chat, hilo) : { chat_id: chat }, msg.chat.type === 'private' ? pide : { ...pide, text: `${pide.text}\n<a href="tg://user?id=${Number(yo.telegram_id)}">${esc(yo.nombre)}</a>` });
     return cartel(cb);
   }
+  if (d.accion === 'x') {
+    if (p.estado !== 'sin_respuesta' || p.sistema) return cartel(cb, 'Ya cambió.');
+    await tg('editMessageReplyMarkup', { chat_id: chat, message_id: msg.message_id, reply_markup: teclado([...botonesSistema(p), ['Volver', `v:${p.numero}`]]) });
+    return cartel(cb, '¿Qué sistema es?');
+  }
+  if (d.accion === 'v') { await pintar(c, p); return cartel(cb); }
   let q = null;
   if (d.accion === 'y') {
-    if (!faltaSistema(p) || !Object.hasOwn(SISTEMAS, x)) return cartel(cb, 'Ya cambió.');
+    if (p.estado !== 'sin_respuesta' || p.sistema || !Object.hasOwn(SISTEMAS, x)) return cartel(cb, 'Ya cambió.');
     // Al que pregunta ⛔ se le asigna la suya: queda en el responsable del tema.
-    const suyo = c.sistemas.find((s) => s.sistema === x)?.responsable;
+    const suyo = c.sistemas.find((s) => s.sistema === x)?.responsable ?? c.temas.find((t) => t.tema === 'sistemas')?.responsable;
     const responsable = suyo && Number(suyo) !== Number(p.autor) && c.persona(suyo)?.activo ? suyo : p.responsable;
     q = await cambiar(c, p, 'sin_respuesta', { sistema: x, responsable });
   }
-  if (d.accion === 'a' && c.revisa) q = await cambiar(c, p, 'sin_respuesta', { responsable: c.revisa.telegram_id, espera_desde: ahora, avisos: 0 });
+  // Desde Areben Trabajo se elige a quién; si ⛔, al que revisa.
+  const a = y ? c.equipo.find((id) => id === Number(y)) : c.revisa?.telegram_id;
+  if (d.accion === 'a' && a) q = await cambiar(c, p, 'sin_respuesta', { responsable: a, espera_desde: ahora, avisos: 0 });
   if (d.accion === 'g') q = await cambiar(c, p, 'sin_respuesta', { urgente: true });
   if (d.accion === 's') q = await cambiar(c, p, 'respondida', { estado: 'resuelta' });
   if (d.accion === 'o' && p.estado !== 'sin_respuesta') q = await cambiar(c, p, p.estado, { estado: 'sin_respuesta', espera_desde: ahora, avisos: 0 });
