@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 type Fila = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
-const PK: Record<string, string> = { julia_personas: 'telegram_id', julia_temas: 'tema', julia_sistemas: 'sistema', julia_preguntas: 'numero', julia_avisos_telegram: 'update_id', bot_preguntas: 'id', manuales: 'id' }
+const PK: Record<string, string> = { julia_personas: 'telegram_id', julia_temas: 'tema', julia_sistemas: 'sistema', julia_central: 'tema', julia_preguntas: 'numero', julia_avisos_telegram: 'update_id', bot_preguntas: 'id', manuales: 'id' }
 let t: Record<string, Fila[]> = {}, n = 0
 const uid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 const DE_FABRICA: Record<string, () => Fila> = {
@@ -40,13 +40,13 @@ const LOCAL = 11, LORENA = 22, BRUNO = 33, AJENO = 99, GRUPO = -1001234, ZATTIA 
 const SECRETO = 's'.repeat(40), CLAVE = '123:CLAVE-DEL-BOT'
 const SABE = { estado: 'contestada', respuesta: 'Pedile una **foto**.', guias: ['Falla'], falta: '' }
 const NO_SABE = { estado: 'falta_regla', respuesta: 'No está en los manuales.', guias: [], falta: 'Qué se hace.' }
-let enviados: Fila[], ia: Mock<() => Fila>, rechaza: (m: string, b: Fila) => string | null, up = 0, mid = 1000, handler: (a: unknown, b: unknown) => Promise<unknown>
+let enviados: Fila[], ia: Mock<() => Fila>, rechaza: (m: string, b: Fila) => string | null, miembros: number[] = [], up = 0, mid = 1000, handler: (a: unknown, b: unknown) => Promise<unknown>
 
 beforeEach(async () => {
   t = { manuales: [{ id: 'm1', titulo: 'Falla', cuerpo: 'Pedir foto.', publicado: true }],
     julia_personas: [{ telegram_id: LOCAL, nombre: 'Local Zattia', activo: true, revisa: false }, { telegram_id: LORENA, nombre: 'Lorena', activo: true, revisa: false }, { telegram_id: BRUNO, nombre: 'Bruno', activo: true, revisa: true }],
     julia_temas: [{ tema: 'local-zattia', chat_id: GRUPO, hilo_id: ZATTIA, responsable: LORENA }, { tema: 'produccion', chat_id: GRUPO, hilo_id: PRODUCCION, responsable: BRUNO }] }
-  n = 0; enviados = []; ia = vi.fn(() => NO_SABE); rechaza = () => null
+  n = 0; enviados = []; ia = vi.fn(() => NO_SABE); rechaza = () => null; miembros = []
   for (const [k, v] of Object.entries({ TELEGRAM_BOT_TOKEN: CLAVE, TELEGRAM_SECRETO: SECRETO, ANTHROPIC_API_KEY: 'x', SUPABASE_SERVICE_KEY: 'x', CRON_SECRET: 'reloj' })) vi.stubEnv(k, v)
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.stubGlobal('fetch', vi.fn(async (url: string, o: { body: string }) => {
@@ -54,7 +54,7 @@ beforeEach(async () => {
     const metodo = String(url).split('/').pop()!, b = JSON.parse(o.body), no = rechaza(metodo, b)
     if (no) return { ok: false, status: 403, json: async () => ({ ok: false, error_code: 403, description: no }) }
     const message_id = ++mid; enviados.push({ metodo, message_id, ...b })
-    return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id } }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id, status: miembros.includes(b.user_id) ? 'member' : 'left' } }) }
   }))
   handler = (await import('../api/_julia-telegram.js')).default as unknown as typeof handler
 })
@@ -230,6 +230,98 @@ describe('los temas por lugar', () => {
     t.julia_temas.push({ tema: 'caja', chat_id: GRUPO, hilo_id: 9, responsable: BRUNO }); await enTema(LOCAL, '¿Cómo cierro?', 9); expect(enviados).toEqual([])
     await privado(LOCAL, 'cierro antes el viernes'); expect(JSON.stringify(a(LOCAL).at(-1))).not.toContain('t:caja')
   })
+})
+
+describe('un grupo por lugar y Areben Trabajo', () => {
+  const LUGAR = -1007777, DARIO = 66
+  const enLugar = (quien: number, text: string, mas: Fila = {}) => { const message_id = ++mid; return llega({ message: { message_id, from: de(quien), chat: { id: LUGAR, type: 'supergroup' }, text, ...mas } }).then(() => message_id) }
+  const aLugar = (quien: number, data: string) => toca(quien, data, { id: LUGAR, type: 'supergroup' }, { is_topic_message: false, message_thread_id: undefined })
+  const botones = (e: Fila) => e.reply_markup.inline_keyboard.flat().map((b: Fila) => b.text)
+  const ultima = (chat: number, id: number) => enviados.filter((e) => e.metodo === 'editMessageText' && e.chat_id === chat && e.message_id === id).at(-1)!
+  beforeEach(() => {
+    t.julia_personas.push({ telegram_id: DARIO, nombre: 'Darío', activo: true, revisa: false })
+    t.julia_temas = [{ tema: 'local-zattia', chat_id: LUGAR, hilo_id: 0, responsable: DARIO }, { tema: 'produccion', chat_id: GRUPO, hilo_id: PRODUCCION, responsable: BRUNO }, { tema: 'sistemas', chat_id: GRUPO, hilo_id: 7, responsable: BRUNO }]
+    t.julia_central = [{ tema: 'local-zattia', chat_id: GRUPO, hilo_id: ZATTIA }, { tema: 'produccion', chat_id: GRUPO, hilo_id: PRODUCCION }, { tema: 'sistemas', chat_id: GRUPO, hilo_id: 7 }]
+    miembros = [BRUNO, DARIO]
+  })
+  const delCentral = () => ({ message_id: P()[0].central_id, from: { id: 7, is_bot: true }, text: 'Local Zattia' })
+  it('lo que JulIA sabe lo contesta en el lugar y a ellos ⛔ les llega nada', async () => {
+    ia.mockReturnValue(SABE); await enLugar(LOCAL, '¿Qué hago con una falla?')
+    expect(a(LUGAR)).toHaveLength(1); expect(a(GRUPO)).toEqual([]); expect(a(DARIO)).toEqual([])
+  })
+  it('la ida y la vuelta: se responde en Areben Trabajo y le llega a quien preguntó', async () => {
+    const m = await enLugar(LOCAL, '¿Y si falta uno?'), [en, central] = [a(LUGAR)[0], a(GRUPO)[0]]
+    expect(botones(en)).toEqual(['Es de un sistema', 'Marcar urgente']); expect(botones(central)).toEqual(['Responder', 'Asignar a Bruno', 'Marcar urgente'])
+    expect(central).toMatchObject({ message_thread_id: ZATTIA }); expect(central.text).toContain('Local Zattia'); expect(central.text).toContain(`tg://user?id=${DARIO}`)
+    expect(a(DARIO)).toEqual([]) // Ya la ve, nombrado, en Areben Trabajo.
+    await toca(DARIO, `r:${P()[0].numero}`); await enTema(DARIO, 'Se cancela.', ZATTIA, delBot(a(GRUPO).at(-1)!.text.replace(/<[^>]+>/g, '')))
+    expect(a(LUGAR).at(-1)).toMatchObject({ reply_parameters: { message_id: m } }); expect(a(LUGAR).at(-1)!.text).toContain('Se cancela.')
+    expect(P()[0]).toMatchObject({ estado: 'respondida', respondio: DARIO }); expect(a(GRUPO).at(-1)!.text).toBe('Respuesta enviada a Local Zattia.')
+    expect(ultima(LUGAR, P()[0].tarjeta_id).text).toContain('Respondida'); expect(ultima(GRUPO, P()[0].central_id).text).toContain('Darío: Se cancela.')
+  })
+  it('🔴 lo que hablan entre ellos ⛔ le llega al lugar', async () => {
+    await enLugar(LOCAL, '¿Y si falta uno?'); const antes = a(LUGAR).length
+    await enTema(DARIO, '¿Esto lo ves vos?', ZATTIA); await enTema(DARIO, 'Ni idea, fijate', ZATTIA, delCentral()); await enTema(BRUNO, 'Dale', ZATTIA, { message_id: 9, from: de(DARIO), text: 'x' })
+    expect(a(LUGAR)).toHaveLength(antes); expect(P()).toHaveLength(1); expect(P()[0].estado).toBe('sin_respuesta'); expect(ia).toHaveBeenCalledTimes(1)
+    expect(a(GRUPO).at(-1)!.text).toContain('No se envió.')
+  })
+  it('🔴 si la respuesta ⛔ le llegó a quien preguntó, sigue sin respuesta y se avisa', async () => {
+    await enLugar(LOCAL, '¿Y si falta uno?'); rechaza = (x, b) => (x === 'sendMessage' && b.chat_id === LUGAR ? 'Forbidden' : null)
+    await enTema(BRUNO, 'Sí.', ZATTIA, delBot(`Responder · Pregunta ${P()[0].numero}\nx`))
+    expect(P()[0]).toMatchObject({ estado: 'sin_respuesta', respuesta: null }); expect(a(GRUPO).at(-1)!.text).toContain('No se pudo enviar'); expect(a(BRUNO)).toEqual([])
+  })
+  it('si Areben Trabajo ⛔ anda, la pregunta queda y avisa en privado', async () => {
+    rechaza = (x, b) => (x === 'sendMessage' && b.chat_id === GRUPO ? 'Forbidden' : null); await enLugar(LOCAL, '¿Y si falta uno?')
+    expect(P()[0].central_id).toBeUndefined(); expect(botones(a(LUGAR)[0])).toContain('Responder'); expect(a(DARIO)[0].text).toContain('Nueva pregunta')
+  })
+  it('🔴 desde el lugar ⛔ se responde ni se asigna; resolver y reabrir, sí', async () => {
+    await enLugar(LOCAL, '¿Y si falta uno?'); const k = P()[0].numero
+    await aLugar(LOCAL, `r:${k}`); await aLugar(LOCAL, `a:${k}:${BRUNO}`); expect(P()[0]).toMatchObject({ estado: 'sin_respuesta', responsable: DARIO })
+    await toca(DARIO, `a:${k}:${AJENO}`); expect(P()[0].responsable).toBe(DARIO)
+    await toca(DARIO, `a:${k}:${BRUNO}`); expect(P()[0].responsable).toBe(BRUNO)
+    P()[0].estado = 'respondida'; await aLugar(LOCAL, `s:${k}`); expect(P()[0].estado).toBe('resuelta'); await aLugar(LOCAL, `o:${k}`); expect(P()[0].estado).toBe('sin_respuesta')
+  })
+  it('algo de un sistema, desde el lugar: va a su responsable y la respuesta vuelve igual', async () => {
+    const GER = 44; t.julia_personas.push({ telegram_id: GER, nombre: 'Ger', activo: true, revisa: false }); t.julia_sistemas = [{ sistema: 'logistica', responsable: GER }]
+    await enLugar(LOCAL, '¿Por qué no abre?'); const k = P()[0].numero
+    await aLugar(LOCAL, `x:${k}`); expect(botones(enviados.filter((e) => e.metodo === 'editMessageReplyMarkup').at(-1)!)).toEqual(expect.arrayContaining(['Logística', 'Volver']))
+    await aLugar(LOCAL, `y:logistica:${k}`); expect(P()[0]).toMatchObject({ sistema: 'logistica', responsable: GER }); expect(a(GER)[0].text).toContain('Nueva pregunta')
+    await privado(GER, 'Ya anda.', delBot(`Responder · Pregunta ${k}\nx`)); expect(a(LUGAR).at(-1)!.text).toContain('Ya anda.'); expect(a(GER).at(-1)!.text).toBe('Respuesta enviada a Local Zattia.')
+  })
+  it('en privado: la respuesta le vuelve a su privado, ⛔ al grupo de otro', async () => {
+    await privado(LOCAL, 'cierro antes el viernes'); await toca(LOCAL, `t:local-zattia:${t.bot_preguntas[0].id}`, { id: LOCAL, type: 'private' })
+    expect(P()[0]).toMatchObject({ chat_id: LOCAL, hilo_id: 0, central_chat: GRUPO }); expect(a(LUGAR)).toEqual([])
+    await enTema(BRUNO, 'Sí.', ZATTIA, delBot(`Responder · Pregunta ${P()[0].numero}\nx`)); expect(a(LOCAL).at(-1)!.text).toContain('Sí.'); expect(a(LUGAR)).toEqual([])
+  })
+  const FOTO = { photo: [{ file_id: 'f' }] }, copias = (chat: number) => enviados.filter((e) => e.metodo === 'copyMessage' && e.chat_id === chat)
+  it('la foto de la pregunta llega a Areben Trabajo, y la de la respuesta al lugar', async () => {
+    const m = await enLugar(LOCAL, '', { ...FOTO, caption: '¿Esto es una falla?' }); expect(copias(GRUPO)).toEqual([expect.objectContaining({ from_chat_id: LUGAR, message_id: expect.any(Number), message_thread_id: ZATTIA, reply_parameters: expect.objectContaining({ message_id: P()[0].central_id }) })])
+    const r = (mas: Fila) => llega({ message: { message_id: ++mid, from: de(BRUNO), chat: { id: GRUPO, type: 'supergroup' }, is_topic_message: true, message_thread_id: ZATTIA, ...FOTO, reply_to_message: delBot(`Responder · Pregunta ${P()[0].numero}\nx`), ...mas } })
+    await r({}); expect(P()[0].estado).toBe('sin_respuesta'); expect(a(GRUPO).at(-1)!.text).toContain('Falta el texto')
+    await r({ caption: 'Sí, mirá.' }); expect(P()[0].respuesta).toBe('Sí, mirá.'); expect(copias(LUGAR)[0]).toMatchObject({ from_chat_id: GRUPO, reply_parameters: { message_id: m } })
+  })
+  it('lo que agrega el lugar contestando su pregunta también les llega; ⛔ abre otra', async () => {
+    const m = await enLugar(LOCAL, '¿Y si falta uno?'), suya = { message_id: m, from: de(LOCAL), text: 'x' }
+    await enLugar(LOCAL, '', { ...FOTO, reply_to_message: suya }); expect(copias(GRUPO)).toHaveLength(1); expect(a(LUGAR).at(-1)!.text).toBe(`Agregado a la pregunta ${P()[0].numero}.`)
+    await enLugar(LOCAL, 'Es el negro', { reply_to_message: { ...delBot('x'), message_id: P()[0].tarjeta_id } }); expect(a(GRUPO).at(-1)!.text).toContain('Es el negro'); expect(P()).toHaveLength(1)
+  })
+  it('🔴 si la foto ⛔ llegó, se avisa en el lugar', async () => {
+    rechaza = (x) => (x === 'copyMessage' ? 'Forbidden' : null); await enLugar(LOCAL, '', { ...FOTO, caption: '¿Esto es una falla?' })
+    expect(P()).toHaveLength(1); expect(a(LUGAR).at(-1)!.text).toBe('La foto no se pudo enviar.')
+  })
+  it('una foto suelta, sin texto, ⛔ gasta ni se registra', async () => { await enLugar(LOCAL, '', FOTO); expect(ia).not.toHaveBeenCalled(); expect(P()).toEqual([]) })
+  it('/tema en el grupo de un lugar: se pregunta ahí, se recibe donde estaba, y ⛔ se nombra al responsable', async () => {
+    t.julia_temas = [{ tema: 'local-zattia', chat_id: GRUPO, hilo_id: ZATTIA, responsable: DARIO }]
+    await enLugar(BRUNO, '/tema@areben_julia_bot'); await aLugar(BRUNO, 'c:local-zattia')
+    expect(t.julia_temas).toEqual([expect.objectContaining({ tema: 'local-zattia', chat_id: LUGAR, hilo_id: 0, responsable: DARIO })]); expect(t.julia_central).toContainEqual({ tema: 'local-zattia', chat_id: GRUPO, hilo_id: ZATTIA })
+    expect(JSON.stringify(enviados)).not.toContain('Responsable')
+    await toca(BRUNO, 'c:local-zattia'); await toca(BRUNO, `c:local-zattia:${BRUNO}`); expect(t.julia_temas[0]).toMatchObject({ chat_id: LUGAR, responsable: BRUNO })
+  })
+  it('el grupo cambia de número al agrandarse: sigue andando', async () => {
+    await enLugar(LOCAL, '¿Y si falta uno?'); await enLugar(LOCAL, '', { migrate_to_chat_id: -1008888 })
+    expect(t.julia_temas[0].chat_id).toBe(-1008888); expect(P()[0].chat_id).toBe(-1008888); expect(t.julia_central[0].chat_id).toBe(GRUPO)
+  })
+  it('alguien nuevo: dice de qué lugar es', async () => { await enLugar(AJENO, '¿Hola?'); expect(a(BRUNO)[0].text).toContain('Nueva persona</b> · Local Zattia'); expect(ia).not.toHaveBeenCalled() })
 })
 
 describe('los temas y el reloj', () => {
