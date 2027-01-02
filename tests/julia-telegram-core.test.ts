@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avisoQueToca, contestacion, enlaceA, esPregunta, horasHabiles, leerDato, leerPedido, pedirTexto, recortar, tarjeta, teclado } from '../lib/julia-telegram/core.core.js'
+import { avisoQueToca, contestacion, enlaceA, esPregunta, horasHabiles, leerDato, leerPedido, pedirTexto, queEs, recortar, tarjeta, teclado } from '../lib/julia-telegram/core.core.js'
 
 const P = { numero: 127, tema: 'local-zattia', autor: 1, texto: 'Falta <uno>', responsable: 2, estado: 'sin_respuesta', urgente: false, motivo: null, respuesta: null, avisos: 0, espera_desde: '2026-12-31T12:00:00Z' }
 const nombre = (id: number) => ({ 1: 'Local', 2: 'Lorena', 3: 'Bruno' })[id] ?? '—'
@@ -9,6 +9,14 @@ const ar = (t: string) => `${t}:00-03:00`
 describe('qué es una pregunta', () => {
   it.each(['¿Qué hago?', 'como valido una transferencia', 'Se puede cambiar sin ticket', 'JulIA, cancelar un pedido', 'llegó fallado?'])('sí: %s', (t) => expect(esPregunta(t)).toBe(true))
   it.each(['Buen día', 'ok gracias', 'Ya lo despaché', '???', '', 'Mañana viene Juliana', 'quedo listo'])('no: %s', (t) => expect(esPregunta(t)).toBe(false))
+})
+
+describe('en el grupo de un lugar, lo que ⛔ es un saludo ⛔ se pierde', () => {
+  const es = (t: string) => queEs(t, ['Bruno', 'Local Zattia'])
+  it.each(['no me da la caja', 'No anda el lector', 'falta un vestido', 'Se trabó la impresora', 'hola, no me deja cobrar', 'una clienta quiere cambiar', 'no encuentro el negro', 'no sé', 'no está', 'me equivoqué en una venta',
+    'buenas! me sobran 2000 pesos', '¿Qué hago?', 'como valido una transferencia', 'llegó fallado', 'no pasa la tarjeta', 'JulIA', 'hola necesito cambio', 'no le llegó el pedido'])('pregunta: %s', (t) => expect(es(t)).toBe('pregunta'))
+  it.each(['Buen día', 'holaaa', 'ok gracias', 'Gracias Bruno!', 'dale, listo', '👍', '???', 'Hola, todo bien?', 'qué bueno', 'jajaja', 'gracias JulIA', 'buenas tardes chicas', 'sí', ''])('charla: %s', (t) => expect(es(t)).toBe('charla'))
+  it.each(['Ya lo despaché', 'Mañana viene Juliana', 'quedo listo', '8031', 'sin problema lo hago', 'no falta nada', 'Bruno', 'ok lo veo'])('pregunta si es una: %s', (t) => expect(es(t)).toBe('duda'))
 })
 
 describe('las horas hábiles (lunes a sábado de 9 a 19)', () => {

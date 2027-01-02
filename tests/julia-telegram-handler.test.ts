@@ -310,7 +310,22 @@ describe('un grupo por lugar y Areben Trabajo', () => {
     rechaza = (x) => (x === 'copyMessage' ? 'Forbidden' : null); await enLugar(LOCAL, '', { ...FOTO, caption: '¿Esto es una falla?' })
     expect(P()).toHaveLength(1); expect(a(LUGAR).at(-1)!.text).toBe('La foto no se pudo enviar.')
   })
-  it('una foto suelta, sin texto, ⛔ gasta ni se registra', async () => { await enLugar(LOCAL, '', FOTO); expect(ia).not.toHaveBeenCalled(); expect(P()).toEqual([]) })
+  const delCartel = (de_: Fila) => ({ message_id: a(LUGAR).at(-1)!.message_id, is_topic_message: false, message_thread_id: undefined, reply_to_message: de_ })
+  it('🔴 «no me da la caja», sin «?», se atiende; el saludo ⛔', async () => {
+    await enLugar(LOCAL, 'Buen día'); expect(a(LUGAR)).toEqual([])
+    await enLugar(LOCAL, 'no me da la caja'); expect(ia).toHaveBeenCalledTimes(1); expect(P()[0]).toMatchObject({ texto: 'no me da la caja', responsable: DARIO })
+  })
+  it('lo que ⛔ se reconoce se pregunta; con «Sí» se atiende, una sola vez y a nombre de quien escribió', async () => {
+    const m = await enLugar(LOCAL, 'Ya lo despaché'); expect(a(LUGAR).at(-1)).toMatchObject({ text: '¿Es una pregunta?', reply_parameters: { message_id: m } }); expect(ia).not.toHaveBeenCalled(); expect(P()).toEqual([])
+    const extra = delCartel({ message_id: m, from: de(LOCAL), text: 'Ya lo despaché' })
+    await toca(BRUNO, 'q:1', { id: LUGAR, type: 'supergroup' }, extra); expect(P()[0]).toMatchObject({ autor: LOCAL, mensaje_id: m, texto: 'Ya lo despaché' })
+    rechaza = (x) => (x === 'deleteMessage' ? 'message to delete not found' : null); await toca(LOCAL, 'q:1', { id: LUGAR, type: 'supergroup' }, extra); expect(P()).toHaveLength(1)
+  })
+  it('una foto sin texto: se pregunta, y con «Sí» va derecho al responsable, sin IA', async () => {
+    const m = await enLugar(LOCAL, '', FOTO); expect(a(LUGAR).at(-1)!.text).toBe('¿Es una pregunta?')
+    await toca(LOCAL, 'q:1', { id: LUGAR, type: 'supergroup' }, delCartel({ message_id: m, from: de(LOCAL), ...FOTO })); expect(ia).not.toHaveBeenCalled()
+    expect(P()[0].texto).toBe('Foto'); expect(copias(GRUPO)[0]).toMatchObject({ from_chat_id: LUGAR, message_id: m })
+  })
   it('/tema en el grupo de un lugar: se pregunta ahí, se recibe donde estaba, y ⛔ se nombra al responsable', async () => {
     t.julia_temas = [{ tema: 'local-zattia', chat_id: GRUPO, hilo_id: ZATTIA, responsable: DARIO }]
     await enLugar(BRUNO, '/tema@areben_julia_bot'); await aLugar(BRUNO, 'c:local-zattia')

@@ -33,6 +33,8 @@ JulIA ⇒ leer también `arebot.md`. Maqueta: https://claude.ai/artifact/PmftXc2
 - 🔴 Si la respuesta ⛔ le llegó a quien preguntó, la pregunta vuelve a «Sin respuesta» y se avisa.
 - 🔑 Lo preguntado en privado vuelve al privado, ⛔ al grupo.
 - 🔑 La foto viaja con la pregunta y con la respuesta (`copyMessage`), igual que lo que el lugar agrega contestando su pregunta. De un álbum, sólo la que trae el texto.
+- 🔴 En el grupo de un lugar sólo un saludo o un «ok» quedan sin contestar (`queEs`): un problema sin «?» («no me da la caja») es una pregunta, y lo que ⛔ se
+  reconoce se pregunta: «¿Es una pregunta?» → «Sí». En Areben Trabajo, donde hablan entre ellos, sigue la regla estricta (`esPregunta`).
 - ⏸️ Avisos al celular de cada empleada: en pausa (Bruno, 1-ene-2027). En el grupo del local está la cuenta del local.
 - 🔴 JulIA tiene que ser **administradora del grupo** (o tener apagado el modo privacidad): si ⛔, Telegram le muestra sólo los comandos.
 - 🔴 Telegram ⛔ deja escribirle en privado a quien nunca le habló. A esa persona el aviso le sale en el tema, nombrada.

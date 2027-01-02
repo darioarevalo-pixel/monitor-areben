@@ -18,7 +18,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Aviso, cerrar, cfgMaestra, preguntar, valorar } from './_preguntas.js';
 import { MAX_CORRECTA, preguntaValida } from '../lib/preguntas/core.core.js';
 import {
-  SISTEMAS, TEMAS, avisoPrivado, avisoQueToca, botonesSistema, contestacion, enlaceA, esPregunta, esc, faltaSistema, leerDato, leerPedido, nombreTema, paraRevisar, pedirTexto, pendientes,
+  SISTEMAS, TEMAS, avisoPrivado, avisoQueToca, botonesSistema, contestacion, enlaceA, esPregunta, esc, faltaSistema, leerDato, leerPedido, nombreTema, paraRevisar, pedirTexto, pendientes, queEs,
   puedeCerrar, puedeResponder, recortar, tarjeta, teclado,
 } from '../lib/julia-telegram/core.core.js';
 
@@ -267,9 +267,20 @@ async function enGrupo(c, m, yo) {
         && (!trae(m) || await copiar(m, alla, p.numero, p.central_id));
       return mandar(enHilo(m.chat.id, hilo), { text: fue ? `Agregado a la pregunta ${p.numero}.` : 'No se pudo enviar: volvé a intentar.' }, responderA(m.message_id));
     }
-    if (!a.from?.is_bot) return null; // Charla entre dos personas.
+    if (!a.from?.is_bot && a.from?.id !== m.from.id) return null; // Charla entre dos personas.
   }
-  if (!esPregunta(texto)) return null;
+  // Donde los responsables también hablan entre ellos, sólo lo que es una pregunta.
+  if (c.central.some((t) => esAhi(t, m.chat.id, hilo))) return esPregunta(texto) ? atender(c, tema, yo, m, texto) : null;
+  const es = texto ? queEs(texto, c.personas.map((p) => p.nombre)) : 'duda';
+  if (es === 'charla' || (!texto && m.media_group_id)) return null;
+  if (es === 'duda') return mandar(enHilo(m.chat.id, hilo), { text: '¿Es una pregunta?', reply_markup: teclado([['Sí', 'q:1']]) }, responderA(m.message_id));
+  return atender(c, tema, yo, m, texto);
+}
+
+/** Contesta con los manuales o, si ⛔ está, la pasa al responsable. Sin texto (una foto, un audio) va derecho a él. */
+async function atender(c, tema, yo, m, texto) {
+  const hilo = m.is_topic_message ? Number(m.message_thread_id) : 0;
+  if (!texto) return abrirPregunta(c, { tema, autor: yo, texto: m.photo ? 'Foto' : m.voice || m.audio ? 'Audio' : m.video || m.video_note ? 'Video' : 'Archivo', mensaje: m.message_id, origen: m });
   if (!TEMAS[tema.tema]?.ia) return abrirPregunta(c, { tema, autor: yo, texto, mensaje: m.message_id, origen: m });
 
   await tg('sendChatAction', { ...enHilo(m.chat.id, hilo), action: 'typing' }).catch(anotar);
@@ -284,6 +295,14 @@ async function boton(c, cb) {
   if (!d || !msg?.chat) return cartel(cb);
   const [x, y] = d.resto, chat = msg.chat.id, hilo = msg.is_topic_message ? Number(msg.message_thread_id) : 0;
 
+  if (d.accion === 'q') {
+    const m = msg.reply_to_message, tema = c.temas.find((t) => esAhi(t, chat, hilo));
+    if (!m?.from || !tema) return cartel(cb, 'Escribila de nuevo.');
+    // Eliminar el cartel es lo que impide abrir dos con dos toques.
+    try { await tg('deleteMessage', { chat_id: chat, message_id: msg.message_id }); } catch (e) { anotar(e); return cartel(cb, 'Ya cambió.'); }
+    await cartel(cb);
+    return atender(c, tema, c.persona(m.from.id) || yo, { ...m, chat: msg.chat }, String(m.text || m.caption || '').trim());
+  }
   if (d.accion === 'p') {
     if (!yo.revisa) return cartel(cb, SIN_ACCESO);
     if (x === '1') {
