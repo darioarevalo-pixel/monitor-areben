@@ -16,7 +16,7 @@ describe('en el grupo de un lugar, lo que ⛔ es un saludo ⛔ se pierde', () =>
   it.each(['no me da la caja', 'No anda el lector', 'falta un vestido', 'Se trabó la impresora', 'hola, no me deja cobrar', 'una clienta quiere cambiar', 'no encuentro el negro', 'no sé', 'no está', 'me equivoqué en una venta',
     'buenas! me sobran 2000 pesos', '¿Qué hago?', 'como valido una transferencia', 'llegó fallado', 'no pasa la tarjeta', 'JulIA', 'hola necesito cambio', 'no le llegó el pedido'])('pregunta: %s', (t) => expect(es(t)).toBe('pregunta'))
   it.each(['Buen día', 'holaaa', 'ok gracias', 'Gracias Bruno!', 'dale, listo', '👍', '???', 'Hola, todo bien?', 'qué bueno', 'jajaja', 'gracias JulIA', 'buenas tardes chicas', 'sí', ''])('charla: %s', (t) => expect(es(t)).toBe('charla'))
-  it.each(['Ya lo despaché', 'Mañana viene Juliana', 'quedo listo', '8031', 'sin problema lo hago', 'no falta nada', 'Bruno', 'ok lo veo'])('pregunta si es una: %s', (t) => expect(es(t)).toBe('duda'))
+  it.each(['Ya lo despaché', 'se borró la venta', 'Mañana viene Juliana', 'quedo listo', '8031', 'sin problema lo hago', 'no falta nada', 'Bruno', 'ok lo veo'])('pregunta si es una: %s', (t) => expect(es(t)).toBe('duda'))
 })
 
 describe('las horas hábiles (lunes a sábado de 9 a 19)', () => {
