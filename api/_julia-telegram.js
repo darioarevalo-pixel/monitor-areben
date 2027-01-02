@@ -374,9 +374,9 @@ async function boton(c, cb) {
   const ahora = new Date().toISOString();
   if (d.accion === 'r') {
     if (p.estado !== 'sin_respuesta') return cartel(cb, 'Ya está respondida.');
-    // En el grupo, `selective` abre el teclado sólo a quien se nombra.
+    // En el grupo, `selective` abre el teclado sólo a quien se nombra. 🔑 El nombre suelto se leía como la respuesta (1-ene-2027).
     const pide = pedirTexto('Responder', p);
-    await mandar(hilo || msg.chat.type !== 'private' ? enHilo(chat, hilo) : { chat_id: chat }, msg.chat.type === 'private' ? pide : { ...pide, text: `${pide.text}\n<a href="tg://user?id=${Number(yo.telegram_id)}">${esc(yo.nombre)}</a>` });
+    await mandar(hilo || msg.chat.type !== 'private' ? enHilo(chat, hilo) : { chat_id: chat }, msg.chat.type === 'private' ? pide : { ...pide, text: `${pide.text}\n<a href="tg://user?id=${Number(yo.telegram_id)}">${esc(yo.nombre)}</a>, escribí la respuesta.` });
     return cartel(cb);
   }
   if (d.accion === 'x') {

@@ -254,7 +254,8 @@ describe('un grupo por lugar y Areben Trabajo', () => {
     expect(botones(en)).toEqual(['Es de un sistema', 'Marcar urgente']); expect(botones(central)).toEqual(['Responder', 'Asignar a Bruno', 'Marcar urgente'])
     expect(central).toMatchObject({ message_thread_id: ZATTIA }); expect(central.text).toContain('Local Zattia'); expect(central.text).toContain(`tg://user?id=${DARIO}`)
     expect(a(DARIO)).toEqual([]) // Ya la ve, nombrado, en Areben Trabajo.
-    await toca(DARIO, `r:${P()[0].numero}`); await enTema(DARIO, 'Se cancela.', ZATTIA, delBot(a(GRUPO).at(-1)!.text.replace(/<[^>]+>/g, '')))
+    await toca(DARIO, `r:${P()[0].numero}`); expect(a(GRUPO).at(-1)!.text).toMatch(/Darío<\/a>, escribí la respuesta\.$/); expect(a(GRUPO).at(-1)!.reply_markup.force_reply).toBe(true)
+    await enTema(DARIO, 'Se cancela.', ZATTIA, delBot(a(GRUPO).at(-1)!.text.replace(/<[^>]+>/g, '')))
     expect(a(LUGAR).at(-1)).toMatchObject({ reply_parameters: { message_id: m } }); expect(a(LUGAR).at(-1)!.text).toContain('Se cancela.')
     expect(P()[0]).toMatchObject({ estado: 'respondida', respondio: DARIO }); expect(a(GRUPO).at(-1)!.text).toBe('Respuesta enviada a Local Zattia.')
     expect(ultima(LUGAR, P()[0].tarjeta_id).text).toContain('Respondida'); expect(ultima(GRUPO, P()[0].central_id).text).toContain('Darío: Se cancela.')
